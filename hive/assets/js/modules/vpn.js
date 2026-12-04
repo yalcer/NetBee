@@ -7,14 +7,132 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  var sessionPeerConfigs = {};
+  window.addEventListener('hive:unauthorized', function () {
+    sessionPeerConfigs = {};
+  });
+
   var state = {
     $root: null,
     mountToken: 0,
     vpn: null,
     editingPeerId: null,
     exportPeerName: 'peer',
+    exportBaseConfig: '',
+    exportActiveConfig: '',
+    exportIsOneTime: false,
+    exportQrSvg: '',
     stateListener: null
   };
+
+  function ensureQrCode() {
+    if (Hive.qrcode && typeof Hive.qrcode.toSvg === 'function') {
+      return Promise.resolve(Hive.qrcode);
+    }
+    if (Hive.lazy && typeof Hive.lazy.loadScript === 'function') {
+      return Hive.lazy.loadScript('assets/js/core/qrcode.js').then(function () {
+        return Hive.qrcode || null;
+      }).catch(function () {
+        return null;
+      });
+    }
+    return Promise.resolve(null);
+  }
+
+  function formatEndpointValue(rawHost, defaultPort) {
+    var host = String(rawHost || '').trim();
+    if (!host) return '';
+    if (/^\[[^\]]+\]:\d+$/.test(host)) return host;
+    var colonCount = (host.match(/:/g) || []).length;
+    if (colonCount === 1 && /:\d+$/.test(host)) return host;
+    if (colonCount > 1) return '[' + host + ']:' + defaultPort;
+    return host + ':' + defaultPort;
+  }
+
+  function applyConfigOverrides(baseConfig, privKeyOverride, endpointOverride) {
+    var text = String(baseConfig || '');
+    var port = (state.vpn && state.vpn.wireguard && state.vpn.wireguard.listenPort) || 51820;
+    var cleanPriv = String(privKeyOverride || '').trim();
+    if (cleanPriv) {
+      text = text.replace(/^PrivateKey\s*=\s*.*$/m, 'PrivateKey = ' + cleanPriv);
+    }
+    var cleanEp = formatEndpointValue(endpointOverride, port);
+    if (cleanEp) {
+      text = text.replace(/^Endpoint\s*=\s*.*$/m, 'Endpoint = ' + cleanEp);
+    }
+    return text;
+  }
+
+  function refreshExportModalPreview() {
+    var privInput = $.trim($('#q-wg-exp-privkey').val());
+    var epInput = $.trim($('#q-wg-exp-endpoint').val());
+    var validPriv = !privInput || (Hive.validators && Hive.validators.isWireGuardKey(privInput));
+    var effective = applyConfigOverrides(state.exportBaseConfig, validPriv ? privInput : '', epInput);
+    state.exportActiveConfig = effective;
+    $('#q-wg-exp-code').text(effective);
+
+    var baseMissingEndpoint = state.exportBaseConfig.indexOf('<YOUR_PUBLIC_IP_OR_DDNS>') !== -1;
+    var missingPriv = effective.indexOf('<CLIENT_PRIVATE_KEY>') !== -1;
+    var missingSrvKey = effective.indexOf('<ENABLE_SERVER_FIRST>') !== -1;
+    var missingEndpoint = effective.indexOf('<YOUR_PUBLIC_IP_OR_DDNS>') !== -1;
+
+    $('#q-wg-exp-ep-warn').prop('hidden', !baseMissingEndpoint);
+    $('#q-wg-exp-priv-wrap').prop('hidden', state.exportIsOneTime);
+    $('#q-wg-exp-priv-wrap').toggleClass('error', Boolean(privInput && !validPriv));
+
+    var $qrBox = $('#q-wg-qr-box');
+    var $qrEmpty = $('#q-wg-qr-empty');
+    var $qrCaption = $('#q-wg-qr-caption');
+    var $dlSvgBtn = $('#q-wg-exp-download-qr');
+
+    if (missingPriv || missingSrvKey) {
+      state.exportQrSvg = '';
+      $qrBox.empty().prop('hidden', true);
+      $qrEmpty.prop('hidden', false);
+      $qrCaption.text(
+        missingSrvKey
+          ? 'Enable & Apply the WireGuard server first to generate its server key.'
+          : (privInput && !validPriv)
+            ? 'Enter a valid 44-character Base64 WireGuard PrivateKey to render the QR code.'
+            : 'Client private keys are never stored on disk. Paste the client PrivateKey or create a new peer to generate a scannable QR code.'
+      );
+      $dlSvgBtn.addClass('disabled').prop('disabled', true);
+      return;
+    }
+
+    ensureQrCode().then(function (qr) {
+      if (!qr || typeof qr.toSvg !== 'function') {
+        state.exportQrSvg = '';
+        $qrBox.empty().prop('hidden', true);
+        $qrEmpty.prop('hidden', false);
+        $qrCaption.text('QR generator failed to load.');
+        $dlSvgBtn.addClass('disabled').prop('disabled', true);
+        return;
+      }
+      try {
+        var svg = qr.toSvg(effective, {
+          ecLevel: 'L',
+          border: 4,
+          ariaLabel: 'WireGuard QR code for ' + state.exportPeerName
+        });
+        state.exportQrSvg = svg;
+        $qrEmpty.prop('hidden', true);
+        $qrBox.html(svg).prop('hidden', false);
+        $qrCaption.text(
+          missingEndpoint
+            ? 'Enter your Public IP / DDNS on the right before scanning so your phone can reach the router.'
+            : 'Open the WireGuard mobile app (iOS / Android) → + → Create from QR code.'
+        );
+        $dlSvgBtn.removeClass('disabled').prop('disabled', false);
+      } catch (err) {
+        state.exportQrSvg = '';
+        $qrBox.empty().prop('hidden', true);
+        $qrEmpty.prop('hidden', false);
+        $qrCaption.text((err && err.message) || 'Could not encode QR code.');
+        $dlSvgBtn.addClass('disabled').prop('disabled', true);
+      }
+    });
+  }
 
   function cleanupDetachedModals() {
     $('#q-wg-srv-modal, #q-wg-peer-modal, #q-wg-export-modal').modal('hide').remove();
@@ -87,8 +205,8 @@
       '        </div>' +
       '      </div>' +
       '      <div class="field" id="q-wg-pub-field">' +
-      '        <label for="q-wg-pub">Client Public Key <span class="q-text-muted">(Leave blank to auto-generate Curve25519 keypair on router)</span></label>' +
-      '        <input id="q-wg-pub" type="text" class="q-mono" placeholder="Auto-generate Curve25519 keypair and export .conf">' +
+      '        <label for="q-wg-pub">Client Public Key <span class="q-text-muted">(Leave blank for 1-click QR code &amp; keygen)</span></label>' +
+      '        <input id="q-wg-pub" type="text" class="q-mono" placeholder="Auto-generate Curve25519 keypair, mobile QR code &amp; .conf">' +
       '        <span class="q-field-error" id="q-wg-pub-err" hidden>Enter a valid 44-char Base64 WireGuard public key, or leave blank.</span>' +
       '      </div>' +
       '      <div class="two fields" style="margin-bottom:0;">' +
@@ -103,19 +221,46 @@
       '  </div>' +
       '</div>' +
 
-      // Export WireGuard .conf Modal
-      '<div class="ui small modal" id="q-wg-export-modal" role="dialog" aria-labelledby="q-wg-exp-title">' +
+      // Export WireGuard QR Code & .conf Modal
+      '<div class="ui modal" id="q-wg-export-modal" role="dialog" aria-labelledby="q-wg-exp-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-wg-exp-title"><i data-lucide="download" class="q-icon q-text-accent"></i><span>Client Profile: <span class="q-mono" id="q-wg-exp-name"></span>.conf</span></span>' +
+      '    <span class="q-modal-header-title" id="q-wg-exp-title"><i data-lucide="qr-code" class="q-icon q-text-accent"></i><span>Mobile QR &amp; Client Profile: <span class="q-mono" id="q-wg-exp-name"></span>.conf</span></span>' +
       '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
-      '    <p id="q-wg-exp-notice" class="q-text-secondary" style="margin-bottom:var(--q-space-3);"></p>' +
-      '    <pre class="q-code-block" id="q-wg-exp-code"></pre>' +
+      '    <p id="q-wg-exp-notice" class="q-text-secondary" style="margin-bottom:var(--q-space-4);"></p>' +
+      '    <div class="q-wg-enroll-grid">' +
+      '      <div class="q-wg-qr-col">' +
+      '        <div class="q-wg-qr-frame" id="q-wg-qr-box" hidden></div>' +
+      '        <div class="q-wg-qr-empty" id="q-wg-qr-empty" hidden>' +
+      '          <i data-lucide="qr-code" class="q-icon q-icon-lg q-text-muted"></i>' +
+      '          <div class="q-wg-qr-empty-title">QR Code Unavailable</div>' +
+      '          <div class="q-text-muted" style="font-size:12px;">Requires client PrivateKey</div>' +
+      '          <button type="button" class="ui mini primary button" id="q-wg-exp-new-peer" style="margin-top:8px;"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>New Mobile Peer</span></button>' +
+      '        </div>' +
+      '        <p class="q-wg-qr-caption" id="q-wg-qr-caption"></p>' +
+      '      </div>' +
+      '      <div class="q-wg-conf-col">' +
+      '        <div class="ui form" style="margin-bottom:var(--q-space-3);">' +
+      '          <div class="field" id="q-wg-exp-ep-warn" hidden>' +
+      '            <label for="q-wg-exp-endpoint" class="q-text-warning">Public Endpoint Host / IP (Updates QR Live)</label>' +
+      '            <input id="q-wg-exp-endpoint" type="text" class="q-mono" placeholder="vpn.example.com or 203.0.113.10">' +
+      '            <div class="q-field-hint">Public Endpoint is not set in Server Settings. Enter your router IP/DDNS here to update the QR code immediately.</div>' +
+      '          </div>' +
+      '          <div class="field" id="q-wg-exp-priv-wrap" hidden>' +
+      '            <label for="q-wg-exp-privkey">Paste Client PrivateKey (Local Browser Only)</label>' +
+      '            <input id="q-wg-exp-privkey" type="password" class="q-mono" autocomplete="off" placeholder="Optional: paste 44-char key to render live QR">' +
+      '            <div class="q-field-hint">Processed solely in your browser to generate a scannable QR code; never sent to the router.</div>' +
+      '          </div>' +
+      '        </div>' +
+      '        <pre class="q-code-block" id="q-wg-exp-code" style="margin:0;"></pre>' +
+      '      </div>' +
+      '    </div>' +
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui basic cancel button">Close</button>' +
-      '    <button type="button" class="ui secondary button" id="q-wg-exp-copy"><i data-lucide="copy" class="q-icon q-icon-sm"></i><span>Copy</span></button>' +
+      '    <button type="button" class="ui secondary button" id="q-wg-exp-copy"><i data-lucide="copy" class="q-icon q-icon-sm"></i><span>Copy .conf</span></button>' +
+      '    <button type="button" class="ui secondary button" id="q-wg-exp-download-qr"><i data-lucide="qr-code" class="q-icon q-icon-sm"></i><span>Download QR (.svg)</span></button>' +
       '    <button type="button" class="ui primary button" id="q-wg-exp-download"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Download .conf</span></button>' +
       '  </div>' +
       '</div>'
@@ -170,9 +315,10 @@
           '  <td><span class="ui label ' + stCls + '"><span class="q-status-dot ' + dotCls + '"></span>' + esc(p.status) + '</span></td>' +
           '  <td><div class="ui fitted toggle checkbox q-wg-toggle" data-id="' + esc(p.id) + '"><input type="checkbox"' + (p.enabled ? ' checked' : '') + ' aria-label="Toggle peer ' + esc(p.name) + '"><label></label></div></td>' +
           '  <td><div class="q-row-actions">' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-export-btn" data-id="' + esc(p.id) + '" title="View client .conf template"><i data-lucide="download" class="q-icon q-icon-sm"></i></button>' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-edit-btn" data-id="' + esc(p.id) + '" title="Edit peer"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-del-btn" data-id="' + esc(p.id) + '" title="Delete peer"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-qr-btn" data-id="' + esc(p.id) + '" title="Mobile QR Code &amp; .conf profile" aria-label="Show QR code for ' + esc(p.name) + '"><i data-lucide="qr-code" class="q-icon q-icon-sm"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-export-btn" data-id="' + esc(p.id) + '" title="Download client .conf" aria-label="Export config for ' + esc(p.name) + '"><i data-lucide="download" class="q-icon q-icon-sm"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-edit-btn" data-id="' + esc(p.id) + '" title="Edit peer" aria-label="Edit peer ' + esc(p.name) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-del-btn" data-id="' + esc(p.id) + '" title="Delete peer" aria-label="Delete peer ' + esc(p.name) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
           '  </div></td>' +
           '</tr>'
         );
@@ -293,13 +439,17 @@
 
   function showConfigModal(peerName, configText, isOneTimeKey) {
     state.exportPeerName = peerName || 'wg-client';
+    state.exportBaseConfig = String(configText || '');
+    state.exportIsOneTime = Boolean(isOneTimeKey);
     $('#q-wg-exp-name').text(state.exportPeerName);
+    $('#q-wg-exp-privkey').val('');
+    $('#q-wg-exp-endpoint').val((state.vpn && state.vpn.wireguard && state.vpn.wireguard.endpointHost) || '');
     $('#q-wg-exp-notice').html(
       isOneTimeKey
-        ? '<strong class="q-text-warning">Save or download this profile now:</strong> NetBee OS generated the client <code>PrivateKey</code> in memory and never stores it on disk.'
-        : 'Client profile template. Because client private keys are never stored on the router, insert your client <code>PrivateKey</code> on the device.'
+        ? '<strong class="q-text-warning">Scan this QR code or save the profile now:</strong> NetBee OS generated the client <code>PrivateKey</code> in memory and never stores it on disk.'
+        : 'Client profile template. NetBee OS never stores client private keys on disk—paste the client <code>PrivateKey</code> locally or create a new peer to generate a mobile QR code.'
     );
-    $('#q-wg-exp-code').text(configText);
+    refreshExportModalPreview();
     Hive.ui.openModal('#q-wg-export-modal');
   }
 
@@ -350,8 +500,11 @@
       .createPeerLive({ name: name, allowedIps: allowedIps, publicKey: publicKey, usePsk: usePsk })
       .then(function (res) {
         $('#q-wg-peer-modal').modal('hide');
-        Hive.ui.notify({ title: 'WireGuard Peer Created', message: 'Peer "' + name + '" provisioned and ready for export.', type: 'success' });
+        Hive.ui.notify({ title: 'WireGuard Peer Created', message: 'Peer "' + name + '" provisioned — scan the QR code to pair your device.', type: 'success' });
         if (res && res.clientConfig) {
+          if (res.peer && res.peer.id) {
+            sessionPeerConfigs[res.peer.id] = res.clientConfig;
+          }
           window.setTimeout(function () {
             showConfigModal(name, res.clientConfig, publicKey === '');
           }, 220);
@@ -368,6 +521,10 @@
   function openExportModal(id) {
     var p = (state.vpn.wireguard.peers || []).find(function (x) { return x.id === id; });
     if (!p) return;
+    if (sessionPeerConfigs[id]) {
+      showConfigModal(p.name, sessionPeerConfigs[id], true);
+      return;
+    }
     showConfigModal(p.name, Hive.services.vpn.buildWgClientConfig(id), false);
   }
 
@@ -385,6 +542,7 @@
     var token = state.mountToken;
     state.$root = $container;
     cleanupDetachedModals();
+    ensureQrCode();
 
     Hive.services.vpn.getOverview().then(function (data) {
       if (!state.$root || token !== state.mountToken) return;
@@ -424,7 +582,7 @@
         '  </div>' +
         '  <div class="q-table-wrap">' +
         '    <table class="ui selectable striped table">' +
-        '      <thead><tr><th>Peer &amp; Endpoint</th><th>Public Key</th><th>Allowed IPs</th><th>Handshake / Transfer</th><th>Status</th><th>State</th><th style="width:116px;">Actions</th></tr></thead>' +
+        '      <thead><tr><th>Peer &amp; Endpoint</th><th>Public Key</th><th>Allowed IPs</th><th>Handshake / Transfer</th><th>Status</th><th>State</th><th style="width:146px;">Actions</th></tr></thead>' +
         '      <tbody id="q-wg-peers-tbody"></tbody>' +
         '    </table>' +
         '  </div>' +
@@ -480,7 +638,7 @@
         });
     });
     $container.on('click.qVpn', '.q-wg-edit-btn', function () { openWgPeerModal($(this).attr('data-id')); });
-    $container.on('click.qVpn', '.q-wg-export-btn', function () { openExportModal($(this).attr('data-id')); });
+    $container.on('click.qVpn', '.q-wg-qr-btn, .q-wg-export-btn', function () { openExportModal($(this).attr('data-id')); });
 
     $container.on('change.qVpn', '.q-wg-toggle input', function () {
       var $toggle = $(this).closest('.q-wg-toggle');
@@ -501,16 +659,31 @@
     $(document).on('click.qVpnModal', '#q-wg-save-btn', saveWgPeerModal);
     $(document).on('submit.qVpnModal', '#q-wg-peer-form', function (e) { e.preventDefault(); saveWgPeerModal(); });
 
+    $(document).on('input.qVpnModal', '#q-wg-exp-privkey, #q-wg-exp-endpoint', refreshExportModalPreview);
+
+    $(document).on('click.qVpnModal', '#q-wg-exp-new-peer', function () {
+      $('#q-wg-export-modal').modal('hide');
+      window.setTimeout(function () {
+        openWgPeerModal(null);
+      }, 220);
+    });
+
     $(document).on('click.qVpnModal', '#q-wg-exp-copy', function () {
-      var text = $('#q-wg-exp-code').text();
+      var text = state.exportActiveConfig || $('#q-wg-exp-code').text();
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).catch(function () {});
       }
       Hive.ui.notify({ title: 'Config Copied', message: state.exportPeerName + '.conf copied to clipboard.', type: 'success' });
     });
 
+    $(document).on('click.qVpnModal', '#q-wg-exp-download-qr', function () {
+      if (!state.exportQrSvg) return;
+      Hive.ui.downloadBlob(state.exportPeerName + '-qr.svg', state.exportQrSvg, 'image/svg+xml;charset=utf-8');
+      Hive.ui.notify({ title: 'QR Code Exported', message: 'Downloaded ' + state.exportPeerName + '-qr.svg.', type: 'info' });
+    });
+
     $(document).on('click.qVpnModal', '#q-wg-exp-download', function () {
-      var text = $('#q-wg-exp-code').text();
+      var text = state.exportActiveConfig || $('#q-wg-exp-code').text();
       Hive.ui.downloadBlob(state.exportPeerName + '.conf', text, 'text/plain;charset=utf-8');
       Hive.ui.notify({ title: 'Profile Exported', message: 'Downloaded ' + state.exportPeerName + '.conf.', type: 'info' });
     });
