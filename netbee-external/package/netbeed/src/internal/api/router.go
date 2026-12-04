@@ -34,6 +34,7 @@ type Server struct {
 	iperfSrv  *iperfServerManager
 	watchdog  *connectivityWatchdog
 	rdnsCache *reverseDNSCache
+	ota       *otaManager
 }
 
 func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Manager, version string) *Server {
@@ -54,6 +55,7 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		iperfSrv:  newIperfServerManager(),
 		watchdog:  newConnectivityWatchdog(),
 		rdnsCache: newReverseDNSCache(),
+		ota:       newOTAManager(),
 	}
 }
 
@@ -111,6 +113,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/system/backup", s.requireAuth(s.handleBackupDownload))
 	mux.HandleFunc("GET /api/v1/system/backup/files", s.requireAuth(s.handleGetBackupFiles))
 	mux.HandleFunc("POST /api/v1/system/restore", s.requireAuth(s.handleBackupRestore))
+	mux.HandleFunc("GET /api/v1/system/ota/status", s.requireAuth(s.handleOTAStatus))
+	mux.HandleFunc("GET /api/v1/system/ota/progress", s.requireAuth(s.handleOTAProgress))
+	mux.HandleFunc("POST /api/v1/system/ota/inspect", s.requireAuth(s.handleOTAInspect))
+	mux.HandleFunc("POST /api/v1/system/ota/install", s.requireAuth(s.handleOTAInstall))
+	mux.HandleFunc("POST /api/v1/system/ota/mark-good", s.requireAuth(s.handleOTAMarkGood))
+	mux.HandleFunc("POST /api/v1/system/ota/reboot", s.requireAuth(s.handleOTAReboot))
 	mux.HandleFunc("GET /api/v1/logs/system", s.requireAuth(s.handleSystemLogs))
 	mux.HandleFunc("GET /api/v1/logs/kernel", s.requireAuth(s.handleKernelLogs))
 	mux.HandleFunc("POST /api/v1/logs/rotate", s.requireAuth(s.handleLogsRotate))

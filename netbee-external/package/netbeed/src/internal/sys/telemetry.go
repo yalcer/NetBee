@@ -211,6 +211,9 @@ func ReadOverview() SystemOverview {
 	_, expandedErr := os.Stat("/etc/netbee/.rootfs-expanded")
 
 	disks := []DiskUsage{ReadDiskUsage("/"), ReadDiskUsage("/var/log")}
+	if mounts, err := os.ReadFile("/proc/mounts"); err == nil && strings.Contains(string(mounts), " /data ") {
+		disks = append(disks, ReadDiskUsage("/data"))
+	}
 	if _, err := os.Stat("/boot/config.txt"); err == nil {
 		disks = append(disks, ReadDiskUsage("/boot"))
 	}

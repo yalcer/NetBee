@@ -1,0 +1,612 @@
+package api
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"github.com/yalcer/netbee/netbeed/internal/sys"
+)
+
+const (
+	maxOTABundleBytes  int64 = 350 << 20 // 350 MB max .raucb upload
+	raucSystemConfPath       = "/etc/rauc/system.conf"
+	raucKeyringPath          = "/etc/rauc/keyring.pem"
+	raucBootEnvPath          = "/data/rauc-boot.env"
+
+	linuxRebootMagic1      = 0xfee1dead
+	linuxRebootMagic2      = 672274793
+	linuxRebootCmdRestart2 = 0xa1b2c3d4
+)
+
+var raucPctRe = regexp.MustCompile(`\b(\d{1,3})%`)
+
+type OTASlotInfo struct {
+	Name               string `json:"name"`
+	Class              string `json:"class"`
+	Device             string `json:"device"`
+	Type               string `json:"type"`
+	Bootname           string `json:"bootname,omitempty"`
+	State              string `json:"state"`
+	BootStatus         string `json:"boot_status,omitempty"`
+	Parent             string `json:"parent,omitempty"`
+	BundleVersion      string `json:"bundle_version,omitempty"`
+	BundleBuild        string `json:"bundle_build,omitempty"`
+	BundleDescription  string `json:"bundle_description,omitempty"`
+	InstalledTimestamp string `json:"installed_timestamp,omitempty"`
+	ActivatedTimestamp string `json:"activated_timestamp,omitempty"`
+	Status             string `json:"status,omitempty"`
+}
+
+type OTAJobStatus struct {
+	State          string   `json:"state"` // idle | installing | completed | failed
+	Percent        int      `json:"percent"`
+	Source         string   `json:"source,omitempty"`
+	Message        string   `json:"message,omitempty"`
+	Error          string   `json:"error,omitempty"`
+	TargetSlot     string   `json:"target_slot,omitempty"`
+	RebootRequired bool     `json:"reboot_required"`
+	StartedAt      string   `json:"started_at,omitempty"`
+	FinishedAt     string   `json:"finished_at,omitempty"`
+	Logs           []string `json:"logs"`
+}
+
+type otaManager struct {
+	mu  sync.Mutex
+	job OTAJobStatus
+}
+
+func newOTAManager() *otaManager {
+	return &otaManager{
+		job: OTAJobStatus{
+			State: "idle",
+			Logs:  []string{},
+		},
+	}
+}
+
+func (m *otaManager) snapshot() OTAJobStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := m.job
+	cp.Logs = append([]string(nil), m.job.Logs...)
+	return cp
+}
+
+func (m *otaManager) start(source string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.job.State == "installing" {
+		return false
+	}
+	m.job = OTAJobStatus{
+		State:          "installing",
+		Percent:        2,
+		Source:         source,
+		Message:        "Verifying signature and flashing inactive A/B slot...",
+		StartedAt:      time.Now().UTC().Format(time.RFC3339),
+		RebootRequired: false,
+		Logs:           []string{"Starting RAUC install from " + source},
+	}
+	return true
+}
+
+func (m *otaManager) appendLog(line string) {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.job.Logs = append(m.job.Logs, line)
+	if len(m.job.Logs) > 120 {
+		m.job.Logs = m.job.Logs[len(m.job.Logs)-120:]
+	}
+	if match := raucPctRe.FindStringSubmatch(line); len(match) == 2 {
+		if p, err := strconv.Atoi(match[1]); err == nil && p >= 0 && p <= 100 && p > m.job.Percent {
+			m.job.Percent = p
+		}
+	}
+	m.job.Message = line
+}
+
+func (m *otaManager) finish(err error, targetSlot string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.job.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+	if err != nil {
+		m.job.State = "failed"
+		m.job.Error = err.Error()
+		m.job.Message = "OTA installation failed: " + err.Error()
+		m.job.RebootRequired = false
+		return
+	}
+	m.job.State = "completed"
+	m.job.Percent = 100
+	m.job.TargetSlot = targetSlot
+	m.job.RebootRequired = true
+	if targetSlot != "" {
+		m.job.Message = fmt.Sprintf("Installed to Slot %s. Reboot to boot into the updated image (tryboot rollback armed).", targetSlot)
+	} else {
+		m.job.Message = "OTA bundle installed successfully. Reboot to activate the new slot."
+	}
+}
+
+type raucBootEnv struct {
+	Primary        string
+	PendingTryboot string
+	StateA         string
+	StateB         string
+}
+
+func readRAUCBootEnv(path string) raucBootEnv {
+	env := raucBootEnv{}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return env
+	}
+	for _, raw := range strings.Split(string(b), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		switch strings.TrimSpace(k) {
+		case "PRIMARY":
+			env.Primary = v
+		case "PENDING_TRYBOOT":
+			env.PendingTryboot = v
+		case "STATE_A":
+			env.StateA = v
+		case "STATE_B":
+			env.StateB = v
+		}
+	}
+	return env
+}
+
+func bootedRAUCSlotFromCmdline(cmdline string) string {
+	for _, tok := range strings.Fields(cmdline) {
+		if strings.HasPrefix(tok, "rauc.slot=") {
+			return strings.TrimPrefix(tok, "rauc.slot=")
+		}
+	}
+	return ""
+}
+
+func parseRAUCStatusJSON(raw []byte) (compatible, variant, booted, primary string, slots []OTASlotInfo, err error) {
+	var parsed struct {
+		Compatible  string `json:"compatible"`
+		Variant     string `json:"variant"`
+		Booted      string `json:"booted"`
+		BootPrimary string `json:"boot_primary"`
+		Slots       []map[string]struct {
+			Class      string `json:"class"`
+			Device     string `json:"device"`
+			Type       string `json:"type"`
+			Bootname   string `json:"bootname"`
+			State      string `json:"state"`
+			BootStatus string `json:"boot_status"`
+			Parent     string `json:"parent"`
+			SlotStatus struct {
+				Bundle struct {
+					Version     string `json:"version"`
+					Build       string `json:"build"`
+					Description string `json:"description"`
+				} `json:"bundle"`
+				Installed struct {
+					Timestamp string `json:"timestamp"`
+				} `json:"installed"`
+				Activated struct {
+					Timestamp string `json:"timestamp"`
+				} `json:"activated"`
+				Status string `json:"status"`
+			} `json:"slot_status"`
+		} `json:"slots"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "", "", "", "", nil, err
+	}
+	slots = make([]OTASlotInfo, 0, len(parsed.Slots))
+	for _, entry := range parsed.Slots {
+		for name, s := range entry {
+			slots = append(slots, OTASlotInfo{
+				Name:               name,
+				Class:              s.Class,
+				Device:             s.Device,
+				Type:               s.Type,
+				Bootname:           s.Bootname,
+				State:              s.State,
+				BootStatus:         s.BootStatus,
+				Parent:             s.Parent,
+				BundleVersion:      s.SlotStatus.Bundle.Version,
+				BundleBuild:        s.SlotStatus.Bundle.Build,
+				BundleDescription:  s.SlotStatus.Bundle.Description,
+				InstalledTimestamp: s.SlotStatus.Installed.Timestamp,
+				ActivatedTimestamp: s.SlotStatus.Activated.Timestamp,
+				Status:             s.SlotStatus.Status,
+			})
+		}
+	}
+	sort.Slice(slots, func(i, j int) bool {
+		return slots[i].Name < slots[j].Name
+	})
+	return parsed.Compatible, parsed.Variant, parsed.Booted, parsed.BootPrimary, slots, nil
+}
+
+// ValidateOTAURL strictly permits only HTTP/HTTPS URLs without whitespace,
+// control characters, or leading dashes that could be interpreted as CLI flags.
+func ValidateOTAURL(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" || len(s) > 1024 || strings.HasPrefix(s, "-") {
+		return "", fmt.Errorf("invalid OTA bundle URL")
+	}
+	for _, r := range s {
+		if r <= 0x20 || r == 0x7f {
+			return "", fmt.Errorf("OTA bundle URL contains invalid whitespace or control characters")
+		}
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return "", fmt.Errorf("OTA bundle URL must start with http:// or https://")
+	}
+	return u.String(), nil
+}
+
+func otaTempDir() string {
+	if fi, err := os.Stat("/data"); err == nil && fi.IsDir() {
+		if b, err := os.ReadFile("/proc/mounts"); err == nil && strings.Contains(string(b), " /data ") {
+			dir := "/data/ota"
+			if mkErr := os.MkdirAll(dir, 0700); mkErr == nil {
+				return dir
+			}
+		}
+	}
+	return os.TempDir()
+}
+
+// TrybootReboot performs a Raspberry Pi 5 native one-shot tryboot reboot via
+// LINUX_REBOOT_CMD_RESTART2("0 tryboot"), falling back to standard reboot if
+// the kernel does not support RESTART2 parameters (e.g. QEMU).
+func TrybootReboot() error {
+	syscall.Sync()
+	arg := append([]byte("0 tryboot"), 0)
+	_, _, errno := syscall.Syscall6(
+		syscall.SYS_REBOOT,
+		uintptr(linuxRebootMagic1),
+		uintptr(linuxRebootMagic2),
+		uintptr(linuxRebootCmdRestart2),
+		uintptr(unsafe.Pointer(&arg[0])),
+		0,
+		0,
+	)
+	if errno == 0 {
+		return nil
+	}
+	_, err := sys.Run(5*time.Second, "/sbin/reboot")
+	return err
+}
+
+func (s *Server) handleOTAStatus(w http.ResponseWriter, r *http.Request) {
+	raucPath, lookupErr := exec.LookPath("rauc")
+	raucAvailable := lookupErr == nil && raucPath != ""
+	_, confErr := os.Stat(raucSystemConfPath)
+	_, keyringErr := os.Stat(raucKeyringPath)
+	cmdlineBytes, _ := os.ReadFile("/proc/cmdline")
+	bootedFromCmd := bootedRAUCSlotFromCmdline(string(cmdlineBytes))
+	abMode := confErr == nil && bootedFromCmd != ""
+	bootEnv := readRAUCBootEnv(raucBootEnvPath)
+
+	resp := map[string]any{
+		"available":       raucAvailable,
+		"ab_mode":         abMode,
+		"keyring_present": keyringErr == nil,
+		"compatible":      "netbee-rpi5",
+		"booted_slot":     bootedFromCmd,
+		"primary_slot":    bootEnv.Primary,
+		"pending_tryboot": bootEnv.PendingTryboot,
+		"os":              sys.ReadOSInfo(),
+		"slots":           []OTASlotInfo{},
+		"job":             s.ota.snapshot(),
+	}
+
+	if raucAvailable && confErr == nil {
+		res, err := sys.Run(10*time.Second, "rauc", "status", "--detailed", "--output-format=json")
+		if err == nil {
+			compat, variant, booted, primary, slots, pErr := parseRAUCStatusJSON([]byte(res.Stdout))
+			if pErr == nil {
+				if compat != "" {
+					resp["compatible"] = compat
+				}
+				if variant != "" {
+					resp["variant"] = variant
+				}
+				if booted != "" {
+					resp["booted_slot"] = booted
+				}
+				if primary != "" {
+					resp["primary_slot"] = primary
+				}
+				resp["slots"] = slots
+			} else {
+				resp["status_error"] = pErr.Error()
+			}
+		} else {
+			resp["status_error"] = err.Error()
+		}
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleOTAProgress(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.ota.snapshot())
+}
+
+func streamBodyToTempFile(r *http.Request, prefix string, maxBytes int64) (string, int64, error) {
+	if r.Body == nil {
+		return "", 0, fmt.Errorf("empty request body")
+	}
+	defer r.Body.Close()
+
+	dir := otaTempDir()
+	f, err := os.CreateTemp(dir, prefix+"-*.raucb")
+	if err != nil {
+		return "", 0, err
+	}
+	tmpPath := f.Name()
+	_ = f.Chmod(0600)
+
+	n, copyErr := io.Copy(f, io.LimitReader(r.Body, maxBytes+1))
+	closeErr := f.Close()
+	if copyErr != nil {
+		_ = os.Remove(tmpPath)
+		return "", 0, copyErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(tmpPath)
+		return "", 0, closeErr
+	}
+	if n == 0 {
+		_ = os.Remove(tmpPath)
+		return "", 0, fmt.Errorf("uploaded bundle file is empty")
+	}
+	if n > maxBytes {
+		_ = os.Remove(tmpPath)
+		return "", 0, errPayloadTooLarge
+	}
+	return tmpPath, n, nil
+}
+
+func (s *Server) handleOTAInspect(w http.ResponseWriter, r *http.Request) {
+	if _, err := exec.LookPath("rauc"); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "rauc binary is not installed in this image")
+		return
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(5 * time.Minute))
+	_ = rc.SetWriteDeadline(time.Now().Add(5 * time.Minute))
+
+	tmpPath, sizeBytes, err := streamBodyToTempFile(r, "inspect", maxOTABundleBytes)
+	if err != nil {
+		if err == errPayloadTooLarge {
+			writeErr(w, http.StatusRequestEntityTooLarge, "OTA bundle exceeds 350 MB limit")
+			return
+		}
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	defer os.Remove(tmpPath)
+
+	args := []string{"info", "--output-format=json"}
+	if _, kErr := os.Stat(raucKeyringPath); kErr != nil {
+		args = append(args, "--no-verify")
+	}
+	args = append(args, tmpPath)
+
+	res, err := sys.Run(30*time.Second, "rauc", args...)
+	if err != nil {
+		msg := strings.TrimSpace(res.Stderr)
+		if msg == "" {
+			msg = err.Error()
+		}
+		writeErr(w, http.StatusBadRequest, "bundle verification failed: "+msg)
+		return
+	}
+
+	var manifest map[string]any
+	if err := json.Unmarshal([]byte(res.Stdout), &manifest); err != nil {
+		writeErr(w, http.StatusBadGateway, "failed to parse rauc info JSON output")
+		return
+	}
+	_, keyringPresent := os.Stat(raucKeyringPath)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"verified":   keyringPresent == nil,
+		"size_bytes": sizeBytes,
+		"info":       manifest,
+	})
+}
+
+func (s *Server) handleOTAInstall(w http.ResponseWriter, r *http.Request) {
+	if _, err := exec.LookPath("rauc"); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "rauc binary is not installed in this image")
+		return
+	}
+	if _, err := os.Stat(raucSystemConfPath); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "RAUC A/B system configuration is not present")
+		return
+	}
+	if _, err := os.Stat(raucKeyringPath); err != nil {
+		writeErr(w, http.StatusPreconditionFailed, "RAUC verification keyring (/etc/rauc/keyring.pem) is missing; generate OTA keys before installing updates")
+		return
+	}
+
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(10 * time.Minute))
+	_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Minute))
+
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	var sourceArg string
+	var displaySource string
+	var cleanupPath string
+
+	if strings.HasPrefix(ct, "application/json") {
+		var req struct {
+			URL string `json:"url"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json body")
+			return
+		}
+		validURL, err := ValidateOTAURL(req.URL)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		sourceArg = validURL
+		displaySource = validURL
+	} else {
+		tmpPath, sizeBytes, err := streamBodyToTempFile(r, "install", maxOTABundleBytes)
+		if err != nil {
+			if err == errPayloadTooLarge {
+				writeErr(w, http.StatusRequestEntityTooLarge, "OTA bundle exceeds 350 MB limit")
+				return
+			}
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		sourceArg = tmpPath
+		cleanupPath = tmpPath
+		displaySource = fmt.Sprintf("uploaded bundle (%s, %.1f MB)", filepath.Base(tmpPath), float64(sizeBytes)/(1024*1024))
+	}
+
+	if !s.ota.start(displaySource) {
+		if cleanupPath != "" {
+			_ = os.Remove(cleanupPath)
+		}
+		writeErr(w, http.StatusConflict, "another OTA installation is already in progress")
+		return
+	}
+
+	go s.runRAUCInstall(sourceArg, cleanupPath)
+
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"ok":  true,
+		"job": s.ota.snapshot(),
+	})
+}
+
+func (s *Server) runRAUCInstall(sourceArg, cleanupPath string) {
+	if cleanupPath != "" {
+		defer os.Remove(cleanupPath)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "rauc", "install", "--progress", sourceArg)
+	var errTail bytes.Buffer
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		s.ota.finish(err, "")
+		return
+	}
+	cmd.Stdout = pw
+	cmd.Stderr = pw
+
+	if err := cmd.Start(); err != nil {
+		_ = pr.Close()
+		_ = pw.Close()
+		s.ota.finish(err, "")
+		return
+	}
+	_ = pw.Close()
+
+	scanner := bufio.NewScanner(pr)
+	scanner.Buffer(make([]byte, 0, 4096), 64*1024)
+	for scanner.Scan() {
+		line := scanner.Text()
+		s.ota.appendLog(line)
+		if errTail.Len() < 4096 {
+			errTail.WriteString(line)
+			errTail.WriteByte('\n')
+		}
+	}
+	_ = pr.Close()
+
+	waitErr := cmd.Wait()
+	if waitErr != nil {
+		s.ota.finish(waitErr, "")
+		return
+	}
+
+	env := readRAUCBootEnv(raucBootEnvPath)
+	target := env.PendingTryboot
+	if target == "" {
+		target = env.Primary
+	}
+	s.ota.finish(nil, target)
+}
+
+func (s *Server) handleOTAMarkGood(w http.ResponseWriter, r *http.Request) {
+	if _, err := exec.LookPath("rauc"); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "rauc binary is not installed in this image")
+		return
+	}
+	res, err := sys.Run(15*time.Second, "rauc", "status", "mark-good")
+	if err != nil {
+		msg := strings.TrimSpace(res.Stderr)
+		if msg == "" {
+			msg = err.Error()
+		}
+		writeErr(w, http.StatusInternalServerError, "rauc mark-good failed: "+msg)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"message": strings.TrimSpace(res.Stdout),
+	})
+}
+
+func (s *Server) handleOTAReboot(w http.ResponseWriter, r *http.Request) {
+	env := readRAUCBootEnv(raucBootEnvPath)
+	useTryboot := env.PendingTryboot != ""
+	mode := "standard"
+	if useTryboot {
+		mode = "tryboot"
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"ok":          true,
+		"mode":        mode,
+		"target_slot": env.PendingTryboot,
+		"message":     "Rebooting appliance into " + mode + " mode...",
+	})
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		if useTryboot {
+			_ = TrybootReboot()
+		} else {
+			_, _ = sys.Run(5*time.Second, "/sbin/reboot")
+		}
+	}()
+}

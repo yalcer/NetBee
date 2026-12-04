@@ -1511,3 +1511,99 @@ func TestAdGuardPerEndpointTimeoutsAndErrors(t *testing.T) {
 		t.Fatalf("expected 503 refused error, got %d: %s", recRefused.Code, recRefused.Body.String())
 	}
 }
+
+func TestRAUCOTAHelpersAndEndpoints(t *testing.T) {
+	// 1. ValidateOTAURL allows http/https and rejects file://, flags, and whitespace
+	for _, good := range []string{
+		"https://releases.example.com/netbee-os-0.2.0-rpi5.raucb",
+		"http://192.168.10.50:8080/update.raucb",
+	} {
+		if _, err := ValidateOTAURL(good); err != nil {
+			t.Fatalf("expected valid OTA URL %q, got err=%v", good, err)
+		}
+	}
+	for _, bad := range []string{
+		"",
+		"file:///etc/passwd",
+		"--no-verify",
+		"https://example.com/a b.raucb",
+		"ftp://example.com/update.raucb",
+	} {
+		if _, err := ValidateOTAURL(bad); err == nil {
+			t.Fatalf("expected invalid OTA URL %q to be rejected", bad)
+		}
+	}
+
+	// 2. Parse RAUC status JSON cleanly
+	sampleJSON := `{
+		"compatible": "netbee-rpi5",
+		"booted": "A",
+		"boot_primary": "A",
+		"slots": [
+			{"rootfs.0": {"class": "rootfs", "device": "/dev/mmcblk0p4", "type": "ext4", "bootname": "A", "state": "booted", "boot_status": "good", "slot_status": {"bundle": {"version": "0.1.0", "build": "20261204"}, "status": "ok"}}},
+			{"rootfs.1": {"class": "rootfs", "device": "/dev/mmcblk0p5", "type": "ext4", "bootname": "B", "state": "inactive", "boot_status": "good"}}
+		]
+	}`
+	compat, _, booted, primary, slots, err := parseRAUCStatusJSON([]byte(sampleJSON))
+	if err != nil || compat != "netbee-rpi5" || booted != "A" || primary != "A" || len(slots) != 2 {
+		t.Fatalf("unexpected parseRAUCStatusJSON result: compat=%q booted=%q primary=%q slots=%d err=%v", compat, booted, primary, len(slots), err)
+	}
+	if slots[0].Name != "rootfs.0" || slots[0].BundleVersion != "0.1.0" || slots[1].Bootname != "B" {
+		t.Fatalf("unexpected parsed slot details: %+v", slots)
+	}
+
+	// 3. Parse rauc.slot from /proc/cmdline and boot env file
+	if got := bootedRAUCSlotFromCmdline("root=/dev/mmcblk0p5 rootwait rauc.slot=B console=ttyAMA0,115200"); got != "B" {
+		t.Fatalf("bootedRAUCSlotFromCmdline = %q, want B", got)
+	}
+	envPath := filepath.Join(t.TempDir(), "rauc-boot.env")
+	_ = os.WriteFile(envPath, []byte("PRIMARY=\"A\"\nPENDING_TRYBOOT=\"B\"\nSTATE_A=\"good\"\nSTATE_B=\"good\"\n"), 0600)
+	env := readRAUCBootEnv(envPath)
+	if env.Primary != "A" || env.PendingTryboot != "B" || env.StateA != "good" {
+		t.Fatalf("unexpected readRAUCBootEnv: %+v", env)
+	}
+
+	// 4. OTA Manager state & progress parsing
+	mgr := newOTAManager()
+	if !mgr.start("https://example.com/netbee.raucb") {
+		t.Fatal("expected first start() to succeed")
+	}
+	if mgr.start("duplicate") {
+		t.Fatal("expected concurrent start() to fail while installing")
+	}
+	mgr.appendLog("Installing rootfs.1: 42%")
+	snap := mgr.snapshot()
+	if snap.State != "installing" || snap.Percent != 42 {
+		t.Fatalf("unexpected installing snapshot: %+v", snap)
+	}
+	mgr.finish(nil, "B")
+	snap = mgr.snapshot()
+	if snap.State != "completed" || snap.Percent != 100 || !snap.RebootRequired || snap.TargetSlot != "B" {
+		t.Fatalf("unexpected completed snapshot: %+v", snap)
+	}
+
+	// 5. Authenticated GET /api/v1/system/ota/status & /progress respond 200 cleanly
+	srv, _ := newTestServer(t, "http://127.0.0.1:1")
+	defer srv.Close()
+	h := srv.Handler()
+	loginRec := httptest.NewRecorder()
+	h.ServeHTTP(loginRec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"netbee"}`)))
+	var lb struct{ Token string `json:"token"` }
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &lb)
+
+	reqSt := httptest.NewRequest(http.MethodGet, "/api/v1/system/ota/status", nil)
+	reqSt.Header.Set("Authorization", "Bearer "+lb.Token)
+	recSt := httptest.NewRecorder()
+	h.ServeHTTP(recSt, reqSt)
+	if recSt.Code != http.StatusOK || !strings.Contains(recSt.Body.String(), `"compatible":"netbee-rpi5"`) {
+		t.Fatalf("GET /api/v1/system/ota/status failed: %d %s", recSt.Code, recSt.Body.String())
+	}
+
+	reqPr := httptest.NewRequest(http.MethodGet, "/api/v1/system/ota/progress", nil)
+	reqPr.Header.Set("Authorization", "Bearer "+lb.Token)
+	recPr := httptest.NewRecorder()
+	h.ServeHTTP(recPr, reqPr)
+	if recPr.Code != http.StatusOK || !strings.Contains(recPr.Body.String(), `"state":"idle"`) {
+		t.Fatalf("GET /api/v1/system/ota/progress failed: %d %s", recPr.Code, recPr.Body.String())
+	}
+}

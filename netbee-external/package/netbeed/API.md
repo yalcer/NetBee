@@ -47,7 +47,14 @@ Default credentials on first boot: **`admin` / `netbee`** (`must_change_password
 | `POST` | `/api/v1/system/confirm` | Confirm risky changes and cancel auto-rollback |
 | `POST` | `/api/v1/system/rollback` | Immediately revert pending changes |
 | `GET` | `/api/v1/system/backup` | Download `.tar.gz` archive of all persistent configs (`netbee-backup`) |
+| `GET` | `/api/v1/system/backup/files` | List whitelisted configuration files included in backups |
 | `POST` | `/api/v1/system/restore` | Upload `.tar.gz` archive in request body (verified against symlinks/zip-bombs) |
+| `GET` | `/api/v1/system/ota/status` | RAUC A/B slot status, booted/primary/pending-tryboot slot, keyring presence & active install job |
+| `GET` | `/api/v1/system/ota/progress` | Live RAUC bundle install state, percentage & log tail |
+| `POST` | `/api/v1/system/ota/inspect` | Upload `.raucb` bundle to verify signature and inspect manifest metadata |
+| `POST` | `/api/v1/system/ota/install` | Install `.raucb` OTA update into inactive A/B slot via raw upload or `{"url":"https://..."}` |
+| `POST` | `/api/v1/system/ota/mark-good` | Confirm active A/B slot as good (commits `tryboot` permanently to `autoboot.txt`) |
+| `POST` | `/api/v1/system/ota/reboot` | Reboot into newly staged `tryboot` slot (or standard reboot if no update pending) |
 | `GET` | `/api/v1/logs/system?lines=200&filter=` | Filtered `/var/log/messages` |
 | `GET` | `/api/v1/logs/kernel?lines=200` | Kernel `dmesg` ring buffer |
 | `POST` | `/api/v1/logs/rotate` | Trigger immediate `logrotate -f /etc/logrotate.conf` |
