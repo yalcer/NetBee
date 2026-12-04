@@ -102,11 +102,11 @@
   }
 
   function diskPartitionLabel(mount) {
-    if (mount === '/var/log') return '/var/log (RAM tmpfs — SD wear protection)';
-    if (mount === '/data') return '/data (Persistent A/B Configuration & Data)';
-    if (mount === '/boot') return '/boot (FAT32 Boot Firmware Partition)';
-    if (mount === '/') return '/ (Active Rootfs Slot)';
-    return mount + ' (Mounted Partition)';
+    if (mount === '/var/log') return 'Logs (RAM)';
+    if (mount === '/data') return 'Persistent Data (/data)';
+    if (mount === '/boot') return 'Boot (/boot)';
+    if (mount === '/') return 'System (/)';
+    return mount;
   }
 
   function renderOtaSection() {
@@ -120,39 +120,37 @@
     var hasPendingReboot = Boolean(ota.pending_tryboot || job.reboot_required);
     var targetRebootSlot = ota.pending_tryboot || job.target_slot || '';
 
-    // Status pills & notice banner
     var modeBadge = ota.ab_mode
-      ? '<span class="ui label q-status-success q-mono">A/B Active · Slot ' + esc(ota.booted_slot || 'A') + '</span>'
+      ? '<span class="ui mini label q-status-success q-mono">Slot ' + esc(ota.booted_slot || 'A') + ' Active</span>'
       : ota.available
-      ? '<span class="ui label q-status-info q-mono">RAUC Ready (Single-Disk Mode)</span>'
-      : '<span class="ui label q-badge-square q-mono">RAUC Not Installed</span>';
+      ? '<span class="ui mini label q-status-info q-mono">Single Disk</span>'
+      : '<span class="ui mini label q-badge-square q-mono">Unavailable</span>';
     state.$root.find('#q-ota-mode-badge').html(modeBadge);
 
     var notices = [];
     if (!ota.available) {
-      notices.push('<div class="ui info message" style="margin-bottom:var(--q-space-3);"><div class="q-message-body"><div class="header">RAUC OTA Pending Image Build</div><p>Rebuild the SD card image with <code>make build</code> to include the RAUC A/B update controller and GPT partition layout.</p></div></div>');
+      notices.push('<div class="ui info message q-fw-notice"><div class="q-message-body"><p>OTA service is not available in this image.</p></div></div>');
     } else if (!ota.ab_mode) {
-      notices.push('<div class="ui info message" style="margin-bottom:var(--q-space-3);"><div class="q-message-body"><div class="header">Single-Disk / QEMU Environment Detected</div><p>A/B slot flashing activates on the Raspberry Pi 5 GPT microSD image (<code>p1..p6</code>). You can still inspect and verify signed <code>.raucb</code> bundles here.</p></div></div>');
+      notices.push('<div class="ui info message q-fw-notice"><div class="q-message-body"><p>Running in single-disk mode. A/B slot installation requires the dual-slot SD image; bundle verification remains available.</p></div></div>');
     }
     if (ota.available && !ota.keyring_present) {
-      notices.push('<div class="ui warning message" style="margin-bottom:var(--q-space-3);"><div class="q-message-body"><div class="header">Verification Keyring Not Embedded</div><p>Generate signing keys with <code>make ota-keys</code> and rebuild so <code>/etc/rauc/keyring.pem</code> can cryptographically verify incoming OTA bundles.</p></div></div>');
+      notices.push('<div class="ui warning message q-fw-notice"><div class="q-message-body"><p>OTA signing keyring is not configured. Signed bundle installation is disabled.</p></div></div>');
     }
     if (hasPendingReboot) {
       notices.push(
-        '<div class="ui positive message" style="margin-bottom:var(--q-space-3);align-items:center;justify-content:space-between;flex-wrap:wrap;">' +
-        '  <div class="q-message-body"><div class="header">Update Ready — Reboot Required (tryboot armed)</div><p>Slot <strong>' + esc(targetRebootSlot || 'Inactive') + '</strong> is flashed and staged for one-shot <code>tryboot</code>. All persistent settings on <code>/data</code> will be preserved; if boot fails, Raspberry Pi 5 automatically rolls back to the previous slot.</p></div>' +
-        '  <button type="button" class="ui small primary button" id="q-ota-reboot-btn"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i><span>Reboot into Slot ' + esc(targetRebootSlot || 'Next') + '</span></button>' +
+        '<div class="ui positive message q-fw-notice" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
+        '  <div class="q-message-body"><div class="header">Update Ready</div><p>Slot <strong>' + esc(targetRebootSlot || 'Next') + '</strong> is staged. Reboot to activate with automatic rollback protection.</p></div>' +
+        '  <button type="button" class="ui small primary button" id="q-ota-reboot-btn"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i><span>Reboot to Slot ' + esc(targetRebootSlot || 'Next') + '</span></button>' +
         '</div>'
       );
     }
     state.$root.find('#q-ota-notices').html(notices.join(''));
 
-    // A/B Slot Cards
     var slotDisplay = rootfsSlots.length
       ? rootfsSlots
       : [
-          { name: 'rootfs.0', bootname: 'A', device: '/dev/mmcblk0p4', state: ota.booted_slot === 'A' ? 'booted' : 'inactive', boot_status: 'good', bundle_version: (ota.os && ota.os.version) || '' },
-          { name: 'rootfs.1', bootname: 'B', device: '/dev/mmcblk0p5', state: ota.booted_slot === 'B' ? 'booted' : 'inactive', boot_status: 'good', bundle_version: '' }
+          { name: 'rootfs.0', bootname: 'A', state: ota.booted_slot === 'A' ? 'booted' : 'inactive', boot_status: 'good', bundle_version: (ota.os && ota.os.version) || '' },
+          { name: 'rootfs.1', bootname: 'B', state: ota.booted_slot === 'B' ? 'booted' : 'inactive', boot_status: 'good', bundle_version: '' }
         ];
 
     var slotCardsHtml = slotDisplay
@@ -160,23 +158,22 @@
         var isBooted = sl.state === 'booted' || (ota.booted_slot && sl.bootname === ota.booted_slot);
         var isPending = Boolean(ota.pending_tryboot && sl.bootname === ota.pending_tryboot);
         var stateLabel = isBooted
-          ? '<span class="ui mini label q-status-success">Active / Booted</span>'
+          ? '<span class="ui mini label q-status-success">Active</span>'
           : isPending
-          ? '<span class="ui mini label q-status-warning">Staged (tryboot)</span>'
-          : '<span class="ui mini label q-badge-square">Inactive (Next Target)</span>';
+          ? '<span class="ui mini label q-status-warning">Staged</span>'
+          : '<span class="ui mini label q-badge-square">Standby</span>';
         var healthCls = sl.boot_status === 'bad' ? 'q-status-danger' : sl.boot_status === 'good' ? 'q-status-success' : 'q-status-info';
-        var healthText = sl.boot_status ? sl.boot_status : 'unknown';
-        var childBoot = slots.find(function (c) { return c.parent === sl.name; });
+        var healthText = sl.boot_status === 'good' ? 'Good' : sl.boot_status === 'bad' ? 'Failed' : 'Unknown';
+        var verStr = sl.bundle_version || (isBooted && ota.os && ota.os.version ? ota.os.version : '—');
         return (
           '<div class="q-ota-slot-card' + (isBooted ? ' is-booted' : '') + '">' +
-          '  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
-          '    <div><strong class="q-mono" style="font-size:14px;">Slot ' + esc(sl.bootname || sl.name) + '</strong> <span class="q-mono q-text-muted" style="font-size:11.5px;">(' + esc(sl.name) + ')</span></div>' +
-          '    <div style="display:flex;gap:6px;flex-wrap:wrap;">' + stateLabel + '<span class="ui mini label ' + healthCls + ' q-mono">' + esc(healthText) + '</span></div>' +
+          '  <div class="q-ota-slot-head">' +
+          '    <strong class="q-mono" style="font-size:13.5px;">Slot ' + esc(sl.bootname || sl.name) + '</strong>' +
+          '    <div style="display:flex;gap:6px;flex-wrap:wrap;">' + stateLabel + '<span class="ui mini label ' + healthCls + '">' + esc(healthText) + '</span></div>' +
           '  </div>' +
           '  <div class="q-kv-list">' +
-          '    <div class="q-kv-row"><span class="q-kv-label">RootFS Device</span><span class="q-kv-value q-mono">' + esc(sl.device || '—') + (childBoot ? ' · Boot ' + esc(childBoot.device) : '') + '</span></div>' +
-          '    <div class="q-kv-row"><span class="q-kv-label">Installed Version</span><span class="q-kv-value q-mono">' + esc(sl.bundle_version || (isBooted && ota.os && ota.os.version ? ota.os.version : '—')) + (sl.bundle_build ? ' (' + esc(sl.bundle_build) + ')' : '') + '</span></div>' +
-          '    <div class="q-kv-row"><span class="q-kv-label">Last Updated</span><span class="q-kv-value q-mono">' + esc(sl.installed_timestamp || 'Factory Image') + '</span></div>' +
+          '    <div class="q-kv-row"><span class="q-kv-label">Version</span><span class="q-kv-value q-mono">' + esc(verStr) + '</span></div>' +
+          '    <div class="q-kv-row"><span class="q-kv-label">Updated</span><span class="q-kv-value q-mono">' + esc(sl.installed_timestamp || 'Factory Image') + '</span></div>' +
           '  </div>' +
           '</div>'
         );
@@ -184,7 +181,6 @@
       .join('');
     state.$root.find('#q-ota-slots').html(slotCardsHtml);
 
-    // Selected file & inspect summary
     var $fileInfo = state.$root.find('#q-ota-file-summary');
     if (state.otaSelectedFile) {
       var f = state.otaSelectedFile;
@@ -193,18 +189,17 @@
         var inf = state.otaInspectInfo.info;
         inspectHtml =
           '<div class="q-kv-list" style="margin-top:8px;">' +
-          '  <div class="q-kv-row"><span class="q-kv-label">Bundle Version</span><span class="q-kv-value q-mono">' + esc(inf.version || '—') + (inf.compatible ? ' · ' + esc(inf.compatible) : '') + '</span></div>' +
-          '  <div class="q-kv-row"><span class="q-kv-label">Description</span><span class="q-kv-value">' + esc(inf.description || '—') + '</span></div>' +
-          '  <div class="q-kv-row"><span class="q-kv-label">Signature</span><span class="q-kv-value">' + (state.otaInspectInfo.verified ? '<span class="ui mini label q-status-success">Verified against keyring</span>' : '<span class="ui mini label q-status-warning">Unverified (no keyring)</span>') + '</span></div>' +
+          '  <div class="q-kv-row"><span class="q-kv-label">Version</span><span class="q-kv-value q-mono">' + esc(inf.version || '—') + '</span></div>' +
+          '  <div class="q-kv-row"><span class="q-kv-label">Signature</span><span class="q-kv-value">' + (state.otaInspectInfo.verified ? '<span class="ui mini label q-status-success">Verified</span>' : '<span class="ui mini label q-status-warning">Unverified</span>') + '</span></div>' +
           '</div>';
       }
       $fileInfo
         .html(
           '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
-          '  <span class="q-mono" style="font-size:12.5px;"><strong>' + esc(f.name) + '</strong> (' + esc(formatBytesShort(f.size)) + ')</span>' +
+          '  <span class="q-mono" style="font-size:12px;"><strong>' + esc(f.name) + '</strong> (' + esc(formatBytesShort(f.size)) + ')</span>' +
           '  <div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-          '    <button type="button" class="ui mini secondary button" id="q-ota-inspect-btn"' + (isInstalling ? ' disabled' : '') + '><i data-lucide="shield-check" class="q-icon q-icon-sm"></i><span>Verify &amp; Inspect</span></button>' +
-          '    <button type="button" class="ui mini primary button" id="q-ota-install-file-btn"' + (isInstalling || !ota.available || !ota.keyring_present ? ' disabled' : '') + '><i data-lucide="rocket" class="q-icon q-icon-sm"></i><span>Install to Inactive Slot</span></button>' +
+          '    <button type="button" class="ui mini secondary button" id="q-ota-inspect-btn"' + (isInstalling ? ' disabled' : '') + '><i data-lucide="shield-check" class="q-icon q-icon-sm"></i><span>Verify</span></button>' +
+          '    <button type="button" class="ui mini primary button" id="q-ota-install-file-btn"' + (isInstalling || !ota.available || !ota.keyring_present ? ' disabled' : '') + '><i data-lucide="rocket" class="q-icon q-icon-sm"></i><span>Install</span></button>' +
           '  </div>' +
           '</div>' +
           inspectHtml
@@ -214,13 +209,12 @@
       $fileInfo.attr('hidden', true).empty();
     }
 
-    // Progress & log viewer
     var $progWrap = state.$root.find('#q-ota-progress-wrap');
     if (state.otaUploading || (job && job.state && job.state !== 'idle')) {
       var pct = state.otaUploading ? state.otaUploadPct : Math.max(0, Math.min(100, Number(job.percent || 0)));
       var barCls = job.state === 'failed' ? 'error' : job.state === 'completed' ? 'success' : 'info';
       var statusText = state.otaUploading
-        ? ('Uploading bundle to router (' + pct + '%)...')
+        ? ('Uploading bundle (' + pct + '%)...')
         : (job.message || ('State: ' + job.state));
       var logLines = Array.isArray(job.logs) && job.logs.length ? job.logs.join('\n') : statusText;
       $progWrap
@@ -231,7 +225,7 @@
           '</div>' +
           '<div class="ui small ' + barCls + ' progress" data-percent="' + pct + '" style="margin-bottom:8px;"><div class="bar" style="width:' + pct + '%;"></div></div>' +
           '<details' + (job.state === 'failed' ? ' open' : '') + '>' +
-          '  <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">RAUC Installer Output</summary>' +
+          '  <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">Installer Log</summary>' +
           '  <pre class="q-code-block q-ota-log-term">' + esc(logLines) + '</pre>' +
           '</details>'
         )
@@ -260,18 +254,18 @@
             return (
               '<tr>' +
               '  <td class="q-mono" style="font-size:12px;">' + esc(f.path) + '</td>' +
-              '  <td class="q-mono q-text-secondary" style="text-align:right;width:96px;">' + esc(formatBytesShort(f.size)) + '</td>' +
+              '  <td class="q-mono q-text-secondary" style="text-align:right;width:90px;">' + esc(formatBytesShort(f.size)) + '</td>' +
               '</tr>'
             );
           })
           .join('')
-      : '<tr><td colspan="2" class="q-text-muted" style="text-align:center;padding:12px;">No persisted configuration files found yet.</td></tr>';
+      : '<tr><td colspan="2" class="q-text-muted" style="text-align:center;padding:12px;">No configuration files found.</td></tr>';
 
     $wrap
       .html(
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:var(--q-space-3);font-size:12px;">' +
-        '  <span class="q-text-secondary">Whitelisted backup manifest (<strong class="q-mono">' + files.length + ' files</strong> · <span class="q-mono">' + esc(formatBytesShort(state.backupFiles.total_bytes || 0)) + '</span> uncompressed)</span>' +
-        '  <button type="button" class="ui mini button q-btn-ghost" id="q-fw-backup-hide-btn">Hide List</button>' +
+        '  <span class="q-text-secondary"><strong class="q-mono">' + files.length + ' files</strong> · <span class="q-mono">' + esc(formatBytesShort(state.backupFiles.total_bytes || 0)) + '</span></span>' +
+        '  <button type="button" class="ui mini button q-btn-ghost" id="q-fw-backup-hide-btn">Hide</button>' +
         '</div>' +
         '<div class="q-backup-files-box">' +
         '  <table class="ui very compact striped table" style="border:0;margin:0;"><tbody>' + rows + '</tbody></table>' +
@@ -283,14 +277,20 @@
   function renderContent() {
     if (!state.$root || !state.system) return;
     var sys = state.system;
+    var ota = state.ota || {};
     var fmt = Hive.format;
     var esc = fmt.escapeHtml;
 
+    var slotVal = ota.ab_mode ? ('Slot ' + (ota.booted_slot || 'A')) : 'Single Disk';
+    var slotSub = ota.pending_tryboot
+      ? ('Slot ' + ota.pending_tryboot + ' staged')
+      : (ota.ab_mode ? 'A/B rollback armed' : 'Standard layout');
+
     state.$root.find('#q-fw-kpis').html(
-      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Running OS Image</span><span class="ui label q-status-success q-mono">Active</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(sys.firmware || 'NetBee OS') + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.model || 'Raspberry Pi 5') + '</span></div></div>' +
-      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Linux Kernel</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(sys.kernel || 'Linux aarch64') + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.arch || 'aarch64') + '</span><span>nftables + CAKE</span></div></div>' +
-      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Root Partition</span></div><div class="q-kpi-value" style="font-size:18px;">' + (sys.rootfsExpanded ? '<span class="q-text-success">Expanded</span>' : '<span class="q-text-warning">Initial Size</span>') + '</div><div class="q-kpi-sub"><span>ext4 + RAM /var/log</span></div></div>' +
-      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">System Uptime</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(fmt.uptime(sys.uptimeSeconds || 0)) + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.fqdn || 'netbee.lan') + '</span></div></div>'
+      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">OS Version</span><span class="ui mini label q-status-success">Active</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(sys.firmware || 'NetBee OS') + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.model || 'Raspberry Pi 5') + '</span></div></div>' +
+      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Boot Slot</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(slotVal) + '</div><div class="q-kpi-sub"><span>' + esc(slotSub) + '</span></div></div>' +
+      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Kernel</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(sys.kernel || 'Linux aarch64') + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.arch || 'aarch64') + '</span></div></div>' +
+      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Uptime</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(fmt.uptime(sys.uptimeSeconds || 0)) + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.fqdn || 'netbee.lan') + '</span></div></div>'
     );
 
     var disks = Array.isArray(sys.disks) && sys.disks.length
@@ -358,8 +358,8 @@
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
-        '    <h1 class="q-page-title">System, OTA &amp; Backup</h1>' +
-        '    <p class="q-page-subtitle">Atomic RAUC A/B firmware updates with persistent settings, storage health, configuration archive backup &amp; restore, and factory reset.</p>' +
+        '    <h1 class="q-page-title">System &amp; Backup</h1>' +
+        '    <p class="q-page-subtitle">Firmware updates, configuration backup, storage health, and appliance reset.</p>' +
         '  </div>' +
         '</div>' +
 
@@ -368,32 +368,32 @@
         '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '  <div class="q-card-header">' +
         '    <div>' +
-        '      <h2 class="q-card-title"><i data-lucide="refresh-cw" class="q-icon q-text-accent"></i><span>Atomic A/B OTA Firmware Update (RAUC)</span></h2>' +
-        '      <p class="q-card-subtitle">Flash signed <code>.raucb</code> updates to the inactive slot while preserving all router settings on <code>/data</code>, with automatic Raspberry Pi 5 <code>tryboot</code> rollback on failure.</p>' +
+        '      <h2 class="q-card-title"><i data-lucide="refresh-cw" class="q-icon q-text-accent"></i><span>Firmware Update</span></h2>' +
+        '      <p class="q-card-subtitle">Install signed <code>.raucb</code> updates to the standby slot with automatic rollback on failure.</p>' +
         '    </div>' +
         '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
         '      <span id="q-ota-mode-badge"></span>' +
-        '      <button type="button" class="ui mini secondary button" id="q-ota-mark-good-btn" title="Confirm active slot as healthy"><i data-lucide="check-circle" class="q-icon q-icon-sm"></i><span>Mark Active Good</span></button>' +
-        '      <button type="button" class="ui mini basic button" id="q-ota-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
+        '      <button type="button" class="ui mini secondary button" id="q-ota-mark-good-btn" title="Confirm active slot as healthy"><i data-lucide="check-circle" class="q-icon q-icon-sm"></i><span>Mark Good</span></button>' +
+        '      <button type="button" class="ui mini basic button" id="q-ota-refresh-btn" aria-label="Refresh OTA status"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
         '    </div>' +
         '  </div>' +
         '  <div id="q-ota-notices"></div>' +
         '  <div class="q-ota-slots-grid" id="q-ota-slots" style="margin-bottom:var(--q-space-4);"></div>' +
-        '  <div class="q-backup-grid">' +
-        '    <div style="padding:var(--q-space-3);border-radius:var(--q-radius-md);border:1px solid var(--q-border-subtle);background:var(--q-elevated);">' +
-        '      <div style="font-weight:600;margin-bottom:4px;">Upload Signed Bundle (<code>.raucb</code>)</div>' +
-        '      <p class="q-text-muted" style="font-size:12px;margin-bottom:10px;">Select a signed NetBee OS RAUC bundle built with <code>make bundle</code> to verify and flash to the inactive slot.</p>' +
+        '  <div class="q-fw-subgrid">' +
+        '    <div class="q-fw-subpanel">' +
+        '      <div class="q-fw-subpanel-title">Upload Bundle (<code>.raucb</code>)</div>' +
+        '      <p class="q-text-muted q-fw-subpanel-desc">Verify and install a local firmware update file.</p>' +
         '      <input type="file" id="q-ota-file-input" accept=".raucb,application/octet-stream" hidden>' +
-        '      <button type="button" class="ui small secondary button" id="q-ota-select-file-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>Select .raucb Bundle</span></button>' +
+        '      <button type="button" class="ui small secondary button" id="q-ota-select-file-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>Select File</span></button>' +
         '      <div id="q-ota-file-summary" class="q-diag-result-box" style="margin-top:10px;" hidden></div>' +
         '    </div>' +
-        '    <div style="padding:var(--q-space-3);border-radius:var(--q-radius-md);border:1px solid var(--q-border-subtle);background:var(--q-elevated);">' +
-        '      <div style="font-weight:600;margin-bottom:4px;">Install From HTTPS / HTTP URL</div>' +
-        '      <p class="q-text-muted" style="font-size:12px;margin-bottom:10px;">Stream or download a signed <code>.raucb</code> release directly from a local server or release mirror.</p>' +
+        '    <div class="q-fw-subpanel">' +
+        '      <div class="q-fw-subpanel-title">Install from URL</div>' +
+        '      <p class="q-text-muted q-fw-subpanel-desc">Download and install directly from an HTTPS or HTTP link.</p>' +
         '      <form class="ui form" id="q-ota-url-form" novalidate>' +
         '        <div class="ui action fluid input">' +
-        '          <input type="url" id="q-ota-url-input" class="q-mono" placeholder="https://releases.example.com/netbee-os-0.2.0-rpi5.raucb">' +
-        '          <button type="submit" class="ui small primary button" id="q-ota-install-url-btn">Install URL</button>' +
+        '          <input type="url" id="q-ota-url-input" class="q-mono" placeholder="https://releases.example.com/netbee-os.raucb">' +
+        '          <button type="submit" class="ui small primary button" id="q-ota-install-url-btn">Install</button>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
@@ -401,60 +401,69 @@
         '  <div id="q-ota-progress-wrap" style="margin-top:var(--q-space-4);" hidden></div>' +
         '</div>' +
 
+        '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '  <div class="q-card-header">' +
+        '    <div>' +
+        '      <h2 class="q-card-title"><i data-lucide="archive" class="q-icon q-text-accent"></i><span>Configuration Backup &amp; Restore</span></h2>' +
+        '      <p class="q-card-subtitle">Export or restore router, firewall, VPN, DNS, and access settings as a <code>.tar.gz</code> archive.</p>' +
+        '    </div>' +
+        '  </div>' +
+        '  <div class="q-fw-subgrid">' +
+        '    <div class="q-fw-subpanel">' +
+        '      <div class="q-fw-subpanel-title">Export Backup</div>' +
+        '      <p class="q-text-muted q-fw-subpanel-desc">Download a snapshot of current appliance settings.</p>' +
+        '      <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '        <button type="button" class="ui small primary button" id="q-fw-backup-dl-btn"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Download Backup</span></button>' +
+        '        <button type="button" class="ui small basic button" id="q-fw-backup-inspect-btn"><i data-lucide="file-search" class="q-icon q-icon-sm"></i><span>View Files</span></button>' +
+        '      </div>' +
+        '    </div>' +
+        '    <div class="q-fw-subpanel">' +
+        '      <div class="q-fw-subpanel-title">Restore Backup</div>' +
+        '      <p class="q-text-muted q-fw-subpanel-desc">Upload a saved <code>.tar.gz</code> archive to restore and reload services.</p>' +
+        '      <input type="file" id="q-fw-restore-input" accept=".tar.gz,.tgz,application/gzip,application/x-gzip" hidden>' +
+        '      <button type="button" class="ui small secondary button" id="q-fw-restore-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>Select Archive</span></button>' +
+        '    </div>' +
+        '  </div>' +
+        '  <div id="q-fw-backup-files-wrap" hidden></div>' +
+        '</div>' +
+
         '<div class="q-backup-grid" style="margin-bottom:var(--q-space-4);">' +
         '  <div class="q-card">' +
         '    <div class="q-card-header">' +
         '      <div>' +
-        '        <h2 class="q-card-title"><i data-lucide="download" class="q-icon q-text-accent"></i><span>Download Configuration Backup (<code>.tar.gz</code>)</span></h2>' +
-        '        <p class="q-card-subtitle">Exports network topology, firewall policies, WireGuard keys, DNS/DHCP reservations, startup scripts, SSH keys, and TLS certificates into a verified archive.</p>' +
+        '        <h2 class="q-card-title"><i data-lucide="hard-drive" class="q-icon q-text-accent"></i><span>Storage</span></h2>' +
+        '        <p class="q-card-subtitle">Active partition usage and RAM log volume.</p>' +
         '      </div>' +
         '    </div>' +
-        '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-        '      <button type="button" class="ui primary button" id="q-fw-backup-dl-btn"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Download .tar.gz Backup</span></button>' +
-        '      <button type="button" class="ui basic button" id="q-fw-backup-inspect-btn"><i data-lucide="file-search" class="q-icon q-icon-sm"></i><span>Inspect Included Files</span></button>' +
-        '    </div>' +
-        '    <div id="q-fw-backup-files-wrap" hidden></div>' +
+        '    <div id="q-fw-disks"></div>' +
         '  </div>' +
 
-        '  <div class="q-card">' +
+        '  <div class="q-card" style="display:flex;flex-direction:column;justify-content:space-between;">' +
         '    <div class="q-card-header">' +
         '      <div>' +
-        '        <h2 class="q-card-title"><i data-lucide="upload" class="q-icon q-text-accent"></i><span>Restore Configuration Archive (<code>.tar.gz</code>)</span></h2>' +
-        '        <p class="q-card-subtitle">Validates path safety against traversal/symlinks, restores whitelisted NetBee OS configuration files atomically, and reloads system services.</p>' +
+        '        <h2 class="q-card-title"><i data-lucide="rotate-ccw" class="q-icon q-text-danger"></i><span>Factory Reset</span></h2>' +
+        '        <p class="q-card-subtitle">Erase custom settings and restore default LAN, WAN, firewall, and admin credentials.</p>' +
         '      </div>' +
         '    </div>' +
-        '    <input type="file" id="q-fw-restore-input" accept=".tar.gz,.tgz,application/gzip,application/x-gzip" hidden>' +
-        '    <button type="button" class="ui secondary button" id="q-fw-restore-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>Select .tar.gz Archive to Restore</span></button>' +
-        '  </div>' +
-        '</div>' +
-
-        '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '  <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="hard-drive" class="q-icon q-text-accent"></i><span>Storage &amp; SD Card Wear-Protection Layout</span></h2><p class="q-card-subtitle">High-frequency syslog and DHCP/DNS runtime logs live in RAM <code>tmpfs</code> to preserve microSD endurance.</p></div></div>' +
-        '  <div id="q-fw-disks"></div>' +
-        '</div>' +
-
-        '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '  <div class="q-card-header">' +
         '    <div>' +
-        '      <h2 class="q-card-title"><i data-lucide="rotate-ccw" class="q-icon q-text-danger"></i><span>Factory Reset Appliance</span></h2>' +
-        '      <p class="q-card-subtitle">Wipes all custom router settings and restores NetBee OS factory defaults: LAN <code>eth0</code> = <code>192.168.10.1/24</code>, WAN <code>eth1</code> = DHCP, Web UI password <code>netbee</code>, default AdGuardHome &amp; firewall policy.</p>' +
+        '      <button type="button" class="ui small basic negative button" id="q-fw-factory-reset-btn"><i data-lucide="alert-octagon" class="q-icon q-icon-sm"></i><span>Reset to Factory Defaults...</span></button>' +
         '    </div>' +
         '  </div>' +
-        '  <button type="button" class="ui basic negative button" id="q-fw-factory-reset-btn"><i data-lucide="alert-octagon" class="q-icon q-icon-sm"></i><span>Reset Router to Factory Defaults...</span></button>' +
         '</div>' +
 
-        '<div class="q-card">' +
-        '  <div class="q-card-header">' +
-        '    <div>' +
-        '      <h2 class="q-card-title"><i data-lucide="scale" class="q-icon q-text-accent"></i><span>License &amp; Open-Source Attributions</span></h2>' +
-        '      <p class="q-card-subtitle">NetBee OS, <code>netbeed</code>, and the Hive control plane are free software licensed under the <strong>GNU Affero General Public License v3.0 only (AGPL-3.0-only)</strong>.</p>' +
+        '<div class="q-card q-fw-license-bar">' +
+        '  <div class="q-fw-license-row">' +
+        '    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+        '      <i data-lucide="scale" class="q-icon q-text-accent"></i>' +
+        '      <span style="font-weight:600;">NetBee OS &amp; Hive</span>' +
+        '      <span class="ui mini label q-mono">AGPL-3.0-only</span>' +
         '    </div>' +
-        '    <a class="ui small secondary button" href="https://github.com/yalcer/NetBee" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" class="q-icon q-icon-sm"></i><span>Source Code (GitHub)</span></a>' +
+        '    <a class="ui mini secondary button" href="https://github.com/yalcer/NetBee" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" class="q-icon q-icon-sm"></i><span>Source Code</span></a>' +
         '  </div>' +
-        '  <div class="q-text-secondary" style="font-size:12.5px;line-height:1.6;">' +
-        '    <p style="margin:0 0 var(--q-space-2);">Under GNU AGPL-3.0 Section 13, anyone interacting with a modified network instance is entitled to the complete Corresponding Source from the repository linked above.</p>' +
-        '    <p style="margin:0;">Includes third-party open-source components under their respective licenses: <strong>AdGuardHome</strong> (GPL-3.0-only), <strong>Linux Kernel</strong> &amp; <strong>BusyBox</strong> (GPL-2.0-only), <strong>RAUC</strong> (LGPL-2.1-only), <strong>nftables</strong> / <strong>WireGuard</strong> (GPL-2.0), <strong>Dropbear</strong> / <strong>Fomantic-UI</strong> / <strong>jQuery</strong> (MIT), <strong>Lucide</strong> (ISC), and <strong>Inter</strong> / <strong>JetBrains Mono</strong> (SIL OFL 1.1). Full license texts are stored on this device under <code class="q-mono">/usr/share/licenses/</code>.</p>' +
-        '  </div>' +
+        '  <details class="q-fw-license-details">' +
+        '    <summary class="q-text-muted">Third-Party Open-Source Notices</summary>' +
+        '    <p class="q-text-secondary">Licensed under GNU AGPL-3.0-only (Section 13 source available via GitHub above). Includes AdGuardHome (GPL-3.0-only), Linux Kernel &amp; BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), and Inter / JetBrains Mono (SIL OFL 1.1). Full texts: <code class="q-mono">/usr/share/licenses/</code>.</p>' +
+        '  </details>' +
         '</div>' +
 
         // Restore Confirmation Modal

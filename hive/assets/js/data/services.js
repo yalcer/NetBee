@@ -2165,6 +2165,7 @@
             return {
               system: clone(st.system),
               interfaces: clone(st.interfaces),
+              daemons: clone(st.daemons || []),
               firewallConfig: clone(st.firewallConfig),
               firewallCount: st.firewallRules.length,
               firewallEnabledCount: st.firewallRules.filter(function (r) { return r.enabled; }).length
@@ -2207,6 +2208,7 @@
           return {
             system: clone(st.system),
             interfaces: clone(st.interfaces),
+            daemons: clone(st.daemons || []),
             firewallConfig: clone(st.firewallConfig),
             firewallCount: st.firewallRules.length,
             firewallEnabledCount: st.firewallRules.filter(function (r) { return r.enabled; }).length

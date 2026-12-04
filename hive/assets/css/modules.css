@@ -90,6 +90,56 @@
   font-size: var(--q-text-sm);
 }
 
+/* Overview Left Stack Aligned Flush with Hardware & Storage Health */
+.q-overview-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--q-space-4);
+  height: 100%;
+  min-height: 0;
+}
+
+.q-overview-hw-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.q-overview-services-card {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 0;
+}
+
+.q-svc-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.q-svc-mini-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: var(--q-radius-md);
+  background-color: var(--q-elevated);
+  border: 1px solid var(--q-border-subtle);
+  font-size: 12.5px;
+}
+
+.q-svc-mini-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--q-text);
+  font-weight: var(--q-weight-medium);
+  min-width: 0;
+}
+
 /* --------------------------------------------------------------------------
    Network Interfaces Module
    -------------------------------------------------------------------------- */
@@ -600,9 +650,80 @@
   white-space: pre-wrap;
 }
 
+.q-ota-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.q-fw-notice {
+  margin: 0 0 var(--q-space-3) !important;
+}
+
+.q-fw-subgrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--q-space-4);
+}
+
+.q-fw-subpanel {
+  padding: var(--q-space-3) var(--q-space-4);
+  border-radius: var(--q-radius-md);
+  border: 1px solid var(--q-border-subtle);
+  background-color: var(--q-elevated);
+}
+
+.q-fw-subpanel-title {
+  font-weight: var(--q-weight-semibold);
+  font-size: 13px;
+  margin-bottom: 4px;
+  color: var(--q-text);
+}
+
+.q-fw-subpanel-desc {
+  font-size: 12px;
+  margin: 0 0 10px;
+}
+
+.q-fw-license-bar {
+  padding: var(--q-space-3) var(--q-space-4) !important;
+}
+
+.q-fw-license-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.q-fw-license-details {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.q-fw-license-details summary {
+  cursor: pointer;
+}
+
+.q-fw-license-details p {
+  margin: 6px 0 0;
+  line-height: 1.55;
+}
+
 @media (max-width: 768px) {
   .q-wg-enroll-grid,
-  .q-ota-slots-grid {
+  .q-ota-slots-grid,
+  .q-fw-subgrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .q-svc-mini-grid {
     grid-template-columns: 1fr;
   }
 }
