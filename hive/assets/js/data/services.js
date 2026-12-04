@@ -2644,11 +2644,58 @@
       },
 
       getDhcpInterfaces: function () {
-        return Hive.api.request('/dhcp/interfaces', { method: 'GET' });
+        return Hive.api.request('/dhcp/interfaces', { method: 'GET' }).then(function (resp) {
+          var entries = [];
+          if (Array.isArray(resp)) {
+            entries = resp.map(function (item) {
+              return item && typeof item === 'object' ? item : { name: String(item || '') };
+            });
+          } else if (resp && typeof resp === 'object') {
+            var source = (resp.interfaces && typeof resp.interfaces === 'object' && !Array.isArray(resp.interfaces))
+              ? resp.interfaces
+              : resp;
+            Object.keys(source).forEach(function (key) {
+              var val = source[key];
+              if (val && typeof val === 'object') {
+                entries.push(Object.assign({ name: key }, val));
+              }
+            });
+          }
+          return entries
+            .map(function (entry) {
+              var name = String(entry.name || entry.interface || '').trim();
+              if (!name) return null;
+              var flagsStr = Array.isArray(entry.flags) ? entry.flags.join('|') : String(entry.flags || '');
+              var ipv4 = Array.isArray(entry.ipv4_addresses)
+                ? entry.ipv4_addresses.slice()
+                : (Array.isArray(entry.ipv4) ? entry.ipv4.slice() : []);
+              var ipv6 = Array.isArray(entry.ipv6_addresses)
+                ? entry.ipv6_addresses.slice()
+                : (Array.isArray(entry.ipv6) ? entry.ipv6.slice() : []);
+              var isUp = typeof entry.up === 'boolean'
+                ? entry.up
+                : /\bup\b/i.test(flagsStr) || ipv4.length > 0 || ipv6.length > 0;
+              return {
+                name: name,
+                mac: String(entry.hardware_address || entry.mac || ''),
+                mtu: Number(entry.mtu || 0),
+                ipv4: ipv4,
+                ipv6: ipv6,
+                gateway: String(entry.gateway_ip || entry.gateway || ''),
+                flags: flagsStr,
+                up: isUp
+              };
+            })
+            .filter(Boolean);
+        });
       },
 
       findActiveDhcp: function (interfaceName) {
-        return Hive.api.request('/dhcp/find-active', { method: 'POST', body: { interface: interfaceName || '' } });
+        var iface = String(interfaceName || '').trim();
+        if (!iface) {
+          return Promise.reject(new Error('Select an interface first.'));
+        }
+        return Hive.api.request('/dhcp/find-active', { method: 'POST', body: { interface: iface } });
       },
 
       resetDhcp: function () {
@@ -3537,10 +3584,17 @@
 
       refreshFeeds: function (whitelist) {
         var refreshTypes = whitelist === undefined ? [false, true] : [Boolean(whitelist)];
-        return Promise.all(refreshTypes.map(function (isWhitelist) {
-          return Hive.api.request('/dns/filters/refresh', { method: 'POST', body: { whitelist: isWhitelist } });
-        })).then(function (res) {
-          return bootstrapAll().then(function () { return res; });
+        var results = [];
+        var chain = Promise.resolve();
+        refreshTypes.forEach(function (isWhitelist) {
+          chain = chain.then(function () {
+            return Hive.api.request('/dns/filters/refresh', { method: 'POST', body: { whitelist: isWhitelist } }).then(function (r) {
+              results.push(r);
+            });
+          });
+        });
+        return chain.then(function () {
+          return bootstrapAll().then(function () { return results; });
         });
       },
 
