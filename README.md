@@ -138,8 +138,8 @@ flowchart TB
 | **LAN Interface (`eth0`)** | `192.168.10.1/24` | Built-in Raspberry Pi 5 RP1 Gigabit Ethernet (`udev`-pinned) |
 | **WAN Interface (`eth1`)** | `DHCP` + `IPv6-PD` (`dhcpcd`) | USB 3.0 or PCIe Ethernet NIC (`Static`, `PPPoE`, and `802.1Q VLAN` ready) |
 | **LAN DHCP Pool** | `192.168.10.100` – `192.168.10.200` | Served by `AdGuardHome` (`denyinterfaces eth0` enforced in `dhcpcd`) |
-| **Hive Web UI & `netbeed` API** | `https://192.168.10.1` | Default login: **`admin`** / **`netbee`** (`:80` redirects to `:443` HTTPS) |
-| **AdGuardHome Native UI** | `http://192.168.10.1:3000` | Bound strictly to LAN IP; default login: **`admin`** / **`netbee`** |
+| **Hive Web UI & `netbeed` API** | `https://192.168.10.1` | Unified control plane (DNS, DHCP, AdBlock, Firewall, VPN, QoS); login: **`admin`** / **`netbee`** |
+| **AdGuardHome Engine** | `127.0.0.1:3000` (Loopback-only) | Isolated internal control API; managed exclusively via **Hive** |
 | **Dropbear SSH** | `ssh netbee@192.168.10.1` / `root@192.168.10.1` | Bound to `192.168.10.1:22`; default password: **`netbee`** |
 
 > [!IMPORTANT]
@@ -287,8 +287,7 @@ make qemu
 
 | Virtual Endpoint | Host Access | Inside QEMU VM | Credentials / Notes |
 | :--- | :--- | :--- | :--- |
-| **Hive Web UI & `netbeed` API** | `https://127.0.0.1:8443` | `192.168.10.1:443` (`eth0`) | `admin` / `netbee` |
-| **AdGuardHome Native UI** | `http://127.0.0.1:3000` | `192.168.10.1:3000` (`eth0`) | `admin` / `netbee` |
+| **Hive Web UI & `netbeed` API** | `https://127.0.0.1:8443` | `192.168.10.1:443` (`eth0`) | `admin` / `netbee` (manages Firewall, DNS, DHCP, AdBlock, VPN & QoS) |
 | **Dropbear SSH** | `ssh -p 2222 root@127.0.0.1` | `192.168.10.1:22` (`eth0`) | Password: `netbee` (or `netbee@127.0.0.1`) |
 | **Serial Console (`ttyAMA0`)** | Attached to current terminal | PL011 UART `115200` | Press `Ctrl+A`, then `X` to exit QEMU |
 | **Simulated ISP WAN (`eth1`)** | QEMU user-mode NAT | `10.0.2.15/24` via `dhcpcd` | Full outbound internet & DNS reachability |
