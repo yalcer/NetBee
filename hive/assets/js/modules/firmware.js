@@ -11,12 +11,76 @@
     $root: null,
     mountToken: 0,
     system: null,
+    ota: null,
+    otaJob: null,
+    otaUploadPct: 0,
+    otaUploading: false,
+    otaSelectedFile: null,
+    otaInspectInfo: null,
+    otaPollTimer: null,
     backupFiles: null,
     backupFilesOpen: false,
     pendingRestoreBuffer: null,
     pendingRestoreName: '',
     stateListener: null
   };
+
+  function stopOtaPolling() {
+    if (state.otaPollTimer) {
+      window.clearInterval(state.otaPollTimer);
+      state.otaPollTimer = null;
+    }
+  }
+
+  function startOtaPolling() {
+    stopOtaPolling();
+    var token = state.mountToken;
+    state.otaPollTimer = window.setInterval(function () {
+      if (!state.$root || token !== state.mountToken) {
+        stopOtaPolling();
+        return;
+      }
+      Hive.services.firmware.getOtaProgress().then(function (job) {
+        if (!state.$root || token !== state.mountToken) return;
+        state.otaJob = job;
+        renderOtaSection();
+        if (!job || job.state !== 'installing') {
+          stopOtaPolling();
+          if (job && job.state === 'completed') {
+            Hive.ui.notify({
+              title: 'OTA Update Installed',
+              message: job.message || 'Inactive slot flashed. Reboot to boot into the updated image.',
+              type: 'success',
+              displayTime: 6000
+            });
+            refreshOtaStatus();
+          } else if (job && job.state === 'failed') {
+            Hive.ui.notify({
+              title: 'OTA Update Failed',
+              message: job.error || job.message || 'RAUC installation failed.',
+              type: 'error',
+              displayTime: 6000
+            });
+          }
+        }
+      }).catch(function () {});
+    }, 1200);
+  }
+
+  function refreshOtaStatus() {
+    var token = state.mountToken;
+    return Hive.services.firmware.getOtaStatus().then(function (ota) {
+      if (!state.$root || token !== state.mountToken) return;
+      state.ota = ota;
+      if (ota && ota.job) {
+        state.otaJob = ota.job;
+        if (ota.job.state === 'installing') {
+          startOtaPolling();
+        }
+      }
+      renderOtaSection();
+    }).catch(function () {});
+  }
 
   function cleanupDetachedModals() {
     $('#q-restore-confirm-modal, #q-factory-reset-modal').modal('hide').remove();
@@ -37,9 +101,146 @@
 
   function diskPartitionLabel(mount) {
     if (mount === '/var/log') return '/var/log (RAM tmpfs — SD wear protection)';
+    if (mount === '/data') return '/data (Persistent A/B Configuration & Data)';
     if (mount === '/boot') return '/boot (FAT32 Boot Firmware Partition)';
-    if (mount === '/') return '/ (Persistent Root Filesystem)';
+    if (mount === '/') return '/ (Active Rootfs Slot)';
     return mount + ' (Mounted Partition)';
+  }
+
+  function renderOtaSection() {
+    if (!state.$root) return;
+    var esc = Hive.format.escapeHtml;
+    var ota = state.ota || {};
+    var job = state.otaJob || ota.job || { state: 'idle', percent: 0, logs: [] };
+    var slots = Array.isArray(ota.slots) ? ota.slots : [];
+    var rootfsSlots = slots.filter(function (s) { return s.class === 'rootfs'; });
+    var isInstalling = state.otaUploading || job.state === 'installing';
+    var hasPendingReboot = Boolean(ota.pending_tryboot || job.reboot_required);
+    var targetRebootSlot = ota.pending_tryboot || job.target_slot || '';
+
+    // Status pills & notice banner
+    var modeBadge = ota.ab_mode
+      ? '<span class="ui label q-status-success q-mono">A/B Active · Slot ' + esc(ota.booted_slot || 'A') + '</span>'
+      : ota.available
+      ? '<span class="ui label q-status-info q-mono">RAUC Ready (Single-Disk Mode)</span>'
+      : '<span class="ui label q-badge-square q-mono">RAUC Not Installed</span>';
+    state.$root.find('#q-ota-mode-badge').html(modeBadge);
+
+    var notices = [];
+    if (!ota.available) {
+      notices.push('<div class="ui info message" style="margin-bottom:var(--q-space-3);"><div class="q-message-body"><div class="header">RAUC OTA Pending Image Build</div><p>Rebuild the SD card image with <code>make build</code> to include the RAUC A/B update controller and GPT partition layout.</p></div></div>');
+    } else if (!ota.ab_mode) {
+      notices.push('<div class="ui info message" style="margin-bottom:var(--q-space-3);"><div class="q-message-body"><div class="header">Single-Disk / QEMU Environment Detected</div><p>A/B slot flashing activates on the Raspberry Pi 5 GPT microSD image (<code>p1..p6</code>). You can still inspect and verify signed <code>.raucb</code> bundles here.</p></div></div>');
+    }
+    if (ota.available && !ota.keyring_present) {
+      notices.push('<div class="ui warning message" style="margin-bottom:var(--q-space-3);"><div class="q-message-body"><div class="header">Verification Keyring Not Embedded</div><p>Generate signing keys with <code>make ota-keys</code> and rebuild so <code>/etc/rauc/keyring.pem</code> can cryptographically verify incoming OTA bundles.</p></div></div>');
+    }
+    if (hasPendingReboot) {
+      notices.push(
+        '<div class="ui positive message" style="margin-bottom:var(--q-space-3);align-items:center;justify-content:space-between;flex-wrap:wrap;">' +
+        '  <div class="q-message-body"><div class="header">Update Ready — Reboot Required (tryboot armed)</div><p>Slot <strong>' + esc(targetRebootSlot || 'Inactive') + '</strong> is flashed and staged for one-shot <code>tryboot</code>. All persistent settings on <code>/data</code> will be preserved; if boot fails, Raspberry Pi 5 automatically rolls back to the previous slot.</p></div>' +
+        '  <button type="button" class="ui small primary button" id="q-ota-reboot-btn"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i><span>Reboot into Slot ' + esc(targetRebootSlot || 'Next') + '</span></button>' +
+        '</div>'
+      );
+    }
+    state.$root.find('#q-ota-notices').html(notices.join(''));
+
+    // A/B Slot Cards
+    var slotDisplay = rootfsSlots.length
+      ? rootfsSlots
+      : [
+          { name: 'rootfs.0', bootname: 'A', device: '/dev/mmcblk0p4', state: ota.booted_slot === 'A' ? 'booted' : 'inactive', boot_status: 'good', bundle_version: (ota.os && ota.os.version) || '' },
+          { name: 'rootfs.1', bootname: 'B', device: '/dev/mmcblk0p5', state: ota.booted_slot === 'B' ? 'booted' : 'inactive', boot_status: 'good', bundle_version: '' }
+        ];
+
+    var slotCardsHtml = slotDisplay
+      .map(function (sl) {
+        var isBooted = sl.state === 'booted' || (ota.booted_slot && sl.bootname === ota.booted_slot);
+        var isPending = Boolean(ota.pending_tryboot && sl.bootname === ota.pending_tryboot);
+        var stateLabel = isBooted
+          ? '<span class="ui mini label q-status-success">Active / Booted</span>'
+          : isPending
+          ? '<span class="ui mini label q-status-warning">Staged (tryboot)</span>'
+          : '<span class="ui mini label q-badge-square">Inactive (Next Target)</span>';
+        var healthCls = sl.boot_status === 'bad' ? 'q-status-danger' : sl.boot_status === 'good' ? 'q-status-success' : 'q-status-info';
+        var healthText = sl.boot_status ? sl.boot_status : 'unknown';
+        var childBoot = slots.find(function (c) { return c.parent === sl.name; });
+        return (
+          '<div class="q-ota-slot-card' + (isBooted ? ' is-booted' : '') + '">' +
+          '  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
+          '    <div><strong class="q-mono" style="font-size:14px;">Slot ' + esc(sl.bootname || sl.name) + '</strong> <span class="q-mono q-text-muted" style="font-size:11.5px;">(' + esc(sl.name) + ')</span></div>' +
+          '    <div style="display:flex;gap:6px;flex-wrap:wrap;">' + stateLabel + '<span class="ui mini label ' + healthCls + ' q-mono">' + esc(healthText) + '</span></div>' +
+          '  </div>' +
+          '  <div class="q-kv-list">' +
+          '    <div class="q-kv-row"><span class="q-kv-label">RootFS Device</span><span class="q-kv-value q-mono">' + esc(sl.device || '—') + (childBoot ? ' · Boot ' + esc(childBoot.device) : '') + '</span></div>' +
+          '    <div class="q-kv-row"><span class="q-kv-label">Installed Version</span><span class="q-kv-value q-mono">' + esc(sl.bundle_version || (isBooted && ota.os && ota.os.version ? ota.os.version : '—')) + (sl.bundle_build ? ' (' + esc(sl.bundle_build) + ')' : '') + '</span></div>' +
+          '    <div class="q-kv-row"><span class="q-kv-label">Last Updated</span><span class="q-kv-value q-mono">' + esc(sl.installed_timestamp || 'Factory Image') + '</span></div>' +
+          '  </div>' +
+          '</div>'
+        );
+      })
+      .join('');
+    state.$root.find('#q-ota-slots').html(slotCardsHtml);
+
+    // Selected file & inspect summary
+    var $fileInfo = state.$root.find('#q-ota-file-summary');
+    if (state.otaSelectedFile) {
+      var f = state.otaSelectedFile;
+      var inspectHtml = '';
+      if (state.otaInspectInfo && state.otaInspectInfo.info) {
+        var inf = state.otaInspectInfo.info;
+        inspectHtml =
+          '<div class="q-kv-list" style="margin-top:8px;">' +
+          '  <div class="q-kv-row"><span class="q-kv-label">Bundle Version</span><span class="q-kv-value q-mono">' + esc(inf.version || '—') + (inf.compatible ? ' · ' + esc(inf.compatible) : '') + '</span></div>' +
+          '  <div class="q-kv-row"><span class="q-kv-label">Description</span><span class="q-kv-value">' + esc(inf.description || '—') + '</span></div>' +
+          '  <div class="q-kv-row"><span class="q-kv-label">Signature</span><span class="q-kv-value">' + (state.otaInspectInfo.verified ? '<span class="ui mini label q-status-success">Verified against keyring</span>' : '<span class="ui mini label q-status-warning">Unverified (no keyring)</span>') + '</span></div>' +
+          '</div>';
+      }
+      $fileInfo
+        .html(
+          '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
+          '  <span class="q-mono" style="font-size:12.5px;"><strong>' + esc(f.name) + '</strong> (' + esc(formatBytesShort(f.size)) + ')</span>' +
+          '  <div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+          '    <button type="button" class="ui mini secondary button" id="q-ota-inspect-btn"' + (isInstalling ? ' disabled' : '') + '><i data-lucide="shield-check" class="q-icon q-icon-sm"></i><span>Verify &amp; Inspect</span></button>' +
+          '    <button type="button" class="ui mini primary button" id="q-ota-install-file-btn"' + (isInstalling || !ota.available || !ota.keyring_present ? ' disabled' : '') + '><i data-lucide="rocket" class="q-icon q-icon-sm"></i><span>Install to Inactive Slot</span></button>' +
+          '  </div>' +
+          '</div>' +
+          inspectHtml
+        )
+        .removeAttr('hidden');
+    } else {
+      $fileInfo.attr('hidden', true).empty();
+    }
+
+    // Progress & log viewer
+    var $progWrap = state.$root.find('#q-ota-progress-wrap');
+    if (state.otaUploading || (job && job.state && job.state !== 'idle')) {
+      var pct = state.otaUploading ? state.otaUploadPct : Math.max(0, Math.min(100, Number(job.percent || 0)));
+      var barCls = job.state === 'failed' ? 'error' : job.state === 'completed' ? 'success' : 'info';
+      var statusText = state.otaUploading
+        ? ('Uploading bundle to router (' + pct + '%)...')
+        : (job.message || ('State: ' + job.state));
+      var logLines = Array.isArray(job.logs) && job.logs.length ? job.logs.join('\n') : statusText;
+      $progWrap
+        .html(
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12.5px;">' +
+          '  <span>' + esc(statusText) + '</span>' +
+          '  <strong class="q-mono">' + pct + '%</strong>' +
+          '</div>' +
+          '<div class="ui small ' + barCls + ' progress" data-percent="' + pct + '" style="margin-bottom:8px;"><div class="bar" style="width:' + pct + '%;"></div></div>' +
+          '<details' + (job.state === 'failed' ? ' open' : '') + '>' +
+          '  <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">RAUC Installer Output</summary>' +
+          '  <pre class="q-code-block q-ota-log-term">' + esc(logLines) + '</pre>' +
+          '</details>'
+        )
+        .removeAttr('hidden');
+    } else {
+      $progWrap.attr('hidden', true).empty();
+    }
+
+    state.$root.find('#q-ota-mark-good-btn').prop('disabled', !ota.available || !ota.ab_mode || isInstalling);
+    state.$root.find('#q-ota-install-url-btn').prop('disabled', isInstalling || !ota.available || !ota.keyring_present);
+    if (Hive.icons) Hive.icons.render(state.$root[0]);
   }
 
   function renderBackupFilesList() {
@@ -112,6 +313,7 @@
       })
       .join('');
     state.$root.find('#q-fw-disks').html(diskHtml);
+    renderOtaSection();
     renderBackupFilesList();
     if (Hive.icons) Hive.icons.render(state.$root[0]);
   }
@@ -121,6 +323,11 @@
     Hive.services.firmware.getOverview().then(function (data) {
       if (!state.$root || token !== state.mountToken) return;
       state.system = data.system;
+      state.ota = data.ota;
+      if (data.ota && data.ota.job) {
+        state.otaJob = data.ota.job;
+        if (data.ota.job.state === 'installing') startOtaPolling();
+      }
       renderContent();
     });
   }
@@ -130,23 +337,67 @@
     var token = state.mountToken;
     state.$root = $container;
     state.pendingRestoreBuffer = null;
+    state.otaSelectedFile = null;
+    state.otaInspectInfo = null;
+    state.otaUploading = false;
+    state.otaUploadPct = 0;
     state.backupFiles = null;
     state.backupFilesOpen = false;
+    stopOtaPolling();
     cleanupDetachedModals();
 
     Hive.services.firmware.getOverview().then(function (data) {
       if (!state.$root || token !== state.mountToken) return;
       state.system = data.system;
+      state.ota = data.ota;
+      state.otaJob = (data.ota && data.ota.job) || null;
+      if (state.otaJob && state.otaJob.state === 'installing') startOtaPolling();
 
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
-        '    <h1 class="q-page-title">System &amp; Backup</h1>' +
-        '    <p class="q-page-subtitle">Running system image details, partition health, portable configuration archive backup &amp; restore, and factory reset.</p>' +
+        '    <h1 class="q-page-title">System, OTA &amp; Backup</h1>' +
+        '    <p class="q-page-subtitle">Atomic RAUC A/B firmware updates with persistent settings, storage health, configuration archive backup &amp; restore, and factory reset.</p>' +
         '  </div>' +
         '</div>' +
 
         '<div class="q-kpi-grid" id="q-fw-kpis"></div>' +
+
+        '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '  <div class="q-card-header">' +
+        '    <div>' +
+        '      <h2 class="q-card-title"><i data-lucide="refresh-cw" class="q-icon q-text-accent"></i><span>Atomic A/B OTA Firmware Update (RAUC)</span></h2>' +
+        '      <p class="q-card-subtitle">Flash signed <code>.raucb</code> updates to the inactive slot while preserving all router settings on <code>/data</code>, with automatic Raspberry Pi 5 <code>tryboot</code> rollback on failure.</p>' +
+        '    </div>' +
+        '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '      <span id="q-ota-mode-badge"></span>' +
+        '      <button type="button" class="ui mini secondary button" id="q-ota-mark-good-btn" title="Confirm active slot as healthy"><i data-lucide="check-circle" class="q-icon q-icon-sm"></i><span>Mark Active Good</span></button>' +
+        '      <button type="button" class="ui mini basic button" id="q-ota-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
+        '    </div>' +
+        '  </div>' +
+        '  <div id="q-ota-notices"></div>' +
+        '  <div class="q-ota-slots-grid" id="q-ota-slots" style="margin-bottom:var(--q-space-4);"></div>' +
+        '  <div class="q-backup-grid">' +
+        '    <div style="padding:var(--q-space-3);border-radius:var(--q-radius-md);border:1px solid var(--q-border-subtle);background:var(--q-elevated);">' +
+        '      <div style="font-weight:600;margin-bottom:4px;">Upload Signed Bundle (<code>.raucb</code>)</div>' +
+        '      <p class="q-text-muted" style="font-size:12px;margin-bottom:10px;">Select a signed NetBee OS RAUC bundle built with <code>make bundle</code> to verify and flash to the inactive slot.</p>' +
+        '      <input type="file" id="q-ota-file-input" accept=".raucb,application/octet-stream" hidden>' +
+        '      <button type="button" class="ui small secondary button" id="q-ota-select-file-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>Select .raucb Bundle</span></button>' +
+        '      <div id="q-ota-file-summary" class="q-diag-result-box" style="margin-top:10px;" hidden></div>' +
+        '    </div>' +
+        '    <div style="padding:var(--q-space-3);border-radius:var(--q-radius-md);border:1px solid var(--q-border-subtle);background:var(--q-elevated);">' +
+        '      <div style="font-weight:600;margin-bottom:4px;">Install From HTTPS / HTTP URL</div>' +
+        '      <p class="q-text-muted" style="font-size:12px;margin-bottom:10px;">Stream or download a signed <code>.raucb</code> release directly from a local server or release mirror.</p>' +
+        '      <form class="ui form" id="q-ota-url-form" novalidate>' +
+        '        <div class="ui action fluid input">' +
+        '          <input type="url" id="q-ota-url-input" class="q-mono" placeholder="https://releases.example.com/netbee-os-0.2.0-rpi5.raucb">' +
+        '          <button type="submit" class="ui small primary button" id="q-ota-install-url-btn">Install URL</button>' +
+        '        </div>' +
+        '      </form>' +
+        '    </div>' +
+        '  </div>' +
+        '  <div id="q-ota-progress-wrap" style="margin-top:var(--q-space-4);" hidden></div>' +
+        '</div>' +
 
         '<div class="q-backup-grid" style="margin-bottom:var(--q-space-4);">' +
         '  <div class="q-card">' +
@@ -233,6 +484,156 @@
       if (Hive.icons) Hive.icons.render();
       if (Hive.ui) Hive.ui.init($container);
       renderContent();
+    });
+
+    $container.on('click.qFirmware', '#q-ota-refresh-btn', function () {
+      var $btn = $(this).addClass('loading disabled');
+      refreshOtaStatus().finally(function () {
+        if (state.$root) $btn.removeClass('loading disabled');
+      });
+    });
+
+    $container.on('click.qFirmware', '#q-ota-mark-good-btn', function () {
+      var $btn = $(this).addClass('loading disabled');
+      Hive.services.firmware
+        .markOtaGood()
+        .then(function () {
+          Hive.ui.notify({ title: 'Slot Confirmed Good', message: 'Active RAUC slot is permanently committed as primary.', type: 'success' });
+          return refreshOtaStatus();
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'Mark Good Failed', message: (err && err.message) || 'Could not confirm active slot.', type: 'error' });
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
+    });
+
+    $container.on('click.qFirmware', '#q-ota-select-file-btn', function () {
+      state.$root.find('#q-ota-file-input').val('').trigger('click');
+    });
+
+    $container.on('change.qFirmware', '#q-ota-file-input', function () {
+      var file = this.files && this.files[0];
+      if (!file) return;
+      if (file.size > 350 * 1024 * 1024) {
+        Hive.ui.notify({ title: 'Bundle Too Large', message: 'OTA bundle exceeds 350 MB limit.', type: 'error' });
+        return;
+      }
+      state.otaSelectedFile = file;
+      state.otaInspectInfo = null;
+      renderOtaSection();
+    });
+
+    $container.on('click.qFirmware', '#q-ota-inspect-btn', function () {
+      if (!state.otaSelectedFile) return;
+      var $btn = $(this).addClass('loading disabled');
+      Hive.services.firmware
+        .inspectOtaBundle(state.otaSelectedFile)
+        .then(function (res) {
+          if (!state.$root) return;
+          state.otaInspectInfo = res;
+          renderOtaSection();
+          Hive.ui.notify({ title: 'Bundle Verified', message: 'Parsed RAUC manifest for ' + ((res && res.info && res.info.version) || state.otaSelectedFile.name) + '.', type: 'success' });
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'Bundle Verification Failed', message: (err && err.message) || 'Invalid or untrusted RAUC bundle.', type: 'error', displayTime: 5500 });
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
+    });
+
+    $container.on('click.qFirmware', '#q-ota-install-file-btn', function () {
+      if (!state.otaSelectedFile || state.otaUploading) return;
+      var file = state.otaSelectedFile;
+      Hive.ui.confirm({
+        title: 'Install RAUC OTA Bundle?',
+        message: 'Flash "' + file.name + '" to the inactive A/B slot? Your running router remains online during flashing and all persistent /data settings are preserved.',
+        confirmText: 'Flash Inactive Slot',
+        danger: false,
+        onConfirm: function () {
+          state.otaUploading = true;
+          state.otaUploadPct = 0;
+          renderOtaSection();
+          Hive.services.firmware
+            .installOtaBundle(file, function (pct) {
+              state.otaUploadPct = pct;
+              renderOtaSection();
+            })
+            .then(function (res) {
+              if (!state.$root) return;
+              state.otaUploading = false;
+              state.otaJob = (res && res.job) || { state: 'installing', percent: 5, logs: [] };
+              renderOtaSection();
+              startOtaPolling();
+            })
+            .catch(function (err) {
+              if (!state.$root) return;
+              state.otaUploading = false;
+              renderOtaSection();
+              Hive.ui.notify({ title: 'OTA Install Rejected', message: (err && err.message) || 'Failed to upload or start RAUC install.', type: 'error', displayTime: 5500 });
+            });
+        }
+      });
+    });
+
+    $container.on('submit.qFirmware', '#q-ota-url-form', function (e) {
+      e.preventDefault();
+      var url = $.trim(state.$root.find('#q-ota-url-input').val());
+      if (!Hive.validators || !Hive.validators.isHttpUrl(url)) {
+        Hive.ui.notify({ title: 'Invalid OTA URL', message: 'Enter a valid http:// or https:// URL to a signed .raucb bundle.', type: 'error' });
+        return;
+      }
+      Hive.ui.confirm({
+        title: 'Install OTA Update from URL?',
+        message: 'Download, verify signature, and flash ' + url + ' into the inactive A/B slot?',
+        confirmText: 'Start OTA Install',
+        danger: false,
+        onConfirm: function () {
+          var $btn = state.$root.find('#q-ota-install-url-btn').addClass('loading disabled');
+          Hive.services.firmware
+            .installOtaUrl(url)
+            .then(function (res) {
+              if (!state.$root) return;
+              state.otaJob = (res && res.job) || { state: 'installing', percent: 5, logs: [] };
+              renderOtaSection();
+              startOtaPolling();
+            })
+            .catch(function (err) {
+              Hive.ui.notify({ title: 'OTA Install Failed', message: (err && err.message) || 'Could not start RAUC URL install.', type: 'error', displayTime: 5500 });
+            })
+            .finally(function () {
+              if (state.$root) $btn.removeClass('loading disabled');
+            });
+        }
+      });
+    });
+
+    $container.on('click.qFirmware', '#q-ota-reboot-btn', function () {
+      Hive.ui.confirm({
+        title: 'Reboot Into Updated Slot?',
+        message: 'Reboot NetBee OS using Raspberry Pi 5 tryboot into the newly flashed slot? If the new image fails to come up healthy, the bootloader automatically rolls back to the previous slot.',
+        confirmText: 'Reboot Now',
+        danger: false,
+        onConfirm: function () {
+          var $btn = state.$root.find('#q-ota-reboot-btn').addClass('loading disabled');
+          Hive.services.firmware
+            .rebootOta()
+            .then(function (res) {
+              Hive.ui.notify({
+                title: 'Rebooting (' + ((res && res.mode) || 'tryboot') + ')',
+                message: (res && res.message) || 'Router is rebooting into the updated A/B slot...',
+                type: 'warning',
+                displayTime: 8000
+              });
+            })
+            .catch(function (err) {
+              if (state.$root) $btn.removeClass('loading disabled');
+              Hive.ui.notify({ title: 'Reboot Failed', message: (err && err.message) || 'Could not trigger OTA reboot.', type: 'error' });
+            });
+        }
+      });
     });
 
     $container.on('click.qFirmware', '#q-fw-backup-dl-btn', function () {
@@ -374,6 +775,9 @@
   function unmount() {
     state.mountToken += 1;
     state.pendingRestoreBuffer = null;
+    state.otaSelectedFile = null;
+    state.otaInspectInfo = null;
+    stopOtaPolling();
     $(document).off('.qFirmwareModal');
     cleanupDetachedModals();
     if (state.stateListener) {

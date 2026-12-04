@@ -574,8 +574,35 @@
   font-size: 12px;
 }
 
+/* RAUC A/B OTA Slot Cards & Installer Terminal */
+.q-ota-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--q-space-4);
+}
+
+.q-ota-slot-card {
+  padding: var(--q-space-4);
+  border-radius: var(--q-radius-md);
+  background-color: var(--q-elevated);
+  border: 1px solid var(--q-border-subtle);
+}
+
+.q-ota-slot-card.is-booted {
+  border-color: var(--q-success-border);
+}
+
+.q-ota-log-term {
+  margin: 8px 0 0;
+  max-height: 200px;
+  overflow: auto;
+  font-size: 11.5px;
+  white-space: pre-wrap;
+}
+
 @media (max-width: 768px) {
-  .q-wg-enroll-grid {
+  .q-wg-enroll-grid,
+  .q-ota-slots-grid {
     grid-template-columns: 1fr;
   }
 }
