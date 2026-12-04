@@ -39,8 +39,17 @@
   color: var(--q-text);
 }
 
+.ui.button:focus {
+  background-color: var(--q-btn-secondary-bg);
+  border-color: var(--q-border-strong);
+  color: var(--q-text);
+}
+
 .ui.button:active,
-.ui.button.active {
+.ui.button.active,
+.ui.active.button,
+.ui.active.button:hover,
+.ui.active.button:active {
   background-color: var(--q-surface);
   border-color: var(--q-primary-border);
   color: var(--q-text);
@@ -111,11 +120,23 @@
 }
 
 .ui.basic.button:hover,
-.ui.basic.buttons .button:hover {
+.ui.basic.button:focus,
+.ui.basic.button:active,
+.ui.basic.buttons .button:hover,
+.ui.basic.buttons .button:focus,
+.ui.basic.buttons .button:active {
+  background: var(--q-surface-hover) !important;
   background-color: var(--q-surface-hover) !important;
   border-color: var(--q-border-strong) !important;
   color: var(--q-text) !important;
   box-shadow: none !important;
+}
+
+.ui.basic.active.button,
+.ui.basic.buttons .active.button {
+  background: var(--q-primary-soft) !important;
+  border-color: var(--q-primary-border) !important;
+  color: var(--q-primary-text) !important;
 }
 
 .ui.basic.primary.button {
@@ -287,6 +308,11 @@
 .ui.form input[type="url"],
 .ui.form input[type="date"],
 .ui.form input[type="time"],
+.ui.form input[type="datetime-local"],
+.ui.form input[type="month"],
+.ui.form input[type="week"],
+.ui.form input[type="color"],
+.ui.form input[type="file"],
 .ui.form textarea,
 .ui.form select {
   font-family: var(--q-font-sans);
@@ -294,6 +320,7 @@
   line-height: 1.4;
   min-height: 38px;
   padding: 8px 12px;
+  background: var(--q-input-bg);
   background-color: var(--q-input-bg);
   color: var(--q-text);
   border: 1px solid var(--q-border);
@@ -303,6 +330,24 @@
     border-color var(--q-transition-fast),
     box-shadow var(--q-transition-fast),
     background-color var(--q-transition-fast);
+}
+
+.ui.form .field input[type="file"]::file-selector-button,
+.ui.file.input input[type="file"]::file-selector-button {
+  background: var(--q-elevated);
+  color: var(--q-text);
+  border: 1px solid var(--q-border);
+  border-radius: var(--q-radius-sm);
+  padding: 4px 10px;
+  margin-right: 10px;
+  font-weight: var(--q-weight-medium);
+  cursor: pointer;
+}
+
+.ui.form .field input[type="file"]::file-selector-button:hover,
+.ui.file.input input[type="file"]::file-selector-button:hover {
+  background: var(--q-surface-hover);
+  color: var(--q-text);
 }
 
 .ui.input.q-mono > input,
@@ -326,15 +371,32 @@
   border-color: var(--q-border-strong);
 }
 
+.ui.input > input:active,
 .ui.input > input:focus,
 .ui.input.focus > input,
 .ui.form input:focus,
+.ui.form input:not([type]):focus,
+.ui.form input[type="text"]:focus,
+.ui.form input[type="email"]:focus,
+.ui.form input[type="password"]:focus,
+.ui.form input[type="number"]:focus,
+.ui.form input[type="search"]:focus,
+.ui.form input[type="tel"]:focus,
+.ui.form input[type="url"]:focus,
+.ui.form input[type="date"]:focus,
+.ui.form input[type="time"]:focus,
+.ui.form input[type="datetime-local"]:focus,
+.ui.form input[type="month"]:focus,
+.ui.form input[type="week"]:focus,
+.ui.form input[type="color"]:focus,
+.ui.form input[type="file"]:focus,
 .ui.form textarea:focus,
 .ui.form select:focus {
-  background-color: var(--q-input-bg);
-  color: var(--q-text);
-  border-color: var(--q-primary);
-  box-shadow: var(--q-focus-ring);
+  background: var(--q-input-bg) !important;
+  background-color: var(--q-input-bg) !important;
+  color: var(--q-text) !important;
+  border-color: var(--q-primary) !important;
+  box-shadow: var(--q-focus-ring) !important;
   outline: none;
 }
 
@@ -458,16 +520,35 @@
   margin-bottom: var(--q-space-4);
 }
 
-.ui.form .field > label {
+.ui.form .field > label,
+.ui.form:not(.inverted) .field > label:not(.button),
+.ui.form .fields > .field > label,
+.ui.form .grouped.fields > label,
+.ui.form .inline.field > label,
+.ui.form .inline.fields > label,
+.ui.form .inline.fields .field > label {
   display: block;
   margin-bottom: 6px;
   font-size: var(--q-text-sm);
   font-weight: var(--q-weight-medium);
-  color: var(--q-text);
+  color: var(--q-text) !important;
 }
 
-.ui.form .field.error > label {
-  color: var(--q-danger-text);
+.ui.form .inline.field > label,
+.ui.form .inline.fields > label,
+.ui.form .inline.fields .field > label {
+  display: inline-block;
+  margin-bottom: 0;
+}
+
+.ui.form .inline.field > p,
+.ui.form .inline.fields .field > p {
+  color: var(--q-text-secondary) !important;
+}
+
+.ui.form .field.error > label,
+.ui.form:not(.inverted) .field.error > label:not(.button) {
+  color: var(--q-danger-text) !important;
 }
 
 .ui.form .required.field > label::after {
@@ -497,7 +578,14 @@
 /* Checkbox Base */
 .ui.checkbox label,
 .ui.checkbox + label,
-.ui.form .field .ui.checkbox label {
+.ui.form .field .ui.checkbox label,
+.ui.checkbox:not(.invisible) label:hover,
+.ui.checkbox:not(.invisible) + label:hover,
+.ui.checkbox:not(.invisible) input:focus ~ label,
+.ui.checkbox:not(.invisible) input:active ~ label,
+.ui.toggle.checkbox label,
+.ui.toggle.checkbox input:checked ~ label,
+.ui.toggle.checkbox input:focus:checked ~ label {
   color: var(--q-text) !important;
   font-size: var(--q-text-base);
   font-weight: var(--q-weight-regular);
@@ -505,9 +593,8 @@
   line-height: 1.35;
 }
 
-.ui.checkbox label:hover,
-.ui.checkbox + label:hover {
-  color: var(--q-text) !important;
+.ui.checkbox input[disabled] ~ label {
+  color: var(--q-text-disabled) !important;
 }
 
 .ui.checkbox label::before {
@@ -756,13 +843,20 @@
   margin: 0;
 }
 
-.ui.dropdown > .default.text,
-.ui.default.dropdown:not(.button) > .text {
-  color: var(--q-text-muted);
+.ui.dropdown > .text {
+  color: var(--q-text);
 }
 
-.ui.selection.visible.dropdown > .text:not(.default) {
-  color: var(--q-text);
+.ui.dropdown > .default.text,
+.ui.default.dropdown:not(.button) > .text,
+.ui.selection.dropdown > .default.text {
+  color: var(--q-text-muted) !important;
+}
+
+.ui.selection.dropdown > .text:not(.default),
+.ui.selection.visible.dropdown > .text:not(.default),
+.ui.dropdown.selected {
+  color: var(--q-text) !important;
 }
 
 .ui.search.dropdown > input.search,
@@ -805,8 +899,9 @@
   border-bottom-right-radius: var(--q-radius-md) !important;
 }
 
-.ui.dropdown .menu > .header {
-  color: var(--q-text-muted);
+.ui.dropdown .menu > .header,
+.ui.dropdown .menu > .header:not(.ui) {
+  color: var(--q-text-muted) !important;
   font-size: 11px;
   font-weight: var(--q-weight-semibold);
   letter-spacing: 0.06em;
@@ -820,32 +915,47 @@
   margin: 4px 0;
 }
 
-.ui.dropdown .menu > .item {
+.ui.dropdown .menu > .item,
+.ui.menu .ui.dropdown .menu > .item {
   display: flex;
   align-items: center;
   gap: var(--q-space-2);
+  background: transparent !important;
   color: var(--q-text-secondary) !important;
-  font-size: var(--q-text-sm);
+  font-size: var(--q-text-sm) !important;
   padding: 8px 10px !important;
   border-radius: var(--q-radius-sm);
   border-top: 0 !important;
   transition: background-color var(--q-transition-fast), color var(--q-transition-fast);
 }
 
+.ui.dropdown .menu > .item > .description,
+.ui.dropdown > .text > .description {
+  color: var(--q-text-muted) !important;
+}
+
 .ui.dropdown .menu > .item:hover,
-.ui.dropdown .menu > .selected.item {
+.ui.dropdown .menu .selected.item,
+.ui.dropdown .menu > .selected.item,
+.ui.menu .ui.dropdown .menu > .item:hover,
+.ui.menu .ui.dropdown .menu > .selected.item {
+  background: var(--q-surface-hover) !important;
   background-color: var(--q-surface-hover) !important;
   color: var(--q-text) !important;
 }
 
-.ui.dropdown .menu > .active.item {
+.ui.dropdown .menu > .active.item,
+.ui.dropdown .menu .active.item,
+.ui.menu .ui.dropdown .menu > .active.item {
+  background: var(--q-primary-soft) !important;
   background-color: var(--q-primary-soft) !important;
   color: var(--q-primary) !important;
-  font-weight: var(--q-weight-medium);
+  font-weight: var(--q-weight-medium) !important;
 }
 
-.ui.dropdown .menu > .message {
-  color: var(--q-text-muted);
+.ui.dropdown .menu > .message,
+.ui.dropdown .menu > .message:not(.ui) {
+  color: var(--q-text-muted) !important;
   font-size: var(--q-text-xs);
   padding: 10px;
 }
@@ -920,19 +1030,26 @@
   border-radius: 0;
 }
 
-.ui.table thead th {
-  background-color: var(--q-table-header);
-  color: var(--q-text-muted);
+.ui.table > thead > tr > th,
+.ui.table thead th,
+.ui.scrolling.table > thead,
+.ui.scrolling.table > thead > tr > th,
+.ui.stuck.table:not(.inverted) > thead > tr,
+.ui.stuck.table:not(.inverted) > thead > tr > th {
+  background: var(--q-table-header) !important;
+  background-color: var(--q-table-header) !important;
+  color: var(--q-text-secondary) !important;
   font-size: 11px;
   font-weight: var(--q-weight-semibold);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   padding: 11px 14px;
-  border-bottom: 1px solid var(--q-border);
+  border-bottom: 1px solid var(--q-border) !important;
   border-left: 0;
   white-space: nowrap;
 }
 
+.ui.table > tbody > tr > td,
 .ui.table td {
   padding: 11px 14px;
   color: var(--q-text);
@@ -946,27 +1063,45 @@
   border-top: 0;
 }
 
-.ui.striped.table tbody tr:nth-child(2n) {
-  background-color: var(--q-table-stripe);
+.ui.striped.table > tbody > tr:nth-child(2n),
+.ui.striped.table > tr:nth-child(2n),
+.ui.striped.table tbody tr:nth-child(2n),
+.ui.basic.striped.table > tbody > tr:nth-child(2n) {
+  background: var(--q-table-stripe) !important;
+  background-color: var(--q-table-stripe) !important;
 }
 
+.ui.ui.selectable.table > tbody > tr:hover,
+.ui.selectable.table > tbody > tr:hover,
 .ui.selectable.table tbody tr:hover,
-.ui.table tbody tr td.selectable:hover {
+.ui.table tbody tr td.selectable:hover,
+.ui.ui.selectable.table > tbody > tr:hover > td {
+  background: var(--q-surface-hover) !important;
   background-color: var(--q-surface-hover) !important;
   color: var(--q-text) !important;
 }
 
+.ui.ui.ui.ui.table tr.active,
+.ui.ui.table td.active,
 .ui.table tr.active,
-.ui.table td.active {
+.ui.table td.active,
+.ui.striped.selectable.selectable.selectable.table tbody tr.active:hover {
+  background: var(--q-primary-soft) !important;
   background-color: var(--q-primary-soft) !important;
   color: var(--q-text) !important;
+  box-shadow: none !important;
 }
 
+.ui.table > tfoot > tr > th,
+.ui.table > tfoot > tr > td,
 .ui.table tfoot th,
-.ui.table tfoot td {
-  background-color: var(--q-table-header);
-  color: var(--q-text-muted);
-  border-top: 1px solid var(--q-border);
+.ui.table tfoot td,
+.ui.scrolling.table > tfoot,
+.ui.stuck.table:not(.inverted) > tfoot > tr {
+  background: var(--q-table-header) !important;
+  background-color: var(--q-table-header) !important;
+  color: var(--q-text-secondary) !important;
+  border-top: 1px solid var(--q-border) !important;
   padding: 10px 14px;
 }
 
@@ -1069,6 +1204,15 @@ a.ui.card:hover,
   color: var(--q-text-secondary);
   border: 1px solid var(--q-border);
   vertical-align: middle;
+}
+
+a.ui.label:hover,
+.ui.labels a.label:hover,
+a.ui.active.label:hover,
+.ui.labels a.active.label:hover {
+  background-color: var(--q-surface-hover) !important;
+  border-color: var(--q-border-strong) !important;
+  color: var(--q-text) !important;
 }
 
 .ui.label.q-mono {
@@ -1206,12 +1350,14 @@ a.ui.card:hover,
   overflow: visible;
 }
 
-.ui.modal > .actions {
+.ui.modal > .actions,
+.ui.flyout > .actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--q-space-2);
-  background-color: var(--q-table-header);
+  background: var(--q-table-header) !important;
+  background-color: var(--q-table-header) !important;
   padding: var(--q-space-3) var(--q-space-5);
   border-top: 1px solid var(--q-border-subtle);
   border-bottom-left-radius: var(--q-radius-lg);
@@ -1440,13 +1586,20 @@ a.ui.card:hover,
 }
 
 .ui.menu a.item:hover,
-.ui.link.menu .item:hover {
+.ui.menu a.item:active,
+.ui.menu .link.item:hover,
+.ui.menu .link.item:active,
+.ui.menu .dropdown.item:hover,
+.ui.link.menu .item:hover,
+.ui.link.menu .item:active {
   background-color: var(--q-surface-hover);
   color: var(--q-text);
 }
 
 .ui.menu .active.item,
-.ui.menu .active.item:hover {
+.ui.menu .active.item:hover,
+.ui.secondary.menu .active.item,
+.ui.secondary.menu .active.item:hover {
   background-color: var(--q-primary-soft);
   color: var(--q-primary);
   font-weight: var(--q-weight-medium);
@@ -1498,7 +1651,14 @@ a.ui.card:hover,
   font-weight: var(--q-weight-medium);
 }
 
-.ui.secondary.pointing.menu a.item:hover {
+.ui.secondary.pointing.menu .header.item {
+  color: var(--q-text) !important;
+}
+
+.ui.secondary.pointing.menu .item:hover,
+.ui.secondary.pointing.menu a.item:hover,
+.ui.secondary.pointing.menu .link.item:hover,
+.ui.secondary.pointing.menu .dropdown.item:hover {
   background: transparent;
   color: var(--q-text);
 }
@@ -1687,7 +1847,7 @@ a.ui.card:hover,
 .ui.progress.warning > .label { color: var(--q-warning-text); }
 .ui.progress.error > .label   { color: var(--q-danger-text); }
 
-/* Fomantic Loader */
+/* Fomantic Loader, Headers & Accordions */
 .ui.loader {
   color: var(--q-text-secondary);
 }
@@ -1698,5 +1858,21 @@ a.ui.card:hover,
 
 .ui.loader::after {
   border-color: var(--q-primary) transparent transparent;
+}
+
+.ui.header {
+  font-family: var(--q-font-sans);
+  color: var(--q-text) !important;
+}
+
+.ui.header .sub.header,
+.ui.sub.header {
+  font-family: var(--q-font-sans);
+  color: var(--q-text-muted) !important;
+}
+
+.ui.accordion .title:not(.ui) {
+  font-family: var(--q-font-sans);
+  color: var(--q-text) !important;
 }
 

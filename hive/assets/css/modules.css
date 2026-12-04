@@ -272,6 +272,71 @@
   gap: var(--q-space-5);
 }
 
+/* Phase 1: Weekday Schedule Chips & Backup Inspector */
+.q-weekday-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.q-weekday-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  border-radius: var(--q-radius-sm);
+  border: 1px solid var(--q-border);
+  background: var(--q-elevated);
+  color: var(--q-text-secondary);
+  font-family: var(--q-font-mono);
+  font-size: 11.5px;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.14s ease;
+}
+
+.q-weekday-chip.is-active {
+  background-color: var(--q-primary-soft);
+  border-color: var(--q-primary-border);
+  color: var(--q-primary);
+  font-weight: var(--q-weight-semibold);
+}
+
+.q-backup-files-box {
+  margin-top: var(--q-space-3);
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--q-border-subtle);
+  border-radius: var(--q-radius-sm);
+}
+
+/* Unified System Logs Terminal & Action Layout */
+.q-log-action-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--q-space-2);
+}
+
+.q-log-term-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.q-log-terminal {
+  max-height: 260px;
+  min-height: 150px;
+  overflow-y: auto;
+  overflow-x: auto;
+}
+
+.q-log-terminal.is-wrapped {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 @media (max-width: 1100px) {
   .q-diag-grid,
   .q-ab-rules-grid {

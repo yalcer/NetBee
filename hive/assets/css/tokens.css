@@ -78,8 +78,8 @@
   --q-elevated: var(--surface-elevated);
   --q-surface-hover: var(--surface-hover);
   --q-input-bg: var(--input-background);
-  --q-table-header: #1C2024;
-  --q-table-stripe: rgba(255, 255, 255, 0.02);
+  --q-table-header: #1B1F23;
+  --q-table-stripe: rgba(255, 255, 255, 0.022);
   --q-overlay: rgba(11, 13, 15, 0.76);
 
   /* Borders */
@@ -189,7 +189,7 @@
   /* Layout Dimensions */
   --q-sidebar-width: 273px;
   --q-sidebar-collapsed-width: 75px;
-  --q-header-height: 64px;
+  --q-header-height: 67px;
   --q-content-padding: 24px;
   --q-content-max-width: 1400px;
 
@@ -367,6 +367,6 @@
   [data-theme="dark-honey"],
   [data-theme="light-honey"] {
     --q-content-padding: 16px;
-    --q-header-height: 56px;
+    --q-header-height: 59px;
   }
 }
