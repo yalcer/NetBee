@@ -114,13 +114,36 @@ func (m *otaManager) appendLog(line string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.job.Logs = append(m.job.Logs, line)
-	if len(m.job.Logs) > 120 {
-		m.job.Logs = m.job.Logs[len(m.job.Logs)-120:]
+	if len(m.job.Logs) == 0 || m.job.Logs[len(m.job.Logs)-1] != line {
+		m.job.Logs = append(m.job.Logs, line)
+		if len(m.job.Logs) > 120 {
+			m.job.Logs = m.job.Logs[len(m.job.Logs)-120:]
+		}
 	}
 	if match := raucPctRe.FindStringSubmatch(line); len(match) == 2 {
 		if p, err := strconv.Atoi(match[1]); err == nil && p >= 0 && p <= 100 && p > m.job.Percent {
 			m.job.Percent = p
+		}
+	} else {
+		// Standalone RAUC CLI (non-D-Bus) prints phase messages rather than % lines
+		lower := strings.ToLower(line)
+		stepPct := 0
+		switch {
+		case strings.Contains(lower, "verifying bundle"):
+			stepPct = 15
+		case strings.Contains(lower, "determining target") || strings.Contains(lower, "checking slot"):
+			stepPct = 25
+		case strings.Contains(lower, "updating slot rootfs"):
+			stepPct = 40
+		case strings.Contains(lower, "running slot hook") && m.job.Percent < 70:
+			stepPct = 65
+		case strings.Contains(lower, "updating slot boot"):
+			stepPct = 78
+		case strings.Contains(lower, "activating") || strings.Contains(lower, "marked primary") || strings.Contains(lower, "installing") && strings.Contains(lower, "succeeded"):
+			stepPct = 95
+		}
+		if stepPct > m.job.Percent {
+			m.job.Percent = stepPct
 		}
 	}
 	m.job.Message = line
@@ -524,7 +547,8 @@ func (s *Server) runRAUCInstall(sourceArg, cleanupPath string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "rauc", "install", "--progress", sourceArg)
+	// Standalone (non-D-Bus) RAUC does not support --progress; stream stdout/stderr directly.
+	cmd := exec.CommandContext(ctx, "rauc", "install", sourceArg)
 	var errTail bytes.Buffer
 	pr, pw, err := os.Pipe()
 	if err != nil {
