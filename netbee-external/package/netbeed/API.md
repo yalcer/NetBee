@@ -100,24 +100,43 @@ Default credentials on first boot: **`admin` / `netbee`** (`must_change_password
 
 ## DNS & DHCP (`AdGuardHome` Integration)
 
+The image is pinned to AdGuardHome v1.0.0 (the package checksum is verified against the official release). The read-only reference checkout is `v1.1.0-b.1-14-g9b0e2cc7`; its OpenAPI `info.version` still says `1.0.0`. The audited API delta adds replacement `PUT /safebrowsing` and `PUT /parental` operations and tightens query-log pagination documentation. NetBee retains the v1.0.0-compatible enable/disable operations and shared payloads; AGH’s native UI remains disabled.
+
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/dns/status` | AdGuardHome general status |
-| `GET` / `PUT` | `/api/v1/dns/config` | Read/update upstream DNS, DoH/DoT, bootstrap DNS, cache & rate limits |
-| `GET` | `/api/v1/dns/stats` | Query statistics & top clients/blocked domains |
-| `GET` | `/api/v1/dns/querylog` | Recent DNS query log |
-| `GET` / `POST` / `PUT` / `DELETE` | `/api/v1/dns/filters` | List, add, enable/disable/rename, or remove blocklist URLs |
+| `GET` / `PUT` | `/api/v1/dns/config` | Read/update upstream and fallback DNS, bootstrap resolvers, upstream mode/timeout/file, blocking response, cache enable/size/TTL, DNSSEC, IPv6 answers, EDNS Client Subnet, rate-limit subnet/whitelist, and private PTR/client-resolution settings |
+| `POST` | `/api/v1/dns/upstreams/test` | Test proposed `upstream_dns`, `bootstrap_dns`, `fallback_dns`, and optional `private_upstream` (local PTR resolvers) |
+| `GET` / `PUT` | `/api/v1/dns/encryption` | Read/configure DoH/DoT/DoQ/DNSCrypt ports, DNSCrypt config path, plain DNS/HTTP3/HTTPS behavior, certificate paths or base64 PEM chain/key; private keys are redacted from all TLS responses |
+| `POST` | `/api/v1/dns/encryption/validate` | Validate proposed encryption settings without applying them |
+| `GET` / `PUT` | `/api/v1/dns/access` | Read/update allowed clients, disallowed clients, and blocked hosts |
+| `GET` | `/api/v1/dns/stats` | Query statistics & top clients/blocked domains; supports AGH `recent` interval in milliseconds |
+| `GET` / `PUT` | `/api/v1/dns/stats/config` | Read/update statistics enabled, retention interval in milliseconds, `ignored` domains, and `ignored_enabled` |
+| `GET` | `/api/v1/dns/querylog` | Search/paginate query log using AGH `limit`, `offset`, `older_than`, `search`, and repeated `reason` query parameters (no removed `response_status` parameter) |
+| `GET` / `PUT` | `/api/v1/dns/querylog/config` | Read/update query-log retention in milliseconds, ignored domains and enablement, anonymization, and query-log enabled state |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/v1/dns/filters` | List, add, enable/disable/rename, or remove blocklist/allowlist URLs |
 | `POST` | `/api/v1/dns/filters/refresh` | Force refresh blocklists immediately |
 | `POST` | `/api/v1/dns/filtering/config` | Toggle AdGuardHome filtering engine & refresh interval (`{"enabled":true,"interval":24}`) |
+| `GET` | `/api/v1/dns/filtering/check-host?name=example.com` | Test a DNS name against filters; optional `client` and `qtype` parameters |
 | `PUT` | `/api/v1/dns/rules` | Update custom user filtering rules (`{"rules":["||ads.example.com^"]}`) |
 | `GET` / `PUT` | `/api/v1/dns/blocked-services` (`/all`) | View/update one-click blocked services (`{"ids":["youtube"],"schedule":{"time_zone":"Local"}}`) |
 | `POST` | `/api/v1/dns/cache/clear` | Clear DNS cache |
-| `POST` | `/api/v1/dns/protection` | Toggle DNS protection (`{"enabled":true}`) |
+| `POST` | `/api/v1/dns/protection` | Enable/disable DNS protection; `{"enabled":false,"duration":3600000}` pauses for one hour (`duration` is milliseconds) |
 | `GET` / `POST` / `PUT` / `DELETE` | `/api/v1/dns/rewrites` | Local DNS rewrite rules |
+| `GET` / `PUT` | `/api/v1/dns/rewrites/settings` | Read/update global rewrite settings |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/v1/dns/clients` | Persistent profiles and discovered clients; editable v1.0.0 fields include SafeSearch, blocked-service schedules, ignored query-log/statistics, upstream caching, tags, and client upstreams |
+| `GET` | `/api/v1/dns/mobileconfig/{doh\|dot}?host=&client_id=` | Download an Apple DoH or DoT configuration profile; requests remain protected by NetBee authentication and preserve AGH’s attachment filename |
+| `POST` | `/api/v1/dns/clients/search` | Exact lookup by IP/CIDR, MAC, or ClientID (`{"clients":[{"id":"192.168.10.20"}]}`) |
 | `GET` | `/api/v1/dhcp/status` | Active & static DHCP leases |
-| `PUT` | `/api/v1/dhcp/config` | Update DHCP pool/gateway/lease time |
+| `GET` | `/api/v1/dhcp/interfaces` | Eligible DHCP interfaces and assigned addresses |
+| `POST` | `/api/v1/dhcp/find-active` | Find competing DHCP servers on an interface (`{"interface":"eth0"}`) |
+| `PUT` | `/api/v1/dhcp/config` | Update the single-LAN DHCPv4 pool/gateway/lease/options and optional DHCPv6 range/lease duration |
 | `POST` / `PUT` / `DELETE` | `/api/v1/dhcp/leases/static` | Add, update, or remove static MAC → IP reservation |
-| `ANY` | `/api/v1/adguard/{path...}` | Full authenticated proxy to `AdGuardHome /control/{path...}` |
+| `POST` | `/api/v1/dhcp/reset` | Reset AGH DHCP configuration (destructive; may disable DHCP) |
+| `POST` | `/api/v1/dhcp/leases/reset` | Clear DHCP lease state |
+| `ANY` | `/api/v1/adguard/{path...}` | Authenticated compatibility proxy for documented AGH feature APIs only. Install, login/profile, UI configuration, and self-update endpoints are intentionally not exposed. |
+
+AGH’s first-run install/configuration endpoints are omitted because NetBee provisions AGH as an embedded service; AGH login/profile and web-UI binding remain owned by NetBee, whose native AGH UI is disabled. The AGH self-update endpoint is omitted because the appliance uses an immutable Buildroot image and package upgrades must ship through NetBee firmware builds. Mobile DoH/DoT profiles remain exposed as authenticated downloads.
 
 ---
 
