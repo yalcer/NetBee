@@ -37,16 +37,19 @@ func newTestServer(t *testing.T, adguardURL string, corsOrigins ...string) (*Ser
 		corsOrigins = []string{"http://localhost:5173"}
 	}
 	cfg := config.RuntimeConfig{
-		TLSDIR:          filepath.Join(dir, "tls"),
-		WebDir:          webDir,
-		StatePath:       filepath.Join(dir, "state.json"),
-		AuthPath:        filepath.Join(dir, "auth.json"),
-		CrontabPath:     filepath.Join(dir, "crontabs", "root"),
-		AdGuardURL:      adguardURL,
-		AdGuardUser:     "admin",
-		AdGuardPass:     "netbee",
-		RollbackSeconds: 2,
-		CORSOrigins:     corsOrigins,
+		TLSDIR:                 filepath.Join(dir, "tls"),
+		WebDir:                 webDir,
+		StatePath:              filepath.Join(dir, "state.json"),
+		AuthPath:               filepath.Join(dir, "auth.json"),
+		CrontabPath:            filepath.Join(dir, "crontabs", "root"),
+		RCLocalPath:            filepath.Join(dir, "rc.local"),
+		PacketSteeringConfPath: filepath.Join(dir, "packet-steering.conf"),
+		SQMConfPath:            filepath.Join(dir, "sqm.conf"),
+		AdGuardURL:             adguardURL,
+		AdGuardUser:            "admin",
+		AdGuardPass:            "netbee",
+		RollbackSeconds:        2,
+		CORSOrigins:            corsOrigins,
 	}
 	store, err := config.NewStore(cfg.StatePath)
 	if err != nil {
@@ -463,12 +466,12 @@ func TestSubsystemIntegrationsWireGuardTLSAndServices(t *testing.T) {
 }
 
 func TestFirewallDropbearAndAdGuardExtendedEndpoints(t *testing.T) {
-	if err := validateFirewallRule(config.FirewallRule{
+	if err := validateFirewallRule(&config.FirewallRule{
 		ID: "badport", Chain: "forward", Action: "drop", Protocol: "any", DstPort: "443",
 	}); err == nil {
 		t.Fatal("expected error when dst_port is set with protocol=any")
 	}
-	if err := validateFirewallRule(config.FirewallRule{
+	if err := validateFirewallRule(&config.FirewallRule{
 		ID: "badout", Chain: "input", Action: "drop", Protocol: "tcp", OutIface: "eth1",
 	}); err == nil {
 		t.Fatal("expected error when out_iface is set on input chain")
@@ -977,13 +980,13 @@ func TestFirewallMultiMemberSetsAndCSPHeader(t *testing.T) {
 		SrcAddr:  "192.168.10.0/24, 10.0.0.0/8, 172.16.0.0/12",
 		DstPort:  "80, 443, 8000-8080",
 	}
-	if err := validateFirewallRule(validRule); err != nil {
+	if err := validateFirewallRule(&validRule); err != nil {
 		t.Fatalf("expected multi-member firewall rule to validate cleanly, got %v", err)
 	}
 
 	mixedRule := validRule
 	mixedRule.SrcAddr = "192.168.10.0/24, 2001:db8::/32"
-	if err := validateFirewallRule(mixedRule); err == nil {
+	if err := validateFirewallRule(&mixedRule); err == nil {
 		t.Fatalf("expected mixed IPv4/IPv6 src_addr set to be rejected")
 	}
 
@@ -1063,5 +1066,218 @@ func TestAdGuardV1BlockedServicesAndTLSReset(t *testing.T) {
 	h.ServeHTTP(getRec, getReq)
 	if getRec.Code != http.StatusOK || !strings.Contains(getRec.Body.String(), `"present":true`) || !strings.Contains(getRec.Body.String(), `"auto_self_signed":true`) {
 		t.Fatalf("expected regenerated auto_self_signed TLS cert, got %d: %s", getRec.Code, getRec.Body.String())
+	}
+}
+
+func TestPhase1All13BackendFeatures(t *testing.T) {
+	seenAGH := map[string]bool{}
+	mockAGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAGH[r.Method+" "+r.URL.Path] = true
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"enabled":true}`))
+	}))
+	defer mockAGH.Close()
+
+	srv, _ := newTestServer(t, mockAGH.URL)
+	defer srv.Close()
+	h := srv.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"netbee"}`)))
+	var lr struct{ Token string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &lr)
+	authHdr := "Bearer " + lr.Token
+
+	doReq := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		req.Header.Set("Authorization", authHdr)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+
+	// #1: Service boot autostart enable/disable + critical service protection + /etc/rc.local syntax-validated editor
+	if r := doReq(http.MethodPost, "/api/v1/system/services/netbeed/disable", ""); r.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 disabling critical boot service netbeed, got %d", r.Code)
+	}
+	if r := doReq(http.MethodPost, "/api/v1/system/services/vnstatd/disable", ""); r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `"autostart":false`) {
+		t.Fatalf("disable vnstatd autostart failed: %d %s", r.Code, r.Body.String())
+	}
+	if r := doReq(http.MethodPost, "/api/v1/system/services/vnstatd/enable", ""); r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `"autostart":true`) {
+		t.Fatalf("enable vnstatd autostart failed: %d %s", r.Code, r.Body.String())
+	}
+	if r := doReq(http.MethodPut, "/api/v1/system/rclocal", `{"content":"#!/bin/sh\nif [\n","run_now":false}`); r.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid /bin/sh syntax in rc.local, got %d", r.Code)
+	}
+	if r := doReq(http.MethodPut, "/api/v1/system/rclocal", `{"content":"#!/bin/sh\necho phase1-ok\nexit 0\n","run_now":true}`); r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "phase1-ok") {
+		t.Fatalf("valid rc.local save+run failed: %d %s", r.Code, r.Body.String())
+	}
+
+	// #8: Backup file list inspector + Factory Reset confirmation guard
+	if r := doReq(http.MethodGet, "/api/v1/system/backup/files", ""); r.Code != http.StatusOK || !strings.Contains(r.Body.String(), "rc.local") {
+		t.Fatalf("GET /system/backup/files failed: %d %s", r.Code, r.Body.String())
+	}
+	if r := doReq(http.MethodPost, "/api/v1/system/factory-reset", `{"confirm":"nope"}`); r.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 without RESET token, got %d", r.Code)
+	}
+
+	// #18: Packet steering mode selector
+	ps := RenderPacketSteeringConf("all_cpus")
+	if err := os.WriteFile(srv.Cfg.PacketSteeringConfPath, []byte(ps), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ReadPacketSteeringMode(srv.Cfg.PacketSteeringConfPath); got != "all_cpus" {
+		t.Fatalf("expected packet steering mode all_cpus, got %q", got)
+	}
+
+	// #32: Custom DHCPv4 Options validation + AdGuardHome.yaml updater + API persistence
+	optNorm, err := ValidateDHCPOptionLine("42 ip 192.168.10.1")
+	if err != nil || optNorm != "42 ip 192.168.10.1" {
+		t.Fatalf("ValidateDHCPOptionLine failed: %v %q", err, optNorm)
+	}
+	if _, err := ValidateDHCPOptionLine("999 ip 192.168.10.1"); err == nil {
+		t.Fatal("expected invalid DHCP option code 999 to fail")
+	}
+	sampleYAML := "dns:\n  port: 53\ndhcp:\n  enabled: true\n  interface_name: eth0\n  dhcpv4:\n    gateway_ip: 192.168.10.1\n    range_start: 192.168.10.100\n  dhcpv6:\n    range_start: \"\"\n"
+	updatedYAML := UpdateAdGuardDHCPOptionsYAML(sampleYAML, []string{"42 ip 192.168.10.1", "66 text 192.168.10.50"})
+	if !strings.Contains(updatedYAML, "options:\n      - \"42 ip 192.168.10.1\"\n      - \"66 text 192.168.10.50\"") {
+		t.Fatalf("unexpected UpdateAdGuardDHCPOptionsYAML output:\n%s", updatedYAML)
+	}
+	if r := doReq(http.MethodPut, "/api/v1/dhcp/options", `{"options":["42 ip 192.168.10.1","6 ips 192.168.10.1,1.1.1.1"]}`); r.Code != http.StatusOK {
+		t.Fatalf("PUT /api/v1/dhcp/options failed: %d %s", r.Code, r.Body.String())
+	}
+
+	// #37 & #38: AdGuard SafeSearch, SafeBrowsing, Parental Control & Per-Client Profiles
+	for _, c := range []struct{ m, p, b string }{
+		{http.MethodGet, "/api/v1/dns/safesearch", ""},
+		{http.MethodPut, "/api/v1/dns/safesearch", `{"enabled":true,"google":true,"youtube":true,"bing":true,"duckduckgo":true,"yandex":true,"pixabay":true,"ecosia":true}`},
+		{http.MethodGet, "/api/v1/dns/safebrowsing", ""},
+		{http.MethodPost, "/api/v1/dns/safebrowsing", `{"enabled":true}`},
+		{http.MethodGet, "/api/v1/dns/parental", ""},
+		{http.MethodPost, "/api/v1/dns/parental", `{"enabled":true}`},
+		{http.MethodGet, "/api/v1/dns/clients", ""},
+		{http.MethodPost, "/api/v1/dns/clients", `{"name":"Kids Tablet","ids":["192.168.10.88"],"use_global_settings":false,"filtering_enabled":true,"parental_enabled":true}`},
+		{http.MethodPut, "/api/v1/dns/clients", `{"name":"Kids Tablet","data":{"name":"Kids Tablet","ids":["192.168.10.88"],"use_global_settings":false,"parental_enabled":true}}`},
+		{http.MethodDelete, "/api/v1/dns/clients", `{"name":"Kids Tablet"}`},
+	} {
+		if r := doReq(c.m, c.p, c.b); r.Code != http.StatusOK {
+			t.Fatalf("%s %s failed: %d %s", c.m, c.p, r.Code, r.Body.String())
+		}
+	}
+	for _, want := range []string{
+		"GET /control/safesearch/status",
+		"PUT /control/safesearch/settings",
+		"POST /control/safebrowsing/enable",
+		"POST /control/parental/enable",
+		"GET /control/clients",
+		"POST /control/clients/add",
+		"POST /control/clients/update",
+		"POST /control/clients/delete",
+	} {
+		if !seenAGH[want] {
+			t.Fatalf("missing expected AdGuard upstream request %q (seen=%v)", want, seenAGH)
+		}
+	}
+
+	// #40, #42, #43: NAT Loopback (Hairpin NAT), Time-Scheduled Rules, MAC/Sport/ICMPType/DSCP QoS
+	schedRule := config.FirewallRule{
+		ID:        "kids_bedtime",
+		Name:      "Kids Bedtime",
+		Enabled:   true,
+		Chain:     "forward",
+		Action:    "reject",
+		Protocol:  "tcp_udp",
+		SrcMAC:    "AA:BB:CC:DD:EE:01, aa:bb:cc:dd:ee:02",
+		SrcPort:   "1024-65535",
+		DstPort:   "443",
+		Weekdays:  []string{"Mon", "Tue", "Wed", "Thu", "Sun"},
+		StartTime: "22:00",
+		StopTime:  "07:00",
+	}
+	if err := validateFirewallRule(&schedRule); err != nil {
+		t.Fatalf("validateFirewallRule scheduled+MAC failed: %v", err)
+	}
+	dscpRule := config.FirewallRule{
+		ID:       "voip_ef",
+		Name:     "VoIP Priority",
+		Enabled:  true,
+		Chain:    "forward",
+		Action:   "accept",
+		Protocol: "udp",
+		SrcAddr:  "192.168.10.0/24",
+		DstPort:  "5060",
+		SetDSCP:  "EF",
+	}
+	if err := validateFirewallRule(&dscpRule); err != nil {
+		t.Fatalf("validateFirewallRule DSCP failed: %v", err)
+	}
+	icmpRule := config.FirewallRule{
+		ID:       "allow_ping",
+		Enabled:  true,
+		Chain:    "input",
+		Action:   "accept",
+		Protocol: "icmp",
+		ICMPType: "echo-request",
+	}
+	if err := validateFirewallRule(&icmpRule); err != nil {
+		t.Fatalf("validateFirewallRule icmp_type failed: %v", err)
+	}
+	nftOut := RenderCustomNFTForLAN(config.FirewallState{
+		CustomRules: []config.FirewallRule{schedRule, dscpRule, icmpRule},
+		PortForwards: []config.PortForward{{
+			ID: "pf_plex", Name: "Plex", Enabled: true, Protocol: "tcp", ExtPort: "32400", IntIP: "192.168.10.50", IntPort: 32400, NATLoopback: true,
+		}},
+	}, config.LANState{IP: "192.168.10.1", Netmask: "255.255.255.0"})
+	for _, want := range []string{
+		`ether saddr { aa:bb:cc:dd:ee:01, aa:bb:cc:dd:ee:02 }`,
+		`meta l4proto { tcp, udp } th sport 1024-65535 th dport 443`,
+		`meta day { "Monday", "Tuesday", "Wednesday", "Thursday", "Sunday" }`,
+		`meta hour "22:00"-"07:00"`,
+		`ip dscp set ef accept`,
+		`icmp type echo-request accept`,
+		`fib daddr type local ip daddr != 192.168.10.1 ip daddr != 127.0.0.0/8 tcp dport 32400 dnat to 192.168.10.50:32400`,
+		`oifname $LAN_IF ip saddr 192.168.10.0/24 ip daddr 192.168.10.50 tcp dport 32400 masquerade`,
+	} {
+		if !strings.Contains(nftOut, want) {
+			t.Fatalf("RenderCustomNFTForLAN missing %q in:\n%s", want, nftOut)
+		}
+	}
+
+	// #51: Advanced SQM CAKE config parsing & rendering
+	sqmIn := SQMConfig{
+		Enabled: true, WANInterface: "eth1", DownloadKbit: 200000, UploadKbit: 50000, Overhead: 44,
+		Diffserv: "diffserv4", Isolation: "triple_isolate", AckFilter: true, IngressECN: true, WashDSCP: false, MPU: 84, RTTMs: 50,
+	}
+	parsedSQM := ParseSQMConf(RenderSQMConf(sqmIn))
+	if parsedSQM.Isolation != "triple_isolate" || !parsedSQM.AckFilter || parsedSQM.WashDSCP || parsedSQM.MPU != 84 || parsedSQM.RTTMs != 50 {
+		t.Fatalf("unexpected ParseSQMConf roundtrip: %+v", parsedSQM)
+	}
+
+	// #54 & #57: Magic Packet WoL builder + rDNS endpoint
+	pkt, err := BuildMagicPacket("AA-BB-CC-DD-EE-FF")
+	if err != nil || len(pkt) != 102 || pkt[0] != 0xff || pkt[6] != 0xaa || pkt[101] != 0xff {
+		t.Fatalf("BuildMagicPacket failed: err=%v len=%d", err, len(pkt))
+	}
+	if r := doReq(http.MethodPost, "/api/v1/diag/rdns", `{"ips":["127.0.0.1"]}`); r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `"names"`) {
+		t.Fatalf("POST /api/v1/diag/rdns failed: %d %s", r.Code, r.Body.String())
+	}
+
+	// #58: Connectivity Watchdog config + manual probe
+	if r := doReq(http.MethodPut, "/api/v1/system/watchdog", `{"enabled":true,"targets":["127.0.0.1"],"interval_sec":30,"fail_threshold":3,"action":"wan_reconnect","reboot_after_checks":10}`); r.Code != http.StatusOK {
+		t.Fatalf("PUT /api/v1/system/watchdog failed: %d %s", r.Code, r.Body.String())
+	}
+	if r := doReq(http.MethodGet, "/api/v1/system/watchdog", ""); r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `"enabled":true`) {
+		t.Fatalf("GET /api/v1/system/watchdog failed: %d %s", r.Code, r.Body.String())
+	}
+
+	// Factory reset with valid RESET token resets state cleanly
+	if r := doReq(http.MethodPost, "/api/v1/system/factory-reset", `{"confirm":"RESET","reboot":false}`); r.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/system/factory-reset failed: %d %s", r.Code, r.Body.String())
+	}
+	if len(srv.Store.Get().DHCPOptions) != 0 || srv.Store.Get().Watchdog.Enabled {
+		t.Fatalf("expected factory reset to restore default state, got %+v", srv.Store.Get())
 	}
 }

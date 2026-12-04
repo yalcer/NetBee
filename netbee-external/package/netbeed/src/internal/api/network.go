@@ -1045,7 +1045,7 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 
 	host, _ := os.Hostname()
 	_ = config.AtomicWriteFile("/etc/hosts", []byte(renderHostsFile(req.IP, host)), 0644)
-	_ = config.AtomicWriteFile(uiNftDropInPath, []byte(RenderCustomNFT(st.Firewall, req.IP)), 0644)
+	_ = config.AtomicWriteFile(uiNftDropInPath, []byte(RenderCustomNFTForLAN(st.Firewall, req)), 0644)
 
 	var updatedAGH []byte
 	if aghRaw, err := os.ReadFile(adguardYAMLPath); err == nil {
@@ -1221,7 +1221,7 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 
 	host, _ := os.Hostname()
 	_ = config.AtomicWriteFile(hostsConfPath, []byte(renderHostsFile(nextLAN.IP, host)), 0644)
-	_ = config.AtomicWriteFile(uiNftDropInPath, []byte(RenderCustomNFT(st.Firewall, nextLAN.IP)), 0644)
+	_ = config.AtomicWriteFile(uiNftDropInPath, []byte(RenderCustomNFTForLAN(st.Firewall, nextLAN)), 0644)
 
 	var updatedAGH []byte
 	if aghRaw, err := os.ReadFile(adguardYAMLPath); err == nil {

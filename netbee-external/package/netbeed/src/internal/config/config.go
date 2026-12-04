@@ -9,34 +9,40 @@ import (
 
 // RuntimeConfig holds daemon startup configuration from /etc/netbee/netbeed.json.
 type RuntimeConfig struct {
-	HTTPSAddr       string   `json:"https_addr"`
-	HTTPAddr        string   `json:"http_addr"`
-	TLSDIR          string   `json:"tls_dir"`
-	WebDir          string   `json:"web_dir"`
-	StatePath       string   `json:"state_path"`
-	AuthPath        string   `json:"auth_path"`
-	CrontabPath     string   `json:"crontab_path"`
-	AdGuardURL      string   `json:"adguard_url"`
-	AdGuardUser     string   `json:"adguard_user"`
-	AdGuardPass     string   `json:"adguard_pass"`
-	RollbackSeconds int      `json:"rollback_seconds"`
-	CORSOrigins     []string `json:"cors_origins"`
+	HTTPSAddr              string   `json:"https_addr"`
+	HTTPAddr               string   `json:"http_addr"`
+	TLSDIR                 string   `json:"tls_dir"`
+	WebDir                 string   `json:"web_dir"`
+	StatePath              string   `json:"state_path"`
+	AuthPath               string   `json:"auth_path"`
+	CrontabPath            string   `json:"crontab_path"`
+	RCLocalPath            string   `json:"rc_local_path,omitempty"`
+	PacketSteeringConfPath string   `json:"packet_steering_conf_path,omitempty"`
+	SQMConfPath            string   `json:"sqm_conf_path,omitempty"`
+	AdGuardURL             string   `json:"adguard_url"`
+	AdGuardUser            string   `json:"adguard_user"`
+	AdGuardPass            string   `json:"adguard_pass"`
+	RollbackSeconds        int      `json:"rollback_seconds"`
+	CORSOrigins            []string `json:"cors_origins"`
 }
 
 func DefaultRuntimeConfig() RuntimeConfig {
 	return RuntimeConfig{
-		HTTPSAddr:       ":443",
-		HTTPAddr:        ":80",
-		TLSDIR:          "/etc/netbee/tls",
-		WebDir:          "/usr/share/netbee/web",
-		StatePath:       "/etc/netbee/state.json",
-		AuthPath:        "/etc/netbee/auth.json",
-		CrontabPath:     "/etc/cron/crontabs/root",
-		AdGuardURL:      "http://127.0.0.1:3000",
-		AdGuardUser:     "admin",
-		AdGuardPass:     "netbee",
-		RollbackSeconds: 60,
-		CORSOrigins:     []string{},
+		HTTPSAddr:              ":443",
+		HTTPAddr:               ":80",
+		TLSDIR:                 "/etc/netbee/tls",
+		WebDir:                 "/usr/share/netbee/web",
+		StatePath:              "/etc/netbee/state.json",
+		AuthPath:               "/etc/netbee/auth.json",
+		CrontabPath:            "/etc/cron/crontabs/root",
+		RCLocalPath:            "/etc/rc.local",
+		PacketSteeringConfPath: "/etc/netbee/packet-steering.conf",
+		SQMConfPath:            "/etc/netbee/sqm.conf",
+		AdGuardURL:             "http://127.0.0.1:3000",
+		AdGuardUser:            "admin",
+		AdGuardPass:            "netbee",
+		RollbackSeconds:        60,
+		CORSOrigins:            []string{},
 	}
 }
 
@@ -55,35 +61,52 @@ func LoadRuntimeConfig(path string) (RuntimeConfig, error) {
 	if cfg.RollbackSeconds <= 0 {
 		cfg.RollbackSeconds = 60
 	}
+	if cfg.RCLocalPath == "" {
+		cfg.RCLocalPath = "/etc/rc.local"
+	}
+	if cfg.PacketSteeringConfPath == "" {
+		cfg.PacketSteeringConfPath = "/etc/netbee/packet-steering.conf"
+	}
+	if cfg.SQMConfPath == "" {
+		cfg.SQMConfPath = "/etc/netbee/sqm.conf"
+	}
 	return cfg, nil
 }
 
 // --- Persistent Router State (/etc/netbee/state.json) ---
 
 type FirewallRule struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Enabled  bool   `json:"enabled"`
-	Chain    string `json:"chain"`    // "input" or "forward"
-	Action   string `json:"action"`   // "accept", "drop", "reject"
-	Protocol string `json:"protocol"` // "tcp", "udp", "icmp", "icmpv6", "any"
-	InIface  string `json:"in_iface,omitempty"`
-	OutIface string `json:"out_iface,omitempty"`
-	SrcAddr  string `json:"src_addr,omitempty"`
-	DstAddr  string `json:"dst_addr,omitempty"`
-	DstPort  string `json:"dst_port,omitempty"` // e.g. "443" or "8000-8100"
-	Log      bool   `json:"log"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Enabled   bool     `json:"enabled"`
+	Chain     string   `json:"chain"`    // "input" or "forward"
+	Action    string   `json:"action"`   // "accept", "drop", "reject"
+	Protocol  string   `json:"protocol"` // "tcp", "udp", "icmp", "icmpv6", "any"
+	InIface   string   `json:"in_iface,omitempty"`
+	OutIface  string   `json:"out_iface,omitempty"`
+	SrcMAC    string   `json:"src_mac,omitempty"`
+	SrcAddr   string   `json:"src_addr,omitempty"`
+	SrcPort   string   `json:"src_port,omitempty"`
+	DstAddr   string   `json:"dst_addr,omitempty"`
+	DstPort   string   `json:"dst_port,omitempty"` // e.g. "443" or "8000-8100"
+	ICMPType  string   `json:"icmp_type,omitempty"`
+	SetDSCP   string   `json:"set_dscp,omitempty"`
+	Weekdays  []string `json:"weekdays,omitempty"`   // e.g. ["Monday","Tuesday"]
+	StartTime string   `json:"start_time,omitempty"` // "HH:MM"
+	StopTime  string   `json:"stop_time,omitempty"`  // "HH:MM"
+	Log       bool     `json:"log"`
 }
 
 type PortForward struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Enabled    bool   `json:"enabled"`
-	Protocol   string `json:"protocol"` // "tcp", "udp", "both"
-	ExtPort    string `json:"ext_port"` // e.g. "443" or "8080-8090"
-	IntIP      string `json:"int_ip"`   // e.g. "192.168.10.50"
-	IntPort    int    `json:"int_port"` // 0 preserves external port/range 1:1
-	SourceCIDR string `json:"source_cidr,omitempty"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Enabled     bool   `json:"enabled"`
+	Protocol    string `json:"protocol"` // "tcp", "udp", "both"
+	ExtPort     string `json:"ext_port"` // e.g. "443" or "8080-8090"
+	IntIP       string `json:"int_ip"`   // e.g. "192.168.10.50"
+	IntPort     int    `json:"int_port"` // 0 preserves external port/range 1:1
+	SourceCIDR  string `json:"source_cidr,omitempty"`
+	NATLoopback bool   `json:"nat_loopback,omitempty"`
 }
 
 type FirewallState struct {
@@ -120,6 +143,15 @@ type CronJob struct {
 	Action   string `json:"action"`           // whitelisted router action
 	Target   string `json:"target,omitempty"` // optional target (e.g. service name for service_restart)
 	Enabled  bool   `json:"enabled"`
+}
+
+type WatchdogState struct {
+	Enabled           bool     `json:"enabled"`
+	Targets           []string `json:"targets"`
+	IntervalSec       int      `json:"interval_sec"`
+	FailThreshold     int      `json:"fail_threshold"`
+	Action            string   `json:"action"` // "wan_reconnect" or "wan_and_reboot"
+	RebootAfterChecks int      `json:"reboot_after_checks"`
 }
 
 type WANState struct {
@@ -171,14 +203,17 @@ type WireGuardState struct {
 }
 
 type State struct {
-	WAN             WANState                 `json:"wan"`
-	LAN             LANState                 `json:"lan"`
-	InterfaceLabels map[string]string        `json:"interface_labels,omitempty"`
-	StaticRoutes    []StaticRoute            `json:"static_routes"`
-	Ethtool         map[string]EthtoolConfig `json:"ethtool"`
-	CronJobs        []CronJob                `json:"cron_jobs"`
-	Firewall        FirewallState            `json:"firewall"`
-	WireGuard       WireGuardState           `json:"wireguard"`
+	WAN              WANState                 `json:"wan"`
+	LAN              LANState                 `json:"lan"`
+	InterfaceLabels  map[string]string        `json:"interface_labels,omitempty"`
+	DisabledServices []string                 `json:"disabled_services,omitempty"`
+	DHCPOptions      []string                 `json:"dhcp_options,omitempty"`
+	Watchdog         WatchdogState            `json:"watchdog"`
+	StaticRoutes     []StaticRoute            `json:"static_routes"`
+	Ethtool          map[string]EthtoolConfig `json:"ethtool"`
+	CronJobs         []CronJob                `json:"cron_jobs"`
+	Firewall         FirewallState            `json:"firewall"`
+	WireGuard        WireGuardState           `json:"wireguard"`
 }
 
 func DefaultState() State {
@@ -196,8 +231,18 @@ func DefaultState() State {
 			Netmask:   "255.255.255.0",
 			MTU:       1500,
 		},
-		InterfaceLabels: map[string]string{},
-		StaticRoutes:    []StaticRoute{},
+		InterfaceLabels:  map[string]string{},
+		DisabledServices: []string{},
+		DHCPOptions:      []string{},
+		Watchdog: WatchdogState{
+			Enabled:           false,
+			Targets:           []string{"1.1.1.1", "8.8.8.8"},
+			IntervalSec:       30,
+			FailThreshold:     6,
+			Action:            "wan_reconnect",
+			RebootAfterChecks: 20,
+		},
+		StaticRoutes: []StaticRoute{},
 		Ethtool:      map[string]EthtoolConfig{},
 		CronJobs:     []CronJob{},
 		Firewall: FirewallState{
@@ -251,6 +296,27 @@ func normalizeState(st *State) {
 	if st.InterfaceLabels == nil {
 		st.InterfaceLabels = map[string]string{}
 	}
+	if st.DisabledServices == nil {
+		st.DisabledServices = []string{}
+	}
+	if st.DHCPOptions == nil {
+		st.DHCPOptions = []string{}
+	}
+	if len(st.Watchdog.Targets) == 0 {
+		st.Watchdog.Targets = []string{"1.1.1.1", "8.8.8.8"}
+	}
+	if st.Watchdog.IntervalSec < 10 {
+		st.Watchdog.IntervalSec = 30
+	}
+	if st.Watchdog.FailThreshold < 1 {
+		st.Watchdog.FailThreshold = 6
+	}
+	if st.Watchdog.Action != "wan_reconnect" && st.Watchdog.Action != "wan_and_reboot" {
+		st.Watchdog.Action = "wan_reconnect"
+	}
+	if st.Watchdog.RebootAfterChecks <= st.Watchdog.FailThreshold {
+		st.Watchdog.RebootAfterChecks = st.Watchdog.FailThreshold + 14
+	}
 	if st.StaticRoutes == nil {
 		st.StaticRoutes = []StaticRoute{}
 	}
@@ -281,6 +347,18 @@ func normalizeState(st *State) {
 	if st.WireGuard.Peers == nil {
 		st.WireGuard.Peers = []WireGuardPeer{}
 	}
+}
+
+func cloneRules(src []FirewallRule) []FirewallRule {
+	out := make([]FirewallRule, len(src))
+	for i, r := range src {
+		cp := r
+		if r.Weekdays != nil {
+			cp.Weekdays = append([]string{}, r.Weekdays...)
+		}
+		out[i] = cp
+	}
+	return out
 }
 
 type Store struct {
@@ -335,10 +413,13 @@ func (s *Store) Get() State {
 		cp.WAN.PeerDNS = &pd
 	}
 	cp.InterfaceLabels = cloneStringMap(s.state.InterfaceLabels)
+	cp.DisabledServices = append([]string{}, s.state.DisabledServices...)
+	cp.DHCPOptions = append([]string{}, s.state.DHCPOptions...)
+	cp.Watchdog.Targets = append([]string{}, s.state.Watchdog.Targets...)
 	cp.StaticRoutes = append([]StaticRoute{}, s.state.StaticRoutes...)
 	cp.Ethtool = cloneEthtoolMap(s.state.Ethtool)
 	cp.CronJobs = append([]CronJob{}, s.state.CronJobs...)
-	cp.Firewall.CustomRules = append([]FirewallRule{}, s.state.Firewall.CustomRules...)
+	cp.Firewall.CustomRules = cloneRules(s.state.Firewall.CustomRules)
 	cp.Firewall.PortForwards = append([]PortForward{}, s.state.Firewall.PortForwards...)
 	cp.WireGuard.Peers = append([]WireGuardPeer{}, s.state.WireGuard.Peers...)
 	return cp
@@ -354,10 +435,13 @@ func (s *Store) Update(fn func(*State) error) error {
 		next.WAN.PeerDNS = &pd
 	}
 	next.InterfaceLabels = cloneStringMap(s.state.InterfaceLabels)
+	next.DisabledServices = append([]string{}, s.state.DisabledServices...)
+	next.DHCPOptions = append([]string{}, s.state.DHCPOptions...)
+	next.Watchdog.Targets = append([]string{}, s.state.Watchdog.Targets...)
 	next.StaticRoutes = append([]StaticRoute{}, s.state.StaticRoutes...)
 	next.Ethtool = cloneEthtoolMap(s.state.Ethtool)
 	next.CronJobs = append([]CronJob{}, s.state.CronJobs...)
-	next.Firewall.CustomRules = append([]FirewallRule{}, s.state.Firewall.CustomRules...)
+	next.Firewall.CustomRules = cloneRules(s.state.Firewall.CustomRules)
 	next.Firewall.PortForwards = append([]PortForward{}, s.state.Firewall.PortForwards...)
 	next.WireGuard.Peers = append([]WireGuardPeer{}, s.state.WireGuard.Peers...)
 	if err := fn(&next); err != nil {
@@ -372,6 +456,14 @@ func (s *Store) Update(fn func(*State) error) error {
 	}
 	s.state = next
 	return nil
+}
+
+// ResetToDefaults overwrites state.json with DefaultState() atomically.
+func (s *Store) ResetToDefaults() error {
+	return s.Update(func(st *State) error {
+		*st = DefaultState()
+		return nil
+	})
 }
 
 // Reload re-reads persistent state from disk (essential after a rollback reverts state.json).
