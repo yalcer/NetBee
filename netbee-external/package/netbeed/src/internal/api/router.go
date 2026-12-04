@@ -24,26 +24,30 @@ import (
 var errPayloadTooLarge = errors.New("request body exceeds maximum allowed size")
 
 type Server struct {
-	Cfg      config.RuntimeConfig
-	Store    *config.Store
-	Auth     *auth.Manager
-	Rollback *sys.RollbackManager
-	Version  string
-	HTTPCli  *http.Client
-	diagSem  chan struct{}
-	iperfSrv *iperfServerManager
+	Cfg       config.RuntimeConfig
+	Store     *config.Store
+	Auth      *auth.Manager
+	Rollback  *sys.RollbackManager
+	Version   string
+	HTTPCli   *http.Client
+	diagSem   chan struct{}
+	iperfSrv  *iperfServerManager
+	watchdog  *connectivityWatchdog
+	rdnsCache *reverseDNSCache
 }
 
 func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Manager, version string) *Server {
 	return &Server{
-		Cfg:      cfg,
-		Store:    store,
-		Auth:     authMgr,
-		Rollback: sys.NewRollbackManager(),
-		Version:  version,
-		HTTPCli:  &http.Client{Timeout: 8 * time.Second},
-		diagSem:  make(chan struct{}, 2),
-		iperfSrv: newIperfServerManager(),
+		Cfg:       cfg,
+		Store:     store,
+		Auth:      authMgr,
+		Rollback:  sys.NewRollbackManager(),
+		Version:   version,
+		HTTPCli:   &http.Client{Timeout: 8 * time.Second},
+		diagSem:   make(chan struct{}, 2),
+		iperfSrv:  newIperfServerManager(),
+		watchdog:  newConnectivityWatchdog(),
+		rdnsCache: newReverseDNSCache(),
 	}
 }
 
@@ -84,15 +88,22 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/system/timezone", s.requireAuth(s.handleSetTimezone))
 	mux.HandleFunc("GET /api/v1/system/sysctl", s.requireAuth(s.handleGetSysctl))
 	mux.HandleFunc("PUT /api/v1/system/sysctl", s.requireAuth(s.handleSetSysctl))
+	mux.HandleFunc("GET /api/v1/system/rclocal", s.requireAuth(s.handleGetRCLocal))
+	mux.HandleFunc("PUT /api/v1/system/rclocal", s.requireAuth(s.handleSetRCLocal))
+	mux.HandleFunc("GET /api/v1/system/watchdog", s.requireAuth(s.handleGetWatchdog))
+	mux.HandleFunc("PUT /api/v1/system/watchdog", s.requireAuth(s.handleSetWatchdog))
+	mux.HandleFunc("POST /api/v1/system/watchdog/probe", s.requireAuth(s.handleProbeWatchdog))
 	mux.HandleFunc("GET /api/v1/system/tls", s.requireAuth(s.handleGetTLS))
 	mux.HandleFunc("PUT /api/v1/system/tls", s.requireAuth(s.handleSetTLS))
 	mux.HandleFunc("DELETE /api/v1/system/tls", s.requireAuth(s.handleDeleteTLS))
 	mux.HandleFunc("POST /api/v1/system/reboot", s.requireAuth(s.handleReboot))
 	mux.HandleFunc("POST /api/v1/system/poweroff", s.requireAuth(s.handlePoweroff))
+	mux.HandleFunc("POST /api/v1/system/factory-reset", s.requireAuth(s.handleFactoryReset))
 	mux.HandleFunc("GET /api/v1/system/pending-commit", s.requireAuth(s.handlePendingCommit))
 	mux.HandleFunc("POST /api/v1/system/confirm", s.requireAuth(s.handleConfirmCommit))
 	mux.HandleFunc("POST /api/v1/system/rollback", s.requireAuth(s.handleRollbackNow))
 	mux.HandleFunc("GET /api/v1/system/backup", s.requireAuth(s.handleBackupDownload))
+	mux.HandleFunc("GET /api/v1/system/backup/files", s.requireAuth(s.handleGetBackupFiles))
 	mux.HandleFunc("POST /api/v1/system/restore", s.requireAuth(s.handleBackupRestore))
 	mux.HandleFunc("GET /api/v1/logs/system", s.requireAuth(s.handleSystemLogs))
 	mux.HandleFunc("GET /api/v1/logs/kernel", s.requireAuth(s.handleKernelLogs))
@@ -140,7 +151,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/dns/config", s.requireAuth(s.handleDNSGetConfig))
 	mux.HandleFunc("PUT /api/v1/dns/config", s.requireAuth(s.handleDNSSetConfig))
 	mux.HandleFunc("GET /api/v1/dns/stats", s.requireAuth(s.handleDNSStats))
+	mux.HandleFunc("POST /api/v1/dns/stats/reset", s.requireAuth(s.handleDNSStatsReset))
 	mux.HandleFunc("GET /api/v1/dns/querylog", s.requireAuth(s.handleDNSQueryLog))
+	mux.HandleFunc("POST /api/v1/dns/querylog/clear", s.requireAuth(s.handleDNSQueryLogClear))
 	mux.HandleFunc("GET /api/v1/dns/filters", s.requireAuth(s.handleDNSFilters))
 	mux.HandleFunc("POST /api/v1/dns/filters", s.requireAuth(s.handleDNSFilterAdd))
 	mux.HandleFunc("PUT /api/v1/dns/filters", s.requireAuth(s.handleDNSFilterSet))
@@ -157,8 +170,20 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/dns/rewrites", s.requireAuth(s.handleDNSRewriteAdd))
 	mux.HandleFunc("PUT /api/v1/dns/rewrites", s.requireAuth(s.handleDNSRewriteUpdate))
 	mux.HandleFunc("DELETE /api/v1/dns/rewrites", s.requireAuth(s.handleDNSRewriteDel))
+	mux.HandleFunc("GET /api/v1/dns/safesearch", s.requireAuth(s.handleDNSSafeSearchGet))
+	mux.HandleFunc("PUT /api/v1/dns/safesearch", s.requireAuth(s.handleDNSSafeSearchSet))
+	mux.HandleFunc("GET /api/v1/dns/safebrowsing", s.requireAuth(s.handleDNSSafeBrowsingGet))
+	mux.HandleFunc("POST /api/v1/dns/safebrowsing", s.requireAuth(s.handleDNSSafeBrowsingSet))
+	mux.HandleFunc("GET /api/v1/dns/parental", s.requireAuth(s.handleDNSParentalGet))
+	mux.HandleFunc("POST /api/v1/dns/parental", s.requireAuth(s.handleDNSParentalSet))
+	mux.HandleFunc("GET /api/v1/dns/clients", s.requireAuth(s.handleDNSClientsGet))
+	mux.HandleFunc("POST /api/v1/dns/clients", s.requireAuth(s.handleDNSClientsAdd))
+	mux.HandleFunc("PUT /api/v1/dns/clients", s.requireAuth(s.handleDNSClientsUpdate))
+	mux.HandleFunc("DELETE /api/v1/dns/clients", s.requireAuth(s.handleDNSClientsDel))
 	mux.HandleFunc("GET /api/v1/dhcp/status", s.requireAuth(s.handleDHCPStatus))
 	mux.HandleFunc("PUT /api/v1/dhcp/config", s.requireAuth(s.handleDHCPSetConfig))
+	mux.HandleFunc("GET /api/v1/dhcp/options", s.requireAuth(s.handleDHCPOptionsGet))
+	mux.HandleFunc("PUT /api/v1/dhcp/options", s.requireAuth(s.handleDHCPOptionsSet))
 	mux.HandleFunc("POST /api/v1/dhcp/leases/static", s.requireAuth(s.handleDHCPStaticAdd))
 	mux.HandleFunc("PUT /api/v1/dhcp/leases/static", s.requireAuth(s.handleDHCPStaticUpdate))
 	mux.HandleFunc("DELETE /api/v1/dhcp/leases/static", s.requireAuth(s.handleDHCPStaticDel))
@@ -201,6 +226,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/diag/iperf3/server", s.requireAuth(s.handleStopIperf3Server))
 	mux.HandleFunc("POST /api/v1/diag/dns", s.requireAuth(s.handleDiagDNS))
 	mux.HandleFunc("POST /api/v1/diag/capture", s.requireAuth(s.handleDiagCapture))
+	mux.HandleFunc("POST /api/v1/diag/wol", s.requireAuth(s.handleDiagWoL))
+	mux.HandleFunc("POST /api/v1/diag/rdns", s.requireAuth(s.handleDiagRDNS))
 
 	// Static User Frontend Hosting (SPA fallback from web_dir)
 	mux.HandleFunc("/", s.handleStaticFrontend)
@@ -286,6 +313,7 @@ func (s *Server) RestoreRuntimeOnBoot() {
 		_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
 	}
 	st := s.Store.Get()
+	syncInitScriptAutostarts(st.DisabledServices)
 	if _, err := os.Stat(nftVarsPath); err == nil {
 		_ = syncNetIfConfigs(st)
 	}

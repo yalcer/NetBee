@@ -40,6 +40,7 @@ const (
 var allowedBackupExactFiles = map[string]bool{
 	"etc/hostname":                       true,
 	"etc/hosts":                          true,
+	"etc/rc.local":                       true,
 	"etc/network/interfaces":             true,
 	"etc/nftables.conf":                  true,
 	"etc/nftables.vars":                  true,
@@ -208,7 +209,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"system":         sys.ReadOverview(),
-		"services":       sys.ListServices(),
+		"services":       sys.ListServicesWithDisabled(s.Store.Get().DisabledServices),
 		"pending_commit": s.Rollback.Status(),
 	})
 }
@@ -307,15 +308,88 @@ func (s *Server) handleSystemStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func syncInitScriptAutostarts(disabled []string) {
+	disSet := make(map[string]bool, len(disabled))
+	for _, n := range disabled {
+		disSet[n] = true
+	}
+	for _, svc := range sys.ManagedServices {
+		if svc.InitScript == "" || svc.CriticalBoot {
+			continue
+		}
+		sPath := svc.InitScript
+		kPath := sys.DisabledInitPath(sPath)
+		if kPath == sPath {
+			continue
+		}
+		if disSet[svc.Name] {
+			if _, err := os.Stat(sPath); err == nil {
+				_ = os.Rename(sPath, kPath)
+			}
+		} else {
+			if _, err := os.Stat(kPath); err == nil {
+				_ = os.Rename(kPath, sPath)
+			}
+		}
+	}
+}
+
 func (s *Server) handleListServices(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"services": sys.ListServices()})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"services": sys.ListServicesWithDisabled(s.Store.Get().DisabledServices),
+	})
 }
 
 func (s *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	action := r.PathValue("action")
-	if action != "start" && action != "stop" && action != "restart" && action != "reload" {
-		writeErr(w, http.StatusBadRequest, "invalid action (use start, stop, restart, reload)")
+	if action != "start" && action != "stop" && action != "restart" && action != "reload" && action != "enable" && action != "disable" {
+		writeErr(w, http.StatusBadRequest, "invalid action (use start, stop, restart, reload, enable, disable)")
+		return
+	}
+
+	if action == "enable" || action == "disable" {
+		var matched *sys.ManagedServiceDef
+		for i := range sys.ManagedServices {
+			if sys.ManagedServices[i].Name == name {
+				matched = &sys.ManagedServices[i]
+				break
+			}
+		}
+		if matched == nil || matched.InitScript == "" {
+			writeErr(w, http.StatusNotFound, "unknown or non-controllable service")
+			return
+		}
+		if matched.CriticalBoot && action == "disable" {
+			writeErr(w, http.StatusBadRequest, "disabling boot autostart on core service "+name+" is blocked to prevent router lockout")
+			return
+		}
+		enableBoot := action == "enable"
+		var nextDisabled []string
+		if err := s.Store.Update(func(st *config.State) error {
+			filtered := make([]string, 0, len(st.DisabledServices))
+			for _, item := range st.DisabledServices {
+				if item != name {
+					filtered = append(filtered, item)
+				}
+			}
+			if !enableBoot {
+				filtered = append(filtered, name)
+				sort.Strings(filtered)
+			}
+			st.DisabledServices = filtered
+			nextDisabled = append([]string{}, filtered...)
+			return nil
+		}); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		syncInitScriptAutostarts(nextDisabled)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":        true,
+			"name":      name,
+			"autostart": enableBoot,
+		})
 		return
 	}
 
@@ -374,7 +448,8 @@ func (s *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 	if action == "reload" && !matched.SupportsReload {
 		execAction = "restart"
 	}
-	res, err := sys.Run(15*time.Second, matched.InitScript, execAction)
+	scriptPath, _, _ := sys.ResolveServiceInitScript(matched.InitScript)
+	res, err := sys.Run(15*time.Second, scriptPath, execAction)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -487,12 +562,56 @@ func (s *Server) handleSetTimezone(w http.ResponseWriter, r *http.Request) {
 // --- Kernel Router Sysctl Tuning (/etc/sysctl.d/99-netbee-router.conf) ---
 
 type RouterSysctlConfig struct {
-	ConntrackMax      int  `json:"conntrack_max"`
-	TCPSynCookies     bool `json:"tcp_syncookies"`
-	RPFilter          int  `json:"rp_filter"` // 0=off, 1=strict, 2=loose
-	IgnoreBroadcast   bool `json:"icmp_echo_ignore_broadcasts"`
-	IPv4Forwarding    bool `json:"ipv4_forwarding"`
-	IPv6Forwarding    bool `json:"ipv6_forwarding"`
+	ConntrackMax    int    `json:"conntrack_max"`
+	TCPSynCookies   bool   `json:"tcp_syncookies"`
+	RPFilter        int    `json:"rp_filter"` // 0=off, 1=strict, 2=loose
+	IgnoreBroadcast bool   `json:"icmp_echo_ignore_broadcasts"`
+	IPv4Forwarding  bool   `json:"ipv4_forwarding"`
+	IPv6Forwarding  bool   `json:"ipv6_forwarding"`
+	PacketSteering  string `json:"packet_steering,omitempty"` // "enabled", "all_cpus", "disabled"
+}
+
+func (s *Server) packetSteeringConfPath() string {
+	if s.Cfg.PacketSteeringConfPath != "" {
+		return s.Cfg.PacketSteeringConfPath
+	}
+	return "/etc/netbee/packet-steering.conf"
+}
+
+func (s *Server) rcLocalPath() string {
+	if s.Cfg.RCLocalPath != "" {
+		return s.Cfg.RCLocalPath
+	}
+	return "/etc/rc.local"
+}
+
+func ReadPacketSteeringMode(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "enabled"
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if ok && strings.TrimSpace(k) == "MODE" {
+			val := strings.Trim(strings.TrimSpace(v), `"'`)
+			switch val {
+			case "enabled", "all_cpus", "disabled":
+				return val
+			}
+		}
+	}
+	return "enabled"
+}
+
+func RenderPacketSteeringConf(mode string) string {
+	if mode != "enabled" && mode != "all_cpus" && mode != "disabled" {
+		mode = "enabled"
+	}
+	return fmt.Sprintf("# Managed by NetBee OS (netbeed)\nMODE=%q\nFLOW_ENTRIES=32768\n", mode)
 }
 
 func readProcInt(path string, def int) int {
@@ -560,8 +679,10 @@ func RenderRouterSysctlConf(c RouterSysctlConfig) string {
 
 func (s *Server) handleGetSysctl(w http.ResponseWriter, r *http.Request) {
 	ctCount, _ := sys.ReadConntrackCounts()
+	cfg := ReadRouterSysctl()
+	cfg.PacketSteering = ReadPacketSteeringMode(s.packetSteeringConfPath())
 	writeJSON(w, http.StatusOK, map[string]any{
-		"config":          ReadRouterSysctl(),
+		"config":          cfg,
 		"conntrack_count": ctCount,
 	})
 }
@@ -580,12 +701,115 @@ func (s *Server) handleSetSysctl(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "rp_filter must be 0, 1, or 2")
 		return
 	}
-	if err := config.AtomicWriteFile(sysctlRouterConfPath, []byte(RenderRouterSysctlConf(req)), 0644); err != nil {
+	psMode := ReadPacketSteeringMode(s.packetSteeringConfPath())
+	if req.PacketSteering != "" {
+		if req.PacketSteering != "enabled" && req.PacketSteering != "all_cpus" && req.PacketSteering != "disabled" {
+			writeErr(w, http.StatusBadRequest, "packet_steering must be enabled, all_cpus, or disabled")
+			return
+		}
+		psMode = req.PacketSteering
+	}
+	req.PacketSteering = psMode
+	if err := config.AtomicWriteFile(s.packetSteeringConfPath(), []byte(RenderPacketSteeringConf(psMode)), 0644); err != nil && os.Geteuid() == 0 {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	_, _ = sys.Run(5*time.Second, "sysctl", "-p", sysctlRouterConfPath)
+	if _, err := os.Stat("/usr/sbin/netbee-packet-steering"); err == nil {
+		act := "restart"
+		if psMode == "disabled" {
+			act = "stop"
+		}
+		_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", act)
+	}
+	if s.Cfg.PacketSteeringConfPath != "/etc/netbee/packet-steering.conf" && os.Geteuid() != 0 {
+		// In non-root local test mode, skip writing /etc/sysctl.d if read-only while still persisting packet steering config
+		_ = config.AtomicWriteFile(sysctlRouterConfPath, []byte(RenderRouterSysctlConf(req)), 0644)
+	} else {
+		if err := config.AtomicWriteFile(sysctlRouterConfPath, []byte(RenderRouterSysctlConf(req)), 0644); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		_, _ = sys.Run(5*time.Second, "sysctl", "-p", sysctlRouterConfPath)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "config": req})
+}
+
+const defaultRCLocalContent = "#!/bin/sh\n# NetBee OS - Local Startup Script (/etc/rc.local)\n# Commands placed here run at the end of system boot via /etc/init.d/S99local.\n\nexit 0\n"
+
+func (s *Server) handleGetRCLocal(w http.ResponseWriter, r *http.Request) {
+	p := s.rcLocalPath()
+	b, err := os.ReadFile(p)
+	content := defaultRCLocalContent
+	if err == nil {
+		content = string(b)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"path":    p,
+		"content": content,
+	})
+}
+
+func (s *Server) handleSetRCLocal(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Content string `json:"content"`
+		RunNow  bool   `json:"run_now"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	if len(req.Content) > 16384 || strings.ContainsRune(req.Content, '\x00') {
+		writeErr(w, http.StatusBadRequest, "rc.local script exceeds 16 KB or contains invalid null bytes")
+		return
+	}
+	content := strings.ReplaceAll(req.Content, "\r\n", "\n")
+	if strings.TrimSpace(content) == "" {
+		content = defaultRCLocalContent
+	} else if !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+
+	tmpFile, err := os.CreateTemp("", "netbee-rclocal-*.sh")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	tmpPath := tmpFile.Name()
+	defer os.Remove(tmpPath)
+	_, _ = tmpFile.WriteString(content)
+	_ = tmpFile.Close()
+
+	if _, shErr := os.Stat("/bin/sh"); shErr == nil {
+		if res, synErr := sys.Run(3*time.Second, "/bin/sh", "-n", tmpPath); synErr != nil {
+			msg := strings.TrimSpace(res.Stderr)
+			if msg == "" {
+				msg = synErr.Error()
+			}
+			writeErr(w, http.StatusBadRequest, "shell syntax check failed: "+msg)
+			return
+		}
+	}
+
+	targetPath := s.rcLocalPath()
+	if err := config.AtomicWriteFile(targetPath, []byte(content), 0755); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	runOutput := ""
+	if req.RunNow {
+		res, runErr := sys.Run(10*time.Second, "/bin/sh", targetPath)
+		runOutput = strings.TrimSpace(res.Stdout + "\n" + res.Stderr)
+		if runErr != nil {
+			writeErr(w, http.StatusBadRequest, "rc.local saved, but execution failed: "+runOutput)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"path":    targetPath,
+		"ran_now": req.RunNow,
+		"output":  runOutput,
+	})
 }
 
 // --- HTTPS TLS Certificate Inspection & Upload ---
@@ -801,6 +1025,113 @@ func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+type BackupFileItem struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+}
+
+func (s *Server) handleGetBackupFiles(w http.ResponseWriter, r *http.Request) {
+	seen := map[string]bool{}
+	var items []BackupFileItem
+	var totalBytes int64
+
+	addIfRegular := func(absPath string) {
+		cleanAbs := filepath.Clean(absPath)
+		if seen[cleanAbs] {
+			return
+		}
+		info, err := os.Lstat(cleanAbs)
+		if err != nil || !info.Mode().IsRegular() {
+			return
+		}
+		seen[cleanAbs] = true
+		items = append(items, BackupFileItem{Path: cleanAbs, Size: info.Size()})
+		totalBytes += info.Size()
+	}
+
+	for rel := range allowedBackupExactFiles {
+		addIfRegular("/" + rel)
+	}
+	for _, prefix := range allowedBackupTreePrefixes {
+		root := "/" + prefix
+		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			addIfRegular(p)
+			return nil
+		})
+	}
+	if s.Cfg.StatePath != "" {
+		addIfRegular(s.Cfg.StatePath)
+	}
+	if s.Cfg.RCLocalPath != "" {
+		addIfRegular(s.Cfg.RCLocalPath)
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Path < items[j].Path })
+	if items == nil {
+		items = []BackupFileItem{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"files":       items,
+		"count":       len(items),
+		"total_bytes": totalBytes,
+	})
+}
+
+func (s *Server) handleFactoryReset(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Confirm string `json:"confirm"`
+		Reboot  *bool  `json:"reboot"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	if strings.TrimSpace(req.Confirm) != "RESET" {
+		writeErr(w, http.StatusBadRequest, "confirmation token must be 'RESET'")
+		return
+	}
+	wantReboot := true
+	if req.Reboot != nil {
+		wantReboot = *req.Reboot
+	}
+
+	s.Rollback.Confirm()
+	if err := s.Store.ResetToDefaults(); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = config.AtomicWriteFile(s.rcLocalPath(), []byte(defaultRCLocalContent), 0755)
+	_ = config.AtomicWriteFile(s.packetSteeringConfPath(), []byte(RenderPacketSteeringConf("enabled")), 0644)
+	_ = config.AtomicWriteFile(s.sqmConfPath(), []byte(RenderSQMConf(DefaultSQMConfig())), 0644)
+
+	if os.Geteuid() == 0 {
+		if _, err := os.Stat("/usr/sbin/netbee-factory-reset"); err == nil {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":        true,
+				"rebooting": wantReboot,
+				"message":   "factory reset initiated; router is restoring defaults (192.168.10.1, password 'netbee')",
+			})
+			go func(doReboot bool) {
+				time.Sleep(500 * time.Millisecond)
+				args := []string{"--yes"}
+				if !doReboot {
+					args = append(args, "--no-reboot")
+				}
+				_, _ = sys.Run(30*time.Second, "/usr/sbin/netbee-factory-reset", args...)
+			}(wantReboot)
+			return
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"rebooting": false,
+		"message":   "router configuration state reset to factory defaults",
+	})
+}
+
 func isAllowedBackupEntry(raw string, isDir bool) error {
 	if raw == "" {
 		return errors.New("empty archive entry name")
@@ -957,6 +1288,7 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.Store.Reload()
 	_ = s.Auth.Reload()
+	syncInitScriptAutostarts(s.Store.Get().DisabledServices)
 	if jobs := s.Store.Get().CronJobs; len(jobs) > 0 {
 		_ = s.syncRootCrontab(jobs)
 	}

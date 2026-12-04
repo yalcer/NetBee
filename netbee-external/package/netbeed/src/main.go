@@ -175,9 +175,10 @@ func main() {
 	}()
 
 	apiSrv := api.NewServer(cfg, store, authMgr, version)
-	// Restore persisted runtime interfaces (e.g. WireGuard wg0, RPS) and monitor physical link recovery
+	// Restore persisted runtime interfaces (e.g. WireGuard wg0, RPS) and monitor physical link & WAN reachability
 	go apiSrv.RestoreRuntimeOnBoot()
 	go apiSrv.StartLinkMonitor(appCtx)
+	go apiSrv.StartWatchdog(appCtx)
 
 	httpsSrv := &http.Server{
 		Addr:              cfg.HTTPSAddr,

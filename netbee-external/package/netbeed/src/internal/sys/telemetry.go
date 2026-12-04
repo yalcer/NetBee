@@ -1,9 +1,11 @@
 package sys
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -52,42 +54,75 @@ type SystemOverview struct {
 }
 
 type ServiceStatus struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	InitScript  string   `json:"init_script,omitempty"`
-	Running     bool     `json:"running"`
-	PID         string   `json:"pid,omitempty"`
-	Actions     []string `json:"actions"`
+	Name               string   `json:"name"`
+	Kind               string   `json:"kind,omitempty"`
+	Description        string   `json:"description"`
+	InitScript         string   `json:"init_script,omitempty"`
+	Running            bool     `json:"running"`
+	Autostart          bool     `json:"autostart"`
+	CanToggleAutostart bool     `json:"can_toggle_autostart"`
+	PID                string   `json:"pid,omitempty"`
+	Actions            []string `json:"actions"`
 }
 
 type ManagedServiceDef struct {
 	Name           string
+	Kind           string
 	Description    string
 	ProcName       string
+	PIDFiles       []string
 	InitScript     string
 	SupportsReload bool
+	CriticalBoot   bool
 	Actions        []string
 }
 
 var ManagedServices = []ManagedServiceDef{
-	{"netbeed", "NetBee Management HTTPS API", "netbeed", "/etc/init.d/S90netbeed", true, []string{"restart", "reload"}},
-	{"adguardhome", "AdGuardHome DNS & DHCP Server", "AdGuardHome", "/etc/init.d/S85adguardhome", true, []string{"start", "stop", "restart", "reload"}},
-	{"nftables", "Stateful Firewall & NAT", "", "/etc/init.d/S35nftables", true, []string{"start", "stop", "restart", "reload"}},
-	{"nft-offload", "Software Fastpath Flow Offload", "", "/etc/init.d/S42nft-offload", true, []string{"start", "stop", "restart", "reload"}},
-	{"packet-steering", "Multi-Core RPS/RFS Packet Steering", "", "/etc/init.d/S18packet-steering", true, []string{"start", "stop", "restart", "reload"}},
-	{"sqm", "SQM CAKE Anti-Bufferbloat QoS", "", "/etc/init.d/S45sqm", true, []string{"start", "stop", "restart", "reload"}},
-	{"dropbear", "Dropbear SSH Server", "dropbear", "/etc/init.d/S50dropbear", true, []string{"start", "stop", "restart", "reload"}},
-	{"chronyd", "Chrony NTP Client & LAN Time Server", "chronyd", "/etc/init.d/S49chronyd", false, []string{"start", "stop", "restart"}},
-	{"dhcpcd", "WAN DHCP & IPv6-PD Client", "dhcpcd", "/etc/init.d/S41dhcpcd", true, []string{"start", "stop", "restart", "reload"}},
-	{"pppd", "PPPoE / ONT Fiber Session Daemon", "pppd", "", false, []string{"start", "stop", "restart"}},
-	{"radvd", "IPv6 Router Advertisement (SLAAC)", "radvd", "/etc/init.d/S50radvd", true, []string{"start", "stop", "restart", "reload"}},
-	{"vnstatd", "Persistent Bandwidth Accounting", "vnstatd", "/etc/init.d/S86vnstatd", true, []string{"start", "stop", "restart", "reload"}},
-	{"watchdog", "Raspberry Pi 5 Hardware Watchdog", "watchdog", "/etc/init.d/S15watchdog", true, []string{"start", "stop", "restart", "reload"}},
-	{"triggerhappy", "Physical Power Button Handler", "thd", "/etc/init.d/S10triggerhappy", false, []string{"start", "stop", "restart"}},
-	{"crond", "Periodic Logrotate & Scheduled Tasks", "crond", "/etc/init.d/S50crond", true, []string{"start", "stop", "restart", "reload"}},
-	{"syslogd", "System RAM Ring-Buffer Logger", "syslogd", "/etc/init.d/S01syslogd", true, []string{"start", "stop", "restart", "reload"}},
-	{"klogd", "Kernel Log Daemon", "klogd", "/etc/init.d/S02klogd", true, []string{"start", "stop", "restart", "reload"}},
-	{"udevd", "Dynamic Device & Hotplug Manager", "udevd", "/etc/init.d/S10udevd", false, []string{"restart"}},
+	{"netbeed", "daemon", "Hive HTTPS Control Plane & Telemetry API", "netbeed", []string{"/var/run/netbeed.pid"}, "/etc/init.d/S90netbeed", true, true, []string{"restart", "reload"}},
+	{"adguardhome", "daemon", "DNS Resolver, AdBlock & LAN DHCPv4 Engine", "AdGuardHome", []string{"/var/run/adguardhome.pid"}, "/etc/init.d/S85adguardhome", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"dropbear", "daemon", "Secure Shell (SSH) Access Server", "dropbear", []string{"/var/run/dropbear.pid"}, "/etc/init.d/S50dropbear", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"chronyd", "daemon", "Network Time Protocol (NTP) Client & Server", "chronyd", []string{"/var/run/chrony/chronyd.pid", "/var/run/chronyd.pid"}, "/etc/init.d/S49chronyd", false, false, []string{"start", "stop", "restart"}},
+	{"dhcpcd", "daemon", "WAN DHCPv4 & IPv6 Prefix Delegation Client", "dhcpcd", []string{"/var/run/dhcpcd/pid", "/var/run/dhcpcd.pid"}, "/etc/init.d/S41dhcpcd", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"pppd", "daemon", "PPPoE / Fiber ONT Session Daemon", "pppd", []string{"/var/run/ppp0.pid"}, "", false, true, []string{"start", "stop", "restart"}},
+	{"radvd", "daemon", "IPv6 Router Advertisement Daemon (SLAAC)", "radvd", []string{"/var/run/radvd.pid"}, "/etc/init.d/S50radvd", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"vnstatd", "daemon", "Persistent Interface Traffic Accounting", "vnstatd", []string{"/var/run/vnstatd.pid", "/var/run/vnstat/vnstat.pid"}, "/etc/init.d/S86vnstatd", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"watchdog", "daemon", "Hardware Watchdog Keepalive Daemon", "watchdog", []string{"/var/run/watchdog.pid"}, "/etc/init.d/S15watchdog", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"triggerhappy", "daemon", "Hardware Power Button Event Daemon", "thd", []string{"/var/run/thd.pid"}, "/etc/init.d/S10triggerhappy", false, false, []string{"start", "stop", "restart"}},
+	{"crond", "daemon", "Scheduled Maintenance & Log Rotation Daemon", "crond", []string{"/var/run/crond.pid"}, "/etc/init.d/S50crond", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"syslogd", "daemon", "In-Memory System Ring-Buffer Logger", "syslogd", []string{"/var/run/syslogd.pid"}, "/etc/init.d/S01syslogd", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"klogd", "daemon", "Kernel Ring-Buffer Log Collector", "klogd", []string{"/var/run/klogd.pid"}, "/etc/init.d/S02klogd", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"udevd", "daemon", "Dynamic Device & NIC Hotplug Manager", "udevd", []string{"/var/run/udevd.pid"}, "/etc/init.d/S10udevd", false, true, []string{"restart"}},
+	{"nftables", "kernel", "Stateful Packet Filter & NAT Engine", "", nil, "/etc/init.d/S35nftables", true, true, []string{"start", "stop", "restart", "reload"}},
+	{"nft-offload", "kernel", "Fastpath Connection Flowtable Offload", "", nil, "/etc/init.d/S42nft-offload", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"packet-steering", "kernel", "Multi-Core RPS/RFS Queue Steering", "", nil, "/etc/init.d/S18packet-steering", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"sqm", "kernel", "CAKE Smart Queue Management Traffic Shaper", "", nil, "/etc/init.d/S45sqm", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"local", "oneshot", "Custom Post-Boot Startup Script", "", nil, "/etc/init.d/S99local", false, false, []string{"start", "restart"}},
+}
+
+// DisabledInitPath converts /etc/init.d/S85adguardhome -> /etc/init.d/K85adguardhome.
+func DisabledInitPath(sPath string) string {
+	dir, base := filepath.Split(sPath)
+	if strings.HasPrefix(base, "S") && len(base) > 1 {
+		return filepath.Join(dir, "K"+base[1:])
+	}
+	return sPath
+}
+
+// ResolveServiceInitScript locates either the active S??* or boot-disabled K??* script on disk.
+func ResolveServiceInitScript(sPath string) (actualPath string, enabledOnDisk bool, foundOnDisk bool) {
+	if sPath == "" {
+		return "", false, false
+	}
+	if _, err := os.Stat(sPath); err == nil {
+		return sPath, true, true
+	}
+	kPath := DisabledInitPath(sPath)
+	if kPath != sPath {
+		if _, err := os.Stat(kPath); err == nil {
+			return kPath, false, true
+		}
+	}
+	return sPath, true, false
 }
 
 func ReadOSInfo() OSInfo {
@@ -274,40 +309,209 @@ func ReadTimezone() string {
 	return "UTC"
 }
 
-func ListServices() []ServiceStatus {
-	out := make([]ServiceStatus, 0, len(ManagedServices))
-	for _, svc := range ManagedServices {
-		st := ServiceStatus{
-			Name:        svc.Name,
-			Description: svc.Description,
-			InitScript:  svc.InitScript,
-			Actions:     svc.Actions,
+// procSnapshot indexes active userland processes in /proc once (zero fork/exec overhead)
+// and resolves PIDs reliably even when daemons mutate /proc/<pid>/comm (e.g. dhcpcd, BusyBox applets, eudev workers).
+type procSnapshot struct {
+	alive  map[int]bool
+	byName map[string][]int
+}
+
+func scanUserlandProcs() procSnapshot {
+	snap := procSnapshot{
+		alive:  make(map[int]bool, 64),
+		byName: make(map[string][]int, 32),
+	}
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return snap
+	}
+	addName := func(key string, pid int) {
+		k := strings.ToLower(strings.TrimSpace(key))
+		if k == "" {
+			return
 		}
-		if svc.ProcName != "" {
-			if res, err := Run(3*time.Second, "pidof", svc.ProcName); err == nil {
-				pid := strings.TrimSpace(res.Stdout)
-				if pid != "" {
-					st.Running = true
-					st.PID = pid
+		list := snap.byName[k]
+		for _, existing := range list {
+			if existing == pid {
+				return
+			}
+		}
+		snap.byName[k] = append(list, pid)
+	}
+
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid <= 0 {
+			continue
+		}
+		pidDir := filepath.Join("/proc", e.Name())
+
+		// Skip kernel threads (empty /proc/<pid>/cmdline) unless zombie check needed
+		cmdBytes, err := os.ReadFile(filepath.Join(pidDir, "cmdline"))
+		if err != nil || len(bytes.TrimSpace(cmdBytes)) == 0 {
+			continue
+		}
+		// Skip zombie processes
+		if statBytes, sErr := os.ReadFile(filepath.Join(pidDir, "stat")); sErr == nil {
+			if rparen := bytes.LastIndexByte(statBytes, ')'); rparen != -1 && rparen+2 < len(statBytes) {
+				stateChar := statBytes[rparen+2]
+				if stateChar == 'Z' || stateChar == 'X' {
+					continue
 				}
 			}
-		} else if svc.Name == "nftables" {
-			if _, err := Run(3*time.Second, "nft", "list", "table", "inet", "netbee_fw"); err == nil {
+		}
+
+		snap.alive[pid] = true
+
+		// 1. /proc/<pid>/comm (handles standard binaries & BusyBox applet names)
+		if commBytes, cErr := os.ReadFile(filepath.Join(pidDir, "comm")); cErr == nil {
+			comm := strings.TrimSpace(string(commBytes))
+			addName(comm, pid)
+			// Handle setproctitle prefixes such as "dhcpcd: [launcher]" -> "dhcpcd"
+			if colon := strings.IndexByte(comm, ':'); colon > 0 {
+				addName(comm[:colon], pid)
+			}
+		}
+
+		// 2. argv[0] from /proc/<pid>/cmdline (handles BusyBox symlinks & modified proctitles)
+		arg0 := string(cmdBytes)
+		if nul := strings.IndexByte(arg0, 0); nul >= 0 {
+			arg0 = arg0[:nul]
+		}
+		arg0 = strings.TrimSpace(arg0)
+		if colon := strings.IndexByte(arg0, ':'); colon > 0 && !strings.Contains(arg0[:colon], "/") {
+			addName(arg0[:colon], pid)
+		}
+		if fields := strings.Fields(arg0); len(fields) > 0 {
+			base := filepath.Base(strings.TrimPrefix(fields[0], "-"))
+			addName(base, pid)
+		}
+
+		// 3. /proc/<pid>/exe target basename (handles dhcpcd / dropbear / AdGuardHome even when argv[0] changes)
+		if exeTarget, lErr := os.Readlink(filepath.Join(pidDir, "exe")); lErr == nil && exeTarget != "" {
+			exeBase := filepath.Base(strings.TrimSuffix(exeTarget, " (deleted)"))
+			if exeBase != "busybox" {
+				addName(exeBase, pid)
+			}
+		}
+	}
+
+	for k := range snap.byName {
+		sort.Ints(snap.byName[k])
+	}
+	return snap
+}
+
+func resolveDaemonPID(svc ManagedServiceDef, snap procSnapshot) (int, bool) {
+	// Fast-path: netbeed is the current process when running in production
+	if svc.Name == "netbeed" && strings.EqualFold(filepath.Base(os.Args[0]), "netbeed") {
+		return os.Getpid(), true
+	}
+
+	// 1. Authoritative PID file check (ensures master PID rather than forked worker PID)
+	for _, pf := range svc.PIDFiles {
+		b, err := os.ReadFile(pf)
+		if err != nil {
+			continue
+		}
+		fields := strings.Fields(string(b))
+		if len(fields) == 0 {
+			continue
+		}
+		if pid, pErr := strconv.Atoi(fields[0]); pErr == nil && pid > 0 {
+			if snap.alive[pid] {
+				return pid, true
+			}
+		}
+	}
+
+	// 2. /proc process name / exe / argv[0] lookup
+	if svc.ProcName != "" {
+		if pids := snap.byName[strings.ToLower(svc.ProcName)]; len(pids) > 0 {
+			return pids[0], true
+		}
+	}
+	if pids := snap.byName[strings.ToLower(svc.Name)]; len(pids) > 0 {
+		return pids[0], true
+	}
+
+	return 0, false
+}
+
+func ListServices() []ServiceStatus {
+	return ListServicesWithDisabled(nil)
+}
+
+func ListServicesWithDisabled(disabled []string) []ServiceStatus {
+	disSet := make(map[string]bool, len(disabled))
+	for _, n := range disabled {
+		disSet[n] = true
+	}
+	snap := scanUserlandProcs()
+
+	var qdiscOut string
+	qdiscChecked := false
+
+	out := make([]ServiceStatus, 0, len(ManagedServices))
+	for _, svc := range ManagedServices {
+		canToggle := svc.InitScript != "" && !svc.CriticalBoot
+		autostart := svc.InitScript != ""
+		if svc.InitScript != "" {
+			if _, enDisk, found := ResolveServiceInitScript(svc.InitScript); found {
+				autostart = enDisk && !disSet[svc.Name]
+			} else if disSet[svc.Name] {
+				autostart = false
+			}
+		}
+		st := ServiceStatus{
+			Name:               svc.Name,
+			Kind:               svc.Kind,
+			Description:        svc.Description,
+			InitScript:         svc.InitScript,
+			Autostart:          autostart,
+			CanToggleAutostart: canToggle,
+			Actions:            svc.Actions,
+		}
+		if svc.Kind == "daemon" {
+			if pid, ok := resolveDaemonPID(svc, snap); ok {
 				st.Running = true
+				st.PID = strconv.Itoa(pid)
+			}
+		} else if svc.Name == "nftables" {
+			if _, err := Run(2*time.Second, "nft", "list", "table", "inet", "netbee_fw"); err == nil {
+				st.Running = true
+				st.PID = "kernel"
 			}
 		} else if svc.Name == "nft-offload" {
-			if _, err := Run(3*time.Second, "nft", "list", "flowtable", "inet", "netbee_fw", "fastpath"); err == nil {
+			if _, err := Run(2*time.Second, "nft", "list", "flowtable", "inet", "netbee_fw", "fastpath"); err == nil {
 				st.Running = true
+				st.PID = "kernel"
 			}
 		} else if svc.Name == "sqm" {
-			if res, err := Run(3*time.Second, "tc", "qdisc", "show"); err == nil && strings.Contains(res.Stdout, "qdisc cake") {
+			if !qdiscChecked {
+				qdiscChecked = true
+				if res, err := Run(2*time.Second, "tc", "qdisc", "show"); err == nil {
+					qdiscOut = res.Stdout
+				}
+			}
+			if strings.Contains(qdiscOut, "qdisc cake") {
 				st.Running = true
+				st.PID = "kernel"
 			}
 		} else if svc.Name == "packet-steering" {
 			if b, err := os.ReadFile("/proc/sys/net/core/rps_sock_flow_entries"); err == nil {
 				if v, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && v > 0 {
 					st.Running = true
+					st.PID = "kernel"
 				}
+			}
+		} else if svc.Name == "local" {
+			st.Running = autostart
+			if autostart {
+				st.PID = "oneshot"
 			}
 		}
 		out = append(out, st)

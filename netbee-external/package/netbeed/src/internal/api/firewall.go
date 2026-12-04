@@ -17,6 +17,66 @@ var (
 	customNftDropInPath = "/etc/nftables.d/00-custom.nft"
 )
 
+var allowedICMPTypesV4 = map[string]bool{
+	"echo-request":            true,
+	"echo-reply":              true,
+	"destination-unreachable": true,
+	"time-exceeded":           true,
+	"parameter-problem":       true,
+}
+
+var allowedICMPTypesV6 = map[string]bool{
+	"echo-request":            true,
+	"echo-reply":              true,
+	"destination-unreachable": true,
+	"packet-too-big":          true,
+	"time-exceeded":           true,
+	"parameter-problem":       true,
+	"nd-router-solicit":       true,
+	"nd-router-advert":        true,
+	"nd-neighbor-solicit":     true,
+	"nd-neighbor-advert":      true,
+}
+
+var allowedDSCPValues = map[string]bool{
+	"cs0": true, "cs1": true, "cs2": true, "cs3": true,
+	"cs4": true, "cs5": true, "cs6": true, "cs7": true,
+	"ef": true, "va": true,
+	"af11": true, "af12": true, "af13": true,
+	"af21": true, "af22": true, "af23": true,
+	"af31": true, "af32": true, "af33": true,
+	"af41": true, "af42": true, "af43": true,
+}
+
+var canonicalWeekdays = map[string]string{
+	"mon": "Monday", "monday": "Monday",
+	"tue": "Tuesday", "tuesday": "Tuesday",
+	"wed": "Wednesday", "wednesday": "Wednesday",
+	"thu": "Thursday", "thursday": "Thursday",
+	"fri": "Friday", "friday": "Friday",
+	"sat": "Saturday", "saturday": "Saturday",
+	"sun": "Sunday", "sunday": "Sunday",
+}
+
+func normalizeWeekdays(days []string) ([]string, bool) {
+	if len(days) == 0 {
+		return nil, true
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, d := range days {
+		canon, ok := canonicalWeekdays[strings.ToLower(strings.TrimSpace(d))]
+		if !ok {
+			return nil, false
+		}
+		if !seen[canon] {
+			seen[canon] = true
+			out = append(out, canon)
+		}
+	}
+	return out, len(out) > 0
+}
+
 func isIPv6Addr(s string) bool {
 	if ip := net.ParseIP(s); ip != nil {
 		return ip.To4() == nil
@@ -79,12 +139,42 @@ func formatNftSetOrSingle(items []string) string {
 	return "{ " + strings.Join(items, ", ") + " }"
 }
 
-// RenderCustomNFT generates /etc/nftables.d/10-ui-rules.nft targeting custom_input and custom_forward
-// (evaluated BEFORE default LAN->WAN accept so both custom drop/reject and accept rules take effect).
+func formatNftQuotedSetOrSingle(items []string) string {
+	quoted := make([]string, len(items))
+	for i, it := range items {
+		quoted[i] = fmt.Sprintf("%q", it)
+	}
+	if len(quoted) == 1 {
+		return quoted[0]
+	}
+	return "{ " + strings.Join(quoted, ", ") + " }"
+}
+
+// RenderCustomNFT preserves backward compatibility for callers passing a LAN IP string.
 func RenderCustomNFT(fw config.FirewallState, lanIP string) string {
 	if lanIP == "" {
 		lanIP = "192.168.10.1"
 	}
+	return RenderCustomNFTForLAN(fw, config.LANState{
+		Interface: "eth0",
+		IP:        lanIP,
+		Netmask:   "255.255.255.0",
+	})
+}
+
+// RenderCustomNFTForLAN generates /etc/nftables.d/10-ui-rules.nft targeting custom_input, custom_forward,
+// and netbee_nat (including optional NAT Loopback / Hairpin NAT, time schedules, MAC/source-port matchers, and DSCP tagging).
+func RenderCustomNFTForLAN(fw config.FirewallState, lan config.LANState) string {
+	lanIP := lan.IP
+	if lanIP == "" || !sys.ValidIPv4(lanIP) {
+		lanIP = "192.168.10.1"
+	}
+	lanMask := lan.Netmask
+	if lanMask == "" || !sys.ValidIPv4Netmask(lanMask) {
+		lanMask = "255.255.255.0"
+	}
+	lanSubnet := lanCIDR(config.LANState{IP: lanIP, Netmask: lanMask})
+
 	var b strings.Builder
 	b.WriteString("# Managed by NetBee OS (netbeed) - Custom Rules, DNAT & Toggles\n")
 
@@ -110,16 +200,24 @@ func RenderCustomNFT(fw config.FirewallState, lanIP string) string {
 			if pf.SourceCIDR != "" {
 				src = fmt.Sprintf("ip saddr %s ", pf.SourceCIDR)
 			}
+			targetPortSpec := pf.ExtPort
+			dnatTarget := pf.IntIP
 			if pf.IntPort > 0 {
-				fmt.Fprintf(&b, "add rule ip netbee_nat prerouting iifname $WAN_IFS %s%s dport %s dnat to %s:%d\n",
-					src, proto, pf.ExtPort, pf.IntIP, pf.IntPort)
-				fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $WAN_IFS %sip daddr %s %s dport %d accept\n",
-					src, pf.IntIP, proto, pf.IntPort)
-			} else {
-				fmt.Fprintf(&b, "add rule ip netbee_nat prerouting iifname $WAN_IFS %s%s dport %s dnat to %s\n",
-					src, proto, pf.ExtPort, pf.IntIP)
-				fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $WAN_IFS %sip daddr %s %s dport %s accept\n",
-					src, pf.IntIP, proto, pf.ExtPort)
+				targetPortSpec = fmt.Sprintf("%d", pf.IntPort)
+				dnatTarget = fmt.Sprintf("%s:%d", pf.IntIP, pf.IntPort)
+			}
+			fmt.Fprintf(&b, "add rule ip netbee_nat prerouting iifname $WAN_IFS %s%s dport %s dnat to %s\n",
+				src, proto, pf.ExtPort, dnatTarget)
+			fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $WAN_IFS %sip daddr %s %s dport %s accept\n",
+				src, pf.IntIP, proto, targetPortSpec)
+
+			if pf.NATLoopback {
+				fmt.Fprintf(&b, "add rule ip netbee_nat prerouting iifname $LAN_IF fib daddr type local ip daddr != %s ip daddr != 127.0.0.0/8 %s dport %s dnat to %s\n",
+					lanIP, proto, pf.ExtPort, dnatTarget)
+				fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $LAN_IF ip daddr %s %s dport %s accept\n",
+					pf.IntIP, proto, targetPortSpec)
+				fmt.Fprintf(&b, "add rule ip netbee_nat postrouting oifname $LAN_IF ip saddr %s ip daddr %s %s dport %s masquerade\n",
+					lanSubnet, pf.IntIP, proto, targetPortSpec)
 			}
 		}
 	}
@@ -138,6 +236,11 @@ func RenderCustomNFT(fw config.FirewallState, lanIP string) string {
 		}
 		if rule.OutIface != "" && rule.Chain == "forward" {
 			parts = append(parts, fmt.Sprintf("oifname %q", rule.OutIface))
+		}
+		if rule.SrcMAC != "" {
+			if macs, ok := sys.ValidMACSpec(rule.SrcMAC); ok {
+				parts = append(parts, fmt.Sprintf("ether saddr %s", formatNftSetOrSingle(macs)))
+			}
 		}
 		v4 := false
 		v6 := false
@@ -165,48 +268,119 @@ func RenderCustomNFT(fw config.FirewallState, lanIP string) string {
 		}
 		switch rule.Protocol {
 		case "tcp", "udp":
-			if rule.DstPort != "" {
-				if portItems, ok := parseFirewallPortSpec(rule.DstPort); ok {
-					parts = append(parts, fmt.Sprintf("%s dport %s", rule.Protocol, formatNftSetOrSingle(portItems)))
+			hasPortExpr := false
+			if rule.SrcPort != "" {
+				if sportItems, ok := parseFirewallPortSpec(rule.SrcPort); ok {
+					parts = append(parts, fmt.Sprintf("%s sport %s", rule.Protocol, formatNftSetOrSingle(sportItems)))
+					hasPortExpr = true
 				}
-			} else {
+			}
+			if rule.DstPort != "" {
+				if dportItems, ok := parseFirewallPortSpec(rule.DstPort); ok {
+					parts = append(parts, fmt.Sprintf("%s dport %s", rule.Protocol, formatNftSetOrSingle(dportItems)))
+					hasPortExpr = true
+				}
+			}
+			if !hasPortExpr {
 				parts = append(parts, fmt.Sprintf("meta l4proto %s", rule.Protocol))
+			}
+		case "tcp_udp":
+			parts = append(parts, "meta l4proto { tcp, udp }")
+			if rule.SrcPort != "" {
+				if sportItems, ok := parseFirewallPortSpec(rule.SrcPort); ok {
+					parts = append(parts, fmt.Sprintf("th sport %s", formatNftSetOrSingle(sportItems)))
+				}
+			}
+			if rule.DstPort != "" {
+				if dportItems, ok := parseFirewallPortSpec(rule.DstPort); ok {
+					parts = append(parts, fmt.Sprintf("th dport %s", formatNftSetOrSingle(dportItems)))
+				}
 			}
 		case "icmpv6":
 			v6 = true
 			parts = append(parts, "ip6 nexthdr icmpv6")
+			if rule.ICMPType != "" && allowedICMPTypesV6[rule.ICMPType] {
+				parts = append(parts, fmt.Sprintf("icmpv6 type %s", rule.ICMPType))
+			}
 		case "icmp":
 			if v6 {
 				parts = append(parts, "ip6 nexthdr icmpv6")
+				if rule.ICMPType != "" && allowedICMPTypesV6[rule.ICMPType] {
+					parts = append(parts, fmt.Sprintf("icmpv6 type %s", rule.ICMPType))
+				}
 			} else {
 				v4 = true
 				parts = append(parts, "ip protocol icmp")
+				if rule.ICMPType != "" && allowedICMPTypesV4[rule.ICMPType] {
+					parts = append(parts, fmt.Sprintf("icmp type %s", rule.ICMPType))
+				}
 			}
 		}
-		if rule.Log {
-			parts = append(parts, fmt.Sprintf(`limit rate 10/minute log prefix "netbee-%s: "`, rule.ID))
+
+		if len(rule.Weekdays) > 0 {
+			if days, ok := normalizeWeekdays(rule.Weekdays); ok && len(days) < 7 {
+				parts = append(parts, fmt.Sprintf("meta day %s", formatNftQuotedSetOrSingle(days)))
+			}
 		}
-		if rule.Action == "reject" {
+		if rule.StartTime != "" && rule.StopTime != "" && sys.ValidTimeHHMM(rule.StartTime) && sys.ValidTimeHHMM(rule.StopTime) {
+			parts = append(parts, fmt.Sprintf("meta hour %q-%q", rule.StartTime, rule.StopTime))
+		}
+
+		var suffix []string
+		if rule.Log {
+			suffix = append(suffix, fmt.Sprintf(`limit rate 10/minute log prefix "netbee-%s: "`, rule.ID))
+		}
+		verdictFor := func(isV6Family bool) string {
+			if rule.Action != "reject" {
+				return rule.Action
+			}
 			switch {
 			case rule.Protocol == "tcp":
-				parts = append(parts, "reject with tcp reset")
-			case v6:
-				parts = append(parts, "reject with icmpv6 type port-unreachable")
+				return "reject with tcp reset"
+			case isV6Family:
+				return "reject with icmpv6 type port-unreachable"
 			case v4:
-				parts = append(parts, "reject with icmp type port-unreachable")
+				return "reject with icmp type port-unreachable"
 			default:
-				parts = append(parts, "reject")
+				return "reject"
 			}
-		} else {
-			parts = append(parts, rule.Action)
 		}
+
+		dscp := strings.ToLower(strings.TrimSpace(rule.SetDSCP))
+		if dscp != "" && allowedDSCPValues[dscp] {
+			if v6 {
+				line := append(append([]string{}, parts...), fmt.Sprintf("ip6 dscp set %s", dscp))
+				line = append(line, suffix...)
+				line = append(line, verdictFor(true))
+				fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line, " "))
+			} else if v4 {
+				line := append(append([]string{}, parts...), fmt.Sprintf("ip dscp set %s", dscp))
+				line = append(line, suffix...)
+				line = append(line, verdictFor(false))
+				fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line, " "))
+			} else {
+				line4 := append(append([]string{}, parts...), fmt.Sprintf("ip dscp set %s", dscp))
+				line4 = append(line4, suffix...)
+				line4 = append(line4, verdictFor(false))
+				fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line4, " "))
+
+				line6 := append(append([]string{}, parts...), fmt.Sprintf("ip6 dscp set %s", dscp))
+				line6 = append(line6, suffix...)
+				line6 = append(line6, verdictFor(true))
+				fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line6, " "))
+			}
+			continue
+		}
+
+		parts = append(parts, suffix...)
+		parts = append(parts, verdictFor(v6))
 		fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(parts, " "))
 	}
 
 	return b.String()
 }
 
-func validateFirewallRule(r config.FirewallRule) error {
+func validateFirewallRule(r *config.FirewallRule) error {
 	if r.ID == "" || !sys.ValidID(r.ID) {
 		return fmt.Errorf("invalid rule id")
 	}
@@ -219,14 +393,24 @@ func validateFirewallRule(r config.FirewallRule) error {
 	if r.Action != "accept" && r.Action != "drop" && r.Action != "reject" {
 		return fmt.Errorf("action must be accept, drop, or reject")
 	}
-	if r.Protocol != "tcp" && r.Protocol != "udp" && r.Protocol != "icmp" && r.Protocol != "icmpv6" && r.Protocol != "any" {
-		return fmt.Errorf("protocol must be tcp, udp, icmp, icmpv6, or any")
+	if r.Protocol == "both" || r.Protocol == "tcp+udp" {
+		r.Protocol = "tcp_udp"
+	}
+	if r.Protocol != "tcp" && r.Protocol != "udp" && r.Protocol != "tcp_udp" && r.Protocol != "icmp" && r.Protocol != "icmpv6" && r.Protocol != "any" {
+		return fmt.Errorf("protocol must be tcp, udp, tcp_udp, icmp, icmpv6, or any")
 	}
 	if r.InIface != "" && !sys.ValidIface(r.InIface) {
 		return fmt.Errorf("invalid in_iface")
 	}
 	if r.OutIface != "" && !sys.ValidIface(r.OutIface) {
 		return fmt.Errorf("invalid out_iface")
+	}
+	if r.SrcMAC != "" {
+		macs, ok := sys.ValidMACSpec(r.SrcMAC)
+		if !ok {
+			return fmt.Errorf("invalid src_mac (expected 1..32 MAC addresses AA:BB:CC:DD:EE:FF)")
+		}
+		r.SrcMAC = strings.Join(macs, ",")
 	}
 	var srcV6, dstV6 bool
 	if r.SrcAddr != "" {
@@ -249,12 +433,56 @@ func validateFirewallRule(r config.FirewallRule) error {
 	if r.Protocol == "icmpv6" && ((r.SrcAddr != "" && !srcV6) || (r.DstAddr != "" && !dstV6)) {
 		return fmt.Errorf("icmpv6 protocol cannot be combined with IPv4 addresses")
 	}
+	if r.SrcPort != "" {
+		if r.Protocol != "tcp" && r.Protocol != "udp" && r.Protocol != "tcp_udp" {
+			return fmt.Errorf("src_port requires protocol tcp, udp, or tcp_udp")
+		}
+		if _, ok := parseFirewallPortSpec(r.SrcPort); !ok {
+			return fmt.Errorf("invalid src_port")
+		}
+	}
 	if r.DstPort != "" {
-		if r.Protocol != "tcp" && r.Protocol != "udp" {
-			return fmt.Errorf("dst_port requires protocol tcp or udp")
+		if r.Protocol != "tcp" && r.Protocol != "udp" && r.Protocol != "tcp_udp" {
+			return fmt.Errorf("dst_port requires protocol tcp, udp, or tcp_udp")
 		}
 		if _, ok := parseFirewallPortSpec(r.DstPort); !ok {
 			return fmt.Errorf("invalid dst_port")
+		}
+	}
+	r.ICMPType = strings.ToLower(strings.TrimSpace(r.ICMPType))
+	if r.ICMPType != "" {
+		switch r.Protocol {
+		case "icmp":
+			if !allowedICMPTypesV4[r.ICMPType] {
+				return fmt.Errorf("unsupported icmp_type: %s", r.ICMPType)
+			}
+		case "icmpv6":
+			if !allowedICMPTypesV6[r.ICMPType] {
+				return fmt.Errorf("unsupported icmpv6 icmp_type: %s", r.ICMPType)
+			}
+		default:
+			return fmt.Errorf("icmp_type requires protocol icmp or icmpv6")
+		}
+	}
+	r.SetDSCP = strings.ToLower(strings.TrimSpace(r.SetDSCP))
+	if r.SetDSCP != "" && !allowedDSCPValues[r.SetDSCP] {
+		return fmt.Errorf("unsupported set_dscp value: %s", r.SetDSCP)
+	}
+	if len(r.Weekdays) > 0 {
+		canon, ok := normalizeWeekdays(r.Weekdays)
+		if !ok {
+			return fmt.Errorf("invalid weekdays value")
+		}
+		r.Weekdays = canon
+	}
+	r.StartTime = strings.TrimSpace(r.StartTime)
+	r.StopTime = strings.TrimSpace(r.StopTime)
+	if (r.StartTime != "") != (r.StopTime != "") {
+		return fmt.Errorf("both start_time and stop_time must be provided together")
+	}
+	if r.StartTime != "" {
+		if !sys.ValidTimeHHMM(r.StartTime) || !sys.ValidTimeHHMM(r.StopTime) || r.StartTime == r.StopTime {
+			return fmt.Errorf("invalid time schedule (expected distinct HH:MM values in 24h format)")
 		}
 	}
 	return nil
@@ -326,20 +554,20 @@ func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.Firew
 	})
 
 	var fw config.FirewallState
-	var lanIP string
+	var lan config.LANState
 	if err := s.Store.Update(func(st *config.State) error {
 		if err := mutate(&st.Firewall); err != nil {
 			return err
 		}
 		fw = st.Firewall
-		lanIP = st.LAN.IP
+		lan = st.LAN
 		return nil
 	}); err != nil {
 		abortAttempt()
 		return err
 	}
 
-	rendered := RenderCustomNFT(fw, lanIP)
+	rendered := RenderCustomNFTForLAN(fw, lan)
 	if err := config.AtomicWriteFile(uiNftDropInPath, []byte(rendered), 0644); err != nil {
 		abortAttempt()
 		return err
@@ -395,16 +623,16 @@ func (s *Server) handleSetFirewallConfig(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	seenRules := map[string]bool{}
-	for _, rule := range req.CustomRules {
-		if err := validateFirewallRule(rule); err != nil {
+	for i := range req.CustomRules {
+		if err := validateFirewallRule(&req.CustomRules[i]); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if seenRules[rule.ID] {
-			writeErr(w, http.StatusConflict, "duplicate rule id: "+rule.ID)
+		if seenRules[req.CustomRules[i].ID] {
+			writeErr(w, http.StatusConflict, "duplicate rule id: "+req.CustomRules[i].ID)
 			return
 		}
-		seenRules[rule.ID] = true
+		seenRules[req.CustomRules[i].ID] = true
 	}
 	seenPF := map[string]bool{}
 	for _, pf := range req.PortForwards {
@@ -474,7 +702,7 @@ func (s *Server) handleAddFirewallRule(w http.ResponseWriter, r *http.Request) {
 	if rule.ID == "" {
 		rule.ID = fmt.Sprintf("r%d", time.Now().UnixMilli())
 	}
-	if err := validateFirewallRule(rule); err != nil {
+	if err := validateFirewallRule(&rule); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -506,7 +734,7 @@ func (s *Server) handleUpdateFirewallRule(w http.ResponseWriter, r *http.Request
 		return
 	}
 	rule.ID = id
-	if err := validateFirewallRule(rule); err != nil {
+	if err := validateFirewallRule(&rule); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -799,46 +1027,38 @@ func (s *Server) handleGetConntrack(w http.ResponseWriter, r *http.Request) {
 		}
 		flows = append(flows, entry)
 	}
-	ctCount, ctMax := sys.ReadConntrackCounts()
+	count, max := sys.ReadConntrackCounts()
+	if count == 0 && len(flows) > 0 {
+		count = len(flows)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"count":          len(flows),
-		"kernel_count":   ctCount,
-		"conntrack_max":  ctMax,
-		"flows":          flows,
+		"flows":        flows,
+		"count":        len(flows),
+		"kernel_count": count,
+		"conntrack_max": max,
 	})
 }
 
 func (s *Server) handleFlushConntrack(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	proto := strings.ToLower(strings.TrimSpace(q.Get("proto")))
-	src := strings.TrimSpace(q.Get("src"))
-	dst := strings.TrimSpace(q.Get("dst"))
-	sport := strings.TrimSpace(q.Get("sport"))
-	dport := strings.TrimSpace(q.Get("dport"))
+	proto := q.Get("proto")
+	src := q.Get("src")
+	dst := q.Get("dst")
+	sport := q.Get("sport")
+	dport := q.Get("dport")
 
-	// Single-flow termination when 5-tuple filter parameters are supplied
 	if proto != "" || src != "" || dst != "" {
-		validProtos := map[string]bool{"tcp": true, "udp": true, "icmp": true, "icmpv6": true}
-		if !validProtos[proto] {
-			writeErr(w, http.StatusBadRequest, "invalid conntrack proto (expected tcp, udp, icmp, or icmpv6)")
-			return
-		}
-		if net.ParseIP(src) == nil || net.ParseIP(dst) == nil {
-			writeErr(w, http.StatusBadRequest, "valid src and dst IP addresses are required")
+		if (proto != "tcp" && proto != "udp" && proto != "icmp" && proto != "icmpv6") || net.ParseIP(src) == nil || net.ParseIP(dst) == nil {
+			writeErr(w, http.StatusBadRequest, "invalid conntrack flow selector")
 			return
 		}
 		args := []string{"-D", "-p", proto, "-s", src, "-d", dst}
-		if (proto == "tcp" || proto == "udp") && sport != "" && dport != "" {
-			var sp, dp int
-			if _, err := fmt.Sscanf(sport, "%d", &sp); err != nil || !sys.ValidPort(sp) {
-				writeErr(w, http.StatusBadRequest, "invalid sport")
+		if sport != "" && dport != "" {
+			if !sys.ValidPortSpec(sport) || !sys.ValidPortSpec(dport) || strings.Contains(sport, "-") || strings.Contains(dport, "-") {
+				writeErr(w, http.StatusBadRequest, "invalid sport/dport")
 				return
 			}
-			if _, err := fmt.Sscanf(dport, "%d", &dp); err != nil || !sys.ValidPort(dp) {
-				writeErr(w, http.StatusBadRequest, "invalid dport")
-				return
-			}
-			args = append(args, "--sport", fmt.Sprintf("%d", sp), "--dport", fmt.Sprintf("%d", dp))
+			args = append(args, "--sport", sport, "--dport", dport)
 		}
 		if _, err := sys.Run(5*time.Second, "conntrack", args...); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())

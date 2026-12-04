@@ -96,6 +96,36 @@ func ValidMAC(s string) bool      { return reMAC.MatchString(s) }
 func ValidTimezone(s string) bool { return reTZ.MatchString(s) && !strings.Contains(s, "..") }
 func ValidID(s string) bool       { return reID.MatchString(s) }
 
+// ValidMACSpec validates 1..32 comma-separated Ethernet MAC addresses and returns canonical lowercase strings.
+func ValidMACSpec(raw string) ([]string, bool) {
+	parts := strings.Split(raw, ",")
+	var out []string
+	for _, p := range parts {
+		p = strings.TrimSpace(strings.ReplaceAll(p, "-", ":"))
+		if p == "" {
+			continue
+		}
+		if !reMAC.MatchString(p) {
+			return nil, false
+		}
+		out = append(out, strings.ToLower(p))
+	}
+	if len(out) == 0 || len(out) > 32 {
+		return nil, false
+	}
+	return out, true
+}
+
+// ValidTimeHHMM validates a 24-hour "HH:MM" time string (00:00..23:59).
+func ValidTimeHHMM(s string) bool {
+	if len(s) != 5 || s[2] != ':' {
+		return false
+	}
+	hh, errH := strconv.Atoi(s[:2])
+	mm, errM := strconv.Atoi(s[3:])
+	return errH == nil && errM == nil && hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59
+}
+
 // ValidWGKey verifies a strict 32-byte base64-encoded WireGuard key (44 chars).
 func ValidWGKey(s string) bool {
 	s = strings.TrimSpace(s)

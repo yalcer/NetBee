@@ -20,16 +20,41 @@ type SQMConfig struct {
 	DownloadKbit int    `json:"download_kbit"`
 	UploadKbit   int    `json:"upload_kbit"`
 	Overhead     int    `json:"overhead"`
+	Diffserv     string `json:"diffserv"`
+	Isolation    string `json:"isolation"`
+	AckFilter    bool   `json:"ack_filter"`
+	IngressECN   bool   `json:"ingress_ecn"`
+	WashDSCP     bool   `json:"wash_dscp"`
+	MPU          int    `json:"mpu"`
+	RTTMs        int    `json:"rtt_ms"`
 }
 
-func ParseSQMConf(data string) SQMConfig {
-	cfg := SQMConfig{
+func DefaultSQMConfig() SQMConfig {
+	return SQMConfig{
 		Enabled:      false,
 		WANInterface: "eth1",
 		DownloadKbit: 95000,
 		UploadKbit:   19000,
 		Overhead:     44,
+		Diffserv:     "diffserv4",
+		Isolation:    "dual_host",
+		AckFilter:    false,
+		IngressECN:   true,
+		WashDSCP:     true,
+		MPU:          0,
+		RTTMs:        100,
 	}
+}
+
+func (s *Server) sqmConfPath() string {
+	if s.Cfg.SQMConfPath != "" {
+		return s.Cfg.SQMConfPath
+	}
+	return sqmConfPath
+}
+
+func ParseSQMConf(data string) SQMConfig {
+	cfg := DefaultSQMConfig()
 	for _, line := range strings.Split(data, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -57,20 +82,68 @@ func ParseSQMConf(data string) SQMConfig {
 			if n, err := strconv.Atoi(v); err == nil {
 				cfg.Overhead = n
 			}
+		case "DIFFSERV":
+			switch v {
+			case "diffserv3", "diffserv4", "diffserv8", "besteffort":
+				cfg.Diffserv = v
+			}
+		case "ISOLATION":
+			switch v {
+			case "dual_host", "triple_isolate", "flows", "hosts":
+				cfg.Isolation = v
+			}
+		case "ACK_FILTER":
+			cfg.AckFilter = v == "1" || strings.EqualFold(v, "true")
+		case "INGRESS_ECN":
+			cfg.IngressECN = v != "0" && !strings.EqualFold(v, "false")
+		case "WASH_DSCP":
+			cfg.WashDSCP = v != "0" && !strings.EqualFold(v, "false")
+		case "MPU":
+			if n, err := strconv.Atoi(v); err == nil && n >= 0 && n <= 256 {
+				cfg.MPU = n
+			}
+		case "RTT_MS":
+			if n, err := strconv.Atoi(v); err == nil && n >= 1 && n <= 1000 {
+				cfg.RTTMs = n
+			}
 		}
 	}
 	return cfg
 }
 
 func RenderSQMConf(cfg SQMConfig) string {
-	en := 0
-	if cfg.Enabled {
-		en = 1
+	b2i := func(v bool) int {
+		if v {
+			return 1
+		}
+		return 0
+	}
+	diffserv := cfg.Diffserv
+	switch diffserv {
+	case "diffserv3", "diffserv4", "diffserv8", "besteffort":
+	default:
+		diffserv = "diffserv4"
+	}
+	isolation := cfg.Isolation
+	switch isolation {
+	case "dual_host", "triple_isolate", "flows", "hosts":
+	default:
+		isolation = "dual_host"
+	}
+	rtt := cfg.RTTMs
+	if rtt < 1 || rtt > 1000 {
+		rtt = 100
+	}
+	mpu := cfg.MPU
+	if mpu < 0 || mpu > 256 {
+		mpu = 0
 	}
 	return fmt.Sprintf(
 		"# Managed by NetBee OS (netbeed)\n"+
-			"ENABLED=%d\nWAN_IF=%q\nDOWNLOAD_KBIT=%d\nUPLOAD_KBIT=%d\nOVERHEAD=%d\n",
-		en, cfg.WANInterface, cfg.DownloadKbit, cfg.UploadKbit, cfg.Overhead,
+			"ENABLED=%d\nWAN_IF=%q\nDOWNLOAD_KBIT=%d\nUPLOAD_KBIT=%d\nOVERHEAD=%d\n"+
+			"DIFFSERV=%q\nISOLATION=%q\nACK_FILTER=%d\nINGRESS_ECN=%d\nWASH_DSCP=%d\nMPU=%d\nRTT_MS=%d\n",
+		b2i(cfg.Enabled), cfg.WANInterface, cfg.DownloadKbit, cfg.UploadKbit, cfg.Overhead,
+		diffserv, isolation, b2i(cfg.AckFilter), b2i(cfg.IngressECN), b2i(cfg.WashDSCP), mpu, rtt,
 	)
 }
 
@@ -101,23 +174,79 @@ func EffectiveSQMInterface(configured string, wan config.WANState) string {
 }
 
 func (s *Server) handleGetSQM(w http.ResponseWriter, r *http.Request) {
-	data, _ := os.ReadFile(sqmConfPath)
+	data, _ := os.ReadFile(s.sqmConfPath())
 	cfg := ParseSQMConf(string(data))
 	cfg.WANInterface = EffectiveSQMInterface(cfg.WANInterface, s.Store.Get().WAN)
-	statusRes, _ := sys.Run(3*time.Second, "/usr/sbin/netbee-sqm", "status")
+	var statusOut string
+	if _, err := os.Stat("/usr/sbin/netbee-sqm"); err == nil {
+		statusRes, _ := sys.Run(3*time.Second, "/usr/sbin/netbee-sqm", "status")
+		statusOut = statusRes.Stdout
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"config": cfg,
-		"status": statusRes.Stdout,
+		"status": statusOut,
 	})
 }
 
 func (s *Server) handleSetSQM(w http.ResponseWriter, r *http.Request) {
-	var req SQMConfig
-	if err := decodeJSON(r, &req); err != nil {
+	var raw struct {
+		Enabled      bool   `json:"enabled"`
+		WANInterface string `json:"wan_interface"`
+		DownloadKbit int    `json:"download_kbit"`
+		UploadKbit   int    `json:"upload_kbit"`
+		Overhead     int    `json:"overhead"`
+		Diffserv     string `json:"diffserv"`
+		Isolation    string `json:"isolation"`
+		AckFilter    bool   `json:"ack_filter"`
+		IngressECN   *bool  `json:"ingress_ecn"`
+		WashDSCP     *bool  `json:"wash_dscp"`
+		MPU          int    `json:"mpu"`
+		RTTMs        int    `json:"rtt_ms"`
+	}
+	if err := decodeJSON(r, &raw); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
-	req.WANInterface = EffectiveSQMInterface(req.WANInterface, s.Store.Get().WAN)
+	req := DefaultSQMConfig()
+	req.Enabled = raw.Enabled
+	req.WANInterface = EffectiveSQMInterface(raw.WANInterface, s.Store.Get().WAN)
+	req.DownloadKbit = raw.DownloadKbit
+	req.UploadKbit = raw.UploadKbit
+	req.Overhead = raw.Overhead
+	if raw.Diffserv != "" {
+		if raw.Diffserv != "diffserv3" && raw.Diffserv != "diffserv4" && raw.Diffserv != "diffserv8" && raw.Diffserv != "besteffort" {
+			writeErr(w, http.StatusBadRequest, "diffserv must be diffserv3, diffserv4, diffserv8, or besteffort")
+			return
+		}
+		req.Diffserv = raw.Diffserv
+	}
+	if raw.Isolation != "" {
+		if raw.Isolation != "dual_host" && raw.Isolation != "triple_isolate" && raw.Isolation != "flows" && raw.Isolation != "hosts" {
+			writeErr(w, http.StatusBadRequest, "isolation must be dual_host, triple_isolate, flows, or hosts")
+			return
+		}
+		req.Isolation = raw.Isolation
+	}
+	req.AckFilter = raw.AckFilter
+	if raw.IngressECN != nil {
+		req.IngressECN = *raw.IngressECN
+	}
+	if raw.WashDSCP != nil {
+		req.WashDSCP = *raw.WashDSCP
+	}
+	if raw.MPU < 0 || raw.MPU > 256 {
+		writeErr(w, http.StatusBadRequest, "mpu must be between 0 and 256")
+		return
+	}
+	req.MPU = raw.MPU
+	if raw.RTTMs != 0 {
+		if raw.RTTMs < 1 || raw.RTTMs > 1000 {
+			writeErr(w, http.StatusBadRequest, "rtt_ms must be between 1 and 1000")
+			return
+		}
+		req.RTTMs = raw.RTTMs
+	}
+
 	if !sys.ValidIface(req.WANInterface) {
 		writeErr(w, http.StatusBadRequest, "invalid wan_interface")
 		return
@@ -131,31 +260,38 @@ func (s *Server) handleSetSQM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	confPath := s.sqmConfPath()
 	// Tear down qdiscs on the previous interface BEFORE writing new WAN_IF so CAKE is never orphaned
-	if prevBytes, err := os.ReadFile(sqmConfPath); err == nil {
+	if prevBytes, err := os.ReadFile(confPath); err == nil {
 		prev := ParseSQMConf(string(prevBytes))
 		if prev.WANInterface != "" && prev.WANInterface != req.WANInterface {
-			_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "stop")
+			if _, statErr := os.Stat("/usr/sbin/netbee-sqm"); statErr == nil {
+				_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "stop")
+			}
 		}
 	}
 
-	if err := config.AtomicWriteFile(sqmConfPath, []byte(RenderSQMConf(req)), 0644); err != nil {
+	if err := config.AtomicWriteFile(confPath, []byte(RenderSQMConf(req)), 0644); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	act := "stop"
-	if req.Enabled {
-		act = "restart"
+	var stdout string
+	if _, statErr := os.Stat("/usr/sbin/netbee-sqm"); statErr == nil {
+		act := "stop"
+		if req.Enabled {
+			act = "restart"
+		}
+		res, err := sys.Run(10*time.Second, "/usr/sbin/netbee-sqm", act)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		stdout = strings.TrimSpace(res.Stdout)
+		if !req.Enabled && s.Store.Get().Firewall.FlowOffload {
+			_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+		}
 	}
-	res, err := sys.Run(10*time.Second, "/usr/sbin/netbee-sqm", act)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if !req.Enabled && s.Store.Get().Firewall.FlowOffload {
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": strings.TrimSpace(res.Stdout)})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "config": req, "output": stdout})
 }
 
 func (s *Server) handleGetVnStat(w http.ResponseWriter, r *http.Request) {
