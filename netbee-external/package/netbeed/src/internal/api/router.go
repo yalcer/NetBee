@@ -43,7 +43,13 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		Auth:      authMgr,
 		Rollback:  sys.NewRollbackManager(),
 		Version:   version,
-		HTTPCli:   &http.Client{Timeout: 8 * time.Second},
+		HTTPCli: &http.Client{
+			Transport: &http.Transport{
+				DialContext:     (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
+				MaxIdleConns:    8,
+				IdleConnTimeout: 60 * time.Second,
+			},
+		},
 		diagSem:   make(chan struct{}, 2),
 		iperfSrv:  newIperfServerManager(),
 		watchdog:  newConnectivityWatchdog(),

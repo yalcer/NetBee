@@ -1406,3 +1406,108 @@ func TestPhase1All13BackendFeatures(t *testing.T) {
 		t.Fatalf("expected factory reset to restore default state, got %+v", srv.Store.Get())
 	}
 }
+
+func TestAdGuardPerEndpointTimeoutsAndErrors(t *testing.T) {
+	// 1. Table test for adguardTimeout classification
+	origDefault, origLong := adguardDefaultTimeout, adguardLongTimeout
+	defer func() {
+		adguardDefaultTimeout = origDefault
+		adguardLongTimeout = origLong
+	}()
+
+	for _, tc := range []struct {
+		subPath string
+		want    time.Duration
+	}{
+		{"filtering/refresh", origLong},
+		{"/filtering/add_url", origLong},
+		{"filtering/set_url", origLong},
+		{"test_upstream_dns", origLong},
+		{"tls/configure", origLong},
+		{"tls/validate", origLong},
+		{"dhcp/find_active_dhcp", origLong},
+		{"status", origDefault},
+		{"blocked_services/update", origDefault},
+		{"dns_info", origDefault},
+	} {
+		if got := adguardTimeout(tc.subPath); got != tc.want {
+			t.Fatalf("adguardTimeout(%q) = %v, want %v", tc.subPath, got, tc.want)
+		}
+	}
+
+	// Shrink package timeout vars for fast deterministic integration testing
+	adguardDefaultTimeout = 120 * time.Millisecond
+	adguardLongTimeout = 500 * time.Millisecond
+
+	slowAGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/control/filtering/refresh":
+			// Exceeds adguardDefaultTimeout (120ms) but finishes within adguardLongTimeout (500ms)
+			time.Sleep(220 * time.Millisecond)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"updated":1}`))
+		case "/control/status":
+			// Exceeds adguardDefaultTimeout (120ms) -> 504 Gateway Timeout
+			time.Sleep(260 * time.Millisecond)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"running":true}`))
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer slowAGH.Close()
+
+	loginToken := func(h http.Handler) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"netbee"}`)))
+		var body struct {
+			Token string `json:"token"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Token == "" {
+			t.Fatalf("login failed: %d %s", rec.Code, rec.Body.String())
+		}
+		return body.Token
+	}
+
+	srv, _ := newTestServer(t, slowAGH.URL)
+	defer srv.Close()
+	h := srv.Handler()
+	token := loginToken(h)
+
+	// 2. Long-running filtering/refresh succeeds past the default timeout
+	reqRefresh := httptest.NewRequest(http.MethodPost, "/api/v1/dns/filters/refresh", strings.NewReader(`{"whitelist":false}`))
+	reqRefresh.Header.Set("Authorization", "Bearer "+token)
+	reqRefresh.Header.Set("Content-Type", "application/json")
+	recRefresh := httptest.NewRecorder()
+	h.ServeHTTP(recRefresh, reqRefresh)
+	if recRefresh.Code != http.StatusOK {
+		t.Fatalf("expected 200 for slow filtering/refresh, got %d: %s", recRefresh.Code, recRefresh.Body.String())
+	}
+
+	// 3. Default endpoint exceeding adguardDefaultTimeout maps to 504 with helpful message
+	reqTimeout := httptest.NewRequest(http.MethodGet, "/api/v1/dns/status", nil)
+	reqTimeout.Header.Set("Authorization", "Bearer "+token)
+	recTimeout := httptest.NewRecorder()
+	h.ServeHTTP(recTimeout, reqTimeout)
+	if recTimeout.Code != http.StatusGatewayTimeout || !strings.Contains(recTimeout.Body.String(), "AdGuardHome did not finish status") {
+		t.Fatalf("expected 504 timeout error, got %d: %s", recTimeout.Code, recTimeout.Body.String())
+	}
+
+	// 4. Connection refused maps to 503 Service Unavailable
+	deadAGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	deadURL := deadAGH.URL
+	deadAGH.Close()
+
+	srvDead, _ := newTestServer(t, deadURL)
+	defer srvDead.Close()
+	hDead := srvDead.Handler()
+	tokenDead := loginToken(hDead)
+	reqRefused := httptest.NewRequest(http.MethodGet, "/api/v1/dns/status", nil)
+	reqRefused.Header.Set("Authorization", "Bearer "+tokenDead)
+	recRefused := httptest.NewRecorder()
+	hDead.ServeHTTP(recRefused, reqRefused)
+	if recRefused.Code != http.StatusServiceUnavailable || !strings.Contains(recRefused.Body.String(), "AdGuardHome service is not running") {
+		t.Fatalf("expected 503 refused error, got %d: %s", recRefused.Code, recRefused.Body.String())
+	}
+}
