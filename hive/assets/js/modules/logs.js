@@ -307,6 +307,12 @@
       state.serviceLogs = list || [];
       refreshProcessDropdown();
       renderServiceView(scrollBottom !== false);
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      var msg = (err && err.message) || 'Failed to load system service logs.';
+      state.$root.find('#q-slog-count').text('Load failed');
+      state.$root.find('#q-slog-terminal').text('# Error loading syslog: ' + msg);
+      state.$root.find('#q-slog-tbody').html('<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-danger-text);">' + Hive.format.escapeHtml(msg) + '</td></tr>');
     });
   }
 
@@ -318,6 +324,12 @@
       state.kernelLogs = list || [];
       refreshSubsystemDropdown();
       renderKernelView(scrollBottom !== false);
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      var msg = (err && err.message) || 'Failed to load kernel ring buffer (dmesg).';
+      state.$root.find('#q-klog-count').text('Load failed');
+      state.$root.find('#q-klog-terminal').text('# Error loading dmesg: ' + msg);
+      state.$root.find('#q-klog-tbody').html('<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-danger-text);">' + Hive.format.escapeHtml(msg) + '</td></tr>');
     });
   }
 
@@ -346,7 +358,7 @@
 
       '<div id="q-logs-tabs-ctx">' +
       '  <div class="q-zone-tabs-bar">' +
-      '    <div class="ui secondary pointing menu" id="q-logs-tab-menu" data-tab-context="#q-logs-tabs-ctx">' +
+      '    <div class="ui secondary pointing menu" id="q-logs-tab-menu" data-tab-context="#q-logs-tabs-ctx" data-q-manual-init>' +
       '      <a class="item' + (isSvc ? ' active' : '') + '" data-tab="service">' +
       '        <i data-lucide="scroll-text" class="q-icon q-icon-sm"></i>' +
       '        <span>Service Logs</span>' +
@@ -536,8 +548,14 @@
       context: '#q-logs-tabs-ctx',
       autoTabActivation: false,
       onVisible: function (tabPath) {
+        if (Hive.icons) Hive.icons.render(this);
         activateLogTab(tabPath);
       }
+    });
+
+    $container.on('click.qLogs', '#q-logs-tab-menu .item[data-tab]', function () {
+      var tabPath = $(this).attr('data-tab');
+      if (tabPath) activateLogTab(tabPath);
     });
 
     $container.find('#q-slog-mod-dd').dropdown({

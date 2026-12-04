@@ -76,10 +76,10 @@
     });
 
     // Tabs: initialize each menu's items as a single collection and lazy-init widgets on tab reveal
-    $root.find('.ui.menu').each(function () {
+    $root.find('.ui.menu:not([data-q-manual-init])').each(function () {
       var $menu = $(this);
       var $items = $menu.find('.item[data-tab]');
-      if (!$items.length) return;
+      if (!$items.length || $items.first().data('moduleTab')) return;
       var context = $menu.attr('data-tab-context');
 
       $items.tab({
