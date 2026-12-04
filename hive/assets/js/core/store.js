@@ -10,6 +10,7 @@
   var ALIAS_STORAGE_KEY = 'hive.aliases.v2';
 
   function deepClone(obj) {
+    if (obj === undefined || obj === null) return obj;
     return JSON.parse(JSON.stringify(obj));
   }
 
@@ -161,7 +162,12 @@
       module: 'Firewall',
       baseList: base.firewallRules,
       nextList: next.firewallRules,
-      keys: ['chain', 'inIface', 'outIface', 'action', 'protocol', 'source', 'destination', 'port', 'log', 'enabled', 'description'],
+      keys: [
+        'chain', 'inIface', 'outIface', 'action', 'protocol',
+        'srcMac', 'source', 'srcPort', 'destination', 'port',
+        'icmpType', 'setDscp', 'weekdays', 'startTime', 'stopTime',
+        'log', 'enabled', 'description'
+      ],
       checkOrder: true,
       orderSummary: 'Reordered firewall rule priority',
       orderDetail: 'Updated top-to-bottom nftables rule evaluation sequence',
@@ -212,14 +218,27 @@
       onDetail: function (r) { return r.mac + ' -> ' + r.ip; }
     });
 
+    if (JSON.stringify((base.dhcp && base.dhcp.options) || []) !== JSON.stringify((next.dhcp && next.dhcp.options) || [])) {
+      push(
+        'dhcp:options',
+        'DHCP',
+        'EDIT',
+        'Updated custom DHCPv4 options',
+        ((next.dhcp && next.dhcp.options) || []).length + ' custom option(s)'
+      );
+    }
+
     // 5. DNS Resolver Settings & Rewrites
-    if (!equalKeys(base.dns, next.dns, ['resolvers', 'dnssecEnabled', 'cacheSize'])) {
+    if (!equalKeys(base.dns, next.dns, [
+      'resolvers', 'upstreamMode', 'bootstrapDns', 'ratelimit',
+      'cacheOptimistic', 'ednsCsEnabled', 'dnssecEnabled', 'cacheSize'
+    ])) {
       push(
         'dns:settings',
         'DNS',
         'EDIT',
         'Updated AdGuardHome upstream DNS settings',
-        'Upstreams: ' + next.dns.resolvers.join(', ')
+        'Mode: ' + (next.dns.upstreamMode || 'load_balance') + ' · Upstreams: ' + next.dns.resolvers.join(', ')
       );
     }
 
@@ -241,12 +260,12 @@
       module: 'NAT',
       baseList: base.nat.portForwards,
       nextList: next.nat.portForwards,
-      keys: ['protocol', 'extPort', 'targetIp', 'targetPort', 'sourceCidr', 'enabled', 'description'],
+      keys: ['protocol', 'extPort', 'targetIp', 'targetPort', 'sourceCidr', 'natLoopback', 'enabled', 'description'],
       onAddSummary: function (r) { return 'Added Port Forward ' + r.protocol + '/' + r.extPort; },
       onToggleSummary: function (r) { return (r.enabled ? 'Enabled' : 'Disabled') + ' Port Forward ' + r.protocol + '/' + r.extPort; },
       onEditSummary: function (r) { return 'Updated Port Forward ' + r.protocol + '/' + r.extPort; },
       onDelSummary: function (r) { return 'Deleted Port Forward ' + r.protocol + '/' + r.extPort; },
-      onDetail: function (r) { return 'WAN:' + r.extPort + ' -> ' + r.targetIp + ':' + (r.targetPort || r.extPort) + (r.sourceCidr ? ' (from ' + r.sourceCidr + ')' : ''); }
+      onDetail: function (r) { return 'WAN:' + r.extPort + ' -> ' + r.targetIp + ':' + (r.targetPort || r.extPort) + (r.natLoopback ? ' · Loopback' : '') + (r.sourceCidr ? ' (from ' + r.sourceCidr + ')' : ''); }
     });
 
     // 7. WireGuard Server & Peer Edits
@@ -275,7 +294,10 @@
 
     // 8. SQM CAKE QoS
     if (base.sqm && next.sqm) {
-      var sqmKeys = ['enabled', 'iface', 'downloadKbps', 'uploadKbps', 'overheadBytes'];
+      var sqmKeys = [
+        'enabled', 'iface', 'downloadKbps', 'uploadKbps', 'overheadBytes',
+        'diffserv', 'isolation', 'ackFilter', 'ingressEcn', 'washDscp', 'mpu', 'rttMs'
+      ];
       if (!equalKeys(base.sqm, next.sqm, sqmKeys)) {
         var nonEnableSqm = sqmKeys.filter(function (k) { return k !== 'enabled'; });
         var onlySqmToggle = base.sqm.enabled !== next.sqm.enabled && equalKeys(base.sqm, next.sqm, nonEnableSqm);
@@ -286,22 +308,41 @@
           onlySqmToggle
             ? (next.sqm.enabled ? 'Enabled' : 'Disabled') + ' SQM CAKE QoS on ' + next.sqm.iface
             : 'Updated SQM CAKE QoS on ' + next.sqm.iface,
-          '↓' + next.sqm.downloadKbps + ' / ↑' + next.sqm.uploadKbps + ' kbit/s · overhead +' + next.sqm.overheadBytes + 'B'
+          '↓' + next.sqm.downloadKbps + ' / ↑' + next.sqm.uploadKbps + ' kbit/s · ' + (next.sqm.diffserv || 'diffserv4') + ' · +' + next.sqm.overheadBytes + 'B'
         );
       }
     }
 
     // 9. Ad/Tracker Block
     if (base.adblock && next.adblock) {
-      if (!equalKeys(base.adblock, next.adblock, ['enabled', 'forceDns', 'blockedServices'])) {
+      if (!equalKeys(base.adblock, next.adblock, ['enabled', 'forceDns', 'blockedServices', 'safeBrowsing', 'parental', 'safeSearch'])) {
         push(
           'adblock:policy',
           'AdBlock',
           'EDIT',
-          'Updated Ad/Tracker Block protection & service blocks',
-          'Protection: ' + (next.adblock.enabled ? 'On' : 'Off') + ' · Force Router DNS: ' + (next.adblock.forceDns ? 'On' : 'Off') + ' · Blocked Apps: ' + (next.adblock.blockedServices || []).length
+          'Updated Ad/Tracker Block, Family Safety & app blocks',
+          'Protection: ' + (next.adblock.enabled ? 'On' : 'Off') +
+            ' · SafeBrowsing: ' + (next.adblock.safeBrowsing ? 'On' : 'Off') +
+            ' · Parental: ' + (next.adblock.parental ? 'On' : 'Off') +
+            ' · SafeSearch: ' + (next.adblock.safeSearch && next.adblock.safeSearch.enabled ? 'On' : 'Off')
         );
       }
+
+      diffCollection({
+        prefix: 'ab-cli',
+        module: 'AdBlock',
+        baseList: base.adblock.clients || [],
+        nextList: next.adblock.clients || [],
+        keys: [
+          'name', 'ids', 'useGlobalSettings', 'filteringEnabled',
+          'safebrowsingEnabled', 'parentalEnabled', 'safesearchEnabled',
+          'useGlobalBlockedServices', 'blockedServices'
+        ],
+        onAddSummary: function (c) { return 'Added DNS client policy ' + c.name; },
+        onEditSummary: function (c) { return 'Updated DNS client policy ' + c.name; },
+        onDelSummary: function (c) { return 'Deleted DNS client policy ' + c.name; },
+        onDetail: function (c) { return (c.ids || []).join(', '); }
+      });
 
       diffCollection({
         prefix: 'ab-feed',
@@ -412,7 +453,15 @@
         disks: [],
         gateways: [],
         throughput: {
-          '15m': [{ label: 'Now', rx: 0, tx: 0 }],
+          '15m': (function () {
+            var pts = [];
+            var nowMs = Date.now();
+            for (var i = 29; i >= 0; i--) {
+              var d = new Date(nowMs - i * 2000);
+              pts.push({ label: d.toTimeString().slice(0, 8), rx: 0, tx: 0 });
+            }
+            return pts;
+          })(),
           '1h': [{ label: 'Now', rx: 0, tx: 0 }],
           '24h': [{ label: 'Now', rx: 0, tx: 0 }]
         },
@@ -541,10 +590,16 @@
           }
         ],
         leases: [],
-        reservations: []
+        reservations: [],
+        options: []
       },
       dns: {
         resolvers: ['1.1.1.1', '9.9.9.9'],
+        upstreamMode: 'load_balance',
+        bootstrapDns: ['1.1.1.1', '9.9.9.9'],
+        ratelimit: 0,
+        cacheOptimistic: true,
+        ednsCsEnabled: false,
         dotEnabled: false,
         dnssecEnabled: false,
         cacheSize: 4194304,
@@ -559,6 +614,13 @@
         script: 'netbee-sqm (sch_cake + ifb0)',
         linkLayer: 'ethernet',
         overheadBytes: 44,
+        diffserv: 'diffserv4',
+        isolation: 'dual_host',
+        ackFilter: false,
+        ingressEcn: true,
+        washDscp: true,
+        mpu: 0,
+        rttMs: 100,
         statusOutput: ''
       },
       vpn: {
@@ -591,6 +653,20 @@
         blockedServices: [],
         blockedServicesSchedule: { time_zone: 'Local' },
         availableServices: [],
+        safeBrowsing: false,
+        parental: false,
+        safeSearch: {
+          enabled: false,
+          google: true,
+          youtube: true,
+          bing: true,
+          duckduckgo: true,
+          yandex: true,
+          pixabay: true,
+          ecosia: true
+        },
+        clients: [],
+        autoClients: [],
         queryLog: []
       },
       general: {
@@ -603,6 +679,28 @@
         ntpSources: ''
       },
       daemons: [],
+      rcLocal: '#!/bin/sh\nexit 0\n',
+      watchdog: {
+        config: {
+          enabled: false,
+          targets: ['1.1.1.1', '8.8.8.8'],
+          intervalSec: 30,
+          failThreshold: 6,
+          action: 'wan_reconnect',
+          rebootAfterChecks: 20
+        },
+        status: {
+          running: false,
+          online: true,
+          lastCheckAt: '',
+          lastOkAt: '',
+          lastTarget: '',
+          lastRttMs: 0,
+          consecutiveFailures: 0,
+          recoveriesCount: 0,
+          lastAction: ''
+        }
+      },
       cron: {
         crondRunning: true,
         systemJobs: [],
@@ -616,7 +714,8 @@
         rpFilter: 1,
         icmpEchoIgnoreBroadcasts: true,
         ipv4Forwarding: true,
-        ipv6Forwarding: true
+        ipv6Forwarding: true,
+        packetSteering: 'enabled'
       },
       access: {
         osUsers: [],
@@ -776,8 +875,20 @@
     if (sameJson(prev.dhcp.reservations, workingState.dhcp.reservations)) {
       workingState.dhcp.reservations = deepClone(committedState.dhcp.reservations);
     }
-    if (equalKeys(prev.dns, workingState.dns, ['resolvers', 'dnssecEnabled', 'cacheSize'])) {
+    if (sameJson(prev.dhcp.options || [], workingState.dhcp.options || [])) {
+      workingState.dhcp.options = deepClone(committedState.dhcp.options || []);
+    }
+    var dnsCleanKeys = [
+      'resolvers', 'upstreamMode', 'bootstrapDns', 'ratelimit',
+      'cacheOptimistic', 'ednsCsEnabled', 'dnssecEnabled', 'cacheSize'
+    ];
+    if (equalKeys(prev.dns, workingState.dns, dnsCleanKeys)) {
       workingState.dns.resolvers = deepClone(committedState.dns.resolvers);
+      workingState.dns.upstreamMode = committedState.dns.upstreamMode;
+      workingState.dns.bootstrapDns = deepClone(committedState.dns.bootstrapDns || []);
+      workingState.dns.ratelimit = committedState.dns.ratelimit;
+      workingState.dns.cacheOptimistic = committedState.dns.cacheOptimistic;
+      workingState.dns.ednsCsEnabled = committedState.dns.ednsCsEnabled;
       workingState.dns.dotEnabled = committedState.dns.dotEnabled;
       workingState.dns.dnssecEnabled = committedState.dns.dnssecEnabled;
       workingState.dns.cacheSize = committedState.dns.cacheSize;
@@ -815,17 +926,27 @@
       });
     }
 
-    if (equalKeys(prev.sqm, workingState.sqm, ['enabled', 'iface', 'downloadKbps', 'uploadKbps', 'overheadBytes'])) {
+    if (equalKeys(prev.sqm, workingState.sqm, [
+      'enabled', 'iface', 'downloadKbps', 'uploadKbps', 'overheadBytes',
+      'diffserv', 'isolation', 'ackFilter', 'ingressEcn', 'washDscp', 'mpu', 'rttMs'
+    ])) {
       workingState.sqm = deepClone(committedState.sqm);
     } else if (workingState.sqm && committedState.sqm) {
       workingState.sqm.statusOutput = committedState.sqm.statusOutput;
     }
 
-    if (equalKeys(prev.adblock, workingState.adblock, ['enabled', 'forceDns', 'blockedServices'])) {
+    if (equalKeys(prev.adblock, workingState.adblock, ['enabled', 'forceDns', 'blockedServices', 'safeBrowsing', 'parental', 'safeSearch'])) {
       workingState.adblock.enabled = committedState.adblock.enabled;
       workingState.adblock.forceDns = committedState.adblock.forceDns;
       workingState.adblock.blockedServices = deepClone(committedState.adblock.blockedServices);
+      workingState.adblock.safeBrowsing = committedState.adblock.safeBrowsing;
+      workingState.adblock.parental = committedState.adblock.parental;
+      workingState.adblock.safeSearch = deepClone(committedState.adblock.safeSearch);
     }
+    if (sameJson(prev.adblock.clients || [], workingState.adblock.clients || [])) {
+      workingState.adblock.clients = deepClone(committedState.adblock.clients || []);
+    }
+    workingState.adblock.autoClients = deepClone(committedState.adblock.autoClients || []);
     workingState.adblock.filteringEnabled = committedState.adblock.filteringEnabled;
     workingState.adblock.filteringInterval = committedState.adblock.filteringInterval;
     workingState.adblock.blockedServicesSchedule = deepClone(committedState.adblock.blockedServicesSchedule || { time_zone: 'Local' });
@@ -872,6 +993,8 @@
     workingState.connectedRoutes = deepClone(committedState.connectedRoutes);
     workingState.cron = deepClone(committedState.cron);
     workingState.sysctl = deepClone(committedState.sysctl);
+    workingState.rcLocal = committedState.rcLocal;
+    workingState.watchdog = deepClone(committedState.watchdog);
     workingState.dhcp.leases = deepClone(committedState.dhcp.leases);
     workingState.access.osUsers = deepClone(committedState.access.osUsers);
     workingState.access.tls = deepClone(committedState.access.tls);
@@ -952,7 +1075,10 @@
     'access-refresh': true,
     'syslog-refresh': true,
     'dmesg-refresh': true,
-    'kernel-log': true
+    'kernel-log': true,
+    'rdns-refresh': true,
+    'watchdog-refresh': true,
+    'vnstat-warm': true
   };
 
   function isRuntimeOnlyReason(reason) {

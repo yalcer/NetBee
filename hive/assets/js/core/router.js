@@ -1,6 +1,7 @@
 /* ==========================================================================
-   Hive — Modular Client-Side Hash Router
-   Manages route registry, mount()/unmount() lifecycle, breadcrumbs & fallback.
+   Hive — Modular Client-Side Hash Router (with On-Demand Lazy Module Loading)
+   Manages route registry, async lazy script loading, mount()/unmount()
+   lifecycle, breadcrumbs, hover prefetching & fallback placeholder.
    ========================================================================== */
 (function (window, $) {
   'use strict';
@@ -9,6 +10,7 @@
   var registry = {};
   var activeModule = null;
   var activeRoute = '';
+  var resolveSeq = 0;
   var DEFAULT_ROUTE = '/overview/system';
 
   function register(route, moduleDef) {
@@ -22,11 +24,15 @@
   }
 
   function findNavItem(route) {
+    var lookup = route;
+    if (route === '/system/service-logs' || route === '/system/kernel-logs') {
+      lookup = '/system/logs';
+    }
     var groups = (Hive.config && Hive.config.navigation) || [];
     for (var i = 0; i < groups.length; i++) {
       var items = groups[i].items || [];
       for (var j = 0; j < items.length; j++) {
-        if (items[j].route === route) {
+        if (items[j].route === lookup) {
           return items[j];
         }
       }
@@ -34,7 +40,24 @@
     return null;
   }
 
+  function getModuleScript(route) {
+    var map = (Hive.config && Hive.config.moduleScripts) || {};
+    return map[route] || '';
+  }
+
+  function prefetch(route) {
+    if (!route || registry[route]) return;
+    var src = getModuleScript(route);
+    if (src && Hive.lazy && Hive.lazy.prefetchScript) {
+      Hive.lazy.prefetchScript(src);
+    }
+  }
+
   function unmountCurrent() {
+    var $mount = $('#q-module-mount');
+    if (Hive.lazy && $mount.length) {
+      Hive.lazy.disconnect($mount);
+    }
     if (activeModule && typeof activeModule.unmount === 'function') {
       try {
         activeModule.unmount();
@@ -64,58 +87,58 @@
   function triggerViewEnter($el) {
     if (!$el || !$el.length) return;
     $el.removeClass('q-view-animate');
-    // Force reflow so animation replays cleanly on route change
     void $el[0].offsetWidth;
     $el.addClass('q-view-animate');
   }
 
-  function resolve(explicitRoute) {
-    var route = explicitRoute || parseHash();
-    if (route === '/foundation/shell') {
-      route = DEFAULT_ROUTE;
+  function renderLazyLoadingSkeleton($mount, title, route) {
+    if (Hive.lazy && typeof Hive.lazy.renderRouteSkeleton === 'function') {
+      Hive.lazy.renderRouteSkeleton($mount, route, title);
+      return;
     }
-    var $mount = $('#q-module-mount');
-    var $placeholder = $('#q-shell-placeholder-view');
+    var safeTitle = (Hive.format && Hive.format.escapeHtml) ? Hive.format.escapeHtml(title || 'Module') : 'Module';
+    $mount.html(
+      '<div class="q-lazy-route-loader" role="status" aria-live="polite">' +
+      '  <div class="ui active inline loader"></div>' +
+      '  <span class="q-text-muted">Loading ' + safeTitle + '...</span>' +
+      '</div>'
+    );
+  }
 
-    if (!$mount.length) return;
+  function mountRegisteredModule(route, mod, navItem, $mount, $placeholder) {
+    $placeholder.attr('hidden', true);
+    $mount.removeAttr('hidden').empty();
 
-    unmountCurrent();
-    activeRoute = route;
-
+    var navTarget = mod.navRoute || (navItem ? navItem.route : route);
     $('.q-nav-item').removeClass('is-active');
+    $('.q-nav-item')
+      .filter(function () { return $(this).attr('data-q-route') === navTarget; })
+      .addClass('is-active');
 
-    // Registered interactive module
-    var mod = registry[route];
-    var navItem = findNavItem(route);
+    var groupName = mod.group || (navItem ? navItem.group : 'Module');
+    var title = mod.title || (navItem ? navItem.label : 'Hive');
 
-    if (mod) {
-      $placeholder.attr('hidden', true);
-      $mount.removeAttr('hidden').empty();
-
-      $('.q-nav-item')
-        .filter(function () { return $(this).attr('data-q-route') === route; })
-        .addClass('is-active');
-
-      var groupName = mod.group || (navItem ? navItem.group : 'Module');
-      var title = mod.title || (navItem ? navItem.label : 'Hive');
-
+    if (Hive.shell && Hive.shell.updateBreadcrumbs) {
       Hive.shell.updateBreadcrumbs([
         { label: 'Hive', href: '#/overview/system' },
         { label: groupName },
         { label: title }
       ]);
-      document.title = title + ' — Hive';
-
-      activeModule = mod;
-      mod.mount($mount);
-      triggerViewEnter($mount);
-
-      if (Hive.icons) Hive.icons.render($mount[0]);
-      if (Hive.ui) Hive.ui.init($mount);
-      return;
     }
+    document.title = title + ' — Hive';
 
-    // Fallback: Unknown route placeholder
+    // Show structured shimmer immediately while async module getOverview() resolves
+    renderLazyLoadingSkeleton($mount, title, route);
+
+    activeModule = mod;
+    mod.mount($mount);
+    triggerViewEnter($mount);
+
+    if (Hive.icons) Hive.icons.render($mount[0]);
+    if (Hive.ui) Hive.ui.init($mount);
+  }
+
+  function renderUnknownPlaceholder(route, navItem, $mount, $placeholder) {
     $mount.empty().attr('hidden', true);
     $placeholder.removeAttr('hidden');
     triggerViewEnter($placeholder);
@@ -130,11 +153,13 @@
       $('#q-placeholder-route').text(navItem.route);
       $('#q-placeholder-icon-wrap').html('<i data-lucide="' + navItem.icon + '" class="q-icon q-icon-xl"></i>');
 
-      Hive.shell.updateBreadcrumbs([
-        { label: 'Hive', href: '#/overview/system' },
-        { label: navItem.group },
-        { label: navItem.label }
-      ]);
+      if (Hive.shell && Hive.shell.updateBreadcrumbs) {
+        Hive.shell.updateBreadcrumbs([
+          { label: 'Hive', href: '#/overview/system' },
+          { label: navItem.group },
+          { label: navItem.label }
+        ]);
+      }
       document.title = navItem.label + ' — Hive';
     } else {
       $('#q-placeholder-group').text('Route');
@@ -145,6 +170,71 @@
     }
 
     if (Hive.icons) Hive.icons.render();
+  }
+
+  function resolve(explicitRoute) {
+    var route = explicitRoute || parseHash();
+    if (route === '/foundation/shell') {
+      route = DEFAULT_ROUTE;
+    }
+    var $mount = $('#q-module-mount');
+    var $placeholder = $('#q-shell-placeholder-view');
+
+    if (!$mount.length) return;
+
+    resolveSeq += 1;
+    var seq = resolveSeq;
+
+    unmountCurrent();
+    activeRoute = route;
+    $('.q-nav-item').removeClass('is-active');
+
+    var mod = registry[route];
+    var navItem = findNavItem(route);
+
+    if (mod) {
+      mountRegisteredModule(route, mod, navItem, $mount, $placeholder);
+      return;
+    }
+
+    // Lazy-load route script on first visit
+    var scriptSrc = getModuleScript(route);
+    if (scriptSrc && Hive.lazy && typeof Hive.lazy.loadScript === 'function') {
+      $placeholder.attr('hidden', true);
+      $mount.removeAttr('hidden');
+      if (navItem) {
+        $('.q-nav-item')
+          .filter(function () { return $(this).attr('data-q-route') === navItem.route; })
+          .addClass('is-active');
+        if (Hive.shell && Hive.shell.updateBreadcrumbs) {
+          Hive.shell.updateBreadcrumbs([
+            { label: 'Hive', href: '#/overview/system' },
+            { label: navItem.group },
+            { label: navItem.label }
+          ]);
+        }
+      }
+      renderLazyLoadingSkeleton($mount, navItem ? navItem.label : route, route);
+
+      Hive.lazy
+        .loadScript(scriptSrc)
+        .then(function () {
+          if (seq !== resolveSeq) return;
+          var loadedMod = registry[route];
+          if (loadedMod) {
+            mountRegisteredModule(route, loadedMod, navItem, $mount, $placeholder);
+          } else {
+            renderUnknownPlaceholder(route, navItem, $mount, $placeholder);
+          }
+        })
+        .catch(function () {
+          if (seq !== resolveSeq) return;
+          renderUnknownPlaceholder(route, navItem, $mount, $placeholder);
+        });
+      return;
+    }
+
+    renderUnknownPlaceholder(route, navItem, $mount, $placeholder);
   }
 
   function start() {
@@ -158,9 +248,9 @@
     defaultRoute: DEFAULT_ROUTE,
     register: register,
     navigate: navigate,
+    prefetch: prefetch,
     resolve: resolve,
     current: function () { return activeRoute; },
     start: start
   };
 })(window, window.jQuery);
-

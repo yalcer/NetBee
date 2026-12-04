@@ -157,10 +157,16 @@
           }
         ],
         leases: [],
-        reservations: []
+        reservations: [],
+        options: []
       },
       dns: {
         resolvers: ['1.1.1.1', '9.9.9.9'],
+        upstreamMode: 'load_balance',
+        bootstrapDns: ['1.1.1.1', '9.9.9.9'],
+        ratelimit: 0,
+        cacheOptimistic: true,
+        ednsCsEnabled: false,
         dotEnabled: false,
         dnssecEnabled: false,
         cacheSize: 4194304,
@@ -175,6 +181,13 @@
         script: 'netbee-sqm (sch_cake + ifb0)',
         linkLayer: 'ethernet',
         overheadBytes: 44,
+        diffserv: 'diffserv4',
+        isolation: 'dual_host',
+        ackFilter: false,
+        ingressEcn: true,
+        washDscp: true,
+        mpu: 0,
+        rttMs: 100,
         statusOutput: ''
       },
       vpn: {
@@ -203,6 +216,20 @@
         allowlist: [],
         blockedServices: [],
         availableServices: [],
+        safeBrowsing: false,
+        parental: false,
+        safeSearch: {
+          enabled: false,
+          google: true,
+          youtube: true,
+          bing: true,
+          duckduckgo: true,
+          yandex: true,
+          pixabay: true,
+          ecosia: true
+        },
+        clients: [],
+        autoClients: [],
         queryLog: []
       },
       general: {
@@ -215,6 +242,28 @@
         ntpSources: ''
       },
       daemons: [],
+      rcLocal: '#!/bin/sh\nexit 0\n',
+      watchdog: {
+        config: {
+          enabled: false,
+          targets: ['1.1.1.1', '8.8.8.8'],
+          intervalSec: 30,
+          failThreshold: 6,
+          action: 'wan_reconnect',
+          rebootAfterChecks: 20
+        },
+        status: {
+          running: false,
+          online: true,
+          lastCheckAt: '',
+          lastOkAt: '',
+          lastTarget: '',
+          lastRttMs: 0,
+          consecutiveFailures: 0,
+          recoveriesCount: 0,
+          lastAction: ''
+        }
+      },
       cron: {
         crondRunning: true,
         systemJobs: [],
@@ -228,7 +277,8 @@
         rpFilter: 1,
         icmpEchoIgnoreBroadcasts: true,
         ipv4Forwarding: true,
-        ipv6Forwarding: true
+        ipv6Forwarding: true,
+        packetSteering: 'enabled'
       },
       access: {
         osUsers: [],

@@ -83,6 +83,8 @@
     $('[data-q-breadcrumbs]').html(html);
   }
 
+  var sidebarTooltipTimer = null;
+
   function syncCollapsedTooltips(collapsed) {
     var $items = $('#q-sidebar .q-nav-item');
     if (!$items.length || typeof $items.popup !== 'function') return;
@@ -113,9 +115,23 @@
 
   function setDesktopCollapsed(collapsed) {
     var root = document.documentElement;
+    if (sidebarTooltipTimer) {
+      window.clearTimeout(sidebarTooltipTimer);
+      sidebarTooltipTimer = null;
+    }
+    if (!collapsed) {
+      var $items = $('#q-sidebar .q-nav-item');
+      if ($items.length && typeof $items.popup === 'function') {
+        $items.popup('destroy');
+      }
+    }
     root.classList.toggle('q-sidebar-collapsed', collapsed);
     $('[data-q-sidebar-toggle]').attr('aria-expanded', String(!collapsed));
-    syncCollapsedTooltips(collapsed);
+
+    sidebarTooltipTimer = window.setTimeout(function () {
+      sidebarTooltipTimer = null;
+      syncCollapsedTooltips(collapsed);
+    }, 220);
 
     try {
       window.localStorage.setItem(SIDEBAR_KEY, String(collapsed));
@@ -327,22 +343,28 @@
           wanDev = 'ppp0';
         }
         var wanRate = rates[wanDev] || rates[st.wanConfig.interface] || { rx_bps: 0, tx_bps: 0 };
-        var wanRxMbps = Number((((Number(wanRate.rx_bps) || 0) * 8) / 1e6).toFixed(2));
-        var wanTxMbps = Number((((Number(wanRate.tx_bps) || 0) * 8) / 1e6).toFixed(2));
+        var wanRxMbps = Number((((Number(wanRate.rx_bps) || 0) * 8) / 1e6).toFixed(4));
+        var wanTxMbps = Number((((Number(wanRate.tx_bps) || 0) * 8) / 1e6).toFixed(4));
 
         var nowLabel = Hive.format ? Hive.format.clockNow() : '';
         if (!Array.isArray(sys.throughput['15m'])) sys.throughput['15m'] = [];
-        if (sys.throughput['15m'].length === 1 && sys.throughput['15m'][0].label === 'Now') {
-          sys.throughput['15m'] = [];
+        if (sys.throughput['15m'].length < 6 || (sys.throughput['15m'].length === 1 && sys.throughput['15m'][0].label === 'Now')) {
+          var seeded = [];
+          var nowMs = Date.now();
+          for (var sIdx = 29; sIdx >= 1; sIdx--) {
+            var sd = new Date(nowMs - sIdx * 2000);
+            seeded.push({ label: sd.toTimeString().slice(0, 8), rx: 0, tx: 0 });
+          }
+          sys.throughput['15m'] = seeded;
         }
         sys.throughput['15m'].push({ label: nowLabel, rx: wanRxMbps, tx: wanTxMbps });
-        if (sys.throughput['15m'].length > 30) sys.throughput['15m'].shift();
+        while (sys.throughput['15m'].length > 30) sys.throughput['15m'].shift();
 
         (st.interfaces || []).forEach(function (ifc) {
           var r = rates[ifc.device];
           if (r) {
-            ifc.rxMbps = Number((((Number(r.rx_bps) || 0) * 8) / 1e6).toFixed(2));
-            ifc.txMbps = Number((((Number(r.tx_bps) || 0) * 8) / 1e6).toFixed(2));
+            ifc.rxMbps = Number((((Number(r.rx_bps) || 0) * 8) / 1e6).toFixed(4));
+            ifc.txMbps = Number((((Number(r.tx_bps) || 0) * 8) / 1e6).toFixed(4));
             if (r.rx_bytes !== undefined) ifc.rxTotalGb = Number(((Number(r.rx_bytes) || 0) / 1073741824).toFixed(2));
             if (r.tx_bytes !== undefined) ifc.txTotalGb = Number(((Number(r.tx_bytes) || 0) / 1073741824).toFixed(2));
           }
@@ -373,6 +395,14 @@
       $('#q-login-error').attr('hidden', true).text('');
     }
     if (Hive.icons) Hive.icons.render();
+
+    // Warm the target route script while user enters credentials so login renders in 0ms
+    if (Hive.router && typeof Hive.router.prefetch === 'function') {
+      var targetHash = window.location.hash ? window.location.hash.slice(1) : '/overview/system';
+      if (!targetHash || targetHash === '/') targetHash = '/overview/system';
+      Hive.router.prefetch(targetHash.charAt(0) === '/' ? targetHash : '/' + targetHash);
+    }
+
     window.setTimeout(function () {
       $('#q-login-pass').trigger('focus');
     }, 50);
@@ -405,19 +435,31 @@
       });
     }
 
-    Hive.services
-      .bootstrapAll()
+    // Start router & live SSE stream immediately (0ms, renders structured shimmer skeleton right away)
+    if (!routerStarted && Hive.router) {
+      routerStarted = true;
+      Hive.router.start();
+    } else if (Hive.router) {
+      Hive.router.resolve();
+    }
+    startTelemetryStream();
+
+    // Hydrate only lightweight core router slices upfront; domain modules hydrate lazily on visit
+    var bootFn = Hive.services.bootstrapCore || Hive.services.bootstrapAll;
+    bootFn()
       .catch(function () {})
       .then(function () {
         syncHostnameDisplay();
         syncStagedIndicator();
-        if (!routerStarted && Hive.router) {
-          routerStarted = true;
-          Hive.router.start();
-        } else if (Hive.router) {
-          Hive.router.resolve();
-        }
-        startTelemetryStream();
+
+        // Prefetch high-frequency module bundles during browser idle time
+        var scheduleIdle = window.requestIdleCallback || function (cb) { return window.setTimeout(cb, 1200); };
+        scheduleIdle(function () {
+          if (!Hive.router || typeof Hive.router.prefetch !== 'function') return;
+          ['/network/interfaces', '/network/dhcp-dns', '/security/firewall', '/security/adblock'].forEach(function (r) {
+            Hive.router.prefetch(r);
+          });
+        });
       });
   }
 
@@ -486,6 +528,28 @@
         });
       });
     }
+
+    all.push({
+      group: 'Navigation',
+      label: 'System Logs → Service Logs (Syslog)',
+      sub: '/system/service-logs',
+      icon: 'scroll-text',
+      keywords: 'system service logs syslog messages daemon audit',
+      run: function () {
+        if (Hive.router) Hive.router.navigate('/system/service-logs');
+      }
+    });
+
+    all.push({
+      group: 'Navigation',
+      label: 'System Logs → Kernel Logs (dmesg)',
+      sub: '/system/kernel-logs',
+      icon: 'cpu',
+      keywords: 'system kernel logs dmesg ring buffer driver nftables',
+      run: function () {
+        if (Hive.router) Hive.router.navigate('/system/kernel-logs');
+      }
+    });
 
     all.push({
       group: 'Actions',
@@ -616,6 +680,13 @@
 
     $(document).on('click', '[data-q-drawer-close], #q-sidebar-backdrop', function () {
       setMobileDrawer(false);
+    });
+
+    $(document).on('mouseenter focusin', '.q-nav-item', function () {
+      var route = $(this).attr('data-q-route');
+      if (route && Hive.router && typeof Hive.router.prefetch === 'function') {
+        Hive.router.prefetch(route);
+      }
     });
 
     $(document).on('click', '.q-nav-item', function () {

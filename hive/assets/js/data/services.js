@@ -275,6 +275,9 @@
     else if (r.in_iface === wgIf) zone = 'vpn';
     else if (r.chain === 'forward' && !r.in_iface) zone = 'lan';
 
+    var rawProto = String(r.protocol || 'any').toLowerCase();
+    var protoLabel = rawProto === 'tcp_udp' || rawProto === 'both' ? 'TCP+UDP' : rawProto.toUpperCase();
+
     return {
       id: r.id,
       chain: r.chain || 'input',
@@ -283,10 +286,17 @@
       zone: zone,
       direction: r.chain || 'input',
       action: actionMap[r.action] || 'block',
-      protocol: String(r.protocol || 'any').toUpperCase(),
+      protocol: protoLabel,
+      srcMac: r.src_mac || '',
       source: r.src_addr ? reverseMatchAlias(r.src_addr, 'addr', aliases) : 'any',
+      srcPort: r.src_port ? reverseMatchAlias(r.src_port, 'port', aliases) : 'any',
       destination: r.dst_addr ? reverseMatchAlias(r.dst_addr, 'addr', aliases) : 'any',
       port: r.dst_port ? reverseMatchAlias(r.dst_port, 'port', aliases) : 'any',
+      icmpType: r.icmp_type || '',
+      setDscp: r.set_dscp || '',
+      weekdays: Array.isArray(r.weekdays) ? r.weekdays.slice() : [],
+      startTime: r.start_time || '',
+      stopTime: r.stop_time || '',
       log: Boolean(r.log),
       enabled: Boolean(r.enabled),
       hits: 0,
@@ -305,10 +315,16 @@
 
   function mapRuleToBackend(r, aliases) {
     var actionMap = { pass: 'accept', accept: 'accept', block: 'drop', drop: 'drop', reject: 'reject' };
-    var proto = String(r.protocol || 'any').toLowerCase();
+    var rawProto = String(r.protocol || 'any').toLowerCase();
+    var proto = rawProto === 'tcp+udp' || rawProto === 'both' ? 'tcp_udp' : rawProto;
     var chain = r.chain === 'forward' || r.direction === 'forward' ? 'forward' : 'input';
-    var dstPort = resolveAliasSpec(r.port, aliases);
-    if (proto !== 'tcp' && proto !== 'udp') dstPort = '';
+    var hasPorts = proto === 'tcp' || proto === 'udp' || proto === 'tcp_udp';
+    var dstPort = hasPorts ? resolveAliasSpec(r.port, aliases) : '';
+    var srcPort = hasPorts ? resolveAliasSpec(r.srcPort, aliases) : '';
+    var srcMac = String(r.srcMac || '').trim();
+    if (srcMac.toLowerCase() === 'any') srcMac = '';
+    var isIcmp = proto === 'icmp' || proto === 'icmpv6';
+    var hasTime = Boolean(r.startTime && r.stopTime);
 
     return {
       id: String(r.id || nextId('r')).replace(/[^a-zA-Z0-9_-]/g, ''),
@@ -319,9 +335,16 @@
       protocol: proto,
       in_iface: String(r.inIface || '').trim(),
       out_iface: chain === 'forward' ? String(r.outIface || '').trim() : '',
+      src_mac: srcMac,
       src_addr: resolveAliasSpec(r.source, aliases),
+      src_port: srcPort,
       dst_addr: resolveAliasSpec(r.destination, aliases),
       dst_port: dstPort,
+      icmp_type: isIcmp ? String(r.icmpType || '').trim().toLowerCase() : '',
+      set_dscp: String(r.setDscp || '').trim().toLowerCase(),
+      weekdays: Array.isArray(r.weekdays) ? r.weekdays.slice() : [],
+      start_time: hasTime ? String(r.startTime).trim() : '',
+      stop_time: hasTime ? String(r.stopTime).trim() : '',
       log: Boolean(r.log)
     };
   }
@@ -337,6 +360,7 @@
       targetPort: pf.int_port ? String(pf.int_port) : String(pf.ext_port || ''),
       intPortRaw: Number(pf.int_port || 0),
       sourceCidr: pf.source_cidr || '',
+      natLoopback: Boolean(pf.nat_loopback),
       enabled: Boolean(pf.enabled),
       description: pf.name || pf.id
     };
@@ -358,310 +382,341 @@
       ext_port: extPort,
       int_ip: String(pf.targetIp || '').trim(),
       int_port: intPort,
-      source_cidr: String(pf.sourceCidr || '').trim()
+      source_cidr: String(pf.sourceCidr || '').trim(),
+      nat_loopback: Boolean(pf.natLoopback)
     };
   }
 
-  /**
-   * Fetch full router state from netbeed and hydrate Hive.store.
-   */
-  function bootstrapAll() {
-    return Promise.all([
-      safeGet('/system/overview'),
-      safeGet('/network/interfaces'),
-      safeGet('/network/lan'),
-      safeGet('/network/wan'),
-      safeGet('/services/ipv6'),
-      safeGet('/network/routes'),
-      safeGet('/network/neighbors'),
-      safeGet('/firewall/config'),
-      safeGet('/qos/sqm'),
-      safeGet('/traffic/vnstat'),
-      safeGet('/vpn/wireguard'),
-      safeGet('/services/ntp'),
-      safeGet('/services/ssh'),
-      safeGet('/services/cron'),
-      safeGet('/system/sysctl'),
-      safeGet('/system/tls'),
-      safeGet('/system/users'),
-      safeGet('/system/timezones'),
-      safeGet('/dhcp/status'),
-      safeGet('/dns/config'),
-      safeGet('/dns/rewrites'),
-      safeGet('/dns/status'),
-      safeGet('/dns/stats'),
-      safeGet('/dns/filters'),
-      safeGet('/dns/blocked-services'),
-      safeGet('/dns/blocked-services/all')
-    ]).then(function (res) {
-      var sysOv = res[0];
-      var netIfs = res[1];
-      var lanRes = res[2];
-      var wanRes = res[3];
-      var ipv6Res = res[4];
-      var routesRes = res[5];
-      var neighRes = res[6];
-      var fwRes = res[7];
-      var sqmRes = res[8];
-      var vnstatRes = res[9];
-      var wgRes = res[10];
-      var ntpRes = res[11];
-      var sshRes = res[12];
-      var cronRes = res[13];
-      var sysctlRes = res[14];
-      var tlsRes = res[15];
-      var usersRes = res[16];
-      var tzRes = res[17];
-      var dhcpRes = res[18];
-      var dnsCfgRes = res[19];
-      var dnsRewRes = res[20];
-      var dnsStatRes = res[21];
-      var dnsMetrics = res[22];
-      var dnsFiltRes = res[23];
-      var blkCurRes = res[24];
-      var blkAllRes = res[25];
+  function mapAdGuardClientToBackend(c) {
+    var body = {
+      name: String(c.name || '').trim(),
+      ids: Array.isArray(c.ids) ? c.ids.map(function (x) { return String(x).trim(); }).filter(Boolean) : [],
+      use_global_settings: Boolean(c.useGlobalSettings),
+      filtering_enabled: Boolean(c.filteringEnabled),
+      safebrowsing_enabled: Boolean(c.safebrowsingEnabled),
+      parental_enabled: Boolean(c.parentalEnabled),
+      safesearch_enabled: Boolean(c.safesearchEnabled),
+      use_global_blocked_services: Boolean(c.useGlobalBlockedServices),
+      blocked_services: Array.isArray(c.blockedServices) ? c.blockedServices : [],
+      upstreams: [],
+      tags: Array.isArray(c.tags) ? c.tags : []
+    };
+    if (c.safesearchEnabled) {
+      body.safe_search = {
+        enabled: true,
+        google: true,
+        youtube: true,
+        bing: true,
+        duckduckgo: true,
+        yandex: true,
+        pixabay: true,
+        ecosia: true
+      };
+    }
+    return body;
+  }
 
-      if (sysOv && sysOv.pending_commit) {
-        window.dispatchEvent(new CustomEvent('hive:pendingcommit', { detail: sysOv.pending_commit }));
+  var domainHydrated = {};
+  var domainInFlight = {};
+  var ALL_DOMAINS = ['core', 'interfaces', 'dhcpDns', 'adblock', 'sqm', 'vpn', 'settings', 'access'];
+
+  function mapServiceDaemon(svc) {
+    var kind = svc.kind || 'daemon';
+    var isActive = Boolean(svc.running);
+    var statusLabel = isActive ? 'running' : 'stopped';
+    var pidVal = svc.pid ? svc.pid : '—';
+    if (kind === 'kernel') {
+      statusLabel = isActive ? 'active' : 'inactive';
+      pidVal = 'Kernel';
+    } else if (kind === 'oneshot') {
+      statusLabel = isActive ? 'enabled' : 'disabled';
+      pidVal = 'Boot Hook';
+    }
+    return {
+      id: svc.name,
+      name: svc.name,
+      kind: kind,
+      description: svc.description || '',
+      initScript: svc.init_script || '',
+      autostart: svc.autostart !== false,
+      canToggleAutostart: Boolean(svc.can_toggle_autostart),
+      status: statusLabel,
+      running: isActive,
+      pid: pidVal,
+      actions: Array.isArray(svc.actions) ? svc.actions : ['restart']
+    };
+  }
+
+  function hydrateSlices(payload, reason) {
+    var sysOv = payload.sysOv;
+    var netIfs = payload.netIfs;
+    var lanRes = payload.lanRes;
+    var wanRes = payload.wanRes;
+    var ipv6Res = payload.ipv6Res;
+    var routesRes = payload.routesRes;
+    var neighRes = payload.neighRes;
+    var fwRes = payload.fwRes;
+    var sqmRes = payload.sqmRes;
+    var vnstatRes = payload.vnstatRes;
+    var wgRes = payload.wgRes;
+    var ntpRes = payload.ntpRes;
+    var sshRes = payload.sshRes;
+    var cronRes = payload.cronRes;
+    var sysctlRes = payload.sysctlRes;
+    var tlsRes = payload.tlsRes;
+    var usersRes = payload.usersRes;
+    var tzRes = payload.tzRes;
+    var dhcpRes = payload.dhcpRes;
+    var dnsCfgRes = payload.dnsCfgRes;
+    var dnsRewRes = payload.dnsRewRes;
+    var dnsStatRes = payload.dnsStatRes;
+    var dnsMetrics = payload.dnsMetrics;
+    var dnsFiltRes = payload.dnsFiltRes;
+    var blkCurRes = payload.blkCurRes;
+    var blkAllRes = payload.blkAllRes;
+    var dhcpOptRes = payload.dhcpOptRes;
+    var safeSearchRes = payload.safeSearchRes;
+    var safeBrowsingRes = payload.safeBrowsingRes;
+    var parentalRes = payload.parentalRes;
+    var dnsClientsRes = payload.dnsClientsRes;
+    var rcLocalRes = payload.rcLocalRes;
+    var watchdogRes = payload.watchdogRes;
+
+    if (sysOv && sysOv.pending_commit) {
+      window.dispatchEvent(new CustomEvent('hive:pendingcommit', { detail: sysOv.pending_commit }));
+    }
+
+    Hive.store.hydrateFromBackend(function (st) {
+      var lanIf = (lanRes && lanRes.interface) || (st.lanConfig && st.lanConfig.interface) || 'eth0';
+      var wanCfg = (wanRes && wanRes.config) || {};
+      var wanIf = wanCfg.interface || (st.wanConfig && st.wanConfig.interface) || 'eth1';
+      var wgCfg = (wgRes && wgRes.config) || {};
+      var wgIf = wgCfg.interface || (st.vpn && st.vpn.wireguard && st.vpn.wireguard.iface) || 'wg0';
+
+      // 1. LAN / WAN / IPv6 Config
+      if (lanRes) {
+        st.lanConfig = {
+          interface: lanIf,
+          ip: lanRes.ip || '192.168.10.1',
+          netmask: lanRes.netmask || '255.255.255.0',
+          mtu: Number(lanRes.mtu || 1500),
+          pinMac: lanRes.pin_mac || ''
+        };
+      }
+      if (wanRes && wanRes.config) {
+        var wanMode = wanCfg.mode || 'dhcp';
+        var isPppMode = wanMode === 'pppoe' || wanMode === 'ont_vlan';
+        st.wanConfig = {
+          mode: wanMode,
+          interface: wanIf,
+          vlanEnabled: Boolean(wanCfg.vlan_enabled || wanMode === 'ont_vlan'),
+          vlanId: Number(wanCfg.vlan_id || 35),
+          staticIp: wanCfg.static_ip || '',
+          staticNetmask: wanCfg.static_netmask || '255.255.255.0',
+          staticGateway: wanCfg.static_gateway || '',
+          pppoeUser: wanCfg.pppoe_user || '',
+          pppoePassword: '',
+          peerDns: wanCfg.peerdns === undefined || wanCfg.peerdns === null ? true : Boolean(wanCfg.peerdns),
+          dnsServers: Array.isArray(wanCfg.dns_servers) ? wanCfg.dns_servers.slice() : [],
+          macClone: wanCfg.mac_clone || '',
+          pinMac: wanCfg.pin_mac || '',
+          mtu: Number(wanCfg.mtu || (isPppMode ? 1492 : 1500)),
+          ipv6Pd: Boolean(wanCfg.ipv6_pd),
+          pppdRunning: Boolean(wanRes.pppd_running)
+        };
+      }
+      if (ipv6Res) {
+        st.ipv6Config = {
+          radvdEnabled: Boolean(ipv6Res.radvd_enabled),
+          radvdRunning: Boolean(ipv6Res.radvd_running),
+          ipv6Pd: Boolean(ipv6Res.ipv6_pd)
+        };
       }
 
-      Hive.store.hydrateFromBackend(function (st) {
-        var lanIf = (lanRes && lanRes.interface) || 'eth0';
-        var wanCfg = (wanRes && wanRes.config) || {};
-        var wanIf = wanCfg.interface || 'eth1';
-        var wgCfg = (wgRes && wgRes.config) || {};
-        var wgIf = wgCfg.interface || 'wg0';
+      // 2. System Overview & Daemons
+      if (sysOv && sysOv.system) {
+        var s = sysOv.system;
+        var os = s.os || {};
+        st.system.hostname = s.hostname || 'netbee';
+        st.system.fqdn = (s.hostname || 'netbee') + '.lan';
+        st.system.model = s.board_model || 'Raspberry Pi 5';
+        st.system.firmware = os.pretty_name || ((os.name || 'NetBee OS') + ' ' + (os.version || '')).trim();
+        st.system.kernel = os.kernel ? 'Linux ' + os.kernel : 'Linux aarch64';
+        st.system.arch = os.arch || 'aarch64';
+        st.system.board = os.board || 'rpi5';
+        st.system.uptimeSeconds = Number(s.uptime_seconds || 0);
+        st.system.cpuCores = Number(s.cpu_cores || 4);
+        st.system.cpuFreqMhz = s.cpu_freq_mhz !== undefined ? s.cpu_freq_mhz : null;
+        st.system.cpuGovernor = s.cpu_governor || '';
+        st.system.cpuTempC = s.cpu_temp_c !== undefined ? s.cpu_temp_c : null;
+        st.system.fanRpm = s.fan_rpm !== undefined ? s.fan_rpm : null;
+        st.system.coolingState = s.cooling_state !== undefined ? s.cooling_state : null;
+        st.system.undervoltage = Boolean(s.undervoltage);
+        st.system.rootfsExpanded = s.rootfs_expanded !== false;
+        st.system.memTotalMb = Number(s.mem_total_mb || 4096);
+        st.system.memUsedMb = Number(s.mem_used_mb || 0);
+        st.system.memTotalGb = Number((st.system.memTotalMb / 1024).toFixed(2));
+        st.system.memUsedGb = Number((st.system.memUsedMb / 1024).toFixed(2));
+        st.system.loadAvg = Array.isArray(s.load_avg) ? s.load_avg : [0, 0, 0];
+        st.system.statesActive = Number(s.conntrack_count || 0);
+        st.system.statesMax = Number(s.conntrack_max || 131072);
+        st.system.disks = Array.isArray(s.disks) ? s.disks : [];
+        st.general.timezone = s.timezone || st.general.timezone || 'UTC';
+      }
 
-        // 1. LAN / WAN / IPv6 Config
-        if (lanRes) {
-          st.lanConfig = {
-            interface: lanIf,
-            ip: lanRes.ip || '192.168.10.1',
-            netmask: lanRes.netmask || '255.255.255.0',
-            mtu: Number(lanRes.mtu || 1500),
-            pinMac: lanRes.pin_mac || ''
-          };
-        }
-        if (wanRes && wanRes.config) {
-          var wanMode = wanCfg.mode || 'dhcp';
-          var isPppMode = wanMode === 'pppoe' || wanMode === 'ont_vlan';
-          st.wanConfig = {
-            mode: wanMode,
-            interface: wanIf,
-            vlanEnabled: Boolean(wanCfg.vlan_enabled || wanMode === 'ont_vlan'),
-            vlanId: Number(wanCfg.vlan_id || 35),
-            staticIp: wanCfg.static_ip || '',
-            staticNetmask: wanCfg.static_netmask || '255.255.255.0',
-            staticGateway: wanCfg.static_gateway || '',
-            pppoeUser: wanCfg.pppoe_user || '',
-            pppoePassword: '',
-            peerDns: wanCfg.peerdns === undefined || wanCfg.peerdns === null ? true : Boolean(wanCfg.peerdns),
-            dnsServers: Array.isArray(wanCfg.dns_servers) ? wanCfg.dns_servers.slice() : [],
-            macClone: wanCfg.mac_clone || '',
-            pinMac: wanCfg.pin_mac || '',
-            mtu: Number(wanCfg.mtu || (isPppMode ? 1492 : 1500)),
-            ipv6Pd: Boolean(wanCfg.ipv6_pd),
-            pppdRunning: Boolean(wanRes.pppd_running)
-          };
-        }
-        if (ipv6Res) {
-          st.ipv6Config = {
-            radvdEnabled: Boolean(ipv6Res.radvd_enabled),
-            radvdRunning: Boolean(ipv6Res.radvd_running),
-            ipv6Pd: Boolean(ipv6Res.ipv6_pd)
-          };
-        }
+      if (sysOv && Array.isArray(sysOv.services)) {
+        st.daemons = sysOv.services.map(mapServiceDaemon);
+      }
 
-        // 2. System Overview & Daemons
-        if (sysOv && sysOv.system) {
-          var s = sysOv.system;
-          var os = s.os || {};
-          st.system.hostname = s.hostname || 'netbee';
-          st.system.fqdn = (s.hostname || 'netbee') + '.lan';
-          st.system.model = s.board_model || 'Raspberry Pi 5';
-          st.system.firmware = os.pretty_name || ((os.name || 'NetBee OS') + ' ' + (os.version || '')).trim();
-          st.system.kernel = os.kernel ? 'Linux ' + os.kernel : 'Linux aarch64';
-          st.system.arch = os.arch || 'aarch64';
-          st.system.board = os.board || 'rpi5';
-          st.system.uptimeSeconds = Number(s.uptime_seconds || 0);
-          st.system.cpuCores = Number(s.cpu_cores || 4);
-          st.system.cpuFreqMhz = s.cpu_freq_mhz !== undefined ? s.cpu_freq_mhz : null;
-          st.system.cpuGovernor = s.cpu_governor || '';
-          st.system.cpuTempC = s.cpu_temp_c !== undefined ? s.cpu_temp_c : null;
-          st.system.fanRpm = s.fan_rpm !== undefined ? s.fan_rpm : null;
-          st.system.coolingState = s.cooling_state !== undefined ? s.cooling_state : null;
-          st.system.undervoltage = Boolean(s.undervoltage);
-          st.system.rootfsExpanded = s.rootfs_expanded !== false;
-          st.system.memTotalMb = Number(s.mem_total_mb || 4096);
-          st.system.memUsedMb = Number(s.mem_used_mb || 0);
-          st.system.memTotalGb = Number((st.system.memTotalMb / 1024).toFixed(2));
-          st.system.memUsedGb = Number((st.system.memUsedMb / 1024).toFixed(2));
-          st.system.loadAvg = Array.isArray(s.load_avg) ? s.load_avg : [0, 0, 0];
-          st.system.statesActive = Number(s.conntrack_count || 0);
-          st.system.statesMax = Number(s.conntrack_max || 131072);
-          st.system.disks = Array.isArray(s.disks) ? s.disks : [];
-          st.general.timezone = s.timezone || st.general.timezone || 'UTC';
-        }
-
-        if (sysOv && Array.isArray(sysOv.services)) {
-          st.daemons = sysOv.services.map(function (svc) {
-            return {
-              id: svc.name,
-              name: svc.name,
-              description: svc.description || '',
-              status: svc.running ? 'running' : 'stopped',
-              running: Boolean(svc.running),
-              pid: svc.pid || '—',
-              actions: Array.isArray(svc.actions) ? svc.actions : ['restart']
-            };
-          });
-        }
-
-        // 3. Routes & Upstream Gateway Detection
-        var defaultGw = '';
-        var defaultGwDev = wanIf;
-        var defaultGwMetric = 100;
-        if (routesRes) {
-          var v4List = Array.isArray(routesRes.ipv4) ? routesRes.ipv4 : [];
-          var conn = [];
-          v4List.forEach(function (r, idx) {
-            if (r.dst === 'default' && r.gateway) {
-              defaultGw = r.gateway;
-              defaultGwDev = r.dev || wanIf;
-              defaultGwMetric = Number(r.metric !== undefined ? r.metric : 100);
-            } else if (r.dst && r.dst !== 'default' && (!r.gateway || r.protocol === 'kernel')) {
-              conn.push({
-                id: 'conn-' + idx,
-                destination: r.dst,
-                gateway: r.gateway || 'Direct (Kernel)',
-                iface: r.dev || '—',
-                metric: Number(r.metric || 0),
-                type: 'connected',
-                enabled: true,
-                description: r.protocol || 'Connected subnet'
-              });
-            }
-          });
-          st.connectedRoutes = conn;
-          st.staticRoutes = (routesRes.static_routes || []).map(function (rt) {
-            return {
-              id: rt.id,
-              destination: rt.destination,
-              gateway: rt.gateway || '',
-              iface: rt.device || wanIf,
-              metric: Number(rt.metric || 100),
-              enabled: Boolean(rt.enabled),
-              description: rt.name || 'Persisted static route'
-            };
-          });
-        }
-
-        if (Array.isArray(neighRes)) {
-          st.neighbors = neighRes.map(function (n, idx) {
-            return {
-              id: 'nb-' + idx,
-              ip: n.dst || '—',
-              mac: n.lladdr || '—',
-              iface: n.dev || '—',
-              state: Array.isArray(n.state) ? n.state.join(', ') : String(n.state || 'REACHABLE')
-            };
-          });
-        }
-
-        // 4. Interfaces
-        if (netIfs && Array.isArray(netIfs.interfaces)) {
-          var mappedIfs = [];
-          netIfs.interfaces.forEach(function (raw) {
-            var dev = raw.ifname;
-            if (!dev || dev === 'lo' || dev === 'ifb0') return;
-            var addrInfo = Array.isArray(raw.addr_info) ? raw.addr_info : [];
-            var v4 = addrInfo.find(function (a) { return a.family === 'inet'; });
-            var v6 = addrInfo.find(function (a) { return a.family === 'inet6' && a.scope !== 'link'; }) ||
-                     addrInfo.find(function (a) { return a.family === 'inet6'; });
-
-            var isLan = dev === lanIf;
-            var isWan = dev === wanIf || dev === 'ppp0' || dev.indexOf(wanIf + '.') === 0;
-            var isWg = dev === wgIf || dev.indexOf('wg') === 0;
-            var zone = isLan ? 'lan' : isWan ? 'wan' : isWg ? 'vpn' : 'unassigned';
-            var type = isWg ? 'wireguard' : dev === 'ppp0' ? 'pppoe' : dev.indexOf('.') !== -1 ? 'vlan' : 'physical';
-
-            var ipv4Str = v4 ? (v4.local + '/' + v4.prefixlen) : (isLan ? st.lanConfig.ip + '/' + netmaskToPrefix(st.lanConfig.netmask) : '—');
-            var ipv6Str = v6 ? (v6.local + '/' + v6.prefixlen) : '—';
-            var hasUpFlag = Array.isArray(raw.flags) && raw.flags.indexOf('UP') !== -1;
-            var operUp = String(raw.operstate || '').toUpperCase() === 'UP' || raw.link_detected === true || (hasUpFlag && Boolean(v4));
-
-            var stats = raw.stats64 || {};
-            var rxB = (stats.rx && stats.rx.bytes) || 0;
-            var txB = (stats.tx && stats.tx.bytes) || 0;
-
-            var prev = (st.interfaces || []).find(function (p) { return p.device === dev; });
-
-            var wanHasVlan = Boolean(st.wanConfig.vlanEnabled || st.wanConfig.mode === 'ont_vlan');
-            var modeLabel = isLan ? 'Static' : 'Unassigned';
-            if (dev === wanIf) {
-              if (st.wanConfig.mode === 'pppoe' || st.wanConfig.mode === 'ont_vlan') {
-                modeLabel = wanHasVlan ? ('VLAN ' + st.wanConfig.vlanId + ' + PPPoE') : 'PPPoE';
-              } else if (st.wanConfig.mode === 'static') {
-                modeLabel = wanHasVlan ? ('VLAN ' + st.wanConfig.vlanId + ' + Static') : 'Static WAN';
-              } else {
-                modeLabel = wanHasVlan ? ('VLAN ' + st.wanConfig.vlanId + ' + DHCP') : 'DHCP';
-              }
-            } else if (dev === 'ppp0') {
-              modeLabel = 'PPPoE Session';
-            } else if (type === 'vlan' && isWan) {
-              modeLabel = '802.1Q VLAN ' + st.wanConfig.vlanId;
-            } else if (isWg) {
-              modeLabel = 'WireGuard';
-            }
-
-            var defaultLabel = isLan
-              ? 'LAN Interface'
-              : dev === wanIf
-                ? 'WAN Interface'
-                : dev === 'ppp0'
-                  ? 'WAN PPPoE Tunnel'
-                  : type === 'vlan' && isWan
-                    ? 'WAN 802.1Q Subinterface'
-                    : isWg
-                      ? 'WireGuard VPN'
-                      : 'Spare NIC';
-
-            mappedIfs.push({
-              id: 'if-' + dev,
-              device: dev,
-              type: type,
-              role: raw.role || (isLan ? 'lan' : isWan ? 'wan' : isWg ? 'vpn' : 'unassigned'),
-              driver: raw.driver || '',
-              customLabel: raw.custom_label || '',
-              removable: false,
-              label: raw.custom_label || defaultLabel,
-              zone: zone,
-              mode: modeLabel,
-              ipv4: ipv4Str,
-              ipv6: ipv6Str,
-              gateway: isWan && defaultGw ? defaultGw : '—',
-              mac: raw.address || '—',
-              mtu: Number(raw.mtu || 1500),
-              speed: raw.speed ? (raw.speed + (raw.duplex ? ' ' + raw.duplex : '')) : (isWg ? 'UDP/' + (wgCfg.listen_port || 51820) : 'Virtual'),
-              duplex: raw.duplex || '',
-              linkDetected: Boolean(raw.link_detected),
-              adminUp: hasUpFlag,
-              enabled: hasUpFlag,
-              status: operUp ? 'up' : 'down',
-              rxMbps: prev ? prev.rxMbps : 0,
-              txMbps: prev ? prev.txMbps : 0,
-              rxTotalGb: Number((rxB / 1073741824).toFixed(2)),
-              txTotalGb: Number((txB / 1073741824).toFixed(2))
+      // 3. Routes & Upstream Gateway Detection
+      var existingGw = (st.system.gateways && st.system.gateways[0]) || null;
+      var defaultGw = existingGw && existingGw.address && existingGw.address.indexOf('Awaiting') === -1 ? existingGw.address : '';
+      var defaultGwDev = (existingGw && existingGw.iface) || wanIf;
+      var defaultGwMetric = (existingGw && existingGw.metric !== undefined) ? existingGw.metric : 100;
+      if (routesRes) {
+        defaultGw = '';
+        defaultGwDev = wanIf;
+        defaultGwMetric = 100;
+        var v4List = Array.isArray(routesRes.ipv4) ? routesRes.ipv4 : [];
+        var conn = [];
+        v4List.forEach(function (r, idx) {
+          if (r.dst === 'default' && r.gateway) {
+            defaultGw = r.gateway;
+            defaultGwDev = r.dev || wanIf;
+            defaultGwMetric = Number(r.metric !== undefined ? r.metric : 100);
+          } else if (r.dst && r.dst !== 'default' && (!r.gateway || r.protocol === 'kernel')) {
+            conn.push({
+              id: 'conn-' + idx,
+              destination: r.dst,
+              gateway: r.gateway || 'Direct (Kernel)',
+              iface: r.dev || '—',
+              metric: Number(r.metric || 0),
+              type: 'connected',
+              enabled: true,
+              description: r.protocol || 'Connected subnet'
             });
-          });
-          if (mappedIfs.length) {
-            st.interfaces = mappedIfs;
           }
-        }
+        });
+        st.connectedRoutes = conn;
+        st.staticRoutes = (routesRes.static_routes || []).map(function (rt) {
+          return {
+            id: rt.id,
+            destination: rt.destination,
+            gateway: rt.gateway || '',
+            iface: rt.device || wanIf,
+            metric: Number(rt.metric || 100),
+            enabled: Boolean(rt.enabled),
+            description: rt.name || 'Persisted static route'
+          };
+        });
+      }
 
-        // Gateway summary object from live WAN state
+      if (Array.isArray(neighRes)) {
+        st.neighbors = neighRes.map(function (n, idx) {
+          return {
+            id: 'nb-' + idx,
+            ip: n.dst || '—',
+            mac: n.lladdr || '—',
+            iface: n.dev || '—',
+            state: Array.isArray(n.state) ? n.state.join(', ') : String(n.state || 'REACHABLE')
+          };
+        });
+      }
+
+      // 4. Interfaces
+      if (netIfs && Array.isArray(netIfs.interfaces)) {
+        var mappedIfs = [];
+        netIfs.interfaces.forEach(function (raw) {
+          var dev = raw.ifname;
+          if (!dev || dev === 'lo' || dev === 'ifb0') return;
+          var addrInfo = Array.isArray(raw.addr_info) ? raw.addr_info : [];
+          var v4 = addrInfo.find(function (a) { return a.family === 'inet'; });
+          var v6 = addrInfo.find(function (a) { return a.family === 'inet6' && a.scope !== 'link'; }) ||
+            addrInfo.find(function (a) { return a.family === 'inet6'; });
+
+          var isLan = dev === lanIf;
+          var isWan = dev === wanIf || dev === 'ppp0' || dev.indexOf(wanIf + '.') === 0;
+          var isWg = dev === wgIf || dev.indexOf('wg') === 0;
+          var zone = isLan ? 'lan' : isWan ? 'wan' : isWg ? 'vpn' : 'unassigned';
+          var type = isWg ? 'wireguard' : dev === 'ppp0' ? 'pppoe' : dev.indexOf('.') !== -1 ? 'vlan' : 'physical';
+
+          var ipv4Str = v4 ? (v4.local + '/' + v4.prefixlen) : (isLan ? st.lanConfig.ip + '/' + netmaskToPrefix(st.lanConfig.netmask) : '—');
+          var ipv6Str = v6 ? (v6.local + '/' + v6.prefixlen) : '—';
+          var hasUpFlag = Array.isArray(raw.flags) && raw.flags.indexOf('UP') !== -1;
+          var operUp = String(raw.operstate || '').toUpperCase() === 'UP' || raw.link_detected === true || (hasUpFlag && Boolean(v4));
+
+          var stats = raw.stats64 || {};
+          var rxB = (stats.rx && stats.rx.bytes) || 0;
+          var txB = (stats.tx && stats.tx.bytes) || 0;
+
+          var prev = (st.interfaces || []).find(function (p) { return p.device === dev; });
+
+          var wanHasVlan = Boolean(st.wanConfig.vlanEnabled || st.wanConfig.mode === 'ont_vlan');
+          var modeLabel = isLan ? 'Static' : 'Unassigned';
+          if (dev === wanIf) {
+            if (st.wanConfig.mode === 'pppoe' || st.wanConfig.mode === 'ont_vlan') {
+              modeLabel = wanHasVlan ? ('VLAN ' + st.wanConfig.vlanId + ' + PPPoE') : 'PPPoE';
+            } else if (st.wanConfig.mode === 'static') {
+              modeLabel = wanHasVlan ? ('VLAN ' + st.wanConfig.vlanId + ' + Static') : 'Static WAN';
+            } else {
+              modeLabel = wanHasVlan ? ('VLAN ' + st.wanConfig.vlanId + ' + DHCP') : 'DHCP';
+            }
+          } else if (dev === 'ppp0') {
+            modeLabel = 'PPPoE Session';
+          } else if (type === 'vlan' && isWan) {
+            modeLabel = '802.1Q VLAN ' + st.wanConfig.vlanId;
+          } else if (isWg) {
+            modeLabel = 'WireGuard';
+          }
+
+          var defaultLabel = isLan
+            ? 'LAN Interface'
+            : dev === wanIf
+              ? 'WAN Interface'
+              : dev === 'ppp0'
+                ? 'WAN PPPoE Tunnel'
+                : type === 'vlan' && isWan
+                  ? 'WAN 802.1Q Subinterface'
+                  : isWg
+                    ? 'WireGuard VPN'
+                    : 'Spare NIC';
+
+          mappedIfs.push({
+            id: 'if-' + dev,
+            device: dev,
+            type: type,
+            role: raw.role || (isLan ? 'lan' : isWan ? 'wan' : isWg ? 'vpn' : 'unassigned'),
+            driver: raw.driver || '',
+            customLabel: raw.custom_label || '',
+            removable: false,
+            label: raw.custom_label || defaultLabel,
+            zone: zone,
+            mode: modeLabel,
+            ipv4: ipv4Str,
+            ipv6: ipv6Str,
+            gateway: isWan && defaultGw ? defaultGw : '—',
+            mac: raw.address || '—',
+            mtu: Number(raw.mtu || 1500),
+            speed: raw.speed ? (raw.speed + (raw.duplex ? ' ' + raw.duplex : '')) : (isWg ? 'UDP/' + (wgCfg.listen_port || 51820) : 'Virtual'),
+            duplex: raw.duplex || '',
+            linkDetected: Boolean(raw.link_detected),
+            adminUp: hasUpFlag,
+            enabled: hasUpFlag,
+            status: operUp ? 'up' : 'down',
+            rxMbps: prev ? prev.rxMbps : 0,
+            txMbps: prev ? prev.txMbps : 0,
+            rxTotalGb: Number((rxB / 1073741824).toFixed(2)),
+            txTotalGb: Number((txB / 1073741824).toFixed(2))
+          });
+        });
+        if (mappedIfs.length) {
+          st.interfaces = mappedIfs;
+        }
+      }
+
+      if (routesRes || netIfs || wanRes) {
         var wanIfaceEntry = st.interfaces.find(function (i) { return i.device === defaultGwDev; }) ||
-                            st.interfaces.find(function (i) { return i.device === wanIf; });
+          st.interfaces.find(function (i) { return i.device === wanIf; });
         st.system.gateways = [
           {
             id: 'gw-wan',
@@ -678,11 +733,14 @@
             role: 'Primary WAN'
           }
         ];
+      }
 
-        // 5. Historical Throughput (vnStat)
+      // 5. Historical Throughput (vnStat)
+      if (vnstatRes !== undefined) {
         var hist = convertVnstatSeries(vnstatRes, defaultGwDev || wanIf);
         st.system.throughput['1h'] = hist['1h'];
         st.system.throughput['24h'] = hist['24h'];
+      }
 
         // 6. Firewall & NAT Port Forwards
         if (fwRes && fwRes.config) {
@@ -714,7 +772,14 @@
             qdisc: 'cake',
             script: 'netbee-sqm (sch_cake + ifb0)',
             linkLayer: 'ethernet',
-            overheadBytes: Number(sqmRes.config.overhead || 44),
+            overheadBytes: Number(sqmRes.config.overhead !== undefined ? sqmRes.config.overhead : 44),
+            diffserv: sqmRes.config.diffserv || 'diffserv4',
+            isolation: sqmRes.config.isolation || 'dual_host',
+            ackFilter: Boolean(sqmRes.config.ack_filter),
+            ingressEcn: sqmRes.config.ingress_ecn !== false,
+            washDscp: sqmRes.config.wash_dscp !== false,
+            mpu: Number(sqmRes.config.mpu || 0),
+            rttMs: Number(sqmRes.config.rtt_ms || 100),
             statusOutput: sqmRes.status || ''
           };
         }
@@ -789,7 +854,36 @@
             rpFilter: Number(sc.rp_filter !== undefined ? sc.rp_filter : 1),
             icmpEchoIgnoreBroadcasts: Boolean(sc.icmp_echo_ignore_broadcasts),
             ipv4Forwarding: Boolean(sc.ipv4_forwarding),
-            ipv6Forwarding: Boolean(sc.ipv6_forwarding)
+            ipv6Forwarding: Boolean(sc.ipv6_forwarding),
+            packetSteering: sc.packet_steering || 'enabled'
+          };
+        }
+        if (rcLocalRes && typeof rcLocalRes.content === 'string') {
+          st.rcLocal = rcLocalRes.content;
+        }
+        if (watchdogRes && watchdogRes.config) {
+          var wdc = watchdogRes.config;
+          var wds = watchdogRes.status || {};
+          st.watchdog = {
+            config: {
+              enabled: Boolean(wdc.enabled),
+              targets: Array.isArray(wdc.targets) && wdc.targets.length ? wdc.targets.slice() : ['1.1.1.1', '8.8.8.8'],
+              intervalSec: Number(wdc.interval_sec || 30),
+              failThreshold: Number(wdc.fail_threshold || 6),
+              action: wdc.action || 'wan_reconnect',
+              rebootAfterChecks: Number(wdc.reboot_after_checks || 20)
+            },
+            status: {
+              running: Boolean(wds.running),
+              online: wds.online !== false,
+              lastCheckAt: wds.last_check_at || '',
+              lastOkAt: wds.last_ok_at || '',
+              lastTarget: wds.last_target || '',
+              lastRttMs: Number(wds.last_rtt_ms || 0),
+              consecutiveFailures: Number(wds.consecutive_failures || 0),
+              recoveriesCount: Number(wds.recoveries_count || 0),
+              lastAction: wds.last_action || ''
+            }
           };
         }
 
@@ -888,11 +982,24 @@
           });
         }
 
+        if (dhcpOptRes && Array.isArray(dhcpOptRes.options)) {
+          st.dhcp.options = dhcpOptRes.options.slice();
+        } else if (dhcpRes && dhcpRes.v4 && Array.isArray(dhcpRes.v4.options)) {
+          st.dhcp.options = dhcpRes.v4.options.slice();
+        }
+
         if (dnsCfgRes) {
           var upstreams = (Array.isArray(dnsCfgRes.upstream_dns) ? dnsCfgRes.upstream_dns : []).filter(function (u) {
             return u && String(u).trim().charAt(0) !== '#';
           });
           st.dns.resolvers = upstreams.length ? upstreams : ['1.1.1.1', '9.9.9.9'];
+          st.dns.upstreamMode = dnsCfgRes.upstream_mode || 'load_balance';
+          st.dns.bootstrapDns = Array.isArray(dnsCfgRes.bootstrap_dns) && dnsCfgRes.bootstrap_dns.length
+            ? dnsCfgRes.bootstrap_dns.slice()
+            : ['1.1.1.1', '9.9.9.9'];
+          st.dns.ratelimit = Number(dnsCfgRes.ratelimit || 0);
+          st.dns.cacheOptimistic = Boolean(dnsCfgRes.cache_optimistic);
+          st.dns.ednsCsEnabled = Boolean(dnsCfgRes.edns_cs_enabled);
           st.dns.dotEnabled = upstreams.some(function (u) { return /^tls:\/\/|^https:\/\/|^quic:\/\//i.test(u); });
           st.dns.dnssecEnabled = Boolean(dnsCfgRes.dnssec_enabled);
           st.dns.cacheSize = Number(dnsCfgRes.cache_size !== undefined ? dnsCfgRes.cache_size : 4194304);
@@ -969,12 +1076,302 @@
         }
         if (blkAllRes && Array.isArray(blkAllRes.blocked_services)) {
           st.adblock.availableServices = blkAllRes.blocked_services.map(function (sv) {
-            return { id: sv.id, name: sv.name || sv.id };
+            return {
+              id: sv.id,
+              name: sv.name || sv.id,
+              group: sv.group_id || '',
+              iconSvg: sv.icon_svg || ''
+            };
           });
         }
-      }, 'bootstrap');
+        if (safeBrowsingRes && typeof safeBrowsingRes.enabled === 'boolean') {
+          st.adblock.safeBrowsing = Boolean(safeBrowsingRes.enabled);
+        }
+        if (parentalRes && typeof parentalRes.enabled === 'boolean') {
+          st.adblock.parental = Boolean(parentalRes.enabled);
+        }
+        if (safeSearchRes && typeof safeSearchRes.enabled === 'boolean') {
+          st.adblock.safeSearch = {
+            enabled: Boolean(safeSearchRes.enabled),
+            google: safeSearchRes.google !== false,
+            youtube: safeSearchRes.youtube !== false,
+            bing: safeSearchRes.bing !== false,
+            duckduckgo: safeSearchRes.duckduckgo !== false,
+            yandex: safeSearchRes.yandex !== false,
+            pixabay: safeSearchRes.pixabay !== false,
+            ecosia: safeSearchRes.ecosia !== false
+          };
+        }
+        if (dnsClientsRes) {
+          if (Array.isArray(dnsClientsRes.clients)) {
+            st.adblock.clients = dnsClientsRes.clients.map(function (c, i) {
+              return {
+                id: 'cli-' + i + '-' + String(c.name || '').replace(/[^a-zA-Z0-9_-]/g, '_'),
+                name: c.name || 'Client',
+                ids: Array.isArray(c.ids) ? c.ids.slice() : [],
+                useGlobalSettings: c.use_global_settings !== false,
+                filteringEnabled: c.filtering_enabled !== false,
+                safebrowsingEnabled: Boolean(c.safebrowsing_enabled),
+                parentalEnabled: Boolean(c.parental_enabled),
+                safesearchEnabled: Boolean(c.safesearch_enabled || (c.safe_search && c.safe_search.enabled)),
+                useGlobalBlockedServices: c.use_global_blocked_services !== false,
+                blockedServices: Array.isArray(c.blocked_services) ? c.blocked_services.slice() : [],
+                tags: Array.isArray(c.tags) ? c.tags.slice() : []
+              };
+            });
+          }
+          if (Array.isArray(dnsClientsRes.auto_clients)) {
+            st.adblock.autoClients = dnsClientsRes.auto_clients;
+          }
+        }
+      }, reason || 'bootstrap');
 
-      return Hive.store.getState();
+    return Hive.store.getState();
+  }
+
+  /**
+   * Fast initial login bootstrap: fetches ONLY 6 lightweight local endpoints
+   * so post-login renders immediately, warming vnStat asynchronously.
+   */
+  function bootstrapCore() {
+    if (domainHydrated.core) {
+      return Promise.resolve(Hive.store.getState());
+    }
+    if (domainInFlight.core) {
+      return domainInFlight.core;
+    }
+    domainInFlight.core = Promise.all([
+      safeGet('/system/overview'),
+      safeGet('/network/interfaces'),
+      safeGet('/network/lan'),
+      safeGet('/network/wan'),
+      safeGet('/network/routes'),
+      safeGet('/firewall/config')
+    ])
+      .then(function (res) {
+        var st = hydrateSlices(
+          {
+            sysOv: res[0],
+            netIfs: res[1],
+            lanRes: res[2],
+            wanRes: res[3],
+            routesRes: res[4],
+            fwRes: res[5]
+          },
+          'bootstrap-core'
+        );
+        domainHydrated.core = true;
+        delete domainInFlight.core;
+
+        // Warm historical vnStat graphs asynchronously without blocking login
+        safeGet('/traffic/vnstat').then(function (vnstatRes) {
+          if (vnstatRes) {
+            hydrateSlices({ vnstatRes: vnstatRes }, 'vnstat-warm');
+          }
+        });
+
+        return st;
+      })
+      .catch(function (err) {
+        delete domainInFlight.core;
+        throw err;
+      });
+    return domainInFlight.core;
+  }
+
+  /**
+   * Lazy per-module domain hydrator with in-flight deduplication.
+   */
+  function ensureDomain(domain) {
+    if (!domain || domain === 'core') {
+      return bootstrapCore();
+    }
+    if (domainHydrated[domain]) {
+      return Promise.resolve(Hive.store.getState());
+    }
+    if (domainInFlight[domain]) {
+      return domainInFlight[domain];
+    }
+
+    domainInFlight[domain] = bootstrapCore()
+      .then(function () {
+        if (domain === 'interfaces') {
+          return Promise.all([safeGet('/services/ipv6'), safeGet('/dhcp/status')]).then(function (r) {
+            return hydrateSlices({ ipv6Res: r[0], dhcpRes: r[1] }, 'domain-interfaces');
+          });
+        }
+        if (domain === 'dhcpDns') {
+          return Promise.all([
+            safeGet('/dhcp/status'),
+            safeGet('/dhcp/options'),
+            safeGet('/dns/config'),
+            safeGet('/dns/rewrites')
+          ]).then(function (r) {
+            return hydrateSlices(
+              { dhcpRes: r[0], dhcpOptRes: r[1], dnsCfgRes: r[2], dnsRewRes: r[3] },
+              'domain-dhcp-dns'
+            );
+          });
+        }
+        if (domain === 'adblock') {
+          return Promise.all([
+            safeGet('/dns/status'),
+            safeGet('/dns/stats'),
+            safeGet('/dns/filters'),
+            safeGet('/dns/blocked-services'),
+            safeGet('/dns/blocked-services/all'),
+            safeGet('/dns/safesearch'),
+            safeGet('/dns/safebrowsing'),
+            safeGet('/dns/parental'),
+            safeGet('/dns/clients')
+          ]).then(function (r) {
+            return hydrateSlices(
+              {
+                dnsStatRes: r[0],
+                dnsMetrics: r[1],
+                dnsFiltRes: r[2],
+                blkCurRes: r[3],
+                blkAllRes: r[4],
+                safeSearchRes: r[5],
+                safeBrowsingRes: r[6],
+                parentalRes: r[7],
+                dnsClientsRes: r[8]
+              },
+              'domain-adblock'
+            );
+          });
+        }
+        if (domain === 'sqm') {
+          return safeGet('/qos/sqm').then(function (r) {
+            return hydrateSlices({ sqmRes: r }, 'domain-sqm');
+          });
+        }
+        if (domain === 'vpn') {
+          return safeGet('/vpn/wireguard').then(function (r) {
+            return hydrateSlices({ wgRes: r }, 'domain-vpn');
+          });
+        }
+        if (domain === 'settings') {
+          return Promise.all([
+            safeGet('/services/ntp'),
+            safeGet('/system/timezones'),
+            safeGet('/services/cron'),
+            safeGet('/system/sysctl'),
+            safeGet('/system/rclocal'),
+            safeGet('/system/watchdog')
+          ]).then(function (r) {
+            return hydrateSlices(
+              {
+                ntpRes: r[0],
+                tzRes: r[1],
+                cronRes: r[2],
+                sysctlRes: r[3],
+                rcLocalRes: r[4],
+                watchdogRes: r[5]
+              },
+              'domain-settings'
+            );
+          });
+        }
+        if (domain === 'access') {
+          return Promise.all([safeGet('/system/users'), safeGet('/services/ssh'), safeGet('/system/tls')]).then(function (r) {
+            return hydrateSlices({ usersRes: r[0], sshRes: r[1], tlsRes: r[2] }, 'domain-access');
+          });
+        }
+        return Hive.store.getState();
+      })
+      .then(function (st) {
+        domainHydrated[domain] = true;
+        delete domainInFlight[domain];
+        return st;
+      })
+      .catch(function (err) {
+        delete domainInFlight[domain];
+        throw err;
+      });
+
+    return domainInFlight[domain];
+  }
+
+  /**
+   * Fetch full router state from netbeed and hydrate Hive.store.
+   */
+  function bootstrapAll() {
+    return Promise.all([
+      safeGet('/system/overview'),
+      safeGet('/network/interfaces'),
+      safeGet('/network/lan'),
+      safeGet('/network/wan'),
+      safeGet('/services/ipv6'),
+      safeGet('/network/routes'),
+      safeGet('/network/neighbors'),
+      safeGet('/firewall/config'),
+      safeGet('/qos/sqm'),
+      safeGet('/traffic/vnstat'),
+      safeGet('/vpn/wireguard'),
+      safeGet('/services/ntp'),
+      safeGet('/services/ssh'),
+      safeGet('/services/cron'),
+      safeGet('/system/sysctl'),
+      safeGet('/system/tls'),
+      safeGet('/system/users'),
+      safeGet('/system/timezones'),
+      safeGet('/dhcp/status'),
+      safeGet('/dns/config'),
+      safeGet('/dns/rewrites'),
+      safeGet('/dns/status'),
+      safeGet('/dns/stats'),
+      safeGet('/dns/filters'),
+      safeGet('/dns/blocked-services'),
+      safeGet('/dns/blocked-services/all'),
+      safeGet('/dhcp/options'),
+      safeGet('/dns/safesearch'),
+      safeGet('/dns/safebrowsing'),
+      safeGet('/dns/parental'),
+      safeGet('/dns/clients'),
+      safeGet('/system/rclocal'),
+      safeGet('/system/watchdog')
+    ]).then(function (res) {
+      var st = hydrateSlices(
+        {
+          sysOv: res[0],
+          netIfs: res[1],
+          lanRes: res[2],
+          wanRes: res[3],
+          ipv6Res: res[4],
+          routesRes: res[5],
+          neighRes: res[6],
+          fwRes: res[7],
+          sqmRes: res[8],
+          vnstatRes: res[9],
+          wgRes: res[10],
+          ntpRes: res[11],
+          sshRes: res[12],
+          cronRes: res[13],
+          sysctlRes: res[14],
+          tlsRes: res[15],
+          usersRes: res[16],
+          tzRes: res[17],
+          dhcpRes: res[18],
+          dnsCfgRes: res[19],
+          dnsRewRes: res[20],
+          dnsStatRes: res[21],
+          dnsMetrics: res[22],
+          dnsFiltRes: res[23],
+          blkCurRes: res[24],
+          blkAllRes: res[25],
+          dhcpOptRes: res[26],
+          safeSearchRes: res[27],
+          safeBrowsingRes: res[28],
+          parentalRes: res[29],
+          dnsClientsRes: res[30],
+          rcLocalRes: res[31],
+          watchdogRes: res[32]
+        },
+        'bootstrap'
+      );
+      ALL_DOMAINS.forEach(function (d) { domainHydrated[d] = true; });
+      return st;
     });
   }
 
@@ -1177,13 +1574,20 @@
             wan_interface: next.sqm.iface || next.wanConfig.interface || 'eth1',
             download_kbit: Math.max(500, Math.round(Number(next.sqm.downloadKbps) || 95000)),
             upload_kbit: Math.max(250, Math.round(Number(next.sqm.uploadKbps) || 19000)),
-            overhead: Math.max(0, Math.min(128, Math.round(Number(next.sqm.overheadBytes) || 44)))
+            overhead: Math.max(0, Math.min(128, Math.round(Number(next.sqm.overheadBytes) !== undefined ? Number(next.sqm.overheadBytes) : 44))),
+            diffserv: next.sqm.diffserv || 'diffserv4',
+            isolation: next.sqm.isolation || 'dual_host',
+            ack_filter: Boolean(next.sqm.ackFilter),
+            ingress_ecn: next.sqm.ingressEcn !== false,
+            wash_dscp: next.sqm.washDscp !== false,
+            mpu: Math.max(0, Math.min(256, Math.round(Number(next.sqm.mpu) || 0))),
+            rtt_ms: Math.max(1, Math.min(1000, Math.round(Number(next.sqm.rttMs) || 100)))
           }
         });
       });
     }
 
-    // 6. DHCP Scope & Static Reservations
+    // 6. DHCP Scope, Custom DHCPv4 Options & Static Reservations
     if (JSON.stringify(base.dhcp.scopes) !== JSON.stringify(next.dhcp.scopes) && next.dhcp.scopes[0]) {
       enqueue(function () {
         var sc = next.dhcp.scopes[0];
@@ -1200,6 +1604,15 @@
               lease_duration: Math.max(3600, Math.round(Number(sc.leaseHours || 24) * 3600))
             }
           }
+        });
+      });
+    }
+
+    if (JSON.stringify(base.dhcp.options || []) !== JSON.stringify(next.dhcp.options || [])) {
+      enqueue(function () {
+        return Hive.api.request('/dhcp/options', {
+          method: 'PUT',
+          body: { options: next.dhcp.options || [] }
         });
       });
     }
@@ -1233,6 +1646,11 @@
     // 7. DNS Resolver Settings & Rewrites
     if (
       JSON.stringify(base.dns.resolvers) !== JSON.stringify(next.dns.resolvers) ||
+      base.dns.upstreamMode !== next.dns.upstreamMode ||
+      JSON.stringify(base.dns.bootstrapDns) !== JSON.stringify(next.dns.bootstrapDns) ||
+      base.dns.ratelimit !== next.dns.ratelimit ||
+      base.dns.cacheOptimistic !== next.dns.cacheOptimistic ||
+      base.dns.ednsCsEnabled !== next.dns.ednsCsEnabled ||
       base.dns.dnssecEnabled !== next.dns.dnssecEnabled ||
       base.dns.cacheSize !== next.dns.cacheSize
     ) {
@@ -1241,6 +1659,11 @@
           method: 'PUT',
           body: {
             upstream_dns: next.dns.resolvers,
+            upstream_mode: next.dns.upstreamMode || 'load_balance',
+            bootstrap_dns: Array.isArray(next.dns.bootstrapDns) && next.dns.bootstrapDns.length ? next.dns.bootstrapDns : ['1.1.1.1', '9.9.9.9'],
+            ratelimit: Math.max(0, Number(next.dns.ratelimit || 0)),
+            cache_optimistic: Boolean(next.dns.cacheOptimistic),
+            edns_cs_enabled: Boolean(next.dns.ednsCsEnabled),
             dnssec_enabled: Boolean(next.dns.dnssecEnabled),
             cache_size: Number(next.dns.cacheSize)
           }
@@ -1363,6 +1786,67 @@
       });
     }
 
+    if (base.adblock.safeBrowsing !== next.adblock.safeBrowsing) {
+      enqueue(function () {
+        return Hive.api.request('/dns/safebrowsing', {
+          method: 'POST',
+          body: { enabled: Boolean(next.adblock.safeBrowsing) }
+        });
+      });
+    }
+
+    if (base.adblock.parental !== next.adblock.parental) {
+      enqueue(function () {
+        return Hive.api.request('/dns/parental', {
+          method: 'POST',
+          body: { enabled: Boolean(next.adblock.parental) }
+        });
+      });
+    }
+
+    if (JSON.stringify(base.adblock.safeSearch) !== JSON.stringify(next.adblock.safeSearch) && next.adblock.safeSearch) {
+      enqueue(function () {
+        return Hive.api.request('/dns/safesearch', {
+          method: 'PUT',
+          body: next.adblock.safeSearch
+        });
+      });
+    }
+
+    var baseCliById = {};
+    var nextCliById = {};
+    (base.adblock.clients || []).forEach(function (c) { baseCliById[c.id] = c; });
+    (next.adblock.clients || []).forEach(function (c) { nextCliById[c.id] = c; });
+
+    (base.adblock.clients || []).forEach(function (c) {
+      if (!nextCliById[c.id]) {
+        enqueue(function () {
+          return Hive.api.request('/dns/clients', {
+            method: 'DELETE',
+            body: { name: c.name }
+          });
+        });
+      }
+    });
+    (next.adblock.clients || []).forEach(function (c) {
+      var prevC = baseCliById[c.id];
+      if (!prevC) {
+        enqueue(function () {
+          return Hive.api.request('/dns/clients', {
+            method: 'POST',
+            body: mapAdGuardClientToBackend(c)
+          });
+        });
+      } else if (JSON.stringify(prevC) !== JSON.stringify(c)) {
+        enqueue(function () {
+          return Hive.api.request('/dns/clients', {
+            method: 'PUT',
+            body: { name: prevC.name, data: mapAdGuardClientToBackend(c) }
+          });
+        });
+      }
+    });
+
     // 9. WireGuard Server & Peer Edits
     if (
       base.vpn.wireguard.enabled !== next.vpn.wireguard.enabled ||
@@ -1463,7 +1947,7 @@
         summary: 'Committed ' + changes.length + ' configuration ' + (changes.length === 1 ? 'change' : 'changes') + ' to netbeed'
       });
       return bootstrapAll()
-        .catch(function () {})
+        .catch(function () { })
         .then(function () {
           return {
             count: changes.length,
@@ -1476,9 +1960,22 @@
 
   Hive.services = {
     bootstrapAll: bootstrapAll,
+    bootstrapCore: bootstrapCore,
+    ensureDomain: ensureDomain,
 
     system: {
       getSnapshot: function () {
+        if (!domainHydrated.core) {
+          return bootstrapCore().then(function (st) {
+            return {
+              system: clone(st.system),
+              interfaces: clone(st.interfaces),
+              firewallConfig: clone(st.firewallConfig),
+              firewallCount: st.firewallRules.length,
+              firewallEnabledCount: st.firewallRules.filter(function (r) { return r.enabled; }).length
+            };
+          });
+        }
         return safeGet('/system/overview').then(function (ov) {
           if (ov && ov.system) {
             Hive.store.updateTelemetry(function (sys, st) {
@@ -1507,17 +2004,7 @@
               sys.statesMax = Number(s.conntrack_max || 131072);
               sys.disks = Array.isArray(s.disks) ? s.disks : [];
               if (Array.isArray(ov.services)) {
-                st.daemons = ov.services.map(function (svc) {
-                  return {
-                    id: svc.name,
-                    name: svc.name,
-                    description: svc.description || '',
-                    status: svc.running ? 'running' : 'stopped',
-                    running: Boolean(svc.running),
-                    pid: svc.pid || '—',
-                    actions: Array.isArray(svc.actions) ? svc.actions : ['restart']
-                  };
-                });
+                st.daemons = ov.services.map(mapServiceDaemon);
               }
             });
           }
@@ -1549,12 +2036,13 @@
 
     interfaces: {
       getOverview: function () {
-        var st = Hive.store.getState();
-        return Promise.resolve({
-          interfaces: clone(st.interfaces),
-          lanConfig: clone(st.lanConfig),
-          wanConfig: clone(st.wanConfig),
-          ipv6Config: clone(st.ipv6Config)
+        return ensureDomain('interfaces').then(function (st) {
+          return {
+            interfaces: clone(st.interfaces),
+            lanConfig: clone(st.lanConfig),
+            wanConfig: clone(st.wanConfig),
+            ipv6Config: clone(st.ipv6Config)
+          };
         });
       },
 
@@ -1694,7 +2182,9 @@
 
     routing: {
       getOverview: function () {
-        return Promise.all([safeGet('/network/routes'), safeGet('/network/neighbors')]).then(function (arr) {
+        return ensureDomain('core').then(function () {
+          return Promise.all([safeGet('/network/routes'), safeGet('/network/neighbors')]);
+        }).then(function (arr) {
           var routesRes = arr[0];
           var neighRes = arr[1];
           Hive.store.updateRuntimeState(function (st) {
@@ -1806,11 +2296,12 @@
 
     dhcpDns: {
       getOverview: function () {
-        var st = Hive.store.getState();
-        return Promise.resolve({
-          dhcp: clone(st.dhcp),
-          dns: clone(st.dns),
-          interfaces: clone(st.interfaces)
+        return ensureDomain('dhcpDns').then(function (st) {
+          return {
+            dhcp: clone(st.dhcp),
+            dns: clone(st.dns),
+            interfaces: clone(st.interfaces)
+          };
         });
       },
 
@@ -1825,6 +2316,9 @@
             }
             sc.leaseHours = Number(patch.leaseHours || 24);
             sc.enabled = Boolean(patch.enabled);
+          }
+          if (Array.isArray(patch.options)) {
+            state.dhcp.options = patch.options.slice();
           }
         });
         return Promise.resolve({ id: id });
@@ -1882,6 +2376,11 @@
         Hive.store.stageMutation({ module: 'DNS' }, function (state) {
           state.dns.resolvers = patch.resolvers;
           state.dns.dotEnabled = patch.resolvers.some(function (u) { return /^tls:\/\/|^https:\/\/|^quic:\/\//i.test(u); });
+          if (patch.upstreamMode) state.dns.upstreamMode = patch.upstreamMode;
+          if (Array.isArray(patch.bootstrapDns) && patch.bootstrapDns.length) state.dns.bootstrapDns = patch.bootstrapDns.slice();
+          if (patch.ratelimit !== undefined) state.dns.ratelimit = Math.max(0, Number(patch.ratelimit || 0));
+          if (patch.cacheOptimistic !== undefined) state.dns.cacheOptimistic = Boolean(patch.cacheOptimistic);
+          if (patch.ednsCsEnabled !== undefined) state.dns.ednsCsEnabled = Boolean(patch.ednsCsEnabled);
           state.dns.dnssecEnabled = Boolean(patch.dnssecEnabled);
           state.dns.cacheSize = Number(patch.cacheSize);
         });
@@ -1928,18 +2427,29 @@
 
     sqm: {
       getOverview: function () {
-        return safeGet('/qos/sqm').then(function (sqmRes) {
-          if (sqmRes && sqmRes.config) {
-            Hive.store.updateRuntimeState(function (st) {
-              st.sqm.statusOutput = sqmRes.status || '';
-            }, 'sqm-status');
+        var alreadyHydrated = Boolean(domainHydrated.sqm);
+        return ensureDomain('sqm').then(function () {
+          if (!alreadyHydrated) {
+            var stInit = Hive.store.getState();
+            return {
+              sqm: clone(stInit.sqm),
+              firewallConfig: clone(stInit.firewallConfig),
+              interfaces: clone(stInit.interfaces)
+            };
           }
-          var st = Hive.store.getState();
-          return {
-            sqm: clone(st.sqm),
-            firewallConfig: clone(st.firewallConfig),
-            interfaces: clone(st.interfaces)
-          };
+          return safeGet('/qos/sqm').then(function (sqmRes) {
+            if (sqmRes && sqmRes.config) {
+              Hive.store.updateRuntimeState(function (st) {
+                st.sqm.statusOutput = sqmRes.status || '';
+              }, 'sqm-status');
+            }
+            var st = Hive.store.getState();
+            return {
+              sqm: clone(st.sqm),
+              firewallConfig: clone(st.firewallConfig),
+              interfaces: clone(st.interfaces)
+            };
+          });
         });
       },
 
@@ -1964,7 +2474,14 @@
             qdisc: 'cake',
             script: 'netbee-sqm (sch_cake + ifb0)',
             linkLayer: String(patch.linkLayer || 'ethernet'),
-            overheadBytes: Math.max(0, Math.min(128, Math.round(Number(patch.overheadBytes) || 0)))
+            overheadBytes: Math.max(0, Math.min(128, Math.round(Number(patch.overheadBytes) || 0))),
+            diffserv: patch.diffserv || state.sqm.diffserv || 'diffserv4',
+            isolation: patch.isolation || state.sqm.isolation || 'dual_host',
+            ackFilter: patch.ackFilter !== undefined ? Boolean(patch.ackFilter) : Boolean(state.sqm.ackFilter),
+            ingressEcn: patch.ingressEcn !== undefined ? Boolean(patch.ingressEcn) : (state.sqm.ingressEcn !== false),
+            washDscp: patch.washDscp !== undefined ? Boolean(patch.washDscp) : (state.sqm.washDscp !== false),
+            mpu: patch.mpu !== undefined ? Math.max(0, Math.min(256, Math.round(Number(patch.mpu) || 0))) : Number(state.sqm.mpu || 0),
+            rttMs: patch.rttMs !== undefined ? Math.max(1, Math.min(1000, Math.round(Number(patch.rttMs) || 100))) : Number(state.sqm.rttMs || 100)
           });
         });
         return Promise.resolve(true);
@@ -1972,6 +2489,23 @@
     },
 
     diagnostics: {
+      wakeOnLan: function (mac, iface, port) {
+        return Hive.api.request('/diag/wol', {
+          method: 'POST',
+          body: {
+            mac: String(mac || '').trim(),
+            interface: String(iface || '').trim(),
+            port: Number(port || 9)
+          }
+        });
+      },
+
+      resolveRdns: function (ips) {
+        return Hive.api.request('/diag/rdns', {
+          method: 'POST',
+          body: { ips: Array.isArray(ips) ? ips : [] }
+        });
+      },
       ping: function (host, count) {
         return Hive.api.request('/diag/ping', {
           method: 'POST',
@@ -2039,13 +2573,14 @@
 
     firewall: {
       getOverview: function () {
-        var st = Hive.store.getState();
-        return Promise.resolve({
-          rules: clone(st.firewallRules),
-          config: clone(st.firewallConfig),
-          aliases: clone(st.aliases),
-          interfaces: clone(st.interfaces),
-          zonePolicies: clone(st.zonePolicies)
+        return ensureDomain('core').then(function (st) {
+          return {
+            rules: clone(st.firewallRules),
+            config: clone(st.firewallConfig),
+            aliases: clone(st.aliases),
+            interfaces: clone(st.interfaces),
+            zonePolicies: clone(st.zonePolicies)
+          };
         });
       },
 
@@ -2158,11 +2693,17 @@
 
       simulatePacket: function (packet) {
         var st = Hive.store.getState();
+        var v = Hive.validators;
         var chain = packet.chain || 'input';
         var proto = String(packet.protocol || 'TCP').toUpperCase();
+        var srcMac = String(packet.srcMac || '').trim();
         var src = String(packet.source || '').trim();
+        var srcPort = String(packet.srcPort || '').trim();
         var dst = String(packet.destination || '').trim();
         var port = String(packet.port || '').trim();
+        var icmpType = String(packet.icmpType || '').trim().toLowerCase();
+        var simDay = String(packet.weekday || '').trim();
+        var simTime = String(packet.time || '').trim();
         var inIface = String(packet.inIface || '').trim();
         var outIface = String(packet.outIface || '').trim();
 
@@ -2172,12 +2713,30 @@
           if (!r.enabled) continue;
           if (r.inIface && inIface && r.inIface !== inIface) continue;
           if (chain === 'forward' && r.outIface && outIface && r.outIface !== outIface) continue;
-          var protoMatch = r.protocol === 'ANY' || r.protocol.toUpperCase() === proto;
-          var srcMatch = Hive.validators.ipMatchesRuleTarget(src, r.source, st.aliases);
-          var dstMatch = Hive.validators.ipMatchesRuleTarget(dst, r.destination, st.aliases);
-          var portMatch = proto === 'ICMP' || proto === 'ICMPV6' || Hive.validators.portMatchesRuleTarget(port, r.port, st.aliases);
-          if (protoMatch && srcMatch && dstMatch && portMatch) {
-            return Promise.resolve({ matched: true, rule: clone(r), ruleIndex: i + 1, action: r.action });
+          var rProto = String(r.protocol || 'ANY').toUpperCase();
+          var protoMatch =
+            rProto === 'ANY' ||
+            rProto === proto ||
+            (rProto === 'TCP+UDP' && (proto === 'TCP' || proto === 'UDP'));
+          var macMatch = v.macMatchesRuleTarget(srcMac, r.srcMac);
+          var srcMatch = v.ipMatchesRuleTarget(src, r.source, st.aliases);
+          var dstMatch = v.ipMatchesRuleTarget(dst, r.destination, st.aliases);
+          var isIcmp = proto === 'ICMP' || proto === 'ICMPV6';
+          var sportMatch = isIcmp || !r.srcPort || r.srcPort === 'any' || (srcPort ? v.portMatchesRuleTarget(srcPort, r.srcPort, st.aliases) : true);
+          if (!isIcmp && r.srcPort && r.srcPort !== 'any' && !srcPort) sportMatch = false;
+          var portMatch = isIcmp || v.portMatchesRuleTarget(port, r.port, st.aliases);
+          var icmpMatch = !isIcmp || !r.icmpType || !icmpType || r.icmpType.toLowerCase() === icmpType;
+          if (isIcmp && r.icmpType && !icmpType) icmpMatch = false;
+          var schedMatch = v.timeScheduleMatches(simDay, simTime, r.weekdays, r.startTime, r.stopTime);
+
+          if (protoMatch && macMatch && srcMatch && sportMatch && dstMatch && portMatch && icmpMatch && schedMatch) {
+            return Promise.resolve({
+              matched: true,
+              rule: clone(r),
+              ruleIndex: i + 1,
+              action: r.action,
+              setDscp: r.setDscp || ''
+            });
           }
         }
         var wgIf = (st.vpn && st.vpn.wireguard && st.vpn.wireguard.iface) || 'wg0';
@@ -2230,11 +2789,12 @@
 
     nat: {
       getOverview: function () {
-        var st = Hive.store.getState();
-        return Promise.resolve({
-          nat: clone(st.nat),
-          wanConfig: clone(st.wanConfig),
-          interfaces: clone(st.interfaces)
+        return ensureDomain('core').then(function (st) {
+          return {
+            nat: clone(st.nat),
+            wanConfig: clone(st.wanConfig),
+            interfaces: clone(st.interfaces)
+          };
         });
       },
 
@@ -2275,35 +2835,45 @@
 
     vpn: {
       getOverview: function () {
-        return safeGet('/vpn/wireguard').then(function (wgRes) {
-          if (wgRes && wgRes.config) {
-            Hive.store.updateRuntimeState(function (st) {
-              var wgCfg = wgRes.config;
-              var livePeers = wgRes.live_peers || {};
-              st.vpn.wireguard.active = Boolean(wgRes.active);
-              st.vpn.wireguard.publicKey = wgCfg.public_key || st.vpn.wireguard.publicKey;
-              (st.vpn.wireguard.peers || []).forEach(function (p) {
-                var lp = livePeers[p.publicKey];
-                if (lp) {
-                  var hs = Number(lp.latest_handshake || 0);
-                  var nowSec = Math.floor(Date.now() / 1000);
-                  if (hs > 0) {
-                    var ago = Math.max(0, nowSec - hs);
-                    p.lastHandshake = ago < 60 ? (ago + 's ago') : ago < 3600 ? (Math.floor(ago / 60) + 'm ago') : (Math.floor(ago / 3600) + 'h ago');
-                    p.status = !p.enabled ? 'disabled' : ago < 180 ? 'connected' : 'idle';
-                  }
-                  p.rxGb = Number(((Number(lp.rx_bytes) || 0) / 1073741824).toFixed(3));
-                  p.txGb = Number(((Number(lp.tx_bytes) || 0) / 1073741824).toFixed(3));
-                  if (lp.endpoint && lp.endpoint !== '(none)') p.endpoint = lp.endpoint;
-                }
-              });
-            }, 'vpn-refresh');
+        var alreadyHydrated = Boolean(domainHydrated.vpn);
+        return ensureDomain('vpn').then(function () {
+          if (!alreadyHydrated) {
+            var stInit = Hive.store.getState();
+            return {
+              wireguard: clone(stInit.vpn.wireguard),
+              firewallConfig: clone(stInit.firewallConfig)
+            };
           }
-          var st = Hive.store.getState();
-          return {
-            wireguard: clone(st.vpn.wireguard),
-            firewallConfig: clone(st.firewallConfig)
-          };
+          return safeGet('/vpn/wireguard').then(function (wgRes) {
+            if (wgRes && wgRes.config) {
+              Hive.store.updateRuntimeState(function (st) {
+                var wgCfg = wgRes.config;
+                var livePeers = wgRes.live_peers || {};
+                st.vpn.wireguard.active = Boolean(wgRes.active);
+                st.vpn.wireguard.publicKey = wgCfg.public_key || st.vpn.wireguard.publicKey;
+                (st.vpn.wireguard.peers || []).forEach(function (p) {
+                  var lp = livePeers[p.publicKey];
+                  if (lp) {
+                    var hs = Number(lp.latest_handshake || 0);
+                    var nowSec = Math.floor(Date.now() / 1000);
+                    if (hs > 0) {
+                      var ago = Math.max(0, nowSec - hs);
+                      p.lastHandshake = ago < 60 ? (ago + 's ago') : ago < 3600 ? (Math.floor(ago / 60) + 'm ago') : (Math.floor(ago / 3600) + 'h ago');
+                      p.status = !p.enabled ? 'disabled' : ago < 180 ? 'connected' : 'idle';
+                    }
+                    p.rxGb = Number(((Number(lp.rx_bytes) || 0) / 1073741824).toFixed(3));
+                    p.txGb = Number(((Number(lp.tx_bytes) || 0) / 1073741824).toFixed(3));
+                    if (lp.endpoint && lp.endpoint !== '(none)') p.endpoint = lp.endpoint;
+                  }
+                });
+              }, 'vpn-refresh');
+            }
+            var st = Hive.store.getState();
+            return {
+              wireguard: clone(st.vpn.wireguard),
+              firewallConfig: clone(st.firewallConfig)
+            };
+          });
         });
       },
 
@@ -2441,7 +3011,9 @@
 
     flows: {
       list: function () {
-        return safeGet('/firewall/conntrack').then(function (res) {
+        return ensureDomain('core').then(function () {
+          return safeGet('/firewall/conntrack');
+        }).then(function (res) {
           if (res && Array.isArray(res.flows)) {
             var stRef = Hive.store.getState();
             var v = Hive.validators;
@@ -2509,7 +3081,9 @@
 
     adblock: {
       getOverview: function () {
-        return safeGet('/dns/querylog?limit=100').then(function (qlRes) {
+        return ensureDomain('adblock').then(function () {
+          return safeGet('/dns/querylog?limit=100');
+        }).then(function (qlRes) {
           if (qlRes && Array.isArray(qlRes.data)) {
             Hive.store.updateRuntimeState(function (st) {
               st.adblock.queryLog = qlRes.data.map(function (q, idx) {
@@ -2719,19 +3293,110 @@
           { reason: 'inline-toggle' }
         );
         return Promise.resolve(true);
+      },
+
+      toggleSafeBrowsing: function (enabled) {
+        Hive.store.stageMutation(
+          { module: 'AdBlock' },
+          function (state) {
+            state.adblock.safeBrowsing = Boolean(enabled);
+          },
+          { reason: 'inline-toggle' }
+        );
+        return Promise.resolve({ enabled: Boolean(enabled) });
+      },
+
+      toggleParental: function (enabled) {
+        Hive.store.stageMutation(
+          { module: 'AdBlock' },
+          function (state) {
+            state.adblock.parental = Boolean(enabled);
+          },
+          { reason: 'inline-toggle' }
+        );
+        return Promise.resolve({ enabled: Boolean(enabled) });
+      },
+
+      updateSafeSearch: function (patch) {
+        Hive.store.stageMutation(
+          { module: 'AdBlock' },
+          function (state) {
+            state.adblock.safeSearch = Object.assign({}, state.adblock.safeSearch || {}, patch);
+          },
+          { reason: 'inline-toggle' }
+        );
+        return Promise.resolve(true);
+      },
+
+      saveClient: function (payload) {
+        var isEdit = Boolean(payload.id);
+        var cleanName = String(payload.name || '').trim();
+        var id = payload.id || ('cli-' + Date.now() + '-' + cleanName.replace(/[^a-zA-Z0-9_-]/g, '_'));
+        var curClients = Hive.store.getState().adblock.clients || [];
+        var dup = curClients.some(function (c) {
+          return c.id !== id && c.name.toLowerCase() === cleanName.toLowerCase();
+        });
+        if (dup) {
+          return Promise.resolve({ ok: false, reason: 'A client policy named "' + cleanName + '" already exists.' });
+        }
+        Hive.store.stageMutation({ module: 'AdBlock' }, function (state) {
+          if (!Array.isArray(state.adblock.clients)) state.adblock.clients = [];
+          var entry = {
+            id: id,
+            name: cleanName,
+            ids: (payload.ids || []).slice(),
+            useGlobalSettings: Boolean(payload.useGlobalSettings),
+            filteringEnabled: Boolean(payload.filteringEnabled),
+            safebrowsingEnabled: Boolean(payload.safebrowsingEnabled),
+            parentalEnabled: Boolean(payload.parentalEnabled),
+            safesearchEnabled: Boolean(payload.safesearchEnabled),
+            useGlobalBlockedServices: Boolean(payload.useGlobalBlockedServices),
+            blockedServices: (payload.blockedServices || []).slice(),
+            tags: (payload.tags || []).slice()
+          };
+          if (isEdit) {
+            var idx = state.adblock.clients.findIndex(function (x) { return x.id === id; });
+            if (idx !== -1) state.adblock.clients[idx] = entry;
+          } else {
+            state.adblock.clients.push(entry);
+          }
+        });
+        return Promise.resolve({ ok: true, id: id });
+      },
+
+      deleteClient: function (id) {
+        Hive.store.stageMutation({ module: 'AdBlock' }, function (state) {
+          state.adblock.clients = (state.adblock.clients || []).filter(function (c) { return c.id !== id; });
+        });
+        return Promise.resolve({ ok: true, id: id });
+      },
+
+      clearQueryLog: function () {
+        return Hive.api.request('/dns/querylog/clear', { method: 'POST' }).then(function () {
+          return Hive.services.adblock.refreshQueryLog();
+        });
+      },
+
+      resetStats: function () {
+        return Hive.api.request('/dns/stats/reset', { method: 'POST' }).then(function () {
+          return Hive.services.adblock.refreshQueryLog();
+        });
       }
     },
 
     settings: {
       getOverview: function () {
-        var st = Hive.store.getState();
-        return Promise.resolve({
-          hostname: st.system.hostname,
-          fqdn: st.system.fqdn,
-          general: clone(st.general),
-          daemons: clone(st.daemons),
-          cron: clone(st.cron),
-          sysctl: clone(st.sysctl)
+        return ensureDomain('settings').then(function (st) {
+          return {
+            hostname: st.system.hostname,
+            fqdn: st.system.fqdn,
+            general: clone(st.general),
+            daemons: clone(st.daemons),
+            rcLocal: st.rcLocal || '',
+            watchdog: clone(st.watchdog || {}),
+            cron: clone(st.cron),
+            sysctl: clone(st.sysctl)
+          };
         });
       },
 
@@ -2753,6 +3418,57 @@
           .then(function (res) {
             return Hive.services.system.getSnapshot().then(function () { return res; });
           });
+      },
+
+      toggleServiceAutostart: function (name, enable) {
+        var act = enable ? 'enable' : 'disable';
+        return Hive.api
+          .request('/system/services/' + encodeURIComponent(name) + '/' + act, { method: 'POST' })
+          .then(function (res) {
+            return Hive.services.system.getSnapshot().then(function () { return res; });
+          });
+      },
+
+      saveRcLocal: function (content, runNow) {
+        return Hive.api
+          .request('/system/rclocal', {
+            method: 'PUT',
+            body: { content: String(content || ''), run_now: Boolean(runNow) }
+          })
+          .then(function (res) {
+            return bootstrapAll().then(function () { return res; });
+          });
+      },
+
+      saveWatchdog: function (cfg) {
+        return Hive.api
+          .request('/system/watchdog', { method: 'PUT', body: cfg })
+          .then(function (res) {
+            return bootstrapAll().then(function () { return res; });
+          });
+      },
+
+      probeWatchdog: function () {
+        return Hive.api.request('/system/watchdog/probe', { method: 'POST' }).then(function (res) {
+          if (res && res.status) {
+            Hive.store.updateRuntimeState(function (st) {
+              var wds = res.status;
+              if (!st.watchdog) st.watchdog = { config: {}, status: {} };
+              st.watchdog.status = {
+                running: Boolean(wds.running),
+                online: wds.online !== false,
+                lastCheckAt: wds.last_check_at || '',
+                lastOkAt: wds.last_ok_at || '',
+                lastTarget: wds.last_target || '',
+                lastRttMs: Number(wds.last_rtt_ms || 0),
+                consecutiveFailures: Number(wds.consecutive_failures || 0),
+                recoveriesCount: Number(wds.recoveries_count || 0),
+                lastAction: wds.last_action || ''
+              };
+            }, 'watchdog-refresh');
+          }
+          return res;
+        });
       },
 
       addCronJob: function (job) {
@@ -2790,43 +3506,49 @@
 
     access: {
       getOverview: function () {
-        return Promise.all([safeGet('/system/users'), safeGet('/services/ssh'), safeGet('/system/tls')]).then(function (arr) {
-          Hive.store.updateRuntimeState(function (st) {
-            if (arr[0] && Array.isArray(arr[0].users)) st.access.osUsers = arr[0].users;
-            if (arr[1]) {
-              var uKeys = arr[1].users_keys || { root: [], netbee: [] };
-              var flat = [];
-              ['root', 'netbee'].forEach(function (owner) {
-                (uKeys[owner] || []).forEach(function (rawKey, idx) {
-                  var parts = String(rawKey).trim().split(/\s+/);
-                  flat.push({
-                    id: owner + '-' + idx,
-                    index: idx,
-                    owner: owner,
-                    type: parts[0] || 'ssh-ed25519',
-                    keyBody: parts[1] || '',
-                    label: parts.slice(2).join(' ') || (owner + ' key #' + (idx + 1)),
-                    publicKey: rawKey
+        var alreadyHydrated = Boolean(domainHydrated.access);
+        return ensureDomain('access').then(function () {
+          if (!alreadyHydrated) {
+            return clone(Hive.store.getState().access);
+          }
+          return Promise.all([safeGet('/system/users'), safeGet('/services/ssh'), safeGet('/system/tls')]).then(function (arr) {
+            Hive.store.updateRuntimeState(function (st) {
+              if (arr[0] && Array.isArray(arr[0].users)) st.access.osUsers = arr[0].users;
+              if (arr[1]) {
+                var uKeys = arr[1].users_keys || { root: [], netbee: [] };
+                var flat = [];
+                ['root', 'netbee'].forEach(function (owner) {
+                  (uKeys[owner] || []).forEach(function (rawKey, idx) {
+                    var parts = String(rawKey).trim().split(/\s+/);
+                    flat.push({
+                      id: owner + '-' + idx,
+                      index: idx,
+                      owner: owner,
+                      type: parts[0] || 'ssh-ed25519',
+                      keyBody: parts[1] || '',
+                      label: parts.slice(2).join(' ') || (owner + ' key #' + (idx + 1)),
+                      publicKey: rawKey
+                    });
                   });
                 });
-              });
-              st.access.ssh.usersKeys = uKeys;
-              st.access.ssh.sshKeys = flat;
-            }
-            if (arr[2]) {
-              st.access.tls = {
-                present: Boolean(arr[2].present),
-                subject: arr[2].subject || '—',
-                issuer: arr[2].issuer || '—',
-                notBefore: arr[2].not_before || '—',
-                notAfter: arr[2].not_after || '—',
-                dnsNames: Array.isArray(arr[2].dns_names) ? arr[2].dns_names : [],
-                ipAddresses: Array.isArray(arr[2].ip_addresses) ? arr[2].ip_addresses : [],
-                autoSelfSigned: Boolean(arr[2].auto_self_signed)
-              };
-            }
-          }, 'access-refresh');
-          return clone(Hive.store.getState().access);
+                st.access.ssh.usersKeys = uKeys;
+                st.access.ssh.sshKeys = flat;
+              }
+              if (arr[2]) {
+                st.access.tls = {
+                  present: Boolean(arr[2].present),
+                  subject: arr[2].subject || '—',
+                  issuer: arr[2].issuer || '—',
+                  notBefore: arr[2].not_before || '—',
+                  notAfter: arr[2].not_after || '—',
+                  dnsNames: Array.isArray(arr[2].dns_names) ? arr[2].dns_names : [],
+                  ipAddresses: Array.isArray(arr[2].ip_addresses) ? arr[2].ip_addresses : [],
+                  autoSelfSigned: Boolean(arr[2].auto_self_signed)
+                };
+              }
+            }, 'access-refresh');
+            return clone(Hive.store.getState().access);
+          });
         });
       },
 
@@ -2911,6 +3633,24 @@
           method: 'GET',
           responseType: 'blob'
         });
+      },
+
+      getBackupFiles: function () {
+        return Hive.api.request('/system/backup/files', { method: 'GET' });
+      },
+
+      factoryReset: function (confirmToken, reboot) {
+        return Hive.api
+          .request('/system/factory-reset', {
+            method: 'POST',
+            body: { confirm: String(confirmToken || ''), reboot: Boolean(reboot) }
+          })
+          .then(function (res) {
+            if (!reboot) {
+              return bootstrapAll().then(function () { return res; });
+            }
+            return res;
+          });
       },
 
       restoreBackup: function (arrayBuffer) {

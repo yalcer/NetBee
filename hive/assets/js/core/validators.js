@@ -18,6 +18,17 @@
   var IFACE_NAME_RE = /^[a-z][a-z0-9._-]{1,14}$/;
   var DOMAIN_WILDCARD_RE = /^(\*\.)?(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/;
   var HTTP_URL_RE = /^https?:\/\/[a-zA-Z0-9.-]+(?::\d{1,5})?(?:\/[^\s]*)?$/;
+  var TIME_HHMM_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+  var CANON_WEEKDAYS = {
+    mon: 'Monday', monday: 'Monday',
+    tue: 'Tuesday', tuesday: 'Tuesday',
+    wed: 'Wednesday', wednesday: 'Wednesday',
+    thu: 'Thursday', thursday: 'Thursday',
+    fri: 'Friday', friday: 'Friday',
+    sat: 'Saturday', saturday: 'Saturday',
+    sun: 'Sunday', sunday: 'Sunday'
+  };
 
   function isIPv4(value) {
     return IPV4_RE.test(String(value || '').trim());
@@ -295,6 +306,76 @@
     });
   }
 
+  function isMacList(value) {
+    var parts = String(value || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    if (!parts.length || parts.length > 32) return false;
+    return parts.every(isMAC);
+  }
+
+  function isMacSpec(value) {
+    var v = String(value || '').trim();
+    if (!v || v.toLowerCase() === 'any') return true;
+    return isMacList(v);
+  }
+
+  function isTimeHHMM(value) {
+    return TIME_HHMM_RE.test(String(value || '').trim());
+  }
+
+  function isDhcpOptionLine(value) {
+    var line = String(value || '').trim();
+    if (!line || line.length > 256 || /[\r\n\0]/.test(line)) return false;
+    var m = line.match(/^(\d{1,3})\s+(ip|ips|text|hex)\s+(.+)$/i);
+    if (!m) return false;
+    var code = Number(m[1]);
+    if (!Number.isInteger(code) || code < 1 || code > 254) return false;
+    var typ = m[2].toLowerCase();
+    var val = m[3].trim();
+    if (!val) return false;
+    if (typ === 'ip') return isIPv4(val);
+    if (typ === 'ips') {
+      var ips = val.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+      return ips.length >= 1 && ips.length <= 8 && ips.every(isIPv4);
+    }
+    if (typ === 'hex') {
+      var hexClean = val.replace(/[:\s]/g, '');
+      return hexClean.length >= 2 && hexClean.length % 2 === 0 && /^[0-9a-fA-F]+$/.test(hexClean);
+    }
+    if (typ === 'text') {
+      return val.length <= 128 && !/["`$;<>]/.test(val);
+    }
+    return false;
+  }
+
+  function macMatchesRuleTarget(mac, target) {
+    var t = String(target || '').trim();
+    if (!t || t.toLowerCase() === 'any') return true;
+    var mNorm = String(mac || '').trim().replace(/-/g, ':').toLowerCase();
+    if (!isMAC(mNorm)) return false;
+    return t.split(',').some(function (entry) {
+      return String(entry || '').trim().replace(/-/g, ':').toLowerCase() === mNorm;
+    });
+  }
+
+  function timeScheduleMatches(dayInput, timeInput, weekdays, startTime, stopTime) {
+    if (Array.isArray(weekdays) && weekdays.length > 0 && weekdays.length < 7) {
+      if (dayInput) {
+        var canonDay = CANON_WEEKDAYS[String(dayInput).trim().toLowerCase()];
+        var allowed = weekdays.map(function (d) { return CANON_WEEKDAYS[String(d).trim().toLowerCase()] || d; });
+        if (canonDay && allowed.indexOf(canonDay) === -1) return false;
+      }
+    }
+    if (startTime && stopTime && isTimeHHMM(startTime) && isTimeHHMM(stopTime) && isTimeHHMM(timeInput)) {
+      var cur = String(timeInput).trim();
+      if (startTime < stopTime) {
+        if (cur < startTime || cur > stopTime) return false;
+      } else if (startTime > stopTime) {
+        if (cur < startTime && cur > stopTime) return false;
+      }
+    }
+    return true;
+  }
+
   Hive.validators = {
     isIP: isIP,
     isIPv4: isIPv4,
@@ -302,6 +383,10 @@
     isIPv4OrCIDR: isIPv4OrCIDR,
     isIPv6: isIPv6,
     isMAC: isMAC,
+    isMacList: isMacList,
+    isMacSpec: isMacSpec,
+    isTimeHHMM: isTimeHHMM,
+    isDhcpOptionLine: isDhcpOptionLine,
     isVlanId: isVlanId,
     isMTU: isMTU,
     isMetric: isMetric,
@@ -324,7 +409,9 @@
     ipv6MatchesCidr: ipv6MatchesCidr,
     ipMatchesCidr: ipMatchesCidr,
     ipMatchesRuleTarget: ipMatchesRuleTarget,
-    portMatchesRuleTarget: portMatchesRuleTarget
+    portMatchesRuleTarget: portMatchesRuleTarget,
+    macMatchesRuleTarget: macMatchesRuleTarget,
+    timeScheduleMatches: timeScheduleMatches
   };
 })(window);
 
