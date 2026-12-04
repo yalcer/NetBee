@@ -111,7 +111,15 @@ func buildHTTPSRedirectURL(r *http.Request, httpsAddr, fallbackHost string) stri
 func main() {
 	cfgPath := flag.String("config", "/etc/netbee/netbeed.json", "Path to netbeed JSON config")
 	setPass := flag.Bool("set-password", false, "Read a new Web API password from stdin, write auth.json, and exit")
+	rebootTryboot := flag.Bool("reboot-tryboot", false, "Trigger Raspberry Pi 5 native tryboot reboot (0 tryboot) and exit")
 	flag.Parse()
+
+	if *rebootTryboot {
+		if err := api.TrybootReboot(); err != nil {
+			log.Fatalf("tryboot reboot failed: %v", err)
+		}
+		return
+	}
 
 	if *setPass {
 		cfg, err := config.LoadRuntimeConfig(*cfgPath)
