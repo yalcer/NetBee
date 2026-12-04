@@ -1,4 +1,6 @@
 /* ==========================================================================
+   SPDX-License-Identifier: AGPL-3.0-only
+   Copyright (C) 2026 yalcer and NetBee OS contributors
    Hive — System Module: Backup & System Image (#/system/firmware)
    NetBee OS Running Image / Storage Summary, Backup Inspector & Factory Reset
    ========================================================================== */
@@ -431,7 +433,7 @@
         '  <div id="q-fw-disks"></div>' +
         '</div>' +
 
-        '<div class="q-card">' +
+        '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '  <div class="q-card-header">' +
         '    <div>' +
         '      <h2 class="q-card-title"><i data-lucide="rotate-ccw" class="q-icon q-text-danger"></i><span>Factory Reset Appliance</span></h2>' +
@@ -439,6 +441,20 @@
         '    </div>' +
         '  </div>' +
         '  <button type="button" class="ui basic negative button" id="q-fw-factory-reset-btn"><i data-lucide="alert-octagon" class="q-icon q-icon-sm"></i><span>Reset Router to Factory Defaults...</span></button>' +
+        '</div>' +
+
+        '<div class="q-card">' +
+        '  <div class="q-card-header">' +
+        '    <div>' +
+        '      <h2 class="q-card-title"><i data-lucide="scale" class="q-icon q-text-accent"></i><span>License &amp; Open-Source Attributions</span></h2>' +
+        '      <p class="q-card-subtitle">NetBee OS, <code>netbeed</code>, and the Hive control plane are free software licensed under the <strong>GNU Affero General Public License v3.0 only (AGPL-3.0-only)</strong>.</p>' +
+        '    </div>' +
+        '    <a class="ui small secondary button" href="https://github.com/yalcer/NetBee" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" class="q-icon q-icon-sm"></i><span>Source Code (GitHub)</span></a>' +
+        '  </div>' +
+        '  <div class="q-text-secondary" style="font-size:12.5px;line-height:1.6;">' +
+        '    <p style="margin:0 0 var(--q-space-2);">Under GNU AGPL-3.0 Section 13, anyone interacting with a modified network instance is entitled to the complete Corresponding Source from the repository linked above.</p>' +
+        '    <p style="margin:0;">Includes third-party open-source components under their respective licenses: <strong>AdGuardHome</strong> (GPL-3.0-only), <strong>Linux Kernel</strong> &amp; <strong>BusyBox</strong> (GPL-2.0-only), <strong>RAUC</strong> (LGPL-2.1-only), <strong>nftables</strong> / <strong>WireGuard</strong> (GPL-2.0), <strong>Dropbear</strong> / <strong>Fomantic-UI</strong> / <strong>jQuery</strong> (MIT), <strong>Lucide</strong> (ISC), and <strong>Inter</strong> / <strong>JetBrains Mono</strong> (SIL OFL 1.1). Full license texts are stored on this device under <code class="q-mono">/usr/share/licenses/</code>.</p>' +
+        '  </div>' +
         '</div>' +
 
         // Restore Confirmation Modal
