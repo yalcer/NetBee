@@ -6,6 +6,7 @@ set -eu
 PATHS="
 etc/hostname
 etc/hosts
+etc/rc.local
 etc/network/interfaces
 etc/nftables.conf
 etc/nftables.vars
@@ -30,11 +31,17 @@ usage() {
 	echo "Usage:"
 	echo "  $0 create [output.tar.gz]   - Archive persistent NetBee configs"
 	echo "  $0 restore <backup.tar.gz>  - Restore configs from archive (reboot recommended)"
+	echo "  $0 list                     - Print active configuration paths included in backups"
 	exit 1
 }
 
 cmd="${1:-}"
 case "$cmd" in
+	list)
+		for p in $PATHS; do
+			[ -e "/$p" ] && echo "/$p"
+		done
+		;;
 	create)
 		OUT="${2:-/tmp/netbee-backup-$(date +%Y%m%d-%H%M%S).tar.gz}"
 		EXISTING=""
@@ -57,6 +64,7 @@ case "$cmd" in
 			exit 1
 		fi
 		tar -xzf "$IN" --no-same-owner --no-same-permissions -C /
+		[ -f /etc/rc.local ] && chmod 0755 /etc/rc.local 2>/dev/null || true
 		chmod 0700 /etc/netbee/tls /etc/wireguard /root/.ssh /home/netbee/.ssh 2>/dev/null || true
 		chmod 0600 \
 			/etc/ppp/pap-secrets \

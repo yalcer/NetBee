@@ -1,9 +1,15 @@
 #!/bin/sh
 # NetBee OS - Multi-Core Receive/Transmit Packet Steering (RPS / RFS / XPS)
-# Offloads softirq packet processing (PPPoE, VLAN, NAT, CAKE) across secondary
-# Cortex-A76 cores so CPU0 (which handles RP1 eth0 + xHCI USB3 hardware IRQs) never bottlenecks.
+# Offloads softirq packet processing (PPPoE, VLAN, NAT, CAKE) across Cortex-A76 cores.
+# Modes in /etc/netbee/packet-steering.conf:
+#   enabled  - Secondary cores CPU1..CPU(N-1) (keeps hardware IRQ CPU0 uncongested)
+#   all_cpus - All CPU cores CPU0..CPU(N-1)
+#   disabled - Turn off software RPS/RFS/XPS steering
 
+CONF="/etc/netbee/packet-steering.conf"
+MODE="enabled"
 FLOW_ENTRIES=32768
+[ -r "$CONF" ] && . "$CONF"
 
 count_cpus() {
 	c=0
@@ -16,6 +22,7 @@ count_cpus() {
 
 compute_mask() {
 	ncpus="$1"
+	req_mode="$2"
 	if [ "$ncpus" -le 1 ]; then
 		echo "0"
 		return
@@ -23,14 +30,40 @@ compute_mask() {
 	if [ "$ncpus" -ge 32 ]; then
 		ncpus=31
 	fi
-	# Bitmask of CPU1..CPU(N-1) (e.g. 4 cores -> 0xe = CPU1,CPU2,CPU3)
-	val=$(( (1 << ncpus) - 2 ))
+	if [ "$req_mode" = "all_cpus" ]; then
+		val=$(( (1 << ncpus) - 1 ))
+	else
+		# Bitmask of CPU1..CPU(N-1) (e.g. 4 cores -> 0xe = CPU1,CPU2,CPU3)
+		val=$(( (1 << ncpus) - 2 ))
+	fi
 	printf "%x" "$val"
 }
 
+disable_rps() {
+	[ -w /proc/sys/net/core/rps_sock_flow_entries ] && \
+		echo 0 > /proc/sys/net/core/rps_sock_flow_entries 2>/dev/null || true
+	for devpath in /sys/class/net/*; do
+		[ -e "$devpath" ] || continue
+		for rxq in "$devpath"/queues/rx-*; do
+			[ -d "$rxq" ] || continue
+			[ -w "$rxq/rps_cpus" ] && echo 0 > "$rxq/rps_cpus" 2>/dev/null || true
+			[ -w "$rxq/rps_flow_cnt" ] && echo 0 > "$rxq/rps_flow_cnt" 2>/dev/null || true
+		done
+		for txq in "$devpath"/queues/tx-*; do
+			[ -d "$txq" ] || continue
+			[ -w "$txq/xps_cpus" ] && echo 0 > "$txq/xps_cpus" 2>/dev/null || true
+		done
+	done
+	echo "Packet steering disabled."
+}
+
 apply_rps() {
+	if [ "$MODE" = "disabled" ] || [ "$MODE" = "0" ] || [ "$MODE" = "off" ]; then
+		disable_rps
+		return 0
+	fi
 	ncpus="$(count_cpus)"
-	mask="$(compute_mask "$ncpus")"
+	mask="$(compute_mask "$ncpus" "$MODE")"
 	if [ "$mask" = "0" ]; then
 		echo "Packet steering skipped (single-CPU system)."
 		return 0
@@ -70,25 +103,12 @@ apply_rps() {
 		done
 	done
 
-	echo "Packet steering active (cpus=$ncpus, rps_mask=0x$mask, flow_entries=$FLOW_ENTRIES)."
-}
-
-disable_rps() {
-	[ -w /proc/sys/net/core/rps_sock_flow_entries ] && \
-		echo 0 > /proc/sys/net/core/rps_sock_flow_entries 2>/dev/null || true
-	for devpath in /sys/class/net/*; do
-		[ -e "$devpath" ] || continue
-		for rxq in "$devpath"/queues/rx-*; do
-			[ -d "$rxq" ] || continue
-			[ -w "$rxq/rps_cpus" ] && echo 0 > "$rxq/rps_cpus" 2>/dev/null || true
-			[ -w "$rxq/rps_flow_cnt" ] && echo 0 > "$rxq/rps_flow_cnt" 2>/dev/null || true
-		done
-	done
-	echo "Packet steering disabled."
+	echo "Packet steering active (mode=$MODE, cpus=$ncpus, rps_mask=0x$mask, flow_entries=$FLOW_ENTRIES)."
 }
 
 status_rps() {
 	entries="$(cat /proc/sys/net/core/rps_sock_flow_entries 2>/dev/null || echo 0)"
+	echo "mode = $MODE"
 	echo "rps_sock_flow_entries = $entries"
 	for q in /sys/class/net/*/queues/rx-*/rps_cpus; do
 		[ -r "$q" ] && printf "%s = %s\n" "$q" "$(cat "$q" 2>/dev/null)"

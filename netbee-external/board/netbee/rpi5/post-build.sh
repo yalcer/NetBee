@@ -43,19 +43,28 @@ for dir in \
 	"${TARGET_DIR}/etc/netbee/tls" \
 	"${TARGET_DIR}/etc/nftables.d" \
 	"${TARGET_DIR}/etc/wireguard" \
+	"${TARGET_DIR}/usr/share/netbee" \
 	"${TARGET_DIR}/var/lib/netbee"; do
 	[ -e "$dir" ] || mkdir -p "$dir"
 done
 chmod 0700 "${TARGET_DIR}/root/.ssh" "${TARGET_DIR}/home/netbee/.ssh" "${TARGET_DIR}/etc/netbee/tls" "${TARGET_DIR}/etc/wireguard"
 
+# Preserve pristine AdGuardHome.yaml template for one-click factory reset
+if [ -f "${TARGET_DIR}/etc/adguardhome/AdGuardHome.yaml" ]; then
+	cp -f "${TARGET_DIR}/etc/adguardhome/AdGuardHome.yaml" "${TARGET_DIR}/usr/share/netbee/AdGuardHome.default.yaml"
+	chmod 0600 "${TARGET_DIR}/usr/share/netbee/AdGuardHome.default.yaml"
+fi
+
 # Ensure executable permissions on all NetBee init, hook & CLI scripts
 for script in \
+	"${TARGET_DIR}/etc/rc.local" \
 	"${TARGET_DIR}/etc/init.d/S12firstboot-resize" \
 	"${TARGET_DIR}/etc/init.d/S15watchdog" \
 	"${TARGET_DIR}/etc/init.d/S18packet-steering" \
 	"${TARGET_DIR}/etc/init.d/S42nft-offload" \
 	"${TARGET_DIR}/etc/init.d/S45sqm" \
 	"${TARGET_DIR}/etc/init.d/S86vnstatd" \
+	"${TARGET_DIR}/etc/init.d/S99local" \
 	"${TARGET_DIR}/etc/ppp/ip-up" \
 	"${TARGET_DIR}/etc/ppp/ip-down" \
 	"${TARGET_DIR}/usr/sbin/netbee-status" \
