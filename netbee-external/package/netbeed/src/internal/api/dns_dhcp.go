@@ -2,23 +2,47 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/yalcer/netbee/netbeed/internal/config"
 	"github.com/yalcer/netbee/netbeed/internal/sys"
 )
+
+var (
+	adguardDefaultTimeout = 20 * time.Second
+	adguardLongTimeout    = 120 * time.Second
+)
+
+func adguardTimeout(subPath string) time.Duration {
+	clean := strings.TrimPrefix(path.Clean("/"+strings.TrimLeft(subPath, "/")), "/")
+	switch clean {
+	case "filtering/refresh",
+		"filtering/add_url",
+		"filtering/set_url",
+		"test_upstream_dns",
+		"tls/configure",
+		"tls/validate",
+		"dhcp/find_active_dhcp":
+		return adguardLongTimeout
+	default:
+		return adguardDefaultTimeout
+	}
+}
 
 func (s *Server) proxyAdGuard(w http.ResponseWriter, method, subPath, rawQuery, contentType string, body io.Reader) {
 	baseURL, err := url.Parse(s.Cfg.AdGuardURL)
@@ -38,7 +62,16 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, method, subPath, rawQuery, 
 	}
 	baseURL.RawQuery = rawQuery
 
-	req, err := http.NewRequest(method, baseURL.String(), body)
+	timeout := adguardTimeout(cleanSub)
+	if timeout > adguardDefaultTimeout {
+		rc := http.NewResponseController(w)
+		_ = rc.SetWriteDeadline(time.Now().Add(timeout + 10*time.Second))
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, method, baseURL.String(), body)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -56,6 +89,23 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, method, subPath, rawQuery, 
 
 	resp, err := s.HTTPCli.Do(req)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			secs := int(timeout / time.Second)
+			if secs < 1 {
+				secs = 1
+			}
+			writeErr(
+				w,
+				http.StatusGatewayTimeout,
+				fmt.Sprintf("AdGuardHome did not finish %s within %ds (filter downloads may be slow or WAN is offline); try again", strings.TrimPrefix(cleanSub, "/"), secs),
+			)
+			return
+		}
+		var opErr *net.OpError
+		if errors.Is(err, syscall.ECONNREFUSED) || (errors.As(err, &opErr) && opErr.Op == "dial") {
+			writeErr(w, http.StatusServiceUnavailable, "AdGuardHome service is not running (127.0.0.1:3000); restart it from General & Services")
+			return
+		}
 		writeErr(w, http.StatusBadGateway, "AdGuardHome unreachable: "+err.Error())
 		return
 	}

@@ -138,6 +138,8 @@ The image is pinned to AdGuardHome v1.0.0 (the package checksum is verified agai
 
 AGH’s first-run install/configuration endpoints are omitted because NetBee provisions AGH as an embedded service; AGH login/profile and web-UI binding remain owned by NetBee, whose native AGH UI is disabled. The AGH self-update endpoint is omitted because the appliance uses an immutable Buildroot image and package upgrades must ship through NetBee firmware builds. Mobile DoH/DoT profiles remain exposed as authenticated downloads.
 
+Upstream AdGuardHome requests use per-endpoint timeouts: `20s` by default and `120s` for long-running operations (`filtering/refresh`, `filtering/add_url`, `filtering/set_url`, `test_upstream_dns`, `tls/configure`, `tls/validate`, `dhcp/find_active_dhcp`). Proxy failures map to `504` on timeout, `503` when `127.0.0.1:3000` refuses connections, and `502` for other transport errors.
+
 ---
 
 ## WireGuard VPN, SQM/CAKE QoS & vnStat Traffic
