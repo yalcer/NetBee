@@ -5,6 +5,11 @@ buildroot-*/
 output/
 *.img
 *.qcow2
+*.raucb
+
+# Local RAUC OTA signing private keys (never commit private keys)
+rauc-keys/
+*.key.pem
 
 # OS & editor files
 .DS_Store

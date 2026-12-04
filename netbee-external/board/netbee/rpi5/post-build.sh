@@ -2,21 +2,24 @@
 set -u
 set -e
 
+BOARD_DIR="$(cd "$(dirname "$0")" && pwd)"
+NETBEE_VER="${NETBEE_VERSION:-0.1.0}"
+
 # Stamp NetBee OS identity into /usr/lib/os-release and /etc/netbee-release
-cat > "${TARGET_DIR}/usr/lib/os-release" <<'EOF'
+cat > "${TARGET_DIR}/usr/lib/os-release" <<EOF
 NAME="NetBee OS"
 ID=netbee
-VERSION="0.1.0"
-VERSION_ID="0.1.0"
-PRETTY_NAME="NetBee OS 0.1.0 (Raspberry Pi 5)"
+VERSION="${NETBEE_VER}"
+VERSION_ID="${NETBEE_VER}"
+PRETTY_NAME="NetBee OS ${NETBEE_VER} (Raspberry Pi 5)"
 HOME_URL="https://github.com/yalcer/NetBee"
 BOARD="rpi5"
 ARCH="aarch64"
 BUILDROOT_VERSION="2026.08.2"
 EOF
 
-cat > "${TARGET_DIR}/etc/netbee-release" <<'EOF'
-NetBee OS 0.1.0 (ARM64 / Raspberry Pi 5 Hardened Firewall & Router)
+cat > "${TARGET_DIR}/etc/netbee-release" <<EOF
+NetBee OS ${NETBEE_VER} (ARM64 / Raspberry Pi 5 Hardened Firewall & Router)
 EOF
 
 # Replace Buildroot skeleton /var/log -> ../tmp symlink with a dedicated mountpoint
@@ -38,6 +41,9 @@ fi
 
 # Ensure persistent state & SSH key directories exist prior to makedevs permission pass
 for dir in \
+	"${TARGET_DIR}/data" \
+	"${TARGET_DIR}/etc/rauc" \
+	"${TARGET_DIR}/run/rauc" \
 	"${TARGET_DIR}/root/.ssh" \
 	"${TARGET_DIR}/home/netbee/.ssh" \
 	"${TARGET_DIR}/etc/netbee/tls" \
@@ -49,6 +55,13 @@ for dir in \
 done
 chmod 0700 "${TARGET_DIR}/root/.ssh" "${TARGET_DIR}/home/netbee/.ssh" "${TARGET_DIR}/etc/netbee/tls" "${TARGET_DIR}/etc/wireguard"
 
+# Embed RAUC OTA verification keyring (public certificate only; never embed private keys!)
+KEYRING_SRC="${RAUC_KEYRING:-${BOARD_DIR}/rauc/keyring.pem}"
+if [ -f "${KEYRING_SRC}" ]; then
+	cp -f "${KEYRING_SRC}" "${TARGET_DIR}/etc/rauc/keyring.pem"
+	chmod 0644 "${TARGET_DIR}/etc/rauc/keyring.pem"
+fi
+
 # Preserve pristine AdGuardHome.yaml template for one-click factory reset
 if [ -f "${TARGET_DIR}/etc/adguardhome/AdGuardHome.yaml" ]; then
 	cp -f "${TARGET_DIR}/etc/adguardhome/AdGuardHome.yaml" "${TARGET_DIR}/usr/share/netbee/AdGuardHome.default.yaml"
@@ -58,15 +71,19 @@ fi
 # Ensure executable permissions on all NetBee init, hook & CLI scripts
 for script in \
 	"${TARGET_DIR}/etc/rc.local" \
+	"${TARGET_DIR}/etc/init.d/S00netbee-data" \
 	"${TARGET_DIR}/etc/init.d/S12firstboot-resize" \
 	"${TARGET_DIR}/etc/init.d/S15watchdog" \
 	"${TARGET_DIR}/etc/init.d/S18packet-steering" \
 	"${TARGET_DIR}/etc/init.d/S42nft-offload" \
 	"${TARGET_DIR}/etc/init.d/S45sqm" \
 	"${TARGET_DIR}/etc/init.d/S86vnstatd" \
+	"${TARGET_DIR}/etc/init.d/S95rauc-mark-good" \
 	"${TARGET_DIR}/etc/init.d/S99local" \
 	"${TARGET_DIR}/etc/ppp/ip-up" \
 	"${TARGET_DIR}/etc/ppp/ip-down" \
+	"${TARGET_DIR}/usr/lib/rauc/netbee-tryboot-backend" \
+	"${TARGET_DIR}/usr/lib/rauc/netbee-slot-hook" \
 	"${TARGET_DIR}/usr/sbin/netbee-status" \
 	"${TARGET_DIR}/usr/sbin/netbee-packet-steering" \
 	"${TARGET_DIR}/usr/sbin/netbee-sqm" \
