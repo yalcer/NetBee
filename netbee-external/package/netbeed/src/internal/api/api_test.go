@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -534,6 +535,130 @@ func TestFirewallDropbearAndAdGuardExtendedEndpoints(t *testing.T) {
 		if !seen[wantUpstream] {
 			t.Fatalf("missing upstream AdGuard call %q (seen=%v)", wantUpstream, seen)
 		}
+	}
+}
+
+func TestAdGuardParityRoutesAndSafeProxyAllowlist(t *testing.T) {
+	type upstreamCall struct {
+		method string
+		path   string
+		query  string
+		body   string
+	}
+	var calls []upstreamCall
+	mockAGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		calls = append(calls, upstreamCall{method: r.Method, path: r.URL.Path, query: r.URL.RawQuery, body: string(body)})
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasPrefix(r.URL.Path, "/apple/") {
+			w.Header().Set("Content-Type", "application/xml")
+			w.Header().Set("Content-Disposition", `attachment; filename="doh.mobileconfig"`)
+			_, _ = w.Write([]byte(`<plist/>`))
+			return
+		}
+		if r.URL.Path == "/control/tls/status" {
+			_, _ = w.Write([]byte(`{"private_key":"should-not-leak","private_key_saved":true,"config":{"private_key":"nested-should-not-leak"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"enabled":true}`))
+	}))
+	defer mockAGH.Close()
+
+	srv, _ := newTestServer(t, mockAGH.URL)
+	defer srv.Close()
+	h := srv.Handler()
+	loginRec := httptest.NewRecorder()
+	h.ServeHTTP(loginRec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"netbee"}`)))
+	var loginBody struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(loginRec.Body.Bytes(), &loginBody); err != nil || loginBody.Token == "" {
+		t.Fatalf("login failed: %d %s", loginRec.Code, loginRec.Body.String())
+	}
+
+	requests := []struct {
+		method, path, body, wantMethod, wantPath, wantQuery string
+	}{
+		{http.MethodGet, "/api/v1/dns/querylog/config", "", http.MethodGet, "/control/querylog/config", ""},
+		{http.MethodGet, "/api/v1/dns/querylog?limit=100&offset=0&search=ads&reason=FilteredBlackList&reason=FilteredParental", "", http.MethodGet, "/control/querylog", "limit=100&offset=0&search=ads&reason=FilteredBlackList&reason=FilteredParental"},
+		{http.MethodPut, "/api/v1/dns/querylog/config", `{"enabled":true}`, http.MethodPut, "/control/querylog/config/update", ""},
+		{http.MethodGet, "/api/v1/dns/stats/config", "", http.MethodGet, "/control/stats/config", ""},
+		{http.MethodPut, "/api/v1/dns/stats/config", `{"enabled":true}`, http.MethodPut, "/control/stats/config/update", ""},
+		{http.MethodGet, "/api/v1/dns/encryption", "", http.MethodGet, "/control/tls/status", ""},
+		{http.MethodPut, "/api/v1/dns/encryption", `{"enabled":false}`, http.MethodPost, "/control/tls/configure", ""},
+		{http.MethodPost, "/api/v1/dns/encryption/validate", `{"enabled":false}`, http.MethodPost, "/control/tls/validate", ""},
+		{http.MethodGet, "/api/v1/dns/access", "", http.MethodGet, "/control/access/list", ""},
+		{http.MethodPut, "/api/v1/dns/access", `{"allowed_clients":[]}`, http.MethodPost, "/control/access/set", ""},
+		{http.MethodPost, "/api/v1/dns/upstreams/test", `{"upstream_dns":["1.1.1.1"],"bootstrap_dns":["1.1.1.1"]}`, http.MethodPost, "/control/test_upstream_dns", ""},
+		{http.MethodGet, "/api/v1/dns/filtering/check-host?name=ads.example&client=192.168.10.2&qtype=A", "", http.MethodGet, "/control/filtering/check_host", "name=ads.example&client=192.168.10.2&qtype=A"},
+		{http.MethodPost, "/api/v1/dns/clients/search", `{"clients":[{"id":"192.168.10.2"}]}`, http.MethodPost, "/control/clients/search", ""},
+		{http.MethodPut, "/api/v1/dns/safebrowsing", `{"enabled":false}`, http.MethodPost, "/control/safebrowsing/disable", ""},
+		{http.MethodPut, "/api/v1/dns/parental", `{"enabled":true}`, http.MethodPost, "/control/parental/enable", ""},
+		{http.MethodGet, "/api/v1/dns/rewrites/settings", "", http.MethodGet, "/control/rewrite/settings", ""},
+		{http.MethodPut, "/api/v1/dns/rewrites/settings", `{"enabled":true}`, http.MethodPut, "/control/rewrite/settings/update", ""},
+		{http.MethodGet, "/api/v1/dhcp/interfaces", "", http.MethodGet, "/control/dhcp/interfaces", ""},
+		{http.MethodGet, "/api/v1/dns/mobileconfig/doh?host=dns.example.net&client_id=lan-client", "", http.MethodGet, "/apple/doh.mobileconfig", "host=dns.example.net&client_id=lan-client"},
+		{http.MethodGet, "/api/v1/dns/mobileconfig/dot?host=dns.example.net", "", http.MethodGet, "/apple/dot.mobileconfig", "host=dns.example.net"},
+		{http.MethodPost, "/api/v1/dhcp/find-active", `{"interface":"eth0"}`, http.MethodPost, "/control/dhcp/find_active_dhcp", ""},
+		{http.MethodPost, "/api/v1/dhcp/reset", "", http.MethodPost, "/control/dhcp/reset", ""},
+		{http.MethodPost, "/api/v1/dhcp/leases/reset", "", http.MethodPost, "/control/dhcp/reset_leases", ""},
+	}
+
+	for _, tc := range requests {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Authorization", "Bearer "+loginBody.Token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s returned %d: %s", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+		got := calls[len(calls)-1]
+		if got.method != tc.wantMethod || got.path != tc.wantPath || got.query != tc.wantQuery {
+			t.Fatalf("%s %s proxied as %s %s?%s; want %s %s?%s", tc.method, tc.path, got.method, got.path, got.query, tc.wantMethod, tc.wantPath, tc.wantQuery)
+		}
+	}
+
+	tlsStatus := httptest.NewRecorder()
+	tlsReq := httptest.NewRequest(http.MethodGet, "/api/v1/dns/encryption", nil)
+	tlsReq.Header.Set("Authorization", "Bearer "+loginBody.Token)
+	h.ServeHTTP(tlsStatus, tlsReq)
+	if strings.Contains(tlsStatus.Body.String(), "should-not-leak") || strings.Contains(tlsStatus.Body.String(), `"private_key"`) {
+		t.Fatalf("TLS status leaked a private key: %s", tlsStatus.Body.String())
+	}
+
+	mobileConfig := httptest.NewRecorder()
+	mobileReq := httptest.NewRequest(http.MethodGet, "/api/v1/dns/mobileconfig/doh?host=dns.example.net", nil)
+	mobileReq.Header.Set("Authorization", "Bearer "+loginBody.Token)
+	h.ServeHTTP(mobileConfig, mobileReq)
+	if mobileConfig.Code != http.StatusOK || mobileConfig.Header().Get("Content-Type") != "application/xml" || mobileConfig.Header().Get("Content-Disposition") != `attachment; filename="doh.mobileconfig"` {
+		t.Fatalf("mobile configuration response headers/body incorrect: %d %v %s", mobileConfig.Code, mobileConfig.Header(), mobileConfig.Body.String())
+	}
+	if mobileConfig.Body.String() != `<plist/>` {
+		t.Fatalf("unexpected mobile configuration body: %s", mobileConfig.Body.String())
+	}
+
+	lastCount := len(calls)
+	for _, blockedPath := range []string{
+		"/api/v1/adguard/install/configure",
+		"/api/v1/adguard/profile/update",
+		"/api/v1/adguard/update",
+	} {
+		req := httptest.NewRequest(http.MethodPost, blockedPath, strings.NewReader(`{}`))
+		req.Header.Set("Authorization", "Bearer "+loginBody.Token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("expected %s to be blocked by proxy allowlist, got %d: %s", blockedPath, rec.Code, rec.Body.String())
+		}
+	}
+	if len(calls) != lastCount {
+		t.Fatalf("blocked AdGuard endpoints reached upstream: before=%d after=%d", lastCount, len(calls))
+	}
+
+	unauth := httptest.NewRecorder()
+	h.ServeHTTP(unauth, httptest.NewRequest(http.MethodGet, "/api/v1/dhcp/interfaces", nil))
+	if unauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected DHCP interface API to require NetBee auth, got %d", unauth.Code)
 	}
 }
 

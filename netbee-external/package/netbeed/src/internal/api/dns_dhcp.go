@@ -31,7 +31,11 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, method, subPath, rawQuery, 
 		writeErr(w, http.StatusBadRequest, "invalid adguard path")
 		return
 	}
-	baseURL.Path = path.Join(baseURL.Path, "control", cleanSub)
+	if strings.HasPrefix(cleanSub, "/apple/") {
+		baseURL.Path = path.Join(baseURL.Path, cleanSub)
+	} else {
+		baseURL.Path = path.Join(baseURL.Path, "control", cleanSub)
+	}
 	baseURL.RawQuery = rawQuery
 
 	req, err := http.NewRequest(method, baseURL.String(), body)
@@ -62,13 +66,41 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, method, subPath, rawQuery, 
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	if strings.HasPrefix(subPath, "tls/") {
+		respBody = redactAdGuardPrivateKey(respBody)
+	}
 	ct := resp.Header.Get("Content-Type")
 	if ct == "" {
 		ct = "application/json; charset=utf-8"
 	}
 	w.Header().Set("Content-Type", ct)
+	if disposition := resp.Header.Get("Content-Disposition"); disposition != "" {
+		w.Header().Set("Content-Disposition", disposition)
+	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(respBody)
+}
+
+func redactAdGuardPrivateKey(body []byte) []byte {
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return body
+	}
+	delete(payload, "private_key")
+	if rawConfig, ok := payload["config"]; ok {
+		var config map[string]json.RawMessage
+		if err := json.Unmarshal(rawConfig, &config); err == nil {
+			delete(config, "private_key")
+			if sanitized, err := json.Marshal(config); err == nil {
+				payload["config"] = sanitized
+			}
+		}
+	}
+	sanitized, err := json.Marshal(payload)
+	if err != nil {
+		return body
+	}
+	return sanitized
 }
 
 func (s *Server) proxyAdGuardJSON(w http.ResponseWriter, r *http.Request, method, subPath string) {
@@ -88,11 +120,89 @@ func (s *Server) proxyAdGuardJSONPost(w http.ResponseWriter, r *http.Request, su
 	s.proxyAdGuardJSON(w, r, http.MethodPost, subPath)
 }
 
-// handleAdGuardProxy forwards /api/v1/adguard/<subpath> directly to AdGuardHome /control/<subpath>.
+func (s *Server) adguardEndpoint(method, subPath string, withBody bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if withBody {
+			s.proxyAdGuardJSON(w, r, method, subPath)
+			return
+		}
+		s.proxyAdGuard(w, method, subPath, r.URL.RawQuery, "", nil)
+	}
+}
+
+var safeAdGuardProxyMethods = map[string]map[string]bool{
+	"status":                   {http.MethodGet: true},
+	"dns_info":                 {http.MethodGet: true},
+	"dns_config":               {http.MethodPost: true},
+	"protection":               {http.MethodPost: true},
+	"cache_clear":              {http.MethodPost: true},
+	"test_upstream_dns":        {http.MethodPost: true},
+	"querylog":                 {http.MethodGet: true},
+	"querylog_clear":           {http.MethodPost: true},
+	"querylog/config":          {http.MethodGet: true},
+	"querylog/config/update":   {http.MethodPut: true},
+	"stats":                    {http.MethodGet: true},
+	"stats_reset":              {http.MethodPost: true},
+	"stats/config":             {http.MethodGet: true},
+	"stats/config/update":      {http.MethodPut: true},
+	"tls/status":               {http.MethodGet: true},
+	"tls/configure":            {http.MethodPost: true},
+	"tls/validate":             {http.MethodPost: true},
+	"dhcp/status":              {http.MethodGet: true},
+	"dhcp/interfaces":          {http.MethodGet: true},
+	"dhcp/set_config":          {http.MethodPost: true},
+	"dhcp/find_active_dhcp":    {http.MethodPost: true},
+	"dhcp/add_static_lease":    {http.MethodPost: true},
+	"dhcp/remove_static_lease": {http.MethodPost: true},
+	"dhcp/update_static_lease": {http.MethodPost: true},
+	"dhcp/reset":               {http.MethodPost: true},
+	"dhcp/reset_leases":        {http.MethodPost: true},
+	"filtering/status":         {http.MethodGet: true},
+	"filtering/config":         {http.MethodPost: true},
+	"filtering/add_url":        {http.MethodPost: true},
+	"filtering/remove_url":     {http.MethodPost: true},
+	"filtering/set_url":        {http.MethodPost: true},
+	"filtering/refresh":        {http.MethodPost: true},
+	"filtering/set_rules":      {http.MethodPost: true},
+	"filtering/check_host":     {http.MethodGet: true},
+	"safebrowsing/status":      {http.MethodGet: true},
+	"safebrowsing/enable":      {http.MethodPost: true},
+	"safebrowsing/disable":     {http.MethodPost: true},
+	"parental/status":          {http.MethodGet: true},
+	"parental/enable":          {http.MethodPost: true},
+	"parental/disable":         {http.MethodPost: true},
+	"safesearch/status":        {http.MethodGet: true},
+	"safesearch/settings":      {http.MethodPut: true},
+	"clients":                  {http.MethodGet: true},
+	"clients/add":              {http.MethodPost: true},
+	"clients/update":           {http.MethodPost: true},
+	"clients/delete":           {http.MethodPost: true},
+	"clients/search":           {http.MethodPost: true},
+	"access/list":              {http.MethodGet: true},
+	"access/set":               {http.MethodPost: true},
+	"blocked_services/all":     {http.MethodGet: true},
+	"blocked_services/get":     {http.MethodGet: true},
+	"blocked_services/update":  {http.MethodPut: true},
+	"rewrite/list":             {http.MethodGet: true},
+	"rewrite/add":              {http.MethodPost: true},
+	"rewrite/delete":           {http.MethodPost: true},
+	"rewrite/settings":         {http.MethodGet: true},
+	"rewrite/settings/update":  {http.MethodPut: true},
+	"rewrite/update":           {http.MethodPut: true},
+	"apple/doh.mobileconfig":   {http.MethodGet: true},
+	"apple/dot.mobileconfig":   {http.MethodGet: true},
+}
+
+// handleAdGuardProxy forwards only documented feature APIs, never AGH install,
+// authentication/profile, self-update, or UI configuration endpoints.
 func (s *Server) handleAdGuardProxy(w http.ResponseWriter, r *http.Request) {
 	sub := strings.TrimPrefix(r.URL.Path, "/api/v1/adguard/")
 	if sub == "" || strings.Contains(sub, "..") || strings.Contains(sub, `\`) {
 		writeErr(w, http.StatusBadRequest, "invalid adguard path")
+		return
+	}
+	if methods := safeAdGuardProxyMethods[sub]; methods == nil || !methods[r.Method] {
+		writeErr(w, http.StatusNotFound, "AdGuardHome endpoint is not exposed by NetBee")
 		return
 	}
 	var body io.Reader
