@@ -218,6 +218,10 @@
       onDetail: function (r) { return r.mac + ' -> ' + r.ip; }
     });
 
+    if (JSON.stringify((base.dhcp && base.dhcp.v6) || {}) !== JSON.stringify((next.dhcp && next.dhcp.v6) || {})) {
+      push('dhcp:v6', 'DHCP', 'EDIT', 'Updated DHCPv6 range settings', (next.dhcp.v6 && next.dhcp.v6.rangeStart) || 'DHCPv6 disabled');
+    }
+
     if (JSON.stringify((base.dhcp && base.dhcp.options) || []) !== JSON.stringify((next.dhcp && next.dhcp.options) || [])) {
       push(
         'dhcp:options',
@@ -230,8 +234,13 @@
 
     // 5. DNS Resolver Settings & Rewrites
     if (!equalKeys(base.dns, next.dns, [
-      'resolvers', 'upstreamMode', 'bootstrapDns', 'ratelimit',
-      'cacheOptimistic', 'ednsCsEnabled', 'dnssecEnabled', 'cacheSize'
+      'resolvers', 'fallbackDns', 'upstreamMode', 'bootstrapDns',
+      'blockingMode', 'blockingIpv4', 'blockingIpv6', 'ratelimit',
+      'ratelimitSubnetLenIpv4', 'ratelimitSubnetLenIpv6', 'ratelimitWhitelist', 'blockedResponseTtl',
+      'cacheOptimistic', 'cacheEnabled', 'cacheTtlMin', 'cacheTtlMax',
+      'ednsCsEnabled', 'ednsCsUseCustom', 'ednsCsCustomIp', 'disableIpv6',
+      'dnssecEnabled', 'cacheSize', 'usePrivatePtrResolvers', 'resolveClients',
+      'localPtrUpstreams', 'upstreamTimeout', 'upstreamDnsFile'
     ])) {
       push(
         'dns:settings',
@@ -315,7 +324,7 @@
 
     // 9. Ad/Tracker Block
     if (base.adblock && next.adblock) {
-      if (!equalKeys(base.adblock, next.adblock, ['enabled', 'forceDns', 'blockedServices', 'safeBrowsing', 'parental', 'safeSearch'])) {
+      if (!equalKeys(base.adblock, next.adblock, ['enabled', 'protectionPauseDuration', 'forceDns', 'blockedServices', 'safeBrowsing', 'parental', 'safeSearch'])) {
         push(
           'adblock:policy',
           'AdBlock',
@@ -327,6 +336,18 @@
             ' · SafeSearch: ' + (next.adblock.safeSearch && next.adblock.safeSearch.enabled ? 'On' : 'Off')
         );
       }
+      if (base.adblock.filteringEnabled !== next.adblock.filteringEnabled || base.adblock.filteringInterval !== next.adblock.filteringInterval) {
+        push(
+          'adblock:filtering',
+          'AdBlock',
+          'EDIT',
+          'Updated global DNS filtering settings',
+          'Filtering: ' + (next.adblock.filteringEnabled ? 'On' : 'Off') + ' · Filter update interval: ' + next.adblock.filteringInterval + 'h'
+        );
+      }
+      if (!sameJson(base.adblock.blockedServicesSchedule || {}, next.adblock.blockedServicesSchedule || {})) {
+        push('adblock:service-schedule', 'AdBlock', 'EDIT', 'Updated blocked-service schedule', 'Updated service blocking time schedule');
+      }
 
       diffCollection({
         prefix: 'ab-cli',
@@ -336,7 +357,9 @@
         keys: [
           'name', 'ids', 'useGlobalSettings', 'filteringEnabled',
           'safebrowsingEnabled', 'parentalEnabled', 'safesearchEnabled',
-          'useGlobalBlockedServices', 'blockedServices'
+          'useGlobalBlockedServices', 'blockedServices', 'blockedServicesSchedule',
+          'upstreams', 'tags', 'safeSearch', 'ignoreQueryLog', 'ignoreStatistics',
+          'upstreamsCacheEnabled', 'upstreamsCacheSize'
         ],
         onAddSummary: function (c) { return 'Added DNS client policy ' + c.name; },
         onEditSummary: function (c) { return 'Updated DNS client policy ' + c.name; },
@@ -349,7 +372,7 @@
         module: 'AdBlock',
         baseList: base.adblock.feeds,
         nextList: next.adblock.feeds,
-        keys: ['name', 'url', 'enabled'],
+        keys: ['name', 'url', 'enabled', 'whitelist'],
         onAddSummary: function (f) { return 'Added blocklist feed ' + f.name; },
         onToggleSummary: function (f) { return (f.enabled ? 'Enabled' : 'Disabled') + ' blocklist ' + f.name; },
         onEditSummary: function (f) { return 'Updated blocklist ' + f.name; },
@@ -368,6 +391,10 @@
         onDelSummary: function (r) { return 'Removed custom block ' + r.domain; },
         onDetail: function () { return 'AdGuard custom rule'; }
       });
+
+      if (!sameJson(base.adblock.passthroughRules || [], next.adblock.passthroughRules || [])) {
+        push('adblock:advanced-rules', 'AdBlock', 'EDIT', 'Updated advanced AdGuard filtering rules', (next.adblock.passthroughRules || []).length + ' advanced rule(s)');
+      }
 
       diffCollection({
         prefix: 'ab-alw',
@@ -591,18 +618,42 @@
         ],
         leases: [],
         reservations: [],
-        options: []
+        options: [],
+        v6: { rangeStart: '', leaseHours: 24 }
       },
       dns: {
         resolvers: ['1.1.1.1', '9.9.9.9'],
+        fallbackDns: [],
         upstreamMode: 'load_balance',
         bootstrapDns: ['1.1.1.1', '9.9.9.9'],
+        blockingMode: 'default',
+        blockingIpv4: '',
+        blockingIpv6: '',
         ratelimit: 0,
+        ratelimitSubnetLenIpv4: 24,
+        ratelimitSubnetLenIpv6: 56,
+        ratelimitWhitelist: [],
+        blockedResponseTtl: 0,
         cacheOptimistic: true,
+        cacheEnabled: true,
+        cacheTtlMin: 0,
+        cacheTtlMax: 0,
         ednsCsEnabled: false,
+        ednsCsUseCustom: false,
+        ednsCsCustomIp: '',
+        disableIpv6: false,
         dotEnabled: false,
         dnssecEnabled: false,
         cacheSize: 4194304,
+        usePrivatePtrResolvers: false,
+        resolveClients: true,
+        localPtrUpstreams: [],
+        upstreamTimeout: 10,
+        upstreamDnsFile: '',
+        defaultLocalPtrUpstreams: [],
+        rewritesEnabled: true,
+        encryption: {},
+        access: { allowed_clients: [], disallowed_clients: [], blocked_hosts: [] },
         overrides: []
       },
       sqm: {
@@ -638,13 +689,17 @@
       },
       adblock: {
         enabled: true,
+        protectionPauseDuration: 0,
         filteringEnabled: true,
         filteringInterval: 24,
         running: true,
+        queryLogConfig: { enabled: true, interval: 7776000000, anonymize_client_ip: false, ignored: [], ignored_enabled: false },
+        statsConfig: { enabled: true, interval: 86400000, ignored: [], ignored_enabled: false },
         forceDns: false,
         queriesToday: 0,
         blockedToday: 0,
         blockedPercent: 0,
+        statistics: {},
         avgLatencyMs: 0,
         feeds: [],
         customBlocked: [],
@@ -878,21 +933,29 @@
     if (sameJson(prev.dhcp.options || [], workingState.dhcp.options || [])) {
       workingState.dhcp.options = deepClone(committedState.dhcp.options || []);
     }
+    if (sameJson(prev.dhcp.v6 || {}, workingState.dhcp.v6 || {})) {
+      workingState.dhcp.v6 = deepClone(committedState.dhcp.v6 || { rangeStart: '', leaseHours: 24 });
+    }
     var dnsCleanKeys = [
-      'resolvers', 'upstreamMode', 'bootstrapDns', 'ratelimit',
-      'cacheOptimistic', 'ednsCsEnabled', 'dnssecEnabled', 'cacheSize'
+      'resolvers', 'fallbackDns', 'upstreamMode', 'bootstrapDns',
+      'blockingMode', 'blockingIpv4', 'blockingIpv6', 'ratelimit',
+      'ratelimitSubnetLenIpv4', 'ratelimitSubnetLenIpv6', 'ratelimitWhitelist', 'blockedResponseTtl',
+      'cacheOptimistic', 'cacheEnabled', 'cacheTtlMin', 'cacheTtlMax',
+      'ednsCsEnabled', 'ednsCsUseCustom', 'ednsCsCustomIp', 'disableIpv6',
+      'dnssecEnabled', 'cacheSize', 'usePrivatePtrResolvers', 'resolveClients',
+      'localPtrUpstreams', 'upstreamTimeout', 'upstreamDnsFile',
+      'rewritesEnabled', 'encryption', 'access'
     ];
     if (equalKeys(prev.dns, workingState.dns, dnsCleanKeys)) {
-      workingState.dns.resolvers = deepClone(committedState.dns.resolvers);
-      workingState.dns.upstreamMode = committedState.dns.upstreamMode;
-      workingState.dns.bootstrapDns = deepClone(committedState.dns.bootstrapDns || []);
-      workingState.dns.ratelimit = committedState.dns.ratelimit;
-      workingState.dns.cacheOptimistic = committedState.dns.cacheOptimistic;
-      workingState.dns.ednsCsEnabled = committedState.dns.ednsCsEnabled;
+      dnsCleanKeys.forEach(function (key) {
+        workingState.dns[key] = deepClone(committedState.dns[key]);
+      });
       workingState.dns.dotEnabled = committedState.dns.dotEnabled;
-      workingState.dns.dnssecEnabled = committedState.dns.dnssecEnabled;
-      workingState.dns.cacheSize = committedState.dns.cacheSize;
+      workingState.dns.defaultLocalPtrUpstreams = deepClone(committedState.dns.defaultLocalPtrUpstreams || []);
     }
+    workingState.dns.rewritesEnabled = committedState.dns.rewritesEnabled;
+    workingState.dns.encryption = deepClone(committedState.dns.encryption || {});
+    workingState.dns.access = deepClone(committedState.dns.access || { allowed_clients: [], disallowed_clients: [], blocked_hosts: [] });
     if (sameJson(prev.dns.overrides, workingState.dns.overrides)) {
       workingState.dns.overrides = deepClone(committedState.dns.overrides);
     }
@@ -935,8 +998,9 @@
       workingState.sqm.statusOutput = committedState.sqm.statusOutput;
     }
 
-    if (equalKeys(prev.adblock, workingState.adblock, ['enabled', 'forceDns', 'blockedServices', 'safeBrowsing', 'parental', 'safeSearch'])) {
+    if (equalKeys(prev.adblock, workingState.adblock, ['enabled', 'protectionPauseDuration', 'forceDns', 'blockedServices', 'safeBrowsing', 'parental', 'safeSearch'])) {
       workingState.adblock.enabled = committedState.adblock.enabled;
+      workingState.adblock.protectionPauseDuration = committedState.adblock.protectionPauseDuration;
       workingState.adblock.forceDns = committedState.adblock.forceDns;
       workingState.adblock.blockedServices = deepClone(committedState.adblock.blockedServices);
       workingState.adblock.safeBrowsing = committedState.adblock.safeBrowsing;
@@ -947,15 +1011,22 @@
       workingState.adblock.clients = deepClone(committedState.adblock.clients || []);
     }
     workingState.adblock.autoClients = deepClone(committedState.adblock.autoClients || []);
-    workingState.adblock.filteringEnabled = committedState.adblock.filteringEnabled;
-    workingState.adblock.filteringInterval = committedState.adblock.filteringInterval;
-    workingState.adblock.blockedServicesSchedule = deepClone(committedState.adblock.blockedServicesSchedule || { time_zone: 'Local' });
+    if (prev.adblock.filteringEnabled === workingState.adblock.filteringEnabled && prev.adblock.filteringInterval === workingState.adblock.filteringInterval) {
+      workingState.adblock.filteringEnabled = committedState.adblock.filteringEnabled;
+      workingState.adblock.filteringInterval = committedState.adblock.filteringInterval;
+    }
+    if (sameJson(prev.adblock.blockedServicesSchedule || {}, workingState.adblock.blockedServicesSchedule || {})) {
+      workingState.adblock.blockedServicesSchedule = deepClone(committedState.adblock.blockedServicesSchedule || { time_zone: 'Local' });
+    }
+    workingState.adblock.queryLogConfig = deepClone(committedState.adblock.queryLogConfig || {});
+    workingState.adblock.statsConfig = deepClone(committedState.adblock.statsConfig || {});
     if (sameJson(prev.adblock.feeds, workingState.adblock.feeds)) {
       workingState.adblock.feeds = deepClone(committedState.adblock.feeds);
     }
     if (
       sameJson(prev.adblock.customBlocked, workingState.adblock.customBlocked) &&
-      sameJson(prev.adblock.allowlist, workingState.adblock.allowlist)
+      sameJson(prev.adblock.allowlist, workingState.adblock.allowlist) &&
+      sameJson(prev.adblock.passthroughRules || [], workingState.adblock.passthroughRules || [])
     ) {
       workingState.adblock.customBlocked = deepClone(committedState.adblock.customBlocked);
       workingState.adblock.allowlist = deepClone(committedState.adblock.allowlist);
@@ -964,6 +1035,7 @@
     workingState.adblock.running = committedState.adblock.running;
     workingState.adblock.availableServices = deepClone(committedState.adblock.availableServices);
     workingState.adblock.queryLog = deepClone(committedState.adblock.queryLog);
+    workingState.adblock.statistics = deepClone(committedState.adblock.statistics || {});
     workingState.adblock.queriesToday = committedState.adblock.queriesToday;
     workingState.adblock.blockedToday = committedState.adblock.blockedToday;
     workingState.adblock.blockedPercent = committedState.adblock.blockedPercent;
