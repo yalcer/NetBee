@@ -59,7 +59,7 @@ case "$-" in
 			echo "------------------------------------------------------------"
 			echo " ${_nb_ver}"
 			echo " LAN (${_nb_lan_if}) : ${_nb_lan_ip:-unassigned}  |  WAN : ${_nb_wan_ip:-disconnected}"
-			echo " Web UI/API : https://${_nb_lan_ip%/*}  |  DNS/DHCP : http://${_nb_lan_ip%/*}:3000"
+			echo " Web UI/API : https://${_nb_lan_ip%/*}"
 			echo " CLI Tools  : netbee-cli, netbee-status, netbee-passwd, netbee-user, netbee-backup"
 			if [ "$(id -u)" -ne 0 ]; then
 				echo " Privileges : Logged in as '$(id -un)' — run 'su -' for root shell"
