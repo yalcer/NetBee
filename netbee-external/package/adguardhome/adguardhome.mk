@@ -7,12 +7,15 @@
 ADGUARDHOME_VERSION = 1.0.0
 ADGUARDHOME_SOURCE = AdGuardHome_linux_arm64.tar.gz
 ADGUARDHOME_SITE = https://github.com/AdguardTeam/AdGuardHome/releases/download/v$(ADGUARDHOME_VERSION)
-ADGUARDHOME_LICENSE = GPL-3.0
+ADGUARDHOME_LICENSE = GPL-3.0-only
+ADGUARDHOME_LICENSE_FILES = AdGuardHome/LICENSE.txt
 
 define ADGUARDHOME_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/AdGuardHome/AdGuardHome $(TARGET_DIR)/usr/bin/AdGuardHome
 	$(INSTALL) -D -m 0640 $(ADGUARDHOME_PKGDIR)/AdGuardHome.yaml \
 		$(TARGET_DIR)/etc/adguardhome/AdGuardHome.yaml
+	$(INSTALL) -D -m 0644 $(@D)/AdGuardHome/LICENSE.txt \
+		$(TARGET_DIR)/usr/share/licenses/adguardhome/LICENSE.txt
 	mkdir -p $(TARGET_DIR)/var/lib/adguardhome
 endef
 

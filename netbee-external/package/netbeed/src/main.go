@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 yalcer and NetBee OS contributors
+//
+// netbeed — NetBee OS Control Plane Daemon (https://github.com/yalcer/NetBee)
+
 package main
 
 import (

@@ -6,7 +6,7 @@ DEFCONFIG     := netbee_rpi5_defconfig
 
 BR_MAKE := $(MAKE) -C $(BUILDROOT_DIR) O=$(OUTPUT_DIR) BR2_EXTERNAL=$(EXTERNAL_DIR)
 
-.PHONY: help defconfig build bundle ota-keys menuconfig linux-menuconfig savedefconfig qemu clean distclean
+.PHONY: help defconfig build bundle ota-keys legal-info menuconfig linux-menuconfig savedefconfig qemu clean distclean
 
 help:
 	@echo "NetBee OS (Raspberry Pi 5 Router/Firewall) Build Targets:"
@@ -14,6 +14,7 @@ help:
 	@echo "  make build            - Build full A/B SD card image (output/images/sdcard.img)"
 	@echo "  make ota-keys         - Generate local RAUC signing keypair + public keyring"
 	@echo "  make bundle           - Build signed RAUC OTA update bundle (output/images/*.raucb)"
+	@echo "  make legal-info       - Export Buildroot license manifest & source compliance archive"
 	@echo "  make qemu             - Boot NetBee OS in QEMU ARM64 (SSH:2222, Hive HTTPS:8443)"
 	@echo "  make menuconfig       - Customize Buildroot packages & settings"
 	@echo "  make linux-menuconfig - Customize Linux kernel configuration"
@@ -52,6 +53,9 @@ ota-keys:
 
 bundle:
 	bash $(CURDIR)/scripts/build-rauc-bundle.sh
+
+legal-info:
+	$(BR_MAKE) legal-info
 
 clean:
 	$(BR_MAKE) clean
