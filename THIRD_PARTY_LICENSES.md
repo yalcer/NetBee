@@ -41,7 +41,7 @@ When compiled into a Raspberry Pi 5 OS image (`sdcard.img`) or RAUC OTA bundle (
 | **dhcpcd** | **BSD-2-Clause** | [github.com/NetworkConfiguration/dhcpcd](https://github.com/NetworkConfiguration/dhcpcd) |
 | **radvd** | **BSD-4-Clause-like** *(radvd permissive)* | [radvd.litech.org](https://radvd.litech.org/) |
 | **pppd** & **rp-pppoe** | **BSD-3-Clause** / **GPL-2.0-or-later** | [ppp.samba.org](https://ppp.samba.org/) |
-| **e2fsprogs**, **util-linux**, **kmod**, **eudev**, **logrotate**, **vnStat**, **mtr**, **triggerhappy** | **GPL-2.0** / **GPL-2.0-or-later** / **LGPL-2.1** | Standard Linux userspace packages (collected by `make legal-info`) |
+| **e2fsprogs**, **dosfstools**, **util-linux**, **kmod**, **eudev**, **logrotate**, **vnStat**, **mtr**, **triggerhappy** | **GPL-2.0** / **GPL-2.0-or-later** / **GPL-3.0-or-later** / **LGPL-2.1** | Standard Linux userspace packages (collected by `make legal-info`) |
 | **tcpdump** & **iperf3** | **BSD-3-Clause** | [tcpdump.org](https://www.tcpdump.org/) / [github.com/esnet/iperf](https://github.com/esnet/iperf) |
 | **libseccomp** | **LGPL-2.1-only** | [github.com/seccomp/libseccomp](https://github.com/seccomp/libseccomp) |
 | **Jansson** | **MIT** | [github.com/akheron/jansson](https://github.com/akheron/jansson) |
