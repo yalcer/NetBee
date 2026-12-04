@@ -22,6 +22,13 @@ DOWNLOAD_KBIT="${DOWNLOAD_KBIT:-95000}"
 UPLOAD_KBIT="${UPLOAD_KBIT:-19000}"
 OVERHEAD="${OVERHEAD:-44}"
 ENABLED="${ENABLED:-0}"
+DIFFSERV="${DIFFSERV:-diffserv4}"
+ISOLATION="${ISOLATION:-dual_host}"
+ACK_FILTER="${ACK_FILTER:-0}"
+INGRESS_ECN="${INGRESS_ECN:-1}"
+WASH_DSCP="${WASH_DSCP:-1}"
+MPU="${MPU:-0}"
+RTT_MS="${RTT_MS:-100}"
 
 resolve_target_iface() {
 	if [ "$NET_WAN_MODE" = "pppoe" ] || [ "$NET_WAN_MODE" = "ont_vlan" ]; then
@@ -39,6 +46,55 @@ resolve_target_iface() {
 }
 
 EFF_WAN_IF="$(resolve_target_iface)"
+
+case "$DIFFSERV" in
+	diffserv3|diffserv4|diffserv8|besteffort) ;;
+	*) DIFFSERV="diffserv4" ;;
+esac
+
+EGRESS_ISO="dual-srchost"
+INGRESS_ISO="dual-dsthost"
+case "$ISOLATION" in
+	triple_isolate)
+		EGRESS_ISO="triple-isolate"
+		INGRESS_ISO="triple-isolate"
+		;;
+	flows)
+		EGRESS_ISO="flows"
+		INGRESS_ISO="flows"
+		;;
+	hosts)
+		EGRESS_ISO="srchost"
+		INGRESS_ISO="dsthost"
+		;;
+	*)
+		EGRESS_ISO="dual-srchost"
+		INGRESS_ISO="dual-dsthost"
+		;;
+esac
+
+EGRESS_ACK="no-ack-filter"
+if [ "$ACK_FILTER" = "1" ] || [ "$ACK_FILTER" = "true" ]; then
+	EGRESS_ACK="ack-filter"
+fi
+
+IN_ECN_OPT="ecn"
+if [ "$INGRESS_ECN" = "0" ] || [ "$INGRESS_ECN" = "false" ]; then
+	IN_ECN_OPT="noecn"
+fi
+
+IN_WASH_OPT="wash"
+if [ "$WASH_DSCP" = "0" ] || [ "$WASH_DSCP" = "false" ]; then
+	IN_WASH_OPT="nowash"
+fi
+
+EXTRA_CAKE=""
+if [ "${MPU:-0}" -gt 0 ] 2>/dev/null; then
+	EXTRA_CAKE="$EXTRA_CAKE mpu $MPU"
+fi
+if [ "${RTT_MS:-100}" -gt 0 ] 2>/dev/null && [ "${RTT_MS:-100}" != "100" ]; then
+	EXTRA_CAKE="$EXTRA_CAKE rtt ${RTT_MS}ms"
+fi
 
 stop_sqm() {
 	for dev in "$EFF_WAN_IF" "$WAN_IF" "$LOGICAL_WAN_IF" "$PHYS_WAN_IF" "ppp0"; do
@@ -68,20 +124,21 @@ start_sqm() {
 		/etc/init.d/S42nft-offload stop >/dev/null 2>&1 || true
 	fi
 
-	# Egress (Upload) shaping with CAKE (preserve ISP DSCP via nowash, split-gso for low latency)
+	# shellcheck disable=SC2086
 	tc qdisc replace dev "$EFF_WAN_IF" root cake \
-		bandwidth "${UPLOAD_KBIT}kbit" diffserv4 dual-srchost nat nowash split-gso overhead "$OVERHEAD"
+		bandwidth "${UPLOAD_KBIT}kbit" "$DIFFSERV" "$EGRESS_ISO" nat nowash "$EGRESS_ACK" split-gso overhead "$OVERHEAD" $EXTRA_CAKE
 
-	# Ingress (Download) shaping via IFB + CAKE (wash inbound ISP DSCP markings)
+	# Ingress (Download) shaping via IFB + CAKE
 	ip link add name "$IFB" type ifb 2>/dev/null || true
 	ip link set dev "$IFB" up
 	tc qdisc add dev "$EFF_WAN_IF" handle ffff: ingress
 	tc filter add dev "$EFF_WAN_IF" parent ffff: protocol all u32 match u32 0 0 \
 		action mirred egress redirect dev "$IFB"
+	# shellcheck disable=SC2086
 	tc qdisc replace dev "$IFB" root cake \
-		bandwidth "${DOWNLOAD_KBIT}kbit" diffserv4 dual-dsthost nat wash ingress split-gso overhead "$OVERHEAD"
+		bandwidth "${DOWNLOAD_KBIT}kbit" "$DIFFSERV" "$INGRESS_ISO" nat "$IN_WASH_OPT" "$IN_ECN_OPT" ingress split-gso overhead "$OVERHEAD" $EXTRA_CAKE
 
-	echo "SQM (CAKE) active on $EFF_WAN_IF (down=${DOWNLOAD_KBIT}kbit, up=${UPLOAD_KBIT}kbit, overhead=${OVERHEAD})."
+	echo "SQM (CAKE) active on $EFF_WAN_IF (down=${DOWNLOAD_KBIT}kbit, up=${UPLOAD_KBIT}kbit, diffserv=$DIFFSERV, isolation=$ISOLATION, overhead=${OVERHEAD})."
 }
 
 status_sqm() {

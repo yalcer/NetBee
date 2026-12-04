@@ -46,8 +46,16 @@ fi
 
 echo "Stopping management & shaping services..."
 /etc/init.d/S90netbeed stop >/dev/null 2>&1 || true
-/etc/init.d/S45sqm stop >/dev/null 2>&1 || true
+/etc/init.d/S85adguardhome stop >/dev/null 2>&1 || /etc/init.d/K85adguardhome stop >/dev/null 2>&1 || true
+/etc/init.d/S45sqm stop >/dev/null 2>&1 || /etc/init.d/K45sqm stop >/dev/null 2>&1 || true
 ip link del wg0 >/dev/null 2>&1 || true
+
+# Re-enable any boot-disabled init scripts (K??* -> S??*)
+for kscript in /etc/init.d/K[0-9][0-9]*; do
+	[ -f "$kscript" ] || continue
+	base="${kscript##*/K}"
+	mv -f "$kscript" "/etc/init.d/S${base}"
+done
 
 echo "Removing custom runtime configuration files..."
 rm -f \
@@ -55,6 +63,8 @@ rm -f \
 	/etc/netbee/auth.json \
 	/etc/netbee/tls/server.crt \
 	/etc/netbee/tls/server.key \
+	/etc/udev/rules.d/11-netbee-custom-net.rules \
+	/etc/nftables.d/10-ui-rules.nft \
 	/etc/nftables.d/10-netbee-ui.nft \
 	/etc/radvd.conf \
 	/root/.ssh/authorized_keys \
@@ -70,6 +80,15 @@ cat > /etc/hosts <<'EOF'
 192.168.10.1	netbee.lan netbee
 ::1		localhost ip6-localhost ip6-loopback
 EOF
+
+cat > /etc/rc.local <<'EOF'
+#!/bin/sh
+# NetBee OS - Local Startup Script (/etc/rc.local)
+# Commands placed here run at the end of system boot via /etc/init.d/S99local.
+
+exit 0
+EOF
+chmod 0755 /etc/rc.local
 
 cat > /etc/network/interfaces <<'EOF'
 auto lo
@@ -101,7 +120,7 @@ EOF
 
 cat > /etc/nftables.vars <<'EOF'
 define LAN_IF = "eth0"
-define WAN_IFS = { "eth1", "eth1.35", "ppp0" }
+define WAN_IFS = { "eth1", "ppp0" }
 define WG_IF = "wg0"
 EOF
 
@@ -112,17 +131,37 @@ EOF
 cat > /etc/netbee/netif.env <<'EOF'
 LAN_IF="eth0"
 WAN_IF="eth1"
+WAN_LOGICAL_IF="eth1"
 WAN_MODE="dhcp"
 WG_IF="wg0"
 EOF
 
+cat > /etc/netbee/packet-steering.conf <<'EOF'
+# Managed by NetBee OS (netbeed)
+MODE="enabled"
+FLOW_ENTRIES=32768
+EOF
+
 cat > /etc/netbee/sqm.conf <<'EOF'
+# Managed by NetBee OS (netbeed)
 ENABLED=0
 WAN_IF="eth1"
-DOWN_KBIT=0
-UP_KBIT=0
+DOWNLOAD_KBIT=95000
+UPLOAD_KBIT=19000
 OVERHEAD=44
+DIFFSERV="diffserv4"
+ISOLATION="dual_host"
+ACK_FILTER=0
+INGRESS_ECN=1
+WASH_DSCP=1
+MPU=0
+RTT_MS=100
 EOF
+
+if [ -f /usr/share/netbee/AdGuardHome.default.yaml ]; then
+	cp -f /usr/share/netbee/AdGuardHome.default.yaml /etc/adguardhome/AdGuardHome.yaml
+	chmod 0600 /etc/adguardhome/AdGuardHome.yaml
+fi
 
 cat > /etc/default/dropbear <<'EOF'
 # Bind Dropbear SSH strictly to LAN IP (accessible from LAN and WireGuard, never WAN)
@@ -136,11 +175,14 @@ cat > /etc/cron/crontabs/root <<'EOF'
 EOF
 chmod 0600 /etc/cron/crontabs/root
 
-printf "netbee\n" | /usr/sbin/netbee-passwd --target os --stdin >/dev/null
+printf "netbee\n" | /usr/sbin/netbee-passwd --target all --stdin >/dev/null 2>&1 || \
+	printf "netbee\n" | /usr/sbin/netbee-passwd --target os --stdin >/dev/null
 
 if [ "$NO_REBOOT" -eq 1 ]; then
+	/etc/init.d/S18packet-steering start >/dev/null 2>&1 || true
 	/etc/init.d/S35nftables reload >/dev/null 2>&1 || true
 	/etc/init.d/S50dropbear restart >/dev/null 2>&1 || true
+	/etc/init.d/S85adguardhome start >/dev/null 2>&1 || true
 	/etc/init.d/S90netbeed start >/dev/null 2>&1 || true
 	echo "Factory reset complete (--no-reboot)."
 else

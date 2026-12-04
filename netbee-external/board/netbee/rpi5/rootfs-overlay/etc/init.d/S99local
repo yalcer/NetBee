@@ -1,0 +1,28 @@
+#!/bin/sh
+# NetBee OS - Local Startup Script Runner
+
+RC_LOCAL="/etc/rc.local"
+
+case "$1" in
+	start|restart|reload)
+		if [ -f "$RC_LOCAL" ]; then
+			/bin/sh "$RC_LOCAL"
+		fi
+		;;
+	stop)
+		exit 0
+		;;
+	status)
+		if [ -f "$RC_LOCAL" ]; then
+			echo "/etc/rc.local is present"
+		else
+			echo "/etc/rc.local is missing"
+		fi
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload|status}"
+		exit 1
+		;;
+esac
+
+exit $?

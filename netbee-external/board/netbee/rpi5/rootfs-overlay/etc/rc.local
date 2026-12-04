@@ -1,0 +1,5 @@
+#!/bin/sh
+# NetBee OS - Local Startup Script (/etc/rc.local)
+# Commands placed here run at the end of system boot via /etc/init.d/S99local.
+
+exit 0
