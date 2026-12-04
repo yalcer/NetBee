@@ -11,6 +11,15 @@
     return JSON.parse(JSON.stringify(v));
   }
 
+  var DAY_MS = 24 * 60 * 60 * 1000;
+
+
+  function intervalDaysToMs(value, fallbackDays) {
+    var days = Number(value);
+    if (!Number.isFinite(days) || days <= 0) days = fallbackDays;
+    return Math.round(days) * DAY_MS;
+  }
+
   var idSeq = 0;
   function nextId(prefix) {
     idSeq += 1;
@@ -21,6 +30,32 @@
     return Hive.api.request(endpoint, { method: 'GET' }).catch(function () {
       return null;
     });
+  }
+
+  function mapQueryLogRows(response) {
+    var rows = Array.isArray(response && response.data) ? response.data : (Array.isArray(response) ? response : []);
+    return rows.map(function (q, idx) {
+      var reason = String(q.reason || '');
+      var isBlocked = reason.indexOf('Filtered') === 0 || reason.indexOf('Blocked') !== -1;
+      var isAllowed = reason.indexOf('NotFilteredWhiteList') === 0;
+      var question = q.question || {};
+      var time = q.time || q.timestamp || '';
+      return {
+        id: String(q.id || ('ql-' + idx)),
+        time: time ? String(time).replace('T', ' ').slice(0, 19) : '—',
+        clientIp: q.client || q.client_ip || '—',
+        clientName: (q.client_info && q.client_info.name) || q.client_name || q.client || 'LAN Client',
+        domain: String(question.name || q.domain || '—').replace(/\.$/, ''),
+        type: question.type || q.type || 'A',
+        action: isBlocked ? 'blocked' : (isAllowed ? 'allowlisted' : 'allowed'),
+        source: reason || q.reason || 'Upstream',
+        latencyMs: Number(Number(q.elapsedMs || q.elapsed_ms || q.latency_ms || 0).toFixed(1))
+      };
+    });
+  }
+
+  function updateRuntime(mutator, reason) {
+    if (Hive.store && Hive.store.updateRuntimeState) Hive.store.updateRuntimeState(mutator, reason || 'service-refresh');
   }
 
   function netmaskToPrefix(mask) {
@@ -395,15 +430,21 @@
       filtering_enabled: Boolean(c.filteringEnabled),
       safebrowsing_enabled: Boolean(c.safebrowsingEnabled),
       parental_enabled: Boolean(c.parentalEnabled),
-      safesearch_enabled: Boolean(c.safesearchEnabled),
       use_global_blocked_services: Boolean(c.useGlobalBlockedServices),
       blocked_services: Array.isArray(c.blockedServices) ? c.blockedServices : [],
-      upstreams: [],
-      tags: Array.isArray(c.tags) ? c.tags : []
+      blocked_services_schedule: c.blockedServicesSchedule && typeof c.blockedServicesSchedule === 'object' ? clone(c.blockedServicesSchedule) : { time_zone: 'Local' },
+      upstreams: Array.isArray(c.upstreams) ? c.upstreams : [],
+      tags: Array.isArray(c.tags) ? c.tags : [],
+      ignore_querylog: Boolean(c.ignoreQueryLog),
+      ignore_statistics: Boolean(c.ignoreStatistics),
+      upstreams_cache_enabled: Boolean(c.upstreamsCacheEnabled),
+      upstreams_cache_size: Math.max(0, Number(c.upstreamsCacheSize || 0))
     };
-    if (c.safesearchEnabled) {
-      body.safe_search = {
-        enabled: true,
+    if (c.safeSearch && typeof c.safeSearch === 'object') {
+      body.safe_search = clone(c.safeSearch);
+    } else {
+      body.safe_search = Object.assign({
+        enabled: Boolean(c.safesearchEnabled),
         google: true,
         youtube: true,
         bing: true,
@@ -411,7 +452,7 @@
         yandex: true,
         pixabay: true,
         ecosia: true
-      };
+      }, { enabled: Boolean(c.safesearchEnabled) });
     }
     return body;
   }
@@ -475,6 +516,11 @@
     var blkCurRes = payload.blkCurRes;
     var blkAllRes = payload.blkAllRes;
     var dhcpOptRes = payload.dhcpOptRes;
+    var dnsRewSettingsRes = payload.dnsRewSettingsRes;
+    var dnsEncryptionRes = payload.dnsEncryptionRes;
+    var dnsAccessRes = payload.dnsAccessRes;
+    var dnsQuerylogConfigRes = payload.dnsQuerylogConfigRes;
+    var dnsStatsConfigRes = payload.dnsStatsConfigRes;
     var safeSearchRes = payload.safeSearchRes;
     var safeBrowsingRes = payload.safeBrowsingRes;
     var parentalRes = payload.parentalRes;
@@ -969,6 +1015,11 @@
               type: 'dynamic'
             };
           });
+          var dhcpV6 = dhcpRes.v6 || {};
+          st.dhcp.v6 = {
+            rangeStart: dhcpV6.range_start || '',
+            leaseHours: Math.max(1, Math.round(Number(dhcpV6.lease_duration || 86400) / 3600))
+          };
           st.dhcp.reservations = (dhcpRes.static_leases || []).map(function (sl) {
             var macUp = String(sl.mac || '').toUpperCase();
             return {
@@ -990,19 +1041,39 @@
 
         if (dnsCfgRes) {
           var upstreams = (Array.isArray(dnsCfgRes.upstream_dns) ? dnsCfgRes.upstream_dns : []).filter(function (u) {
-            return u && String(u).trim().charAt(0) !== '#';
+            return u !== undefined && u !== null && String(u).trim() !== '';
           });
           st.dns.resolvers = upstreams.length ? upstreams : ['1.1.1.1', '9.9.9.9'];
+          st.dns.fallbackDns = (Array.isArray(dnsCfgRes.fallback_dns) ? dnsCfgRes.fallback_dns : []).filter(function (u) { return u !== undefined && u !== null && String(u).trim() !== ''; });
           st.dns.upstreamMode = dnsCfgRes.upstream_mode || 'load_balance';
-          st.dns.bootstrapDns = Array.isArray(dnsCfgRes.bootstrap_dns) && dnsCfgRes.bootstrap_dns.length
+          st.dns.bootstrapDns = Array.isArray(dnsCfgRes.bootstrap_dns)
             ? dnsCfgRes.bootstrap_dns.slice()
             : ['1.1.1.1', '9.9.9.9'];
+          st.dns.blockingMode = dnsCfgRes.blocking_mode || 'default';
+          st.dns.blockingIpv4 = dnsCfgRes.blocking_ipv4 || '';
+          st.dns.blockingIpv6 = dnsCfgRes.blocking_ipv6 || '';
           st.dns.ratelimit = Number(dnsCfgRes.ratelimit || 0);
+          st.dns.ratelimitSubnetLenIpv4 = Number(dnsCfgRes.ratelimit_subnet_len_ipv4 !== undefined ? dnsCfgRes.ratelimit_subnet_len_ipv4 : 24);
+          st.dns.ratelimitSubnetLenIpv6 = Number(dnsCfgRes.ratelimit_subnet_len_ipv6 !== undefined ? dnsCfgRes.ratelimit_subnet_len_ipv6 : 56);
+          st.dns.ratelimitWhitelist = Array.isArray(dnsCfgRes.ratelimit_whitelist) ? dnsCfgRes.ratelimit_whitelist.slice() : [];
+          st.dns.blockedResponseTtl = Number(dnsCfgRes.blocked_response_ttl || 0);
           st.dns.cacheOptimistic = Boolean(dnsCfgRes.cache_optimistic);
+          st.dns.cacheEnabled = dnsCfgRes.cache_enabled !== false;
+          st.dns.cacheTtlMin = Number(dnsCfgRes.cache_ttl_min || 0);
+          st.dns.cacheTtlMax = Number(dnsCfgRes.cache_ttl_max || 0);
           st.dns.ednsCsEnabled = Boolean(dnsCfgRes.edns_cs_enabled);
+          st.dns.ednsCsUseCustom = Boolean(dnsCfgRes.edns_cs_use_custom);
+          st.dns.ednsCsCustomIp = dnsCfgRes.edns_cs_custom_ip || '';
+          st.dns.disableIpv6 = Boolean(dnsCfgRes.disable_ipv6);
           st.dns.dotEnabled = upstreams.some(function (u) { return /^tls:\/\/|^https:\/\/|^quic:\/\//i.test(u); });
           st.dns.dnssecEnabled = Boolean(dnsCfgRes.dnssec_enabled);
           st.dns.cacheSize = Number(dnsCfgRes.cache_size !== undefined ? dnsCfgRes.cache_size : 4194304);
+          st.dns.usePrivatePtrResolvers = Boolean(dnsCfgRes.use_private_ptr_resolvers);
+          st.dns.resolveClients = dnsCfgRes.resolve_clients !== false;
+          st.dns.localPtrUpstreams = Array.isArray(dnsCfgRes.local_ptr_upstreams) ? dnsCfgRes.local_ptr_upstreams.slice() : [];
+          st.dns.upstreamTimeout = Number(dnsCfgRes.upstream_timeout || 10);
+          st.dns.upstreamDnsFile = dnsCfgRes.upstream_dns_file || '';
+          st.dns.defaultLocalPtrUpstreams = Array.isArray(dnsCfgRes.default_local_ptr_upstreams) ? dnsCfgRes.default_local_ptr_upstreams.slice() : [];
         }
 
         if (Array.isArray(dnsRewRes)) {
@@ -1022,13 +1093,26 @@
             };
           });
         }
+        if (dnsRewSettingsRes) {
+          var rewriteCfg = dnsRewSettingsRes.settings || dnsRewSettingsRes;
+          if (typeof rewriteCfg.enabled === 'boolean') st.dns.rewritesEnabled = rewriteCfg.enabled;
+        }
+        if (dnsEncryptionRes) {
+          st.dns.encryption = clone(dnsEncryptionRes.config || dnsEncryptionRes);
+          delete st.dns.encryption.private_key;
+        }
+        if (dnsAccessRes) st.dns.access = clone(dnsAccessRes.config || dnsAccessRes);
+        if (dnsQuerylogConfigRes) st.adblock.queryLogConfig = clone(dnsQuerylogConfigRes.config || dnsQuerylogConfigRes);
+        if (dnsStatsConfigRes) st.adblock.statsConfig = clone(dnsStatsConfigRes.config || dnsStatsConfigRes);
 
         if (dnsStatRes) {
           st.adblock.enabled = Boolean(dnsStatRes.protection_enabled);
+          st.adblock.protectionPauseDuration = Number(dnsStatRes.protection_disabled_duration || 0);
           st.adblock.running = Boolean(dnsStatRes.running);
         }
 
         if (dnsMetrics) {
+          st.adblock.statistics = clone(dnsMetrics);
           var totalQ = Number(dnsMetrics.num_dns_queries || 0);
           var blkQ = Number(dnsMetrics.num_blocked_filtering || 0);
           var avgRaw = Number(dnsMetrics.avg_processing_time || 0);
@@ -1043,9 +1127,11 @@
           st.adblock.filteringEnabled = filtEn;
           st.adblock.filteringInterval = Number(dnsFiltRes.interval || 24);
           if (dnsStatRes) {
-            st.adblock.enabled = Boolean(dnsStatRes.protection_enabled) && filtEn;
+            st.adblock.enabled = Boolean(dnsStatRes.protection_enabled);
           }
-          st.adblock.feeds = (dnsFiltRes.filters || []).map(function (f) {
+          var regularFeeds = Array.isArray(dnsFiltRes.filters) ? dnsFiltRes.filters : [];
+          var whitelistFeeds = Array.isArray(dnsFiltRes.whitelist_filters) ? dnsFiltRes.whitelist_filters : [];
+          st.adblock.feeds = regularFeeds.map(function (f) {
             return {
               id: 'feed-' + f.id,
               numericId: f.id,
@@ -1055,9 +1141,23 @@
               domains: Number(f.rules_count || 0),
               lastUpdated: f.last_updated ? String(f.last_updated).replace('T', ' ').slice(0, 16) : 'Synced',
               builtin: false,
+              whitelist: false,
               enabled: Boolean(f.enabled)
             };
-          });
+          }).concat(whitelistFeeds.map(function (f) {
+            return {
+              id: 'whitelist-feed-' + f.id,
+              numericId: f.id,
+              name: f.name || f.url,
+              category: 'Whitelist',
+              url: f.url,
+              domains: Number(f.rules_count || 0),
+              lastUpdated: f.last_updated ? String(f.last_updated).replace('T', ' ').slice(0, 16) : 'Synced',
+              builtin: false,
+              whitelist: true,
+              enabled: Boolean(f.enabled)
+            };
+          }));
           var parsedRules = parseAdGuardUserRules(dnsFiltRes.user_rules || []);
           st.adblock.customBlocked = parsedRules.blocked;
           st.adblock.allowlist = parsedRules.allowlist;
@@ -1113,10 +1213,17 @@
                 filteringEnabled: c.filtering_enabled !== false,
                 safebrowsingEnabled: Boolean(c.safebrowsing_enabled),
                 parentalEnabled: Boolean(c.parental_enabled),
-                safesearchEnabled: Boolean(c.safesearch_enabled || (c.safe_search && c.safe_search.enabled)),
+                safesearchEnabled: Boolean(c.safe_search && c.safe_search.enabled),
+                safeSearch: c.safe_search && typeof c.safe_search === 'object' ? clone(c.safe_search) : null,
                 useGlobalBlockedServices: c.use_global_blocked_services !== false,
                 blockedServices: Array.isArray(c.blocked_services) ? c.blocked_services.slice() : [],
-                tags: Array.isArray(c.tags) ? c.tags.slice() : []
+                blockedServicesSchedule: c.blocked_services_schedule && typeof c.blocked_services_schedule === 'object' ? clone(c.blocked_services_schedule) : { time_zone: 'Local' },
+                upstreams: Array.isArray(c.upstreams) ? c.upstreams.slice() : [],
+                tags: Array.isArray(c.tags) ? c.tags.slice() : [],
+                ignoreQueryLog: Boolean(c.ignore_querylog),
+                ignoreStatistics: Boolean(c.ignore_statistics),
+                upstreamsCacheEnabled: Boolean(c.upstreams_cache_enabled),
+                upstreamsCacheSize: Number(c.upstreams_cache_size || 0)
               };
             });
           }
@@ -1205,10 +1312,16 @@
             safeGet('/dhcp/status'),
             safeGet('/dhcp/options'),
             safeGet('/dns/config'),
-            safeGet('/dns/rewrites')
+            safeGet('/dns/rewrites'),
+            safeGet('/dns/rewrites/settings'),
+            safeGet('/dns/encryption'),
+            safeGet('/dns/access')
           ]).then(function (r) {
             return hydrateSlices(
-              { dhcpRes: r[0], dhcpOptRes: r[1], dnsCfgRes: r[2], dnsRewRes: r[3] },
+              {
+                dhcpRes: r[0], dhcpOptRes: r[1], dnsCfgRes: r[2], dnsRewRes: r[3],
+                dnsRewSettingsRes: r[4], dnsEncryptionRes: r[5], dnsAccessRes: r[6]
+              },
               'domain-dhcp-dns'
             );
           });
@@ -1223,19 +1336,15 @@
             safeGet('/dns/safesearch'),
             safeGet('/dns/safebrowsing'),
             safeGet('/dns/parental'),
-            safeGet('/dns/clients')
+            safeGet('/dns/clients'),
+            safeGet('/dns/querylog/config'),
+            safeGet('/dns/stats/config')
           ]).then(function (r) {
             return hydrateSlices(
               {
-                dnsStatRes: r[0],
-                dnsMetrics: r[1],
-                dnsFiltRes: r[2],
-                blkCurRes: r[3],
-                blkAllRes: r[4],
-                safeSearchRes: r[5],
-                safeBrowsingRes: r[6],
-                parentalRes: r[7],
-                dnsClientsRes: r[8]
+                dnsStatRes: r[0], dnsMetrics: r[1], dnsFiltRes: r[2], blkCurRes: r[3], blkAllRes: r[4],
+                safeSearchRes: r[5], safeBrowsingRes: r[6], parentalRes: r[7], dnsClientsRes: r[8],
+                dnsQuerylogConfigRes: r[9], dnsStatsConfigRes: r[10]
               },
               'domain-adblock'
             );
@@ -1330,7 +1439,12 @@
       safeGet('/dns/parental'),
       safeGet('/dns/clients'),
       safeGet('/system/rclocal'),
-      safeGet('/system/watchdog')
+      safeGet('/system/watchdog'),
+      safeGet('/dns/rewrites/settings'),
+      safeGet('/dns/encryption'),
+      safeGet('/dns/access'),
+      safeGet('/dns/querylog/config'),
+      safeGet('/dns/stats/config')
     ]).then(function (res) {
       var st = hydrateSlices(
         {
@@ -1366,7 +1480,12 @@
           parentalRes: res[29],
           dnsClientsRes: res[30],
           rcLocalRes: res[31],
-          watchdogRes: res[32]
+          watchdogRes: res[32],
+          dnsRewSettingsRes: res[33],
+          dnsEncryptionRes: res[34],
+          dnsAccessRes: res[35],
+          dnsQuerylogConfigRes: res[36],
+          dnsStatsConfigRes: res[37]
         },
         'bootstrap'
       );
@@ -1588,7 +1707,10 @@
     }
 
     // 6. DHCP Scope, Custom DHCPv4 Options & Static Reservations
-    if (JSON.stringify(base.dhcp.scopes) !== JSON.stringify(next.dhcp.scopes) && next.dhcp.scopes[0]) {
+    if (
+      JSON.stringify(base.dhcp.scopes) !== JSON.stringify(next.dhcp.scopes) ||
+      JSON.stringify(base.dhcp.v6 || {}) !== JSON.stringify(next.dhcp.v6 || {})
+    ) {
       enqueue(function () {
         var sc = next.dhcp.scopes[0];
         return Hive.api.request('/dhcp/config', {
@@ -1602,6 +1724,10 @@
               range_start: sc.rangeStart,
               range_end: sc.rangeEnd,
               lease_duration: Math.max(3600, Math.round(Number(sc.leaseHours || 24) * 3600))
+            },
+            v6: {
+              range_start: String((next.dhcp.v6 && next.dhcp.v6.rangeStart) || ''),
+              lease_duration: Math.max(3600, Math.round(Number((next.dhcp.v6 && next.dhcp.v6.leaseHours) || 24) * 3600))
             }
           }
         });
@@ -1646,26 +1772,64 @@
     // 7. DNS Resolver Settings & Rewrites
     if (
       JSON.stringify(base.dns.resolvers) !== JSON.stringify(next.dns.resolvers) ||
+      JSON.stringify(base.dns.fallbackDns || []) !== JSON.stringify(next.dns.fallbackDns || []) ||
       base.dns.upstreamMode !== next.dns.upstreamMode ||
       JSON.stringify(base.dns.bootstrapDns) !== JSON.stringify(next.dns.bootstrapDns) ||
+      base.dns.blockingMode !== next.dns.blockingMode ||
+      base.dns.blockingIpv4 !== next.dns.blockingIpv4 ||
+      base.dns.blockingIpv6 !== next.dns.blockingIpv6 ||
       base.dns.ratelimit !== next.dns.ratelimit ||
+      base.dns.ratelimitSubnetLenIpv4 !== next.dns.ratelimitSubnetLenIpv4 ||
+      base.dns.ratelimitSubnetLenIpv6 !== next.dns.ratelimitSubnetLenIpv6 ||
+      JSON.stringify(base.dns.ratelimitWhitelist || []) !== JSON.stringify(next.dns.ratelimitWhitelist || []) ||
+      base.dns.blockedResponseTtl !== next.dns.blockedResponseTtl ||
       base.dns.cacheOptimistic !== next.dns.cacheOptimistic ||
+      base.dns.cacheEnabled !== next.dns.cacheEnabled ||
+      base.dns.cacheTtlMin !== next.dns.cacheTtlMin ||
+      base.dns.cacheTtlMax !== next.dns.cacheTtlMax ||
       base.dns.ednsCsEnabled !== next.dns.ednsCsEnabled ||
+      base.dns.ednsCsUseCustom !== next.dns.ednsCsUseCustom ||
+      base.dns.ednsCsCustomIp !== next.dns.ednsCsCustomIp ||
+      base.dns.disableIpv6 !== next.dns.disableIpv6 ||
       base.dns.dnssecEnabled !== next.dns.dnssecEnabled ||
-      base.dns.cacheSize !== next.dns.cacheSize
+      base.dns.cacheSize !== next.dns.cacheSize ||
+      base.dns.usePrivatePtrResolvers !== next.dns.usePrivatePtrResolvers ||
+      base.dns.resolveClients !== next.dns.resolveClients ||
+      JSON.stringify(base.dns.localPtrUpstreams || []) !== JSON.stringify(next.dns.localPtrUpstreams || []) ||
+      base.dns.upstreamTimeout !== next.dns.upstreamTimeout ||
+      base.dns.upstreamDnsFile !== next.dns.upstreamDnsFile
     ) {
       enqueue(function () {
         return Hive.api.request('/dns/config', {
           method: 'PUT',
           body: {
             upstream_dns: next.dns.resolvers,
+            fallback_dns: Array.isArray(next.dns.fallbackDns) ? next.dns.fallbackDns : [],
             upstream_mode: next.dns.upstreamMode || 'load_balance',
-            bootstrap_dns: Array.isArray(next.dns.bootstrapDns) && next.dns.bootstrapDns.length ? next.dns.bootstrapDns : ['1.1.1.1', '9.9.9.9'],
+            bootstrap_dns: Array.isArray(next.dns.bootstrapDns) ? next.dns.bootstrapDns : [],
+            blocking_mode: next.dns.blockingMode || 'default',
+            blocking_ipv4: next.dns.blockingIpv4 || '',
+            blocking_ipv6: next.dns.blockingIpv6 || '',
             ratelimit: Math.max(0, Number(next.dns.ratelimit || 0)),
+            ratelimit_subnet_len_ipv4: Number(next.dns.ratelimitSubnetLenIpv4),
+            ratelimit_subnet_len_ipv6: Number(next.dns.ratelimitSubnetLenIpv6),
+            ratelimit_whitelist: Array.isArray(next.dns.ratelimitWhitelist) ? next.dns.ratelimitWhitelist : [],
+            blocked_response_ttl: Math.max(0, Number(next.dns.blockedResponseTtl || 0)),
             cache_optimistic: Boolean(next.dns.cacheOptimistic),
+            cache_enabled: Boolean(next.dns.cacheEnabled),
+            cache_ttl_min: Math.max(0, Number(next.dns.cacheTtlMin || 0)),
+            cache_ttl_max: Math.max(0, Number(next.dns.cacheTtlMax || 0)),
             edns_cs_enabled: Boolean(next.dns.ednsCsEnabled),
+            edns_cs_use_custom: Boolean(next.dns.ednsCsUseCustom),
+            edns_cs_custom_ip: String(next.dns.ednsCsCustomIp || ''),
+            disable_ipv6: Boolean(next.dns.disableIpv6),
             dnssec_enabled: Boolean(next.dns.dnssecEnabled),
-            cache_size: Number(next.dns.cacheSize)
+            cache_size: Number(next.dns.cacheSize),
+            use_private_ptr_resolvers: Boolean(next.dns.usePrivatePtrResolvers),
+            resolve_clients: Boolean(next.dns.resolveClients),
+            local_ptr_upstreams: Array.isArray(next.dns.localPtrUpstreams) ? next.dns.localPtrUpstreams : [],
+            upstream_timeout: Number(next.dns.upstreamTimeout || 10),
+            upstream_dns_file: String(next.dns.upstreamDnsFile || '')
           }
         });
       });
@@ -1698,23 +1862,31 @@
     });
 
     // 8. Ad/Tracker Block (Protection, Filtering Engine, Feeds, Rules, Blocked Services)
-    if (base.adblock.enabled !== next.adblock.enabled || (next.adblock.enabled && next.adblock.filteringEnabled === false)) {
+    if (
+      base.adblock.enabled !== next.adblock.enabled ||
+      (!next.adblock.enabled && base.adblock.protectionPauseDuration !== next.adblock.protectionPauseDuration)
+    ) {
       enqueue(function () {
-        var wantEn = Boolean(next.adblock.enabled);
-        return Hive.api
-          .request('/dns/protection', {
-            method: 'POST',
-            body: { enabled: wantEn }
-          })
-          .then(function () {
-            return Hive.api.request('/dns/filtering/config', {
-              method: 'POST',
-              body: {
-                enabled: wantEn,
-                interval: Number(next.adblock.filteringInterval || 24)
-              }
-            });
-          });
+        var protectionPayload = { enabled: Boolean(next.adblock.enabled) };
+        if (!next.adblock.enabled) protectionPayload.duration = Math.max(0, Number(next.adblock.protectionPauseDuration || 0));
+        return Hive.api.request('/dns/protection', {
+          method: 'POST',
+          body: protectionPayload
+        });
+      });
+    }
+    if (
+      base.adblock.filteringEnabled !== next.adblock.filteringEnabled ||
+      base.adblock.filteringInterval !== next.adblock.filteringInterval
+    ) {
+      enqueue(function () {
+        return Hive.api.request('/dns/filtering/config', {
+          method: 'POST',
+          body: {
+            enabled: Boolean(next.adblock.filteringEnabled),
+            interval: Number(next.adblock.filteringInterval || 24)
+          }
+        });
       });
     }
 
@@ -1728,7 +1900,7 @@
         enqueue(function () {
           return Hive.api.request('/dns/filters', {
             method: 'DELETE',
-            body: { url: f.url, whitelist: false }
+            body: { url: f.url, whitelist: Boolean(f.whitelist) }
           });
         });
       }
@@ -1740,23 +1912,42 @@
           return Hive.api
             .request('/dns/filters', {
               method: 'POST',
-              body: { name: f.name, url: f.url, whitelist: false }
+              body: { name: f.name, url: f.url, whitelist: Boolean(f.whitelist) }
             })
             .then(function (addRes) {
               if (!f.enabled) {
                 return Hive.api.request('/dns/filters', {
                   method: 'PUT',
-                  body: { url: f.url, data: { name: f.name, url: f.url, enabled: false }, whitelist: false }
+                  body: { url: f.url, data: { name: f.name, url: f.url, enabled: false }, whitelist: Boolean(f.whitelist) }
                 });
               }
               return addRes;
             });
         });
+      } else if (prevF.whitelist !== f.whitelist) {
+        enqueue(function () {
+          return Hive.api.request('/dns/filters', {
+            method: 'DELETE',
+            body: { url: prevF.url, whitelist: Boolean(prevF.whitelist) }
+          }).then(function () {
+            return Hive.api.request('/dns/filters', {
+              method: 'POST',
+              body: { name: f.name, url: f.url, whitelist: Boolean(f.whitelist) }
+            });
+          }).then(function () {
+            if (!f.enabled) {
+              return Hive.api.request('/dns/filters', {
+                method: 'PUT',
+                body: { url: f.url, data: { name: f.name, url: f.url, enabled: false }, whitelist: Boolean(f.whitelist) }
+              });
+            }
+          });
+        });
       } else if (prevF.enabled !== f.enabled || prevF.name !== f.name || prevF.url !== f.url) {
         enqueue(function () {
           return Hive.api.request('/dns/filters', {
             method: 'PUT',
-            body: { url: prevF.url, data: { name: f.name, url: f.url, enabled: Boolean(f.enabled) }, whitelist: false }
+            body: { url: prevF.url, data: { name: f.name, url: f.url, enabled: Boolean(f.enabled) }, whitelist: Boolean(f.whitelist) }
           });
         });
       }
@@ -1764,7 +1955,8 @@
 
     if (
       JSON.stringify(base.adblock.customBlocked) !== JSON.stringify(next.adblock.customBlocked) ||
-      JSON.stringify(base.adblock.allowlist) !== JSON.stringify(next.adblock.allowlist)
+      JSON.stringify(base.adblock.allowlist) !== JSON.stringify(next.adblock.allowlist) ||
+      JSON.stringify(base.adblock.passthroughRules || []) !== JSON.stringify(next.adblock.passthroughRules || [])
     ) {
       enqueue(function () {
         return Hive.api.request('/dns/rules', {
@@ -1774,7 +1966,10 @@
       });
     }
 
-    if (JSON.stringify(base.adblock.blockedServices) !== JSON.stringify(next.adblock.blockedServices)) {
+    if (
+      JSON.stringify(base.adblock.blockedServices) !== JSON.stringify(next.adblock.blockedServices) ||
+      JSON.stringify(base.adblock.blockedServicesSchedule || {}) !== JSON.stringify(next.adblock.blockedServicesSchedule || {})
+    ) {
       enqueue(function () {
         return Hive.api.request('/dns/blocked-services', {
           method: 'PUT',
@@ -2317,6 +2512,11 @@
             sc.leaseHours = Number(patch.leaseHours || 24);
             sc.enabled = Boolean(patch.enabled);
           }
+          if (patch.v6RangeStart !== undefined || patch.v6LeaseHours !== undefined) {
+            state.dhcp.v6 = state.dhcp.v6 || { rangeStart: '', leaseHours: 24 };
+            if (patch.v6RangeStart !== undefined) state.dhcp.v6.rangeStart = String(patch.v6RangeStart || '');
+            if (patch.v6LeaseHours !== undefined) state.dhcp.v6.leaseHours = Number(patch.v6LeaseHours || 24);
+          }
           if (Array.isArray(patch.options)) {
             state.dhcp.options = patch.options.slice();
           }
@@ -2376,11 +2576,30 @@
         Hive.store.stageMutation({ module: 'DNS' }, function (state) {
           state.dns.resolvers = patch.resolvers;
           state.dns.dotEnabled = patch.resolvers.some(function (u) { return /^tls:\/\/|^https:\/\/|^quic:\/\//i.test(u); });
+          if (Array.isArray(patch.fallbackDns)) state.dns.fallbackDns = patch.fallbackDns.slice();
           if (patch.upstreamMode) state.dns.upstreamMode = patch.upstreamMode;
-          if (Array.isArray(patch.bootstrapDns) && patch.bootstrapDns.length) state.dns.bootstrapDns = patch.bootstrapDns.slice();
+          if (Array.isArray(patch.bootstrapDns)) state.dns.bootstrapDns = patch.bootstrapDns.slice();
+          if (patch.blockingMode) state.dns.blockingMode = patch.blockingMode;
+          if (patch.blockingIpv4 !== undefined) state.dns.blockingIpv4 = patch.blockingIpv4;
+          if (patch.blockingIpv6 !== undefined) state.dns.blockingIpv6 = patch.blockingIpv6;
           if (patch.ratelimit !== undefined) state.dns.ratelimit = Math.max(0, Number(patch.ratelimit || 0));
+          if (patch.ratelimitSubnetLenIpv4 !== undefined) state.dns.ratelimitSubnetLenIpv4 = Number(patch.ratelimitSubnetLenIpv4);
+          if (patch.ratelimitSubnetLenIpv6 !== undefined) state.dns.ratelimitSubnetLenIpv6 = Number(patch.ratelimitSubnetLenIpv6);
+          if (Array.isArray(patch.ratelimitWhitelist)) state.dns.ratelimitWhitelist = patch.ratelimitWhitelist.slice();
+          if (patch.blockedResponseTtl !== undefined) state.dns.blockedResponseTtl = Number(patch.blockedResponseTtl);
           if (patch.cacheOptimistic !== undefined) state.dns.cacheOptimistic = Boolean(patch.cacheOptimistic);
+          if (patch.cacheEnabled !== undefined) state.dns.cacheEnabled = Boolean(patch.cacheEnabled);
+          if (patch.cacheTtlMin !== undefined) state.dns.cacheTtlMin = Number(patch.cacheTtlMin);
+          if (patch.cacheTtlMax !== undefined) state.dns.cacheTtlMax = Number(patch.cacheTtlMax);
           if (patch.ednsCsEnabled !== undefined) state.dns.ednsCsEnabled = Boolean(patch.ednsCsEnabled);
+          if (patch.ednsCsUseCustom !== undefined) state.dns.ednsCsUseCustom = Boolean(patch.ednsCsUseCustom);
+          if (patch.ednsCsCustomIp !== undefined) state.dns.ednsCsCustomIp = String(patch.ednsCsCustomIp || '');
+          if (patch.disableIpv6 !== undefined) state.dns.disableIpv6 = Boolean(patch.disableIpv6);
+          if (patch.usePrivatePtrResolvers !== undefined) state.dns.usePrivatePtrResolvers = Boolean(patch.usePrivatePtrResolvers);
+          if (patch.resolveClients !== undefined) state.dns.resolveClients = Boolean(patch.resolveClients);
+          if (Array.isArray(patch.localPtrUpstreams)) state.dns.localPtrUpstreams = patch.localPtrUpstreams.slice();
+          if (patch.upstreamTimeout !== undefined) state.dns.upstreamTimeout = Number(patch.upstreamTimeout);
+          if (patch.upstreamDnsFile !== undefined) state.dns.upstreamDnsFile = String(patch.upstreamDnsFile || '');
           state.dns.dnssecEnabled = Boolean(patch.dnssecEnabled);
           state.dns.cacheSize = Number(patch.cacheSize);
         });
@@ -2422,6 +2641,86 @@
 
       clearCache: function () {
         return Hive.api.request('/dns/cache/clear', { method: 'POST' });
+      },
+
+      getDhcpInterfaces: function () {
+        return Hive.api.request('/dhcp/interfaces', { method: 'GET' });
+      },
+
+      findActiveDhcp: function (interfaceName) {
+        return Hive.api.request('/dhcp/find-active', { method: 'POST', body: { interface: interfaceName || '' } });
+      },
+
+      resetDhcp: function () {
+        return Hive.api.request('/dhcp/reset', { method: 'POST' }).then(function (response) {
+          domainHydrated.dhcpDns = false;
+          return response;
+        });
+      },
+
+      resetDhcpLeases: function () {
+        return Hive.api.request('/dhcp/leases/reset', { method: 'POST' }).then(function (response) {
+          domainHydrated.dhcpDns = false;
+          return response;
+        });
+      },
+
+      testUpstreams: function (config) {
+        var payload = config && typeof config === 'object' && !Array.isArray(config)
+          ? config
+          : { upstream_dns: Array.isArray(config) ? config : [] };
+        return Hive.api.request('/dns/upstreams/test', { method: 'POST', body: payload });
+      },
+
+      getEncryption: function () {
+        return Hive.api.request('/dns/encryption', { method: 'GET' });
+      },
+
+      saveEncryption: function (config) {
+        return Hive.api.request('/dns/encryption', { method: 'PUT', body: config }).then(function (response) {
+          var current = response && response.config;
+          if (!current && response && typeof response.enabled === 'boolean') current = response;
+          updateRuntime(function (st) { st.dns.encryption = clone(current || config); }, 'dns-encryption');
+          return response;
+        });
+      },
+
+      validateEncryption: function (config) {
+        return Hive.api.request('/dns/encryption/validate', { method: 'POST', body: config });
+      },
+
+      saveDnsAccess: function (config) {
+        return Hive.api.request('/dns/access', { method: 'PUT', body: config }).then(function (response) {
+          var current = response && response.config;
+          if (!current && response && (Array.isArray(response.allowed_clients) || Array.isArray(response.disallowed_clients) || Array.isArray(response.blocked_hosts))) current = response;
+          updateRuntime(function (st) { st.dns.access = clone(current || config); }, 'dns-access');
+          return response;
+        });
+      },
+
+      saveRewriteSettings: function (enabled) {
+        var config = { enabled: Boolean(enabled) };
+        return Hive.api.request('/dns/rewrites/settings', { method: 'PUT', body: config }).then(function (response) {
+          updateRuntime(function (st) { st.dns.rewritesEnabled = response && typeof response.enabled === 'boolean' ? response.enabled : config.enabled; }, 'dns-rewrite-settings');
+          return response;
+        });
+      },
+
+      downloadMobileConfig: function (protocol, host, clientId) {
+        var kind = protocol === 'dot' ? 'dot' : 'doh';
+        var query = '?host=' + encodeURIComponent(String(host || '').trim());
+        if (clientId) query += '&client_id=' + encodeURIComponent(String(clientId).trim());
+        return Hive.api.request('/dns/mobileconfig/' + kind + query, { method: 'GET', responseType: 'blob' }).then(function (file) {
+          var url = window.URL.createObjectURL(file.blob);
+          var link = document.createElement('a');
+          link.href = url;
+          link.download = file.filename || (kind + '.mobileconfig');
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          window.setTimeout(function () { window.URL.revokeObjectURL(url); }, 0);
+          return link.download;
+        });
       }
     },
 
@@ -3084,63 +3383,38 @@
         return ensureDomain('adblock').then(function () {
           return safeGet('/dns/querylog?limit=100');
         }).then(function (qlRes) {
-          if (qlRes && Array.isArray(qlRes.data)) {
-            Hive.store.updateRuntimeState(function (st) {
-              st.adblock.queryLog = qlRes.data.map(function (q, idx) {
-                var reason = String(q.reason || '');
-                var isBlk = reason.indexOf('Filtered') === 0 || reason.indexOf('Blocked') !== -1;
-                var isAlw = reason.indexOf('NotFilteredWhiteList') === 0;
-                var tStr = q.time ? String(q.time).slice(11, 19) : '—';
-                var domName = String((q.question && q.question.name) || '—').replace(/\.$/, '');
-                return {
-                  id: 'ql-' + idx,
-                  time: tStr,
-                  clientIp: q.client || '—',
-                  clientName: q.client_info && q.client_info.name ? q.client_info.name : (q.client || 'LAN Client'),
-                  domain: domName,
-                  type: (q.question && q.question.type) || 'A',
-                  action: isBlk ? 'blocked' : isAlw ? 'allowlisted' : 'allowed',
-                  source: reason || 'Upstream',
-                  latencyMs: Number(Number(q.elapsedMs || 0).toFixed(1))
-                };
-              });
-            }, 'querylog-refresh');
-          }
+          if (qlRes) updateRuntime(function (st) { st.adblock.queryLog = mapQueryLogRows(qlRes); }, 'querylog-refresh');
           return clone(Hive.store.getState().adblock);
         });
       },
 
-      refreshQueryLog: function () {
+      refreshQueryLog: function (filters) {
+        var query = Object.assign({ limit: 100 }, filters || {});
+        var statsRecent = Number(query.recent || 0);
+        delete query.recent;
+        var queryParts = [];
+        Object.keys(query).forEach(function (key) {
+          var value = query[key];
+          if (value === undefined || value === null || value === '') return;
+          (Array.isArray(value) ? value : [value]).forEach(function (item) {
+            if (item === undefined || item === null || item === '') return;
+            queryParts.push(encodeURIComponent(key) + '=' + encodeURIComponent(item));
+          });
+        });
+        var queryString = queryParts.join('&');
+        var statsUrl = '/dns/stats' + (statsRecent > 0 ? '?recent=' + encodeURIComponent(statsRecent) : '');
         return Promise.all([
-          safeGet('/dns/querylog?limit=100'),
-          safeGet('/dns/stats'),
-          safeGet('/dns/status')
+          Hive.api.request('/dns/querylog' + (queryString ? '?' + queryString : ''), { method: 'GET' }),
+          Hive.api.request(statsUrl, { method: 'GET' }),
+          Hive.api.request('/dns/status', { method: 'GET' })
         ]).then(function (arr) {
           var qlRes = arr[0];
           var dnsMetrics = arr[1];
           var dnsStatRes = arr[2];
           Hive.store.updateRuntimeState(function (st) {
-            if (qlRes && Array.isArray(qlRes.data)) {
-              st.adblock.queryLog = qlRes.data.map(function (q, idx) {
-                var reason = String(q.reason || '');
-                var isBlk = reason.indexOf('Filtered') === 0 || reason.indexOf('Blocked') !== -1;
-                var isAlw = reason.indexOf('NotFilteredWhiteList') === 0;
-                var tStr = q.time ? String(q.time).slice(11, 19) : '—';
-                var domName = String((q.question && q.question.name) || '—').replace(/\.$/, '');
-                return {
-                  id: 'ql-' + idx,
-                  time: tStr,
-                  clientIp: q.client || '—',
-                  clientName: q.client_info && q.client_info.name ? q.client_info.name : (q.client || 'LAN Client'),
-                  domain: domName,
-                  type: (q.question && q.question.type) || 'A',
-                  action: isBlk ? 'blocked' : isAlw ? 'allowlisted' : 'allowed',
-                  source: reason || 'Upstream',
-                  latencyMs: Number(Number(q.elapsedMs || 0).toFixed(1))
-                };
-              });
-            }
+            st.adblock.queryLog = mapQueryLogRows(qlRes);
             if (dnsMetrics) {
+              st.adblock.statistics = clone(dnsMetrics);
               var totalQ = Number(dnsMetrics.num_dns_queries || 0);
               var blkQ = Number(dnsMetrics.num_blocked_filtering || 0);
               var avgRaw = Number(dnsMetrics.avg_processing_time || 0);
@@ -3157,11 +3431,30 @@
         });
       },
 
-      toggleEnabled: function (enabled) {
+      refreshStats: function (recent) {
+        var url = '/dns/stats' + (Number(recent) > 0 ? '?recent=' + encodeURIComponent(Number(recent)) : '');
+        return Hive.api.request(url, { method: 'GET' }).then(function (metrics) {
+          updateRuntime(function (st) {
+            st.adblock.statistics = clone(metrics || {});
+            if (!metrics) return;
+            var totalQ = Number(metrics.num_dns_queries || 0);
+            var blockedQ = Number(metrics.num_blocked_filtering || 0);
+            var avgRaw = Number(metrics.avg_processing_time || 0);
+            st.adblock.queriesToday = totalQ;
+            st.adblock.blockedToday = blockedQ;
+            st.adblock.blockedPercent = totalQ > 0 ? Number(((blockedQ / totalQ) * 100).toFixed(1)) : 0;
+            st.adblock.avgLatencyMs = Number((avgRaw < 2 ? avgRaw * 1000 : avgRaw).toFixed(1));
+          }, 'stats-refresh');
+          return clone(metrics || {});
+        });
+      },
+
+      toggleEnabled: function (enabled, duration) {
         Hive.store.stageMutation(
           { module: 'AdBlock' },
           function (state) {
             state.adblock.enabled = Boolean(enabled);
+            if (duration !== undefined) state.adblock.protectionPauseDuration = Math.max(0, Number(duration) || 0);
           },
           { reason: 'inline-toggle' }
         );
@@ -3214,18 +3507,20 @@
             if (idx !== -1) {
               state.adblock.feeds[idx] = Object.assign({}, state.adblock.feeds[idx], {
                 name: cleanName,
-                url: cleanUrl
+                url: cleanUrl,
+                whitelist: Boolean(payload.whitelist)
               });
             }
           } else {
             state.adblock.feeds.push({
               id: id,
               name: cleanName,
-              category: 'Custom',
+              category: payload.whitelist ? 'Whitelist' : 'Custom',
               url: cleanUrl,
               domains: 0,
               lastUpdated: 'Pending Apply',
               builtin: false,
+              whitelist: Boolean(payload.whitelist),
               enabled: true
             });
           }
@@ -3240,8 +3535,11 @@
         return Promise.resolve({ ok: true, id: id });
       },
 
-      refreshFeeds: function () {
-        return Hive.api.request('/dns/filters/refresh', { method: 'POST', body: { whitelist: false } }).then(function (res) {
+      refreshFeeds: function (whitelist) {
+        var refreshTypes = whitelist === undefined ? [false, true] : [Boolean(whitelist)];
+        return Promise.all(refreshTypes.map(function (isWhitelist) {
+          return Hive.api.request('/dns/filters/refresh', { method: 'POST', body: { whitelist: isWhitelist } });
+        })).then(function (res) {
           return bootstrapAll().then(function () { return res; });
         });
       },
@@ -3277,6 +3575,13 @@
           }
         });
         return Promise.resolve({ ok: true, id: id });
+      },
+
+      savePassthroughRules: function (rules) {
+        Hive.store.stageMutation({ module: 'AdBlock' }, function (state) {
+          state.adblock.passthroughRules = Array.isArray(rules) ? rules.map(function (rule) { return String(rule).trim(); }).filter(Boolean) : [];
+        });
+        return Promise.resolve({ ok: true });
       },
 
       toggleBlockedService: function (serviceId, blocked) {
@@ -3352,7 +3657,14 @@
             safesearchEnabled: Boolean(payload.safesearchEnabled),
             useGlobalBlockedServices: Boolean(payload.useGlobalBlockedServices),
             blockedServices: (payload.blockedServices || []).slice(),
-            tags: (payload.tags || []).slice()
+            blockedServicesSchedule: payload.blockedServicesSchedule && typeof payload.blockedServicesSchedule === 'object' ? clone(payload.blockedServicesSchedule) : { time_zone: 'Local' },
+            upstreams: (payload.upstreams || []).slice(),
+            safeSearch: payload.safeSearch && typeof payload.safeSearch === 'object' ? clone(payload.safeSearch) : null,
+            tags: (payload.tags || []).slice(),
+            ignoreQueryLog: Boolean(payload.ignoreQueryLog),
+            ignoreStatistics: Boolean(payload.ignoreStatistics),
+            upstreamsCacheEnabled: Boolean(payload.upstreamsCacheEnabled),
+            upstreamsCacheSize: Math.max(0, Number(payload.upstreamsCacheSize || 0))
           };
           if (isEdit) {
             var idx = state.adblock.clients.findIndex(function (x) { return x.id === id; });
@@ -3381,6 +3693,63 @@
         return Hive.api.request('/dns/stats/reset', { method: 'POST' }).then(function () {
           return Hive.services.adblock.refreshQueryLog();
         });
+      },
+
+      checkHost: function (name, client, qtype) {
+        var params = ['name=' + encodeURIComponent(name || '')];
+        if (client) params.push('client=' + encodeURIComponent(client));
+        if (qtype) params.push('qtype=' + encodeURIComponent(qtype));
+        return Hive.api.request('/dns/filtering/check-host?' + params.join('&'), { method: 'GET' });
+      },
+
+      searchClients: function (query) {
+        var payload = typeof query === 'string'
+          ? { clients: [{ id: query }] }
+          : (query || {});
+        return Hive.api.request('/dns/clients/search', { method: 'POST', body: payload });
+      },
+
+      saveQueryLogConfig: function (config) {
+        var payload = clone(config || {});
+        if (payload.intervalDays !== undefined) {
+          payload.interval = intervalDaysToMs(payload.intervalDays, 90);
+          delete payload.intervalDays;
+        }
+        return Hive.api.request('/dns/querylog/config', { method: 'PUT', body: payload }).then(function (response) {
+          var current = response && response.config;
+          if (!current && response && typeof response.enabled === 'boolean') current = response;
+          updateRuntime(function (st) { st.adblock.queryLogConfig = clone(current || payload); }, 'querylog-config');
+          return response;
+        });
+      },
+
+      saveStatsConfig: function (config) {
+        var payload = clone(config || {});
+        if (payload.intervalDays !== undefined) {
+          payload.interval = intervalDaysToMs(payload.intervalDays, 1);
+          delete payload.intervalDays;
+        }
+        return Hive.api.request('/dns/stats/config', { method: 'PUT', body: payload }).then(function (response) {
+          var current = response && response.config;
+          if (!current && response && typeof response.enabled === 'boolean') current = response;
+          updateRuntime(function (st) { st.adblock.statsConfig = clone(current || payload); }, 'stats-config');
+          return response;
+        });
+      },
+
+      saveBlockedServicesSchedule: function (schedule) {
+        Hive.store.stageMutation({ module: 'AdBlock' }, function (st) {
+          st.adblock.blockedServicesSchedule = clone(schedule || { time_zone: 'Local' });
+        });
+        return Promise.resolve(true);
+      },
+
+      setFilteringConfig: function (enabled, interval) {
+        Hive.store.stageMutation({ module: 'AdBlock' }, function (st) {
+          st.adblock.filteringEnabled = Boolean(enabled);
+          st.adblock.filteringInterval = Number(interval || 24);
+        });
+        return Promise.resolve(true);
       }
     },
 

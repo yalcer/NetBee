@@ -53,6 +53,7 @@
     serviceGroup: 'all',
     querySearch: '',
     queryAction: 'all',
+    clientSearchResults: [],
     stateListener: null
   };
 
@@ -108,6 +109,10 @@
     $('#q-ab-feed-modal, #q-ab-rule-modal, #q-ab-client-modal').modal('hide').remove();
   }
 
+  function notifyActionError(title, err) {
+    Hive.ui.notify({ title: title || 'Request Failed', message: (err && err.message) || String(err || 'Unexpected error.'), type: 'error' });
+  }
+
   function getServiceCatalog() {
     var map = getIconCatalogMap();
     if (state.adblock && state.adblock.availableServices && state.adblock.availableServices.length) {
@@ -127,6 +132,13 @@
       });
     }
     return DEFAULT_SERVICES;
+  }
+
+  function clientIdentifiers(client) {
+    var ids = client && (client.ids || client.identifiers);
+    if (Array.isArray(ids)) return ids;
+    if (typeof ids === 'string' && ids) return [ids];
+    return client && client.ip ? [client.ip] : [];
   }
 
   function validClientIdentifier(val) {
@@ -184,7 +196,8 @@
       '  <div class="content">' +
       '    <form class="ui form" id="q-ab-feed-form" novalidate>' +
       '      <div class="field required" id="q-ab-fname-field"><label for="q-ab-fname">Filter Name</label><input id="q-ab-fname" type="text" placeholder="OISD Big / HaGeZi Pro"><span class="q-field-error" id="q-ab-fname-err" hidden>Enter a filter list name.</span></div>' +
-      '      <div class="field required" id="q-ab-furl-field" style="margin-bottom:0;"><label for="q-ab-furl">Blocklist URL (HTTP / HTTPS)</label><input id="q-ab-furl" type="url" class="q-mono" placeholder="https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"><span class="q-field-error" id="q-ab-furl-err" hidden>Enter a valid http:// or https:// URL.</span></div>' +
+      '      <div class="field required" id="q-ab-furl-field"><label for="q-ab-furl">Filter URL (HTTP / HTTPS)</label><input id="q-ab-furl" type="url" class="q-mono" placeholder="https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"><span class="q-field-error" id="q-ab-furl-err" hidden>Enter a valid http:// or https:// URL.</span></div>' +
+      '      <div class="field" style="margin-bottom:0;"><div class="ui toggle checkbox" id="q-ab-fwhitelist-chk"><input type="checkbox" id="q-ab-fwhitelist"><label for="q-ab-fwhitelist">Whitelist feed (allow rules)</label></div></div>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
@@ -246,6 +259,20 @@
       '      <div class="field">' +
       '        <div class="ui toggle checkbox" id="q-ab-cglobsvc-chk"><input type="checkbox" id="q-ab-cglobsvc" checked><label for="q-ab-cglobsvc">Use Global Blocked Apps List</label></div>' +
       '      </div>' +
+      '      <div class="two fields">' +
+      '        <div class="field"><label for="q-ab-cupstreams">Client-specific upstreams (one per line)</label><textarea id="q-ab-cupstreams" rows="2" class="q-mono" placeholder="Leave empty to use global upstreams"></textarea></div>' +
+      '        <div class="field"><label for="q-ab-ctags">Client tags (comma separated)</label><input id="q-ab-ctags" type="text" class="q-mono" placeholder="kids, trusted"></div>' +
+      '      </div>' +
+      '      <div class="field"><label for="q-ab-csafesearch">Client SafeSearch policy (JSON, optional)</label><textarea id="q-ab-csafesearch" rows="3" class="q-mono" placeholder="{ &quot;enabled&quot;: true, &quot;google&quot;: true }"></textarea><div class="q-text-muted" style="font-size:11px;">Leave blank to use the SafeSearch toggle above and engine defaults.</div></div>' +
+      '      <div class="two fields">' +
+      '        <div class="field"><div class="ui toggle checkbox" id="q-ab-cignore-qlog-chk"><input type="checkbox" id="q-ab-cignore-qlog"><label for="q-ab-cignore-qlog">Ignore this client in query log</label></div></div>' +
+      '        <div class="field"><div class="ui toggle checkbox" id="q-ab-cignore-stats-chk"><input type="checkbox" id="q-ab-cignore-stats"><label for="q-ab-cignore-stats">Ignore this client in statistics</label></div></div>' +
+      '      </div>' +
+      '      <div class="two fields">' +
+      '        <div class="field"><div class="ui toggle checkbox" id="q-ab-cupcache-chk"><input type="checkbox" id="q-ab-cupcache"><label for="q-ab-cupcache">Enable upstream cache</label></div></div>' +
+      '        <div class="field"><label for="q-ab-cupcache-size">Upstream cache size</label><input id="q-ab-cupcache-size" type="number" min="0" class="q-mono" value="0"></div>' +
+      '      </div>' +
+      '      <div class="field"><label for="q-ab-cschedule">Client blocked-services schedule (JSON)</label><textarea id="q-ab-cschedule" rows="3" class="q-mono" placeholder="{ &quot;time_zone&quot;: &quot;Local&quot; }"></textarea></div>' +
       '      <div class="field" id="q-ab-csvcs-wrap" style="margin-bottom:0;">' +
       '        <label>Per-Client Blocked Apps (when overriding global apps)</label>' +
       '        <div class="ui fluid multiple search selection dropdown" id="q-ab-csvcs-dd">' +
@@ -284,6 +311,52 @@
     state.$root.find('#q-ab-kpi-feeds-sub').text(activeFeeds + '/' + (ab.feeds || []).length + ' lists · ' + blockedServicesCount + ' apps blocked');
     state.$root.find('#q-ab-kpi-latency').text((ab.avgLatencyMs || 0) + ' ms');
     state.$root.find('#q-ab-kpi-forcedns').html(ab.forceDns ? '<span class="q-text-success">Force :53 On</span>' : '<span class="q-text-muted">Force :53 Off</span>');
+  }
+
+  function statRows(entries) {
+    if (!Array.isArray(entries) || !entries.length) return '<tr><td colspan="2" style="text-align:center;color:var(--q-text-muted);">No statistics available.</td></tr>';
+    return entries.slice(0, 10).map(function (entry) {
+      var label = '';
+      var count = '';
+      if (entry && typeof entry === 'object') {
+        label = entry.domain_or_ip || entry.domain || entry.client || entry.upstream || entry.name || '';
+        ['count', 'value', 'hits', 'responses', 'avg_time'].some(function (key) {
+          if (entry[key] !== undefined && entry[key] !== null) {
+            count = entry[key];
+            return true;
+          }
+          return false;
+        });
+        if (!label || count === '') {
+          Object.keys(entry).some(function (key) {
+            if (key === 'domain_or_ip' || key === 'name') return false;
+            if (!label && typeof entry[key] === 'string') label = key;
+            else if (count === '' && Number.isFinite(Number(entry[key]))) count = entry[key];
+            return Boolean(label && count !== '');
+          });
+        }
+      } else {
+        label = String(entry || '');
+      }
+      return '<tr><td class="q-mono">' + Hive.format.escapeHtml(label || '—') + '</td><td class="q-mono">' + Hive.format.escapeHtml(count === '' ? '—' : String(count)) + '</td></tr>';
+    }).join('');
+  }
+
+  function renderStatistics() {
+    if (!state.$root || !state.adblock) return;
+    var stats = state.adblock.statistics || {};
+    state.$root.find('#q-ab-stats-top-queried').html(statRows(stats.top_queried_domains));
+    state.$root.find('#q-ab-stats-top-clients').html(statRows(stats.top_clients));
+    state.$root.find('#q-ab-stats-top-blocked').html(statRows(stats.top_blocked_domains));
+    state.$root.find('#q-ab-stats-upstreams').html(statRows(stats.top_upstreams_responses));
+    state.$root.find('#q-ab-stats-upstream-time').html(statRows(stats.top_upstreams_avg_time));
+    var timeline = {
+      dns_queries: stats.dns_queries || [],
+      blocked_filtering: stats.blocked_filtering || [],
+      replaced_safebrowsing: stats.replaced_safebrowsing || [],
+      replaced_parental: stats.replaced_parental || []
+    };
+    state.$root.find('#q-ab-stats-timeline').text(JSON.stringify(timeline, null, 2));
   }
 
   function formatServiceGroupBadge(grp) {
@@ -399,6 +472,8 @@
         if (!c.useGlobalBlockedServices) {
           badges.push('<span class="ui mini label q-status-danger q-badge-square">' + (c.blockedServices || []).length + ' Custom Apps Blocked</span>');
         }
+        if ((c.upstreams || []).length) badges.push('<span class="ui mini label q-badge-square">Custom Upstreams</span>');
+        if ((c.tags || []).length) badges.push('<span class="ui mini label q-badge-square">' + esc(c.tags.join(', ')) + '</span>');
 
         return (
           '<tr>' +
@@ -416,6 +491,18 @@
     state.$root.find('#q-ab-clients-tbody').html(
       cliRows || '<tr><td colspan="4" style="text-align:center;padding:24px;color:var(--q-text-muted);">No per-client policies configured. All LAN &amp; WireGuard devices use global settings.</td></tr>'
     );
+
+    var autoRows = (ab.autoClients || []).map(function (client) {
+      var ids = clientIdentifiers(client);
+      return '<tr><td><strong>' + esc(client.name || client.hostname || 'Unknown client') + '</strong><span class="q-rule-desc">' + esc(client.source || client.source_name || 'Detected automatically') + '</span></td><td class="q-mono">' + esc(ids.join(', ')) + '</td><td class="q-mono">' + esc((client.mac || client.ip || '') + (client.whois_info && client.whois_info.org ? ' · ' + client.whois_info.org : '')) + '</td></tr>';
+    }).join('');
+    state.$root.find('#q-ab-autoclients-tbody').html(autoRows || '<tr><td colspan="3" style="text-align:center;padding:16px;color:var(--q-text-muted);">No automatically detected clients returned by AdGuardHome.</td></tr>');
+
+    var searchRows = state.clientSearchResults.map(function (client) {
+      var ids = clientIdentifiers(client);
+      return '<tr><td>' + esc(client.name || client.hostname || 'Client') + '</td><td class="q-mono">' + esc(ids.join(', ')) + '</td><td>' + esc(client.source || client.source_name || '') + '</td></tr>';
+    }).join('');
+    state.$root.find('#q-ab-client-search-results').html(searchRows ? '<div class="q-table-wrap"><table class="ui very basic compact table"><thead><tr><th>Client</th><th>Identifiers</th><th>Source</th></tr></thead><tbody>' + searchRows + '</tbody></table></div>' : '');
   }
 
   function renderQueryLog() {
@@ -477,8 +564,29 @@
     var fmt = Hive.format;
     var esc = fmt.escapeHtml;
 
-    $('#q-ab-enabled-chk').checkbox(ab.enabled ? 'set checked' : 'set unchecked');
-    $('#q-ab-force-chk').checkbox(ab.forceDns ? 'set checked' : 'set unchecked');
+    state.$root.find('#q-ab-enabled-chk').checkbox(ab.enabled ? 'set checked' : 'set unchecked');
+    state.$root.find('#q-ab-protection-duration').val(Number(ab.protectionPauseDuration || 0));
+    state.$root.find('#q-ab-force-chk').checkbox(ab.forceDns ? 'set checked' : 'set unchecked');
+    $('#q-ab-filtering-enabled-chk').checkbox(ab.filteringEnabled !== false ? 'set checked' : 'set unchecked');
+    if (!state.$root.find('#q-ab-filtering-form')[0] || !state.$root.find('#q-ab-filtering-form')[0].contains(document.activeElement)) {
+      state.$root.find('#q-ab-filter-interval').val(ab.filteringInterval || 24);
+    }
+    var qlogCfg = ab.queryLogConfig || {};
+    var statsCfg = ab.statsConfig || {};
+    if (!state.$root.find('#q-ab-history-form')[0] || !state.$root.find('#q-ab-history-form')[0].contains(document.activeElement)) {
+      state.$root.find('#q-ab-qlog-enabled-chk').checkbox(qlogCfg.enabled !== false ? 'set checked' : 'set unchecked');
+      state.$root.find('#q-ab-qlog-interval').val(Math.max(1, Math.round(Number(qlogCfg.interval || 7776000000) / 86400000)));
+      state.$root.find('#q-ab-qlog-anon-chk').checkbox(qlogCfg.anonymize_client_ip ? 'set checked' : 'set unchecked');
+      state.$root.find('#q-ab-qlog-ignored-enabled-chk').checkbox(qlogCfg.ignored_enabled ? 'set checked' : 'set unchecked');
+      state.$root.find('#q-ab-qlog-ignored').val((qlogCfg.ignored || []).join('\n'));
+      state.$root.find('#q-ab-stats-enabled-chk').checkbox(statsCfg.enabled !== false ? 'set checked' : 'set unchecked');
+      state.$root.find('#q-ab-stats-interval').val(Math.max(1, Math.round(Number(statsCfg.interval || 86400000) / 86400000)));
+      state.$root.find('#q-ab-stats-ignored-enabled-chk').checkbox(statsCfg.ignored_enabled ? 'set checked' : 'set unchecked');
+      state.$root.find('#q-ab-stats-ignored').val((statsCfg.ignored || []).join('\n'));
+    }
+    if (!state.$root.find('#q-ab-schedule-form')[0] || !state.$root.find('#q-ab-schedule-form')[0].contains(document.activeElement)) {
+      state.$root.find('#q-ab-blocked-schedule').val(JSON.stringify(ab.blockedServicesSchedule || { time_zone: 'Local' }, null, 2));
+    }
     state.$root.find('[data-ab-count="feeds"]').text((ab.feeds || []).length);
     state.$root.find('[data-ab-count="rules"]').text((ab.customBlocked || []).length + (ab.allowlist || []).length);
     updateKpis();
@@ -487,7 +595,7 @@
       .map(function (f) {
         return (
           '<tr class="' + (f.enabled ? '' : 'q-rule-disabled') + '">' +
-          '  <td><strong>' + esc(f.name) + '</strong><span class="q-rule-desc q-mono">' + esc(f.url) + '</span></td>' +
+          '  <td><strong>' + esc(f.name) + (f.whitelist ? ' <span class="ui mini label q-status-success q-badge-square">Whitelist</span>' : '') + '</strong><span class="q-rule-desc q-mono">' + esc(f.url) + '</span></td>' +
           '  <td class="q-mono">' + fmt.number(f.domains) + '</td>' +
           '  <td class="q-mono q-text-muted">' + esc(f.lastUpdated) + '</td>' +
           '  <td><div class="ui fitted toggle checkbox q-ab-feed-toggle" data-id="' + esc(f.id) + '"><input type="checkbox"' + (f.enabled ? ' checked' : '') + ' aria-label="Toggle feed ' + esc(f.name) + '"><label></label></div></td>' +
@@ -526,9 +634,14 @@
       })
       .join('');
     state.$root.find('#q-ab-alw-tbody').html(alwRows || '<tr><td colspan="3" style="text-align:center;padding:20px;color:var(--q-text-muted);">No allowlist exceptions configured.</td></tr>');
+    var $advancedRules = state.$root.find('#q-ab-advanced-rules');
+    if (!$advancedRules.length || !$advancedRules[0].contains(document.activeElement)) {
+      $advancedRules.val((ab.passthroughRules || []).join('\n'));
+    }
 
     renderBlockedServicesGrid();
     renderSafetyAndClients();
+    renderStatistics();
     renderQueryLog();
 
     if (Hive.icons) Hive.icons.render();
@@ -605,6 +718,14 @@
     $('#q-ab-cpar-chk').checkbox(c ? (c.parentalEnabled ? 'set checked' : 'set unchecked') : 'set checked');
     $('#q-ab-css-chk').checkbox(c ? (c.safesearchEnabled ? 'set checked' : 'set unchecked') : 'set checked');
     $('#q-ab-cglobsvc-chk').checkbox(!c || c.useGlobalBlockedServices ? 'set checked' : 'set unchecked');
+    $('#q-ab-cupstreams').val(c && Array.isArray(c.upstreams) ? c.upstreams.join('\n') : '');
+    $('#q-ab-ctags').val(c && Array.isArray(c.tags) ? c.tags.join(', ') : '');
+    $('#q-ab-csafesearch').val(c && c.safeSearch ? JSON.stringify(c.safeSearch, null, 2) : '');
+    $('#q-ab-cignore-qlog-chk').checkbox(c && c.ignoreQueryLog ? 'set checked' : 'set unchecked');
+    $('#q-ab-cignore-stats-chk').checkbox(c && c.ignoreStatistics ? 'set checked' : 'set unchecked');
+    $('#q-ab-cupcache-chk').checkbox(c && c.upstreamsCacheEnabled ? 'set checked' : 'set unchecked');
+    $('#q-ab-cupcache-size').val(c && c.upstreamsCacheSize ? c.upstreamsCacheSize : 0);
+    $('#q-ab-cschedule').val(JSON.stringify(c && c.blockedServicesSchedule || { time_zone: 'Local' }, null, 2));
     syncClientModalSections();
 
     $('#q-ab-cname-field, #q-ab-cids-field').removeClass('error');
@@ -640,6 +761,28 @@
     }
     if (!ok) return;
 
+    var clientUpstreams = String($('#q-ab-cupstreams').val() || '').split('\n').map(function (line) { return $.trim(line); }).filter(Boolean);
+    var clientTags = String($('#q-ab-ctags').val() || '').split(',').map(function (tag) { return $.trim(tag); }).filter(Boolean);
+    var safeSearchPolicy = null;
+    var blockedServicesSchedule;
+    try {
+      blockedServicesSchedule = JSON.parse($('#q-ab-cschedule').val() || '{"time_zone":"Local"}');
+      if (!blockedServicesSchedule || typeof blockedServicesSchedule !== 'object' || Array.isArray(blockedServicesSchedule)) throw new Error('Schedule must be a JSON object.');
+    } catch (scheduleErr) {
+      Hive.ui.notify({ title: 'Invalid Client Schedule', message: scheduleErr.message || 'Enter a valid schedule JSON object.', type: 'error' });
+      return;
+    }
+    var safeSearchRaw = $.trim($('#q-ab-csafesearch').val());
+    if (safeSearchRaw) {
+      try {
+        safeSearchPolicy = JSON.parse(safeSearchRaw);
+        if (!safeSearchPolicy || typeof safeSearchPolicy !== 'object' || Array.isArray(safeSearchPolicy)) throw new Error('Expected a JSON object.');
+      } catch (err) {
+        Hive.ui.notify({ title: 'Invalid SafeSearch Policy', message: err.message || 'Enter a valid JSON object.', type: 'error' });
+        return;
+      }
+    }
+
     Hive.services.adblock
       .saveClient({
         id: state.editingClientId,
@@ -651,7 +794,15 @@
         parentalEnabled: $('#q-ab-cpar').is(':checked'),
         safesearchEnabled: $('#q-ab-css').is(':checked'),
         useGlobalBlockedServices: useGlobSvc,
-        blockedServices: useGlobSvc ? [] : blockedServices
+        blockedServices: useGlobSvc ? [] : blockedServices,
+        upstreams: clientUpstreams,
+        tags: clientTags,
+        safeSearch: safeSearchPolicy,
+        ignoreQueryLog: $('#q-ab-cignore-qlog').is(':checked'),
+        ignoreStatistics: $('#q-ab-cignore-stats').is(':checked'),
+        upstreamsCacheEnabled: $('#q-ab-cupcache').is(':checked'),
+        upstreamsCacheSize: Math.max(0, Number($('#q-ab-cupcache-size').val()) || 0),
+        blockedServicesSchedule: blockedServicesSchedule
       })
       .then(function (res) {
         if (res && res.ok === false) {
@@ -665,6 +816,8 @@
           message: '"' + name + '" queued in pending changes.',
           type: 'success'
         });
+      }).catch(function (err) {
+        Hive.ui.notify({ title: 'Client Profile Save Failed', message: err.message || 'Could not stage client profile.', type: 'error' });
       });
   }
 
@@ -673,9 +826,10 @@
     var f = id && state.adblock && state.adblock.feeds
       ? state.adblock.feeds.find(function (x) { return x.id === id; })
       : null;
-    $('#q-ab-feed-heading').text(f ? 'Edit DNSBL Filter List' : 'Add DNSBL Filter List');
+    $('#q-ab-feed-heading').text(f ? 'Edit Filter List' : 'Add Filter List');
     $('#q-ab-fname').val(f ? f.name : '');
     $('#q-ab-furl').val(f ? f.url : '');
+    $('#q-ab-fwhitelist-chk').checkbox(f && f.whitelist ? 'set checked' : 'set unchecked');
     $('#q-ab-fname-field, #q-ab-furl-field').removeClass('error');
     $('#q-ab-fname-err').text('Enter a filter list name.').attr('hidden', true);
     $('#q-ab-furl-err').text('Enter a valid http:// or https:// URL.').attr('hidden', true);
@@ -692,7 +846,7 @@
     if (!Hive.validators.isHttpUrl(url)) { $('#q-ab-furl-field').addClass('error'); $('#q-ab-furl-err').text('Enter a valid http:// or https:// URL.').removeAttr('hidden'); ok = false; }
     if (!ok) return;
 
-    Hive.services.adblock.saveFeed({ id: state.editingFeedId, name: name, url: url }).then(function (res) {
+    Hive.services.adblock.saveFeed({ id: state.editingFeedId, name: name, url: url, whitelist: $('#q-ab-fwhitelist').is(':checked') }).then(function (res) {
       if (res && res.ok === false) {
         $('#q-ab-furl-field').addClass('error');
         $('#q-ab-furl-err').text(res.reason || 'Duplicate filter URL.').removeAttr('hidden');
@@ -704,6 +858,8 @@
         message: '"' + name + '" queued in pending changes.',
         type: 'success'
       });
+    }).catch(function (err) {
+      Hive.ui.notify({ title: 'Filter List Save Failed', message: err.message || 'Could not stage filter list.', type: 'error' });
     });
   }
 
@@ -733,6 +889,8 @@
         message: parsed.domain + ' queued for commit.',
         type: 'success'
       });
+    }).catch(function (err) {
+      notifyActionError('Rule Save Failed', err);
     });
   }
 
@@ -742,6 +900,8 @@
       if (!state.$root || token !== state.mountToken) return;
       state.adblock = data;
       renderAllTabs();
+    }).catch(function (err) {
+      if (state.$root && token === state.mountToken) notifyActionError('AdBlock Refresh Failed', err);
     });
   }
 
@@ -753,6 +913,7 @@
     state.serviceGroup = 'all';
     state.querySearch = '';
     state.queryAction = 'all';
+    state.clientSearchResults = [];
     cleanupDetachedModals();
 
     if (Hive.lazy && typeof Hive.lazy.loadScript === 'function' && !Hive.adguardServiceCatalog) {
@@ -780,6 +941,7 @@
         '  </div>' +
         '  <div class="q-page-actions">' +
         '    <div class="ui toggle checkbox" id="q-ab-enabled-chk"><input type="checkbox" id="q-ab-enabled"><label for="q-ab-enabled">DNS Protection</label></div>' +
+        '    <div class="field"><label for="q-ab-protection-duration">Pause duration</label><select id="q-ab-protection-duration" class="ui dropdown"><option value="0">Until resumed</option><option value="900000">15 minutes</option><option value="3600000">1 hour</option><option value="28800000">8 hours</option><option value="86400000">24 hours</option></select></div>' +
         '  </div>' +
         '</div>' +
 
@@ -805,6 +967,10 @@
 
         // Tab 1: Blocklist Feeds
         '  <div class="ui tab active q-tab-plain" data-tab="feeds">' +
+        '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title">Global Filtering</h2><p class="q-card-subtitle">Control DNS blocklist filtering and automatic list refresh interval.</p></div><button type="submit" form="q-ab-filtering-form" class="ui mini primary button">Stage Filtering Settings</button></div>' +
+        '      <form class="ui form" id="q-ab-filtering-form"><div class="two fields"><div class="field"><div class="ui toggle checkbox" id="q-ab-filtering-enabled-chk"><input type="checkbox" id="q-ab-filtering-enabled"><label for="q-ab-filtering-enabled">Enable global filtering</label></div></div><div class="field"><label for="q-ab-filter-interval">Filter update interval (hours)</label><input type="number" min="1" max="720" id="q-ab-filter-interval" class="q-mono" value="24"></div></div></form>' +
+        '    </div>' +
         '    <div class="q-card">' +
         '      <div class="q-card-header">' +
         '        <div><h2 class="q-card-title">Subscribed DNSBL Filter Lists</h2><p class="q-card-subtitle">Manage active threat, adware, and tracker blocklist subscriptions.</p></div>' +
@@ -833,6 +999,10 @@
         '        <div class="q-table-wrap"><table class="ui striped table"><thead><tr><th>Domain &amp; Note</th><th style="width:94px;">Status</th><th style="width:52px;">Del</th></tr></thead><tbody id="q-ab-alw-tbody"></tbody></table></div>' +
         '      </div>' +
         '    </div>' +
+        '    <div class="q-card" style="margin-top:var(--q-space-4);">' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title">Advanced AdGuard Rules</h2><p class="q-card-subtitle">View and edit raw user rules that are not represented by the domain block/allow lists.</p></div><button type="submit" form="q-ab-advanced-rules-form" class="ui mini primary button">Stage Advanced Rules</button></div>' +
+        '      <form class="ui form" id="q-ab-advanced-rules-form" style="padding:0 14px 14px;"><div class="field"><label for="q-ab-advanced-rules">One AdGuard rule per line</label><textarea id="q-ab-advanced-rules" rows="6" class="q-mono" placeholder="||example.org^$important"></textarea><div class="q-text-muted" style="font-size:11px;">Rules are validated by AdGuardHome when applied. Domain block and allowlist entries remain managed above.</div></div></form>' +
+        '  </div>' +
         '  </div>' +
 
         // Tab 3: Blocked Services (1-Click App Blocking)
@@ -848,6 +1018,10 @@
         '      </div>' +
         '      <div class="q-service-group-pills" style="margin-bottom:var(--q-space-4);">' + groupPillsHtml + '</div>' +
         '      <div class="q-service-block-grid" id="q-ab-services-grid"></div>' +
+        '    </div>' +
+        '    <div class="q-card" style="margin-top:var(--q-space-4);">' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title">Blocked-Service Schedule</h2><p class="q-card-subtitle">Edit the AdGuardHome schedule object, including timezone and per-service time ranges. The current service set is preserved separately.</p></div><button type="submit" form="q-ab-schedule-form" class="ui mini primary button">Stage Schedule</button></div>' +
+        '      <form class="ui form" id="q-ab-schedule-form"><div class="field"><label for="q-ab-blocked-schedule">Schedule JSON</label><textarea id="q-ab-blocked-schedule" rows="5" class="q-mono" spellcheck="false"></textarea></div></form>' +
         '    </div>' +
         '  </div>' +
 
@@ -885,6 +1059,12 @@
         '      </div>' +
         '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Client Name</th><th>Matched IP / CIDR / MAC</th><th>Effective Policy</th><th style="width:86px;">Edit</th></tr></thead><tbody id="q-ab-clients-tbody"></tbody></table></div>' +
         '    </div>' +
+        '    <div class="q-card" style="margin-top:var(--q-space-4);">' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title">Automatically Detected Clients</h2><p class="q-card-subtitle">Devices known to AdGuardHome but not explicitly configured as client profiles.</p></div></div>' +
+        '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Client</th><th>Identifiers</th><th>Details</th></tr></thead><tbody id="q-ab-autoclients-tbody"></tbody></table></div>' +
+        '      <form class="ui form" id="q-ab-client-search-form" style="padding:12px 14px 0;"><div class="fields"><div class="twelve wide field"><label for="q-ab-client-search">Search client catalog</label><input id="q-ab-client-search" type="search" placeholder="Name, IP, MAC, or hostname"></div><div class="four wide field" style="display:flex;align-items:flex-end;"><button type="submit" class="ui mini secondary button" id="q-ab-client-search-btn">Search Clients</button></div></div></form>' +
+        '      <div id="q-ab-client-search-results" style="padding:0 14px 10px;"></div>' +
+        '    </div>' +
         '  </div>' +
 
         // Tab 6: Live Query Log & Transparent DNS Redirect
@@ -898,12 +1078,30 @@
         '        <div class="ui toggle checkbox" id="q-ab-force-chk"><input type="checkbox" id="q-ab-force"><label for="q-ab-force">Transparent :53 Redirect</label></div>' +
         '      </div>' +
         '    </div>' +
+        '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title">Query Log &amp; Statistics Retention</h2><p class="q-card-subtitle">Set history retention, anonymization and statistics collection windows.</p></div><button type="submit" form="q-ab-history-form" class="ui mini primary button">Save History Settings</button></div>' +
+        '      <form class="ui form" id="q-ab-history-form"><div class="two fields">' +
+        '        <div class="field"><div class="ui toggle checkbox" id="q-ab-qlog-enabled-chk"><input type="checkbox" id="q-ab-qlog-enabled"><label for="q-ab-qlog-enabled">Enable query log</label></div><label for="q-ab-qlog-interval" style="margin-top:10px;">Query history retention (days)</label><input id="q-ab-qlog-interval" type="number" min="1" max="3650" class="q-mono" value="90"><div class="ui toggle checkbox" id="q-ab-qlog-anon-chk" style="margin-top:10px;"><input type="checkbox" id="q-ab-qlog-anon"><label for="q-ab-qlog-anon">Anonymize client IPs</label></div><div class="ui toggle checkbox" id="q-ab-qlog-ignored-enabled-chk" style="margin-top:10px;"><input type="checkbox" id="q-ab-qlog-ignored-enabled"><label for="q-ab-qlog-ignored-enabled">Apply ignored domains</label></div><label for="q-ab-qlog-ignored" style="margin-top:10px;">Ignored query-log domains (one per line)</label><textarea id="q-ab-qlog-ignored" rows="3" class="q-mono"></textarea></div>' +
+        '        <div class="field"><div class="ui toggle checkbox" id="q-ab-stats-enabled-chk"><input type="checkbox" id="q-ab-stats-enabled"><label for="q-ab-stats-enabled">Enable DNS statistics</label></div><label for="q-ab-stats-interval" style="margin-top:10px;">Statistics history interval (days)</label><input id="q-ab-stats-interval" type="number" min="1" max="3650" class="q-mono" value="1"><div class="ui toggle checkbox" id="q-ab-stats-ignored-enabled-chk" style="margin-top:10px;"><input type="checkbox" id="q-ab-stats-ignored-enabled"><label for="q-ab-stats-ignored-enabled">Apply ignored domains</label></div><label for="q-ab-stats-ignored" style="margin-top:10px;">Ignored statistics domains (one per line)</label><textarea id="q-ab-stats-ignored" rows="3" class="q-mono"></textarea></div>' +
+        '      </div></form>' +
+        '    </div>' +
+        '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title">DNS Statistics</h2><p class="q-card-subtitle">Top domains, clients, blocked hosts, upstreams and the underlying time-series counters.</p></div><div style="display:flex;gap:8px;align-items:center;"><select id="q-ab-stats-recent" class="ui dropdown"><option value="">All retained history</option><option value="86400000">Last 24 hours</option><option value="604800000">Last 7 days</option><option value="2592000000">Last 30 days</option></select><button type="button" class="ui mini secondary button" id="q-ab-stats-refresh">Refresh Statistics</button></div></div>' +
+        '      <div class="two fields" style="padding:0 14px;"><div class="field"><h3 class="q-card-title">Top queried domains</h3><table class="ui very basic compact table"><thead><tr><th>Domain</th><th>Queries</th></tr></thead><tbody id="q-ab-stats-top-queried"></tbody></table></div><div class="field"><h3 class="q-card-title">Top clients</h3><table class="ui very basic compact table"><thead><tr><th>Client</th><th>Queries</th></tr></thead><tbody id="q-ab-stats-top-clients"></tbody></table></div></div>' +
+        '      <div class="two fields" style="padding:0 14px;"><div class="field"><h3 class="q-card-title">Top blocked domains</h3><table class="ui very basic compact table"><thead><tr><th>Domain</th><th>Blocked</th></tr></thead><tbody id="q-ab-stats-top-blocked"></tbody></table></div><div class="field"><h3 class="q-card-title">Upstream responses</h3><table class="ui very basic compact table"><thead><tr><th>Upstream</th><th>Responses</th></tr></thead><tbody id="q-ab-stats-upstreams"></tbody></table></div></div>' +
+        '      <div class="field" style="padding:0 14px;"><h3 class="q-card-title">Upstream average response time</h3><table class="ui very basic compact table"><thead><tr><th>Upstream</th><th>Average</th></tr></thead><tbody id="q-ab-stats-upstream-time"></tbody></table></div>' +
+        '      <details style="padding:0 14px 14px;"><summary class="q-text-muted">Time-series counters (raw AdGuardHome data)</summary><pre id="q-ab-stats-timeline" class="q-mono" style="white-space:pre-wrap;overflow:auto;"></pre></details>' +
+        '    </div>' +
+        '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title">Filtering Check</h2><p class="q-card-subtitle">Check how a hostname will be handled by current DNS filtering policy.</p></div></div>' +
+        '      <form class="ui form" id="q-ab-check-host-form"><div class="fields"><div class="six wide field"><label for="q-ab-check-host">Hostname</label><input id="q-ab-check-host" type="text" class="q-mono" placeholder="ads.example.com"></div><div class="four wide field"><label for="q-ab-check-client">Client identifier (optional)</label><input id="q-ab-check-client" type="text" class="q-mono" placeholder="192.168.10.20"></div><div class="three wide field"><label for="q-ab-check-qtype">Query type</label><select id="q-ab-check-qtype" class="ui dropdown"><option value="">Any</option><option value="A">A</option><option value="AAAA">AAAA</option><option value="CNAME">CNAME</option><option value="TXT">TXT</option><option value="MX">MX</option></select></div><div class="three wide field" style="display:flex;align-items:flex-end;"><button type="submit" class="ui mini secondary button" id="q-ab-check-host-btn">Check Host</button></div></div></form><pre id="q-ab-check-host-result" class="q-mono" style="white-space:pre-wrap;margin:8px 14px 14px;color:var(--q-text-secondary);" hidden></pre>'
+        '    </div>' +
 
         '    <div class="q-card">' +
         '      <div class="q-toolbar">' +
         '        <div class="q-toolbar-left">' +
         '          <h2 class="q-card-title" style="margin-right:12px;">Recent DNS Queries</h2>' +
-        '          <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-ab-qsearch" placeholder="Search domain, client IP, reason..."></div>' +
+        '          <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-ab-qsearch" placeholder="Search domain or client IP..."></div>' +
         '          <div class="ui selection dropdown" id="q-ab-qact-dd" data-q-manual-init style="min-width:136px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Queries</div><div class="menu"><div class="item" data-value="all">All Queries</div><div class="item" data-value="blocked">Blocked Only</div><div class="item" data-value="allowed">Resolved Only</div></div></div>' +
         '        </div>' +
         '        <div class="q-toolbar-right">' +
@@ -912,6 +1110,7 @@
         '          <button type="button" class="ui mini secondary button" id="q-ab-qlog-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Log</span></button>' +
         '        </div>' +
         '      </div>' +
+        '      <div class="ui form" id="q-ab-query-options" style="padding:0 14px 12px;"><div class="three fields"><div class="field"><label for="q-ab-qlog-limit">Results per page</label><select id="q-ab-qlog-limit" class="ui dropdown"><option value="50">50</option><option value="100" selected>100</option><option value="250">250</option><option value="500">500</option></select></div><div class="field"><label for="q-ab-qlog-offset">Offset</label><input id="q-ab-qlog-offset" type="number" min="0" max="2147483647" value="0"></div><div class="field"><label for="q-ab-qlog-older-than">Older than (timestamp, optional)</label><input id="q-ab-qlog-older-than" type="text" class="q-mono" placeholder="2026-12-04T12:00:00Z"></div></div><div class="q-text-muted" style="font-size:11px;">Search and query-action filters use AdGuardHome query-log parameters. Use either offset or older-than timestamp for pagination.</div></div>' +
         '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th style="width:86px;">Time</th><th>Client</th><th>Queried Domain</th><th style="width:112px;">Status</th><th>Filter / Latency</th><th style="width:94px;">Quick Rule</th></tr></thead><tbody id="q-ab-qlog-tbody"></tbody></table></div>' +
         '    </div>' +
         '  </div>' +
@@ -924,15 +1123,144 @@
 
       $('#q-ab-qact-dd').dropdown({ onChange: function (v) { state.queryAction = v || 'all'; renderQueryLog(); } });
       renderAllTabs();
+    }).catch(function (err) {
+      if (token === state.mountToken) Hive.ui.notify({ title: 'AdBlock Load Failed', message: err.message || 'Could not load AdGuardHome settings.', type: 'error' });
+    });
+
+    $container.on('submit.qAdblock', '#q-ab-advanced-rules-form', function (e) {
+      e.preventDefault();
+      var rules = String(state.$root.find('#q-ab-advanced-rules').val() || '').split('\n').map(function (line) { return $.trim(line); }).filter(Boolean);
+      if (rules.length > 1000 || rules.some(function (line) { return line.length > 4096; })) {
+        Hive.ui.notify({ title: 'Advanced Rules Too Large', message: 'Use at most 1000 rules, with each line no longer than 4096 characters.', type: 'error' });
+        return;
+      }
+      Hive.services.adblock.savePassthroughRules(rules).then(function () {
+        Hive.ui.notify({ title: 'Advanced Rules Staged', message: 'Raw AdGuard rules queued for Apply.', type: 'success' });
+      }).catch(function (err) {
+        Hive.ui.notify({ title: 'Advanced Rules Failed', message: err.message || 'Could not stage raw rules.', type: 'error' });
+      });
+    });
+
+    $container.on('submit.qAdblock', '#q-ab-filtering-form', function (e) {
+      e.preventDefault();
+      var interval = Math.max(1, Math.min(720, Math.round(Number(state.$root.find('#q-ab-filter-interval').val()) || 24)));
+      Hive.services.adblock.setFilteringConfig(state.$root.find('#q-ab-filtering-enabled').is(':checked'), interval).then(function () {
+        Hive.ui.notify({ title: 'Filtering Settings Staged', message: 'Global filtering and filter refresh interval queued for Apply.', type: 'success' });
+      }).catch(function (err) {
+        Hive.ui.notify({ title: 'Filtering Settings Failed', message: err.message || 'Could not stage filtering settings.', type: 'error' });
+      });
+    });
+
+    $container.on('submit.qAdblock', '#q-ab-schedule-form', function (e) {
+      e.preventDefault();
+      var schedule;
+      try {
+        schedule = JSON.parse(state.$root.find('#q-ab-blocked-schedule').val() || '{}');
+        if (!schedule || typeof schedule !== 'object' || Array.isArray(schedule)) throw new Error('Schedule must be a JSON object.');
+      } catch (err) {
+        Hive.ui.notify({ title: 'Invalid Schedule', message: err.message || 'Enter valid schedule JSON.', type: 'error' });
+        return;
+      }
+      Hive.services.adblock.saveBlockedServicesSchedule(schedule).then(function () {
+        Hive.ui.notify({ title: 'Schedule Staged', message: 'Blocked-service schedule queued for Apply.', type: 'success' });
+      }).catch(function (err) {
+        Hive.ui.notify({ title: 'Schedule Save Failed', message: err.message || 'Could not stage blocked-service schedule.', type: 'error' });
+      });
+    });
+
+    $container.on('submit.qAdblock', '#q-ab-history-form', function (e) {
+      e.preventDefault();
+      var queryInterval = Number(state.$root.find('#q-ab-qlog-interval').val());
+      var statsInterval = Number(state.$root.find('#q-ab-stats-interval').val());
+      if (!Number.isInteger(queryInterval) || queryInterval < 1 || queryInterval > 3650 || !Number.isInteger(statsInterval) || statsInterval < 1 || statsInterval > 3650) {
+        Hive.ui.notify({ title: 'Invalid History Interval', message: 'Enter a whole number of days from 1 to 3650.', type: 'error' });
+        return;
+      }
+      function readIgnored(selector) {
+        return String(state.$root.find(selector).val() || '').split('\n').map(function (line) { return $.trim(line); }).filter(Boolean);
+      }
+      var queryConfig = {
+        enabled: state.$root.find('#q-ab-qlog-enabled').is(':checked'),
+        intervalDays: queryInterval,
+        anonymize_client_ip: state.$root.find('#q-ab-qlog-anon').is(':checked'),
+        ignored: readIgnored('#q-ab-qlog-ignored'),
+        ignored_enabled: state.$root.find('#q-ab-qlog-ignored-enabled').is(':checked')
+      };
+      var statsConfig = {
+        enabled: state.$root.find('#q-ab-stats-enabled').is(':checked'),
+        intervalDays: statsInterval,
+        ignored: readIgnored('#q-ab-stats-ignored'),
+        ignored_enabled: state.$root.find('#q-ab-stats-ignored-enabled').is(':checked')
+      };
+      var $btn = state.$root.find('#q-ab-history-form').closest('.q-card').find('button[form="q-ab-history-form"]').addClass('loading disabled');
+      Promise.all([Hive.services.adblock.saveQueryLogConfig(queryConfig), Hive.services.adblock.saveStatsConfig(statsConfig)]).then(function () {
+        Hive.ui.notify({ title: 'History Settings Saved', message: 'Query log and statistics configuration updated.', type: 'success' });
+      }).catch(function (err) {
+        Hive.ui.notify({ title: 'History Settings Failed', message: err.message || 'Could not save query/statistics configuration.', type: 'error' });
+      }).finally(function () {
+        if (state.$root) $btn.removeClass('loading disabled');
+      });
+    });
+
+    $container.on('submit.qAdblock', '#q-ab-check-host-form', function (e) {
+      e.preventDefault();
+      var host = $.trim(state.$root.find('#q-ab-check-host').val());
+      if (!host) {
+        Hive.ui.notify({ title: 'Hostname Required', message: 'Enter a hostname to check.', type: 'error' });
+        return;
+      }
+      var $btn = state.$root.find('#q-ab-check-host-btn').addClass('loading disabled');
+      var client = $.trim(state.$root.find('#q-ab-check-client').val());
+      var qtype = state.$root.find('#q-ab-check-qtype').val();
+      Hive.services.adblock.checkHost(host, client, qtype).then(function (response) {
+        state.$root.find('#q-ab-check-host-result').text(JSON.stringify(response, null, 2)).prop('hidden', false);
+      }).catch(function (err) {
+        Hive.ui.notify({ title: 'Filtering Check Failed', message: err.message || 'Could not check hostname.', type: 'error' });
+      }).finally(function () {
+        if (state.$root) $btn.removeClass('loading disabled');
+      });
+    });
+
+    $container.on('submit.qAdblock', '#q-ab-client-search-form', function (e) {
+      e.preventDefault();
+      var query = $.trim(state.$root.find('#q-ab-client-search').val());
+      if (!query) {
+        Hive.ui.notify({ title: 'Search Required', message: 'Enter a client name, address, or identifier.', type: 'error' });
+        return;
+      }
+      var $btn = state.$root.find('#q-ab-client-search-btn').addClass('loading disabled');
+      Hive.services.adblock.searchClients(query).then(function (response) {
+        var found = Array.isArray(response) ? response : ((response && (response.clients || response.results || response.data)) || []);
+        if (!Array.isArray(found) && found && typeof found === 'object') {
+          found = Object.keys(found).map(function (key) {
+            var value = found[key] && typeof found[key] === 'object' ? found[key] : {};
+            return Object.assign({ name: value.name || key, ids: value.ids || [key] }, value);
+          });
+        }
+        if (!Array.isArray(found)) found = [];
+        state.clientSearchResults = found;
+        renderSafetyAndClients();
+        if (!found.length) Hive.ui.notify({ title: 'No Matching Clients', message: 'No client records matched this search.', type: 'info' });
+      }).catch(function (err) {
+        Hive.ui.notify({ title: 'Client Search Failed', message: err.message || 'Could not search clients.', type: 'error' });
+      }).finally(function () {
+        if (state.$root) $btn.removeClass('loading disabled');
+      });
     });
 
     $container.on('change.qAdblock', '#q-ab-enabled', function () {
       var enabled = this.checked;
+      var pauseDuration = Number(state.$root.find('#q-ab-protection-duration').val()) || 0;
       if (state.adblock) state.adblock.enabled = enabled;
       updateKpis();
-      Hive.services.adblock.toggleEnabled(enabled).then(function () {
+      Hive.services.adblock.toggleEnabled(enabled, pauseDuration).then(function () {
         Hive.ui.notify({ title: 'DNS Protection Staged', message: 'Protection ' + (enabled ? 'enabled' : 'paused') + ' in pending changes.', type: 'info', displayTime: 2200 });
-      });
+      }).catch(function (err) { notifyActionError('Protection Update Failed', err); });
+    });
+
+    $container.on('change.qAdblock', '#q-ab-protection-duration', function () {
+      if (!state.adblock || state.adblock.enabled) return;
+      Hive.services.adblock.toggleEnabled(false, Number(this.value) || 0).catch(function (err) { notifyActionError('Protection Pause Update Failed', err); });
     });
 
     $container.on('change.qAdblock', '#q-ab-force', function () {
@@ -941,15 +1269,15 @@
       updateKpis();
       Hive.services.adblock.toggleForceDns(enabled).then(function () {
         Hive.ui.notify({ title: 'Transparent DNS Staged', message: 'Port 53 redirect ' + (enabled ? 'enabled' : 'disabled') + ' in pending changes.', type: 'info', displayTime: 2200 });
-      });
+      }).catch(function (err) { notifyActionError('Transparent DNS Update Failed', err); });
     });
 
     $container.on('change.qAdblock', '#q-ab-sb', function () {
-      Hive.services.adblock.toggleSafeBrowsing(this.checked);
+      Hive.services.adblock.toggleSafeBrowsing(this.checked).catch(function (err) { notifyActionError('Safe Browsing Update Failed', err); });
     });
 
     $container.on('change.qAdblock', '#q-ab-parental', function () {
-      Hive.services.adblock.toggleParental(this.checked);
+      Hive.services.adblock.toggleParental(this.checked).catch(function (err) { notifyActionError('Parental Control Update Failed', err); });
     });
 
     $container.on('change.qAdblock', '#q-ab-ss-enabled', function () {
@@ -957,7 +1285,7 @@
       Hive.services.adblock.updateSafeSearch({ enabled: enabled }).then(function () {
         state.adblock = JSON.parse(JSON.stringify(Hive.store.getState().adblock));
         renderSafetyAndClients();
-      });
+      }).catch(function (err) { notifyActionError('SafeSearch Update Failed', err); });
     });
 
     $container.on('change.qAdblock', '.q-ab-ss-eng input', function () {
@@ -967,7 +1295,7 @@
       Hive.services.adblock.updateSafeSearch(patch).then(function () {
         state.adblock = JSON.parse(JSON.stringify(Hive.store.getState().adblock));
         renderSafetyAndClients();
-      });
+      }).catch(function (err) { notifyActionError('SafeSearch Update Failed', err); });
     });
 
     $container.on('click.qAdblock', '#q-ab-open-client-btn', function () {
@@ -981,7 +1309,7 @@
     $container.on('click.qAdblock', '.q-ab-client-del', function () {
       Hive.services.adblock.deleteClient($(this).attr('data-id')).then(function () {
         Hive.ui.notify({ title: 'Client Profile Removal Staged', message: 'Client policy queued for removal.', type: 'warning' });
-      });
+      }).catch(function (err) { notifyActionError('Client Profile Removal Failed', err); });
     });
 
     $container.on('change.qAdblock', '.q-ab-feed-toggle input', function () {
@@ -989,7 +1317,7 @@
       var id = $toggle.attr('data-id');
       var enabled = this.checked;
       $toggle.closest('tr').toggleClass('q-rule-disabled', !enabled);
-      Hive.services.adblock.toggleFeed(id, enabled);
+      Hive.services.adblock.toggleFeed(id, enabled).catch(function (err) { notifyActionError('Filter Toggle Failed', err); });
     });
 
     $container.on('click.qAdblock', '.q-service-block-item[data-svc-card]', function (e) {
@@ -1002,7 +1330,7 @@
       var svcId = $toggle.attr('data-svc-id');
       var blocked = this.checked;
       $toggle.closest('.q-service-block-item').toggleClass('is-blocked', blocked);
-      Hive.services.adblock.toggleBlockedService(svcId, blocked);
+      Hive.services.adblock.toggleBlockedService(svcId, blocked).catch(function (err) { notifyActionError('Blocked Service Update Failed', err); });
     });
 
     $container.on('input.qAdblock', '#q-ab-svc-search', function () {
@@ -1090,18 +1418,52 @@
         });
     });
 
+    $container.on('click.qAdblock', '#q-ab-stats-refresh', function () {
+      var $btn = $(this);
+      if ($btn.hasClass('loading')) return;
+      $btn.addClass('loading disabled');
+      Hive.services.adblock.refreshStats(Number(state.$root.find('#q-ab-stats-recent').val()) || 0).then(function () {
+        if (!state.$root) return;
+        state.adblock = JSON.parse(JSON.stringify(Hive.store.getState().adblock));
+        updateKpis();
+        renderStatistics();
+      }).catch(function (err) {
+        Hive.ui.notify({ title: 'Statistics Refresh Failed', message: err.message || 'Could not fetch DNS statistics.', type: 'error' });
+      }).finally(function () {
+        if (state.$root) $btn.removeClass('loading disabled');
+      });
+    });
+
     $container.on('click.qAdblock', '#q-ab-qlog-refresh', function () {
       var $btn = $(this);
       if ($btn.hasClass('loading')) return;
       $btn.addClass('loading disabled');
+      var reasons = [];
+      if (state.queryAction === 'blocked') {
+        reasons = ['FilteredBlackList', 'FilteredSafeBrowsing', 'FilteredParental', 'FilteredInvalid', 'FilteredSafeSearch', 'FilteredBlockedService'];
+      } else if (state.queryAction === 'allowed') {
+        reasons = ['NotFilteredNotFound', 'NotFilteredWhiteList', 'NotFilteredError', 'Rewrite', 'RewriteEtcHosts'];
+      }
+      var olderThan = $.trim(state.$root.find('#q-ab-qlog-older-than').val());
+      var filters = {
+        limit: Number(state.$root.find('#q-ab-qlog-limit').val()) || 100,
+        search: $.trim(state.$root.find('#q-ab-qsearch').val()),
+        reason: reasons,
+        recent: Number(state.$root.find('#q-ab-stats-recent').val()) || 0
+      };
+      if (olderThan) filters.older_than = olderThan;
+      else filters.offset = Math.max(0, Number(state.$root.find('#q-ab-qlog-offset').val()) || 0);
       Hive.services.adblock
-        .refreshQueryLog()
+        .refreshQueryLog(filters)
         .then(function (data) {
           if (!state.$root) return;
           state.adblock = data;
           updateKpis();
           renderQueryLog();
           Hive.ui.notify({ title: 'Query Log Refreshed', message: 'Fetched latest DNS queries and counters.', type: 'info', displayTime: 1800 });
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'Query Log Refresh Failed', message: err.message || 'Could not fetch DNS query history.', type: 'error' });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -1126,28 +1488,30 @@
     $container.on('click.qAdblock', '.q-ab-feed-del', function () {
       Hive.services.adblock.deleteFeed($(this).attr('data-id')).then(function () {
         Hive.ui.notify({ title: 'Filter List Removal Staged', message: 'Subscription queued for removal.', type: 'warning' });
-      });
+      }).catch(function (err) { notifyActionError('Filter List Removal Failed', err); });
     });
 
     $container.on('click.qAdblock', '.q-ab-rule-del', function () {
       var listType = $(this).attr('data-list');
       Hive.services.adblock.deleteRule(listType, $(this).attr('data-id')).then(function () {
         Hive.ui.notify({ title: 'Rule Removal Staged', message: 'Domain rule queued for deletion.', type: 'warning' });
-      });
+      }).catch(function (err) { notifyActionError('Rule Removal Failed', err); });
     });
 
     $container.on('click.qAdblock', '.q-ab-quick-allow', function () {
       var dom = $(this).attr('data-domain');
       Hive.services.adblock.addRule('allow', { domain: dom, reason: 'Allowed from query log' }).then(function (res) {
         if (res.ok) Hive.ui.notify({ title: 'Allowlist Staged', message: dom + ' added to Allowlist exceptions.', type: 'success' });
-      });
+        else Hive.ui.notify({ title: 'Allowlist Not Changed', message: res.reason || 'Could not add allowlist rule.', type: 'warning' });
+      }).catch(function (err) { notifyActionError('Allowlist Update Failed', err); });
     });
 
     $container.on('click.qAdblock', '.q-ab-quick-block', function () {
       var dom = $(this).attr('data-domain');
       Hive.services.adblock.addRule('block', { domain: dom, reason: 'Blocked from query log' }).then(function (res) {
         if (res.ok) Hive.ui.notify({ title: 'Block Rule Staged', message: dom + ' added to Custom Blocked Domains.', type: 'warning' });
-      });
+        else Hive.ui.notify({ title: 'Block Rule Not Changed', message: res.reason || 'Could not add block rule.', type: 'warning' });
+      }).catch(function (err) { notifyActionError('Block Rule Update Failed', err); });
     });
 
     $container.on('input.qAdblock', '#q-ab-qsearch', function () {
