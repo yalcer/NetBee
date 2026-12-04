@@ -1,4 +1,11 @@
-/* Official AdGuardHome Blocked Services Vector Icons & Catalog (Lazy-loaded by AdBlock module) */
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) AdGuard Software Ltd. (https://github.com/AdguardTeam/AdGuardHome)
+ *
+ * Official AdGuardHome Blocked Services Vector Icons & Catalog (Lazy-loaded by AdBlock module).
+ * Redistributed under GPL-3.0-only in compatibility with NetBee OS (AGPL-3.0-only, Section 13).
+ * Service brand names and logos remain trademarks of their respective owners.
+ */
 (function (window) {
   'use strict';
   var Hive = (window.Hive = window.Hive || {});
