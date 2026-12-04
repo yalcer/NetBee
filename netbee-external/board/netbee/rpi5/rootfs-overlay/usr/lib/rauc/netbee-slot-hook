@@ -1,0 +1,75 @@
+#!/bin/sh
+# NetBee OS - RAUC Slot Post-Install Hook
+# Preserves slot-specific kernel cmdline.txt on boot slots and migrates
+# live router /etc/* configuration files onto the newly flashed rootfs slot.
+
+set -eu
+
+EVENT="${1:-}"
+SLOT_CLASS="${RAUC_SLOT_CLASS:-}"
+SLOT_BOOTNAME="${RAUC_SLOT_BOOTNAME:-}"
+SLOT_NAME="${RAUC_SLOT_NAME:-}"
+SLOT_MNT="${RAUC_SLOT_MOUNT_POINT:-}"
+
+# Individual configuration files outside the /data bind-mounted directories
+MIGRATE_FILES="
+etc/hostname
+etc/hosts
+etc/rc.local
+etc/localtime
+etc/network/interfaces
+etc/nftables.vars
+etc/dhcpcd.conf
+etc/chrony.conf
+etc/radvd.conf
+etc/default/dropbear
+etc/sysctl.d/99-netbee-router.conf
+etc/udev/rules.d/11-netbee-custom-net.rules
+etc/shadow
+"
+
+case "$EVENT" in
+	slot-post-install)
+		[ -n "$SLOT_MNT" ] && [ -d "$SLOT_MNT" ] || exit 0
+
+		if [ "$SLOT_CLASS" = "boot" ]; then
+			case "${SLOT_BOOTNAME}:${SLOT_NAME}" in
+				A:*|*:boot.0)
+					printf "root=/dev/mmcblk0p4 rootwait console=tty1 console=ttyAMA0,115200 rauc.slot=A\n" \
+						> "${SLOT_MNT}/cmdline.txt"
+					;;
+				B:*|*:boot.1)
+					printf "root=/dev/mmcblk0p5 rootwait console=tty1 console=ttyAMA0,115200 rauc.slot=B\n" \
+						> "${SLOT_MNT}/cmdline.txt"
+					;;
+			esac
+			sync
+			exit 0
+		fi
+
+		if [ "$SLOT_CLASS" = "rootfs" ]; then
+			# 1. Migrate user-modified individual /etc/* files from active rootfs to new slot
+			for rel in $MIGRATE_FILES; do
+				src="/${rel}"
+				dst="${SLOT_MNT}/${rel}"
+				if [ -L "$src" ] || [ -f "$src" ]; then
+					mkdir -p "$(dirname "$dst")"
+					cp -a "$src" "$dst"
+				fi
+			done
+
+			# 2. Preserve user-disabled SysV init services (K??* state)
+			for kscript in /etc/init.d/K[0-9][0-9]*; do
+				[ -f "$kscript" ] || continue
+				base="${kscript##*/K}"
+				if [ -f "${SLOT_MNT}/etc/init.d/S${base}" ]; then
+					mv -f "${SLOT_MNT}/etc/init.d/S${base}" "${SLOT_MNT}/etc/init.d/K${base}"
+				fi
+			done
+
+			sync
+		fi
+		;;
+esac
+
+exit 0

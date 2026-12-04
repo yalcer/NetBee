@@ -1,0 +1,197 @@
+#!/bin/sh
+# NetBee OS - RAUC Custom Bootloader Backend for Raspberry Pi 5 native tryboot
+#
+# Implements the RAUC custom bootloader interface:
+#   get-primary
+#   set-primary <bootname>
+#   get-state <bootname>
+#   set-state <bootname> <good|bad>
+#
+# Safety model:
+#   - Partition 1 (/dev/mmcblk0p1) holds autoboot.txt with tryboot_a_b=1.
+#   - When RAUC stages an update to the inactive slot, [all] stays on the currently
+#     working slot and [tryboot] points to the newly flashed slot, recording
+#     PENDING_TRYBOOT=<target> in /data/rauc-boot.env.
+#   - Rebooting via tryboot ("0 tryboot") boots the new slot ONCE. If it crashes or
+#     fails to run `rauc status mark-good`, the next reboot automatically falls back
+#     to the previous working slot in [all].
+#   - Once booted cleanly, `set-state <slot> good` promotes <slot> into [all].
+
+set -eu
+
+AUTOBOOT_DEV="/dev/mmcblk0p1"
+MOUNT_DIR="/run/rauc-autoboot"
+ENV_FILE="/data/rauc-boot.env"
+
+PRIMARY="A"
+PENDING_TRYBOOT=""
+STATE_A="good"
+STATE_B="good"
+
+load_env() {
+	if [ -r "$ENV_FILE" ]; then
+		# shellcheck disable=SC1090
+		. "$ENV_FILE"
+	fi
+}
+
+save_env() {
+	mkdir -p /data
+	tmp="${ENV_FILE}.tmp.$$"
+	cat > "$tmp" <<EOF
+PRIMARY="${PRIMARY}"
+PENDING_TRYBOOT="${PENDING_TRYBOOT}"
+STATE_A="${STATE_A}"
+STATE_B="${STATE_B}"
+EOF
+	chmod 0600 "$tmp"
+	mv -f "$tmp" "$ENV_FILE"
+	sync
+}
+
+booted_slot() {
+	for tok in $(cat /proc/cmdline 2>/dev/null || true); do
+		case "$tok" in
+			rauc.slot=*)
+				echo "${tok#rauc.slot=}"
+				return 0
+				;;
+		esac
+	done
+	echo ""
+}
+
+slot_to_part() {
+	case "$1" in
+		A) echo "2" ;;
+		B) echo "3" ;;
+		*) return 1 ;;
+	esac
+}
+
+other_slot() {
+	case "$1" in
+		A) echo "B" ;;
+		B) echo "A" ;;
+		*) return 1 ;;
+	esac
+}
+
+mount_autoboot() {
+	mkdir -p "$MOUNT_DIR"
+	if mountpoint -q "$MOUNT_DIR" 2>/dev/null; then
+		return 0
+	fi
+	[ -b "$AUTOBOOT_DEV" ] || return 1
+	mount -t vfat -o rw,sync "$AUTOBOOT_DEV" "$MOUNT_DIR"
+}
+
+unmount_autoboot() {
+	if mountpoint -q "$MOUNT_DIR" 2>/dev/null; then
+		sync
+		umount "$MOUNT_DIR" 2>/dev/null || true
+	fi
+}
+
+read_autoboot_primary() {
+	if mount_autoboot 2>/dev/null; then
+		part="$(awk '
+			/^\[all\]/ { in_all=1; next }
+			/^\[/ { in_all=0; next }
+			in_all && /^boot_partition=/ { sub(/^boot_partition=/, ""); print; exit }
+		' "$MOUNT_DIR/autoboot.txt" 2>/dev/null || true)"
+		unmount_autoboot
+		case "$part" in
+			2) echo "A"; return 0 ;;
+			3) echo "B"; return 0 ;;
+		esac
+	fi
+	echo "$PRIMARY"
+}
+
+write_autoboot() {
+	all_slot="$1"
+	try_slot="$2"
+	all_part="$(slot_to_part "$all_slot")"
+	try_part="$(slot_to_part "$try_slot")"
+
+	mount_autoboot || return 1
+	tmp="${MOUNT_DIR}/autoboot.txt.tmp"
+	cat > "$tmp" <<EOF
+[all]
+tryboot_a_b=1
+boot_partition=${all_part}
+
+[tryboot]
+boot_partition=${try_part}
+EOF
+	mv -f "$tmp" "${MOUNT_DIR}/autoboot.txt"
+	unmount_autoboot
+}
+
+cmd="${1:-}"
+load_env
+
+case "$cmd" in
+	get-primary)
+		if [ -n "$PENDING_TRYBOOT" ]; then
+			echo "$PENDING_TRYBOOT"
+		else
+			read_autoboot_primary
+		fi
+		;;
+	set-primary)
+		target="${2:-}"
+		slot_to_part "$target" >/dev/null || { echo "Invalid slot: $target" >&2; exit 1; }
+		current="$(booted_slot)"
+		if [ -n "$current" ] && [ "$target" != "$current" ]; then
+			# Stage new inactive slot into [tryboot]; keep [all] on running slot for auto-rollback
+			PRIMARY="$current"
+			PENDING_TRYBOOT="$target"
+			write_autoboot "$current" "$target"
+			save_env
+		else
+			# Promote target directly as permanent primary
+			PRIMARY="$target"
+			PENDING_TRYBOOT=""
+			write_autoboot "$target" "$(other_slot "$target")"
+			save_env
+		fi
+		;;
+	get-state)
+		slot="${2:-}"
+		case "$slot" in
+			A) echo "${STATE_A:-good}" ;;
+			B) echo "${STATE_B:-good}" ;;
+			*) echo "Invalid slot: $slot" >&2; exit 1 ;;
+		esac
+		;;
+	set-state)
+		slot="${2:-}"
+		st="${3:-}"
+		case "$st" in
+			good|bad) ;;
+			*) echo "Invalid state: $st" >&2; exit 1 ;;
+		esac
+		case "$slot" in
+			A) STATE_A="$st" ;;
+			B) STATE_B="$st" ;;
+			*) echo "Invalid slot: $slot" >&2; exit 1 ;;
+		esac
+		if [ "$st" = "good" ] && [ "$PENDING_TRYBOOT" = "$slot" ]; then
+			# Confirmed healthy boot on new tryboot slot -> commit permanently to [all]
+			PRIMARY="$slot"
+			PENDING_TRYBOOT=""
+			write_autoboot "$slot" "$(other_slot "$slot")"
+		elif [ "$st" = "bad" ] && [ "$PENDING_TRYBOOT" = "$slot" ]; then
+			PENDING_TRYBOOT=""
+		fi
+		save_env
+		;;
+	*)
+		echo "Usage: $0 {get-primary|set-primary <A|B>|get-state <A|B>|set-state <A|B> <good|bad>}" >&2
+		exit 1
+		;;
+esac
+
+exit 0

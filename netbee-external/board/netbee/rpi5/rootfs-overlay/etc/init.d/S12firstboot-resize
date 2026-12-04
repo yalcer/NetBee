@@ -1,23 +1,21 @@
 #!/bin/sh
-# NetBee OS - Expand rootfs partition on first boot (Raspberry Pi 5 microSD)
+# NetBee OS - First-Boot Partition Expansion (Raspberry Pi 5 microSD)
+# On A/B GPT OTA images, expands persistent /data (p6) to fill remaining SD space.
+# On legacy 2-partition images, expands rootfs (p2) as before.
 
 FLAG="/etc/netbee/.rootfs-expanded"
 DISK="/dev/mmcblk0"
-PART="/dev/mmcblk0p2"
 
-start() {
-	[ -f "$FLAG" ] && return 0
+expand_part() {
+	part_num="$1"
+	part_dev="${DISK}p${part_num}"
+	label="$2"
 
-	# Only run when booted from Raspberry Pi microSD (/dev/mmcblk0p2)
-	if [ ! -b "$PART" ] || ! grep -q "root=$PART" /proc/cmdline; then
-		return 0
-	fi
-
-	printf "First-boot expanding rootfs (%s): " "$PART"
+	printf "First-boot expanding %s (%s): " "$label" "$part_dev"
 	mkdir -p /etc/netbee
 
 	if command -v sfdisk >/dev/null 2>&1 && command -v resize2fs >/dev/null 2>&1; then
-		echo ", +" | sfdisk -N 2 --no-reread --force "$DISK" >/dev/null 2>&1 || {
+		echo ", +" | sfdisk -N "$part_num" --no-reread --force "$DISK" >/dev/null 2>&1 || {
 			echo "SKIP (partition already full or sfdisk failed)"
 			touch "$FLAG"
 			return 0
@@ -25,11 +23,29 @@ start() {
 		if command -v partx >/dev/null 2>&1; then
 			partx -u "$DISK" >/dev/null 2>&1 || true
 		fi
-		resize2fs "$PART" >/dev/null 2>&1 && echo "OK" || echo "WARN (resize2fs)"
+		resize2fs "$part_dev" >/dev/null 2>&1 && echo "OK" || echo "WARN (resize2fs)"
 		touch "$FLAG"
 	else
 		echo "SKIP (missing sfdisk/resize2fs)"
 	fi
+}
+
+start() {
+	[ -f "$FLAG" ] && return 0
+
+	# A/B RAUC GPT layout: expand p6 (/data)
+	if [ -b /dev/mmcblk0p6 ] && grep -qE "root=/dev/mmcblk0p[45]" /proc/cmdline; then
+		expand_part 6 "persistent /data"
+		return 0
+	fi
+
+	# Legacy 2-partition layout: expand p2 (rootfs)
+	if [ -b /dev/mmcblk0p2 ] && grep -q "root=/dev/mmcblk0p2" /proc/cmdline; then
+		expand_part 2 "rootfs"
+		return 0
+	fi
+
+	return 0
 }
 
 case "$1" in

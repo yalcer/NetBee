@@ -1,0 +1,92 @@
+# NetBee OS - Raspberry Pi 5 A/B Atomic OTA GPT Image Layout (RAUC + RPi5 tryboot)
+#
+# Partition Map:
+#   p1 : autoboot  (4M FAT32)   - RPi 5 tryboot_a_b=1 controller (autoboot.txt)
+#   p2 : boot-a    (48M FAT32)  - Slot A kernel, DTBs, overlays, config.txt, cmdline.txt (rauc.slot=A)
+#   p3 : boot-b    (48M FAT32)  - Slot B kernel, DTBs, overlays, config.txt, cmdline.txt (rauc.slot=B)
+#   p4 : rootfs-a  (256M ext4)  - Slot A root filesystem
+#   p5 : rootfs-b  (256M ext4)  - Slot B root filesystem
+#   p6 : data      (64M+ ext4)  - Persistent router config & state (/data), auto-expanded on first boot
+
+image autoboot.vfat {
+	vfat {
+		label = "AUTOBOOT"
+		files = {
+			"autoboot.txt"
+		}
+	}
+	size = 4M
+}
+
+image boot-a.vfat {
+	vfat {
+		label = "BOOT-A"
+		files = {
+#BOOT_FILES#
+		}
+		file cmdline.txt {
+			image = "cmdline-a.txt"
+		}
+	}
+	size = 48M
+}
+
+image boot-b.vfat {
+	vfat {
+		label = "BOOT-B"
+		files = {
+#BOOT_FILES#
+		}
+		file cmdline.txt {
+			image = "cmdline-b.txt"
+		}
+	}
+	size = 48M
+}
+
+image data.ext4 {
+	ext4 {
+		label = "netbee-data"
+		use-mke2fs = true
+		extraargs = "-b 4096 -O ^64bit"
+	}
+	size = 64M
+	empty = true
+}
+
+image sdcard.img {
+	hdimage {
+		partition-table-type = "gpt"
+	}
+
+	partition autoboot {
+		partition-type-uuid = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+		image = "autoboot.vfat"
+	}
+
+	partition boot-a {
+		partition-type-uuid = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+		bootable = "true"
+		image = "boot-a.vfat"
+	}
+
+	partition boot-b {
+		partition-type-uuid = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+		image = "boot-b.vfat"
+	}
+
+	partition rootfs-a {
+		partition-type-uuid = "B921B045-1DF0-41C3-AF44-4C6F280D3FAE"
+		image = "rootfs.ext4"
+	}
+
+	partition rootfs-b {
+		partition-type-uuid = "B921B045-1DF0-41C3-AF44-4C6F280D3FAE"
+		image = "rootfs.ext4"
+	}
+
+	partition data {
+		partition-type-uuid = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"
+		image = "data.ext4"
+	}
+}

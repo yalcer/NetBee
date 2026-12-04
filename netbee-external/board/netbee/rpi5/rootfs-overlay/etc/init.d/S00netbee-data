@@ -1,0 +1,76 @@
+#!/bin/sh
+# NetBee OS - Persistent /data Partition Binder (A/B OTA Config Preservation)
+# Runs before network, firewall, AdGuardHome, SSH, and netbeed so all router
+# state lives on /dev/mmcblk0p6 (/data) and survives A <-> B RAUC upgrades.
+
+DATA_MNT="/data"
+PERSIST_ROOT="${DATA_MNT}/persist"
+
+PERSIST_DIRS="
+/etc/netbee
+/etc/adguardhome
+/etc/wireguard
+/etc/nftables.d
+/etc/dropbear
+/etc/ppp
+/etc/cron/crontabs
+/root/.ssh
+/home/netbee/.ssh
+/var/lib/adguardhome
+/var/lib/vnstat
+/var/lib/netbee
+"
+
+start() {
+	mkdir -p "$DATA_MNT"
+	if ! mountpoint -q "$DATA_MNT" 2>/dev/null; then
+		if [ -b /dev/mmcblk0p6 ]; then
+			mount -t ext4 -o rw,noatime,commit=30 /dev/mmcblk0p6 "$DATA_MNT" 2>/dev/null || true
+		fi
+	fi
+
+	# Skip cleanly when running in single-disk QEMU mode (no /data partition)
+	if ! mountpoint -q "$DATA_MNT" 2>/dev/null; then
+		return 0
+	fi
+
+	printf "Binding persistent /data config directories: "
+	mkdir -p "$PERSIST_ROOT" "${DATA_MNT}/ota"
+
+	for dir in $PERSIST_DIRS; do
+		target="${PERSIST_ROOT}${dir}"
+		mkdir -p "$dir"
+		if [ ! -d "$target" ]; then
+			mkdir -p "$(dirname "$target")"
+			cp -a "$dir" "$target" 2>/dev/null || mkdir -p "$target"
+		fi
+		# Ensure essential runtime defaults exist inside persisted /etc/netbee
+		if [ "$dir" = "/etc/netbee" ] && [ -f /etc/netbee/netbeed.json ] && [ ! -f "${target}/netbeed.json" ]; then
+			cp -a /etc/netbee/netbeed.json "${target}/netbeed.json" 2>/dev/null || true
+		fi
+		if ! mountpoint -q "$dir" 2>/dev/null; then
+			mount --bind "$target" "$dir" 2>/dev/null || true
+		fi
+	done
+
+	echo "OK"
+}
+
+stop() {
+	sync
+}
+
+case "$1" in
+	start)
+		start
+		;;
+	stop|restart)
+		stop
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart}"
+		exit 1
+		;;
+esac
+
+exit 0

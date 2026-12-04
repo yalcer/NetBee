@@ -26,7 +26,7 @@ BR2_ROOTFS_USERS_TABLES="$(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/users.tab
 BR2_ROOTFS_DEVICE_TABLE="system/device_table.txt $(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/device_table.txt"
 BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/rootfs-overlay"
 BR2_ROOTFS_POST_BUILD_SCRIPT="board/raspberrypi5/post-build.sh $(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/post-build.sh"
-BR2_ROOTFS_POST_IMAGE_SCRIPT="board/raspberrypi5/post-image.sh"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/post-image.sh"
 
 # Linux Kernel (Raspberry Pi 5 + NetBee Router Fragment)
 BR2_LINUX_KERNEL=y
@@ -54,6 +54,15 @@ BR2_PACKAGE_LOGROTATE=y
 BR2_PACKAGE_LIBSECCOMP=y
 BR2_PACKAGE_SQLITE=y
 BR2_PACKAGE_TRIGGERHAPPY=y
+
+# Atomic A/B OTA Updates (RAUC standalone CLI + host bundle generator)
+BR2_PACKAGE_RAUC=y
+# BR2_PACKAGE_RAUC_DBUS is not set
+BR2_PACKAGE_RAUC_GPT=y
+BR2_PACKAGE_RAUC_NETWORK=y
+BR2_PACKAGE_RAUC_JSON=y
+BR2_PACKAGE_HOST_RAUC=y
+BR2_PACKAGE_HOST_OPENSSL=y
 
 # OpenSSL Hardening (Disable legacy & weak ciphers/protocols)
 # BR2_PACKAGE_LIBOPENSSL_ENABLE_SSL3 is not set
@@ -104,10 +113,10 @@ BR2_PACKAGE_IPERF3=y
 BR2_PACKAGE_VNSTAT=y
 BR2_PACKAGE_MTR=y
 
-# Rootfs & SD Card Image
+# Rootfs & A/B SD Card Image
 BR2_TARGET_ROOTFS_EXT2=y
 BR2_TARGET_ROOTFS_EXT2_4=y
-BR2_TARGET_ROOTFS_EXT2_SIZE="192M"
+BR2_TARGET_ROOTFS_EXT2_SIZE="256M"
 BR2_TARGET_ROOTFS_EXT2_MKFS_OPTIONS="-b 4096 -O ^64bit"
 # BR2_TARGET_ROOTFS_TAR is not set
 BR2_PACKAGE_HOST_DOSFSTOOLS=y

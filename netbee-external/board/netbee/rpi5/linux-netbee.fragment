@@ -98,6 +98,15 @@ CONFIG_IGC=m
 CONFIG_IGB=m
 CONFIG_E1000E=m
 
+# --- RAUC A/B Atomic OTA Updates (SquashFS verity bundles & loopback) ---
+CONFIG_BLK_DEV_LOOP=y
+CONFIG_MD=y
+CONFIG_BLK_DEV_DM=y
+CONFIG_DM_VERITY=y
+CONFIG_SQUASHFS=y
+CONFIG_SQUASHFS_XZ=y
+CONFIG_SQUASHFS_ZLIB=y
+
 # --- Disable Unnecessary Subsystems (Router/Firewall Hardening) ---
 # CONFIG_SOUND is not set
 
