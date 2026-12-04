@@ -1,0 +1,73 @@
+NetBee OS & Hive
+Copyright (C) 2026 yalcer and NetBee OS contributors
+https://github.com/yalcer/NetBee
+
+================================================================================
+1. LICENSE (GNU AGPL-3.0-only)
+================================================================================
+
+All original source code, build recipes, scripts, configuration overlays,
+documentation, and artwork authored for NetBee OS — including:
+
+  - netbeed (netbee-external/package/netbeed/src/)
+  - Hive Web Interface (hive/, excluding third-party vendored files)
+  - Buildroot external tree (netbee-external/)
+  - Helper scripts and build wrappers (scripts/, Makefile)
+
+are licensed exclusively under the GNU Affero General Public License,
+Version 3 (SPDX-License-Identifier: AGPL-3.0-only). See the LICENSE file in
+the repository root for the full verbatim license text.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+================================================================================
+2. NETWORK INTERACTION & CORRESPONDING SOURCE (AGPL-3.0 SECTION 13)
+================================================================================
+
+If you modify NetBee OS, netbeed, or the Hive web interface and make it
+available to users interacting remotely over a computer network (including
+devices or appliances running a modified firmware image), GNU AGPL-3.0
+Section 13 requires you to prominently offer all such users access to the
+complete Corresponding Source of your modified version under AGPL-3.0-only.
+
+If you distribute binary OS images (sdcard.img), rootfs archives, or RAUC OTA
+update bundles (.raucb), you must also satisfy the Corresponding Source and
+installation-information requirements of AGPL-3.0, GPL-3.0, GPL-2.0, and
+LGPL-2.1 for all included packages. Run `make legal-info` to generate the
+Buildroot license manifest and source compliance archive.
+
+================================================================================
+3. THIRD-PARTY COMPONENTS & AGGREGATION NOTICE
+================================================================================
+
+NetBee OS is a Linux-based router/firewall distribution assembled via
+Buildroot. Third-party open-source packages and vendored libraries (such as
+the Linux kernel, Buildroot, AdGuardHome, BusyBox, RAUC, nftables, WireGuard,
+Dropbear, OpenSSL, Fomantic-UI, jQuery, and Lucide) remain licensed under
+their own respective upstream licenses.
+
+See THIRD_PARTY_LICENSES.md for the full component attribution table and
+upstream corresponding-source locations.
+
+================================================================================
+4. TRADEMARK & BRANDING POLICY (AGPL-3.0 SECTION 7(e))
+================================================================================
+
+Pursuant to Section 7(e) of the GNU Affero General Public License v3.0, the
+license does NOT grant any rights under trademark law to use the trade names,
+trademarks, service marks, or logos of the project, including:
+
+  - "NetBee" and "NetBee OS"
+  - "Hive" (in the context of router/firewall management software)
+  - The NetBee / Hive honeycomb brand marks and favicon
+
+You are free to fork, modify, and redistribute the software in full compliance
+with AGPL-3.0-only, provided that any modified distribution or commercial
+hardware/appliance offering removes or replaces the NetBee / Hive names and
+logos so it does not imply official endorsement or origin, unless prior
+written permission is granted by the copyright holder.
+
+For trademark permissions or alternative commercial licensing inquiries,
+please contact the project maintainer via https://github.com/yalcer/NetBee.

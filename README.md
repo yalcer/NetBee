@@ -13,8 +13,9 @@
 [![Web UI](https://img.shields.io/badge/Web%20UI-Hive%20SPA%20(Offline)-22262A?style=flat-square&logoColor=EAAF24)](#meet-hive--the-integrated-web-control-plane)
 [![Data Plane](https://img.shields.io/badge/Data%20Plane-nftables%20%2B%20Flowtable%20%2B%20CAKE-22C55E?style=flat-square)](#system-architecture)
 [![DNS & DHCP](https://img.shields.io/badge/DNS%20%26%20DHCP-AdGuardHome%20%2B%20DNSSEC-3B82F6?style=flat-square)](#core-capabilities)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-EAAF24?style=flat-square)](LICENSE)
 
-[**Overview**](#overview) · [**Architecture**](#system-architecture) · [**Hive Web UI**](#meet-hive--the-integrated-web-control-plane) · [**Step-by-Step Guide**](#step-by-step-guide-from-source-to-live-router) · [**QEMU Lab**](#virtual-router-lab-testing-in-qemu-arm64) · [**CLI & API**](#cli-utilities--restsse-api) · [**Repository**](#repository-architecture)
+[**Overview**](#overview) · [**Architecture**](#system-architecture) · [**Hive Web UI**](#meet-hive--the-integrated-web-control-plane) · [**Step-by-Step Guide**](#step-by-step-guide-from-source-to-live-router) · [**QEMU Lab**](#virtual-router-lab-testing-in-qemu-arm64) · [**CLI & API**](#cli-utilities--restsse-api) · [**Repository**](#repository-architecture) · [**License**](#license--trademarks)
 
 </div>
 
@@ -395,9 +396,19 @@ NetBee/
 | `make help` | List all available NetBee build and QEMU commands |
 | `make defconfig` | Load `netbee_rpi5_defconfig` into `output/` |
 | `make build` | Compile full parallel OS image (`output/images/sdcard.img`) |
+| `make legal-info` | Export Buildroot license manifest & source compliance archive (`output/legal-info/`) |
 | `make qemu` | Boot compiled kernel & rootfs in QEMU ARM64 (`https://127.0.0.1:8443`) |
 | `make menuconfig` | Interactively customize Buildroot packages |
 | `make linux-menuconfig` | Interactively customize Linux kernel options |
 | `make savedefconfig` | Persist Buildroot package changes back to `netbee_rpi5_defconfig` |
 | `make clean` | Clean Buildroot build output |
 | `make distclean` | Delete `output/` completely (recommended after removing any package from `defconfig`) |
+
+---
+
+## License & Trademarks
+
+- **NetBee OS**, **`netbeed`**, **Hive**, and all custom recipes/scripts in this repository are licensed under the **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** — see [`LICENSE`](LICENSE) for the full text.
+- **Network Copyleft (AGPL-3.0 Section 13)**: Any modified version of NetBee OS, `netbeed`, or Hive exposed to users over a network (including pre-flashed router appliances) must prominently provide access to its complete Corresponding Source under `AGPL-3.0-only`.
+- **Third-Party Components**: Upstream OS packages and vendored libraries (such as AdGuardHome `GPL-3.0-only`, Linux Kernel `GPL-2.0-only`, Buildroot `GPL-2.0-or-later`, RAUC `LGPL-2.1-only`, Fomantic-UI / jQuery `MIT`, Lucide `ISC`) remain under their respective licenses — see [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). Run `make legal-info` when publishing prebuilt `.img` or `.raucb` binary releases.
+- **Trademarks**: Pursuant to AGPL-3.0 Section 7(e), the license does not grant trademark rights to the **"NetBee"**, **"NetBee OS"**, or **"Hive"** names or logos — see [`NOTICE`](NOTICE).
