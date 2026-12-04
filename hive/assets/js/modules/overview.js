@@ -97,6 +97,49 @@
       .join('');
   }
 
+  function buildServicesMiniHtml(daemons, fwCfg) {
+    var esc = Hive.format.escapeHtml;
+    var list = Array.isArray(daemons) ? daemons : [];
+    var byName = {};
+    list.forEach(function (d) {
+      if (d && d.name) byName[String(d.name).toLowerCase()] = d;
+    });
+
+    var specs = [
+      { key: 'nftables', label: 'Firewall', fallbackOn: true, activeText: 'Active', offText: 'Stopped' },
+      { key: 'adguardhome', label: 'DNS & DHCP', fallbackOn: false, activeText: 'Running', offText: 'Stopped' },
+      { key: 'dhcpcd', label: 'WAN Client', fallbackOn: false, activeText: 'Running', offText: 'Stopped' },
+      { key: 'dropbear', label: 'SSH Server', fallbackOn: false, activeText: 'Running', offText: 'Stopped' },
+      { key: 'chrony', label: 'NTP Sync', fallbackOn: false, activeText: 'Synced', offText: 'Stopped' },
+      { key: 'watchdog', label: 'Watchdog', fallbackOn: false, activeText: 'Armed', offText: 'Off' }
+    ];
+
+    var runningCount = 0;
+    var itemsHtml = specs
+      .map(function (sp) {
+        var d = byName[sp.key];
+        var isUp = d ? Boolean(d.running) : sp.fallbackOn;
+        if (isUp) runningCount += 1;
+        var dotCls = isUp ? 'is-success' : 'is-danger';
+        var stateCls = isUp ? 'q-text-success' : 'q-text-muted';
+        var stateLabel = isUp ? sp.activeText : sp.offText;
+        return (
+          '<div class="q-svc-mini-item">' +
+          '  <span class="q-svc-mini-name"><span class="q-status-dot ' + dotCls + '"></span><span>' + esc(sp.label) + '</span></span>' +
+          '  <span class="q-mono ' + stateCls + '" style="font-size:11.5px;">' + esc(stateLabel) + '</span>' +
+          '</div>'
+        );
+      })
+      .join('');
+
+    return {
+      html: '<div class="q-svc-mini-grid">' + itemsHtml + '</div>',
+      runningCount: runningCount,
+      totalCount: specs.length,
+      offloadActive: Boolean(fwCfg && fwCfg.offloadActive)
+    };
+  }
+
   function updateProgressBar($bar, pct) {
     var clamped = Math.max(0, Math.min(100, Number(pct || 0)));
     var sev = Hive.format.progressSeverityClass(clamped);
@@ -192,7 +235,7 @@
       '    </div>' +
       '  </div>' +
 
-      '  <div class="q-span-6">' +
+      '  <div class="q-span-6 q-overview-stack">' +
       '    <div class="q-card">' +
       '      <div class="q-card-header">' +
       '        <div>' +
@@ -203,10 +246,23 @@
       '      </div>' +
       '      <div class="q-iface-mini-list" id="q-ov-ifaces-mini"></div>' +
       '    </div>' +
+      '    <div class="q-card q-overview-services-card">' +
+      '      <div class="q-card-header" style="margin-bottom:var(--q-space-3);">' +
+      '        <div>' +
+      '          <h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Core Services Status</span></h2>' +
+      '          <p class="q-card-subtitle">Essential firewall, DNS/DHCP &amp; system daemons</p>' +
+      '        </div>' +
+      '        <div style="display:flex;align-items:center;gap:8px;">' +
+      '          <span class="ui mini label q-mono" id="q-ov-svc-summary"></span>' +
+      '          <a href="#/system/settings" class="ui mini secondary button">Manage →</a>' +
+      '        </div>' +
+      '      </div>' +
+      '      <div id="q-ov-services-mini"></div>' +
+      '    </div>' +
       '  </div>' +
 
       '  <div class="q-span-6">' +
-      '    <div class="q-card">' +
+      '    <div class="q-card q-overview-hw-card">' +
       '      <div class="q-card-header">' +
       '        <div>' +
       '          <h2 class="q-card-title"><i data-lucide="thermometer" class="q-icon q-text-accent"></i><span>Hardware &amp; Storage Health</span></h2>' +
@@ -301,6 +357,13 @@
 
     state.$root.find('#q-ov-gateways').html(buildGatewaysHtml(sys.gateways));
     state.$root.find('#q-ov-ifaces-mini').html(buildIfacesMiniHtml(ifaces));
+    var svcView = buildServicesMiniHtml(snapshot.daemons, fwCfg);
+    state.$root.find('#q-ov-services-mini').html(svcView.html);
+    state.$root
+      .find('#q-ov-svc-summary')
+      .removeClass('q-status-success q-status-warning')
+      .addClass(svcView.runningCount === svcView.totalCount ? 'q-status-success' : 'q-status-warning')
+      .text(svcView.runningCount + '/' + svcView.totalCount + ' active');
     state.$root.find('#q-ov-hw-health').html(buildHardwareHtml(sys));
 
     if (Hive.icons) Hive.icons.render();
@@ -311,6 +374,7 @@
     return {
       system: st.system,
       interfaces: st.interfaces,
+      daemons: st.daemons || [],
       firewallConfig: st.firewallConfig,
       firewallCount: (st.firewallRules || []).length,
       firewallEnabledCount: (st.firewallRules || []).filter(function (r) { return r.enabled; }).length
