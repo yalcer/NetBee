@@ -337,6 +337,126 @@
   word-break: break-word;
 }
 
+/* DHCP Diagnostics & DNS Sub-Navigation */
+.q-diag-result-box {
+  margin-top: var(--q-space-3);
+  padding: var(--q-space-3) var(--q-space-4);
+  border-radius: var(--q-radius-md);
+  background-color: var(--q-elevated);
+  border: 1px solid var(--q-border-subtle);
+}
+
+.q-diag-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--q-space-3);
+}
+
+.q-diag-card {
+  padding: var(--q-space-3);
+  border-radius: var(--q-radius-sm);
+  background-color: var(--q-surface);
+  border: 1px solid var(--q-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.q-diag-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.q-diag-card-title {
+  font-size: var(--q-text-xs);
+  font-weight: var(--q-weight-semibold);
+  color: var(--q-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.q-dns-subnav {
+  margin-bottom: var(--q-space-4);
+}
+
+.q-dns-subnav .ui.secondary.menu {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.q-dns-subnav .ui.secondary.menu .item > .ui.label {
+  margin-left: 6px;
+  padding: 2px 6px;
+  font-size: 11px;
+  line-height: 1.1;
+}
+
+.q-dns-subpane[hidden] {
+  display: none !important;
+}
+
+.q-dns-advanced-details {
+  border: 1px solid var(--q-border-subtle);
+  border-radius: var(--q-radius-md);
+  background-color: var(--q-surface);
+  margin-bottom: var(--q-space-4);
+}
+
+.q-dns-advanced-details > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: var(--q-space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--q-space-3);
+  user-select: none;
+}
+
+.q-dns-advanced-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.q-dns-advanced-body {
+  padding: 0 var(--q-space-4) var(--q-space-4);
+  border-top: 1px solid var(--q-border-subtle);
+  padding-top: var(--q-space-4);
+}
+
+.q-dns-stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--q-space-3);
+  padding: var(--q-space-3) var(--q-space-4);
+  border-radius: var(--q-radius-md);
+  background-color: var(--q-elevated);
+  border: 1px solid var(--q-border-subtle);
+}
+
+.q-upstream-test-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: var(--q-space-3);
+}
+
+.q-upstream-test-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--q-radius-sm);
+  background-color: var(--q-elevated);
+  border: 1px solid var(--q-border-subtle);
+  font-size: var(--q-text-sm);
+}
+
 @media (max-width: 1100px) {
   .q-diag-grid,
   .q-ab-rules-grid {
