@@ -175,26 +175,36 @@
             description: 'NetBee OS build & kernel metadata, full .tar.gz system configuration backup, and verified restore.'
           },
           {
-            id: 'system-service-logs',
-            label: 'Service Logs',
+            id: 'system-logs',
+            label: 'System Logs',
             icon: 'scroll-text',
-            route: '/system/service-logs',
+            route: '/system/logs',
             group: 'System',
             status: 'active',
-            description: 'Live RAM syslog (/var/log/messages) viewer with search, rotation, clear, and CSV export.'
-          },
-          {
-            id: 'system-kernel-logs',
-            label: 'Kernel Logs',
-            icon: 'cpu',
-            route: '/system/kernel-logs',
-            group: 'System',
-            status: 'active',
-            description: 'Linux kernel ring buffer (dmesg) inspection for NIC links, nftables, WireGuard, and thermal events.'
+            description: 'Unified RAM syslog (/var/log/messages) and Linux kernel ring buffer (dmesg) with live terminal and structured views.'
           }
         ]
       }
-    ]
+    ],
+    moduleScripts: {
+      '/overview/system': 'assets/js/modules/overview.js',
+      '/overview/flows': 'assets/js/modules/flows.js',
+      '/network/interfaces': 'assets/js/modules/interfaces.js',
+      '/network/routing': 'assets/js/modules/routing.js',
+      '/network/services': 'assets/js/modules/network-services.js',
+      '/network/sqm': 'assets/js/modules/sqm.js',
+      '/network/diagnostics': 'assets/js/modules/diagnostics.js',
+      '/security/firewall': 'assets/js/modules/firewall.js',
+      '/security/nat': 'assets/js/modules/nat.js',
+      '/security/vpn': 'assets/js/modules/vpn.js',
+      '/security/adblock': 'assets/js/modules/adblock.js',
+      '/system/settings': 'assets/js/modules/settings.js',
+      '/system/access': 'assets/js/modules/access.js',
+      '/system/firmware': 'assets/js/modules/firmware.js',
+      '/system/logs': 'assets/js/modules/logs.js',
+      '/system/service-logs': 'assets/js/modules/logs.js',
+      '/system/kernel-logs': 'assets/js/modules/logs.js'
+    }
   };
 
   /* ---- Session & CSRF Manager ---- */

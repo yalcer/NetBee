@@ -113,17 +113,7 @@
       '<div class="q-page-header">' +
       '  <div>' +
       '    <h1 class="q-page-title">System Overview</h1>' +
-      '    <p class="q-page-subtitle">Raspberry Pi 5 hardware health, gateway reachability, and live interface telemetry for <span class="q-mono">' + esc(sys.hostname) + '</span>.</p>' +
-      '  </div>' +
-      '  <div class="q-page-actions">' +
-      '    <button type="button" class="ui secondary button" id="q-ov-live-toggle" aria-pressed="true">' +
-      '      <span id="q-ov-live-icon"><i data-lucide="pause" class="q-icon q-icon-sm"></i></span>' +
-      '      <span id="q-ov-live-label">Pause Live Stream</span>' +
-      '    </button>' +
-      '    <a href="#/security/firewall" class="ui primary button">' +
-      '      <i data-lucide="shield" class="q-icon q-icon-sm"></i>' +
-      '      <span>Firewall Rules</span>' +
-      '    </a>' +
+      '    <p class="q-page-subtitle">Real-time hardware telemetry, WAN reachability, and active link status for <span class="q-mono">' + esc(sys.hostname) + '</span>.</p>' +
       '  </div>' +
       '</div>' +
 
@@ -163,12 +153,18 @@
       '      <div class="q-card-header">' +
       '        <div>' +
       '          <h2 class="q-card-title"><i data-lucide="waves" class="q-icon q-text-accent"></i><span id="q-ov-wan-chart-title">WAN Throughput</span></h2>' +
-      '          <p class="q-card-subtitle">Live 2s SSE stream (15m) and persistent vnStat bandwidth history (1h / 24h).</p>' +
+      '          <p class="q-card-subtitle">Live 60-second rolling stream (2s resolution) and historical bandwidth (1h / 24h).</p>' +
       '        </div>' +
-      '        <div class="ui small buttons" id="q-ov-range-group" role="group" aria-label="Throughput timeframe">' +
-      '          <button type="button" class="ui button' + (state.range === '15m' ? ' active' : '') + '" data-range="15m">Live</button>' +
-      '          <button type="button" class="ui button' + (state.range === '1h' ? ' active' : '') + '" data-range="1h">1h</button>' +
-      '          <button type="button" class="ui button' + (state.range === '24h' ? ' active' : '') + '" data-range="24h">24h</button>' +
+      '        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+      '          <button type="button" class="ui mini secondary button" id="q-ov-live-toggle" aria-pressed="true">' +
+      '            <span id="q-ov-live-icon"><i data-lucide="pause" class="q-icon q-icon-sm"></i></span>' +
+      '            <span id="q-ov-live-label">Pause</span>' +
+      '          </button>' +
+      '          <div class="ui small buttons" id="q-ov-range-group" role="group" aria-label="Throughput timeframe">' +
+      '            <button type="button" class="ui button' + (state.range === '15m' ? ' active' : '') + '" data-range="15m">Live</button>' +
+      '            <button type="button" class="ui button' + (state.range === '1h' ? ' active' : '') + '" data-range="1h">1h</button>' +
+      '            <button type="button" class="ui button' + (state.range === '24h' ? ' active' : '') + '" data-range="24h">24h</button>' +
+      '          </div>' +
       '        </div>' +
       '      </div>' +
       '      <div id="q-ov-throughput-chart"></div>' +
@@ -280,11 +276,11 @@
     );
 
     state.$root.find('#q-ov-live-toggle').attr('aria-pressed', String(state.liveEnabled));
-    state.$root.find('#q-ov-live-label').text(state.liveEnabled ? 'Pause Live Stream' : 'Resume Live Stream');
+    state.$root.find('#q-ov-live-label').text(state.liveEnabled ? 'Pause' : 'Resume');
     state.$root.find('#q-ov-live-icon').html('<i data-lucide="' + (state.liveEnabled ? 'pause' : 'play') + '" class="q-icon q-icon-sm"></i>');
     state.$root.find('#q-ov-sim-badge').html(
       state.liveEnabled
-        ? '<span class="q-status-dot is-success"></span>SSE 2s Live'
+        ? '<span class="q-status-dot is-success"></span>Live Telemetry'
         : '<span class="q-status-dot"></span>Paused'
     );
 
@@ -351,10 +347,13 @@
     };
     window.addEventListener('hive:statechange', state.stateListener);
 
-    renderInitial(snapshotFromStore());
     Hive.services.system.getSnapshot().then(function (snap) {
       if (!state.$root || token !== state.mountToken) return;
-      patchTelemetry(snap, true);
+      if (!state.rendered) {
+        renderInitial(snap);
+      } else {
+        patchTelemetry(snap, true);
+      }
     });
   }
 

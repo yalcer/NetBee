@@ -27,6 +27,10 @@
     if (val >= 10) {
       return val.toFixed(1) + ' Mbps';
     }
+    if (val > 0 && val < 0.1) {
+      var kbps = val * 1000;
+      return (kbps >= 10 ? kbps.toFixed(0) : kbps.toFixed(1)) + ' Kbps';
+    }
     return val.toFixed(2) + ' Mbps';
   }
 

@@ -6,15 +6,16 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
-  /**
-   * Initialize all standard Fomantic-UI interactive widgets inside a scope.
-   */
-  function init(scope) {
-    var $root = scope ? $(scope) : $(document);
+  function initWidgetsInPane($pane) {
+    $pane.find('img:not([loading])').attr({ loading: 'lazy', decoding: 'async' });
 
     // Dropdowns (skip ones flagged with data-q-manual-init)
-    $root.find('.ui.dropdown:not([data-q-manual-init])').each(function () {
+    $pane.find('.ui.dropdown:not([data-q-manual-init])').each(function () {
       var $el = $(this);
+      if ($el.data('moduleDropdown')) {
+        $el.dropdown('refresh');
+        return;
+      }
       var allowAdditions = $el.is('[data-allow-additions]');
       $el.dropdown({
         allowAdditions: allowAdditions,
@@ -23,9 +24,58 @@
     });
 
     // Checkboxes, Radios & Toggles
-    $root.find('.ui.checkbox').checkbox();
+    $pane.find('.ui.checkbox').each(function () {
+      var $chk = $(this);
+      if (!$chk.data('moduleCheckbox')) {
+        $chk.checkbox();
+      }
+    });
 
-    // Tabs: initialize each menu's items as a single collection so the initial .active tab is preserved
+    // Progress bars
+    $pane.find('.ui.progress').each(function () {
+      var $bar = $(this);
+      var percent = $bar.attr('data-percent');
+      if (percent !== undefined) {
+        $bar.progress({ percent: Number(percent) });
+      } else {
+        $bar.progress();
+      }
+    });
+  }
+
+  /**
+   * Initialize all standard Fomantic-UI interactive widgets inside a scope,
+   * deferring hidden tab panes lazily until opened.
+   */
+  function init(scope) {
+    var $root = scope ? $(scope) : $(document);
+
+    $root.find('img:not([loading])').attr({ loading: 'lazy', decoding: 'async' });
+
+    // Dropdowns outside inactive tabs
+    $root.find('.ui.dropdown:not([data-q-manual-init])').filter(function () {
+      return !$(this).closest('.ui.tab:not(.active)').length;
+    }).each(function () {
+      var $el = $(this);
+      if ($el.data('moduleDropdown')) return;
+      var allowAdditions = $el.is('[data-allow-additions]');
+      $el.dropdown({
+        allowAdditions: allowAdditions,
+        fullTextSearch: 'exact'
+      });
+    });
+
+    // Checkboxes outside inactive tabs
+    $root.find('.ui.checkbox').filter(function () {
+      return !$(this).closest('.ui.tab:not(.active)').length;
+    }).each(function () {
+      var $chk = $(this);
+      if (!$chk.data('moduleCheckbox')) {
+        $chk.checkbox();
+      }
+    });
+
+    // Tabs: initialize each menu's items as a single collection and lazy-init widgets on tab reveal
     $root.find('.ui.menu').each(function () {
       var $menu = $(this);
       var $items = $menu.find('.item[data-tab]');
@@ -37,14 +87,16 @@
         autoTabActivation: false,
         onVisible: function () {
           var $pane = $(this);
-          $pane.find('.ui.progress').progress();
-          $pane.find('.ui.dropdown').dropdown('refresh');
+          if (Hive.icons) Hive.icons.render($pane[0]);
+          initWidgetsInPane($pane);
         }
       });
     });
 
-    // Progress bars
-    $root.find('.ui.progress').each(function () {
+    // Progress bars outside inactive tabs
+    $root.find('.ui.progress').filter(function () {
+      return !$(this).closest('.ui.tab:not(.active)').length;
+    }).each(function () {
       var $bar = $(this);
       var percent = $bar.attr('data-percent');
       if (percent !== undefined) {
