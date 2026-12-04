@@ -15,7 +15,6 @@
     interfaces: [],
     dhcpInterfaces: [],
     leaseSearch: '',
-    dnsSubTab: 'resolvers',
     editingScopeId: null,
     editingResId: null,
     editingDnsId: null,
@@ -328,16 +327,6 @@
     state.$root.find('#q-dns-en-disabled-note').prop('hidden', enabled);
   }
 
-  function switchDnsSubTab(subTab) {
-    if (!state.$root) return;
-    state.dnsSubTab = subTab || 'resolvers';
-    state.$root.find('[data-dns-subtab]').removeClass('active');
-    state.$root.find('[data-dns-subtab="' + state.dnsSubTab + '"]').addClass('active');
-    state.$root.find('[data-dns-subpane]').prop('hidden', true);
-    var $pane = state.$root.find('[data-dns-subpane="' + state.dnsSubTab + '"]').prop('hidden', false);
-    if (Hive.icons && $pane.length) Hive.icons.render($pane[0]);
-  }
-
   function renderModalsHtml() {
     return (
       '<div class="ui small modal" id="q-scope-modal" role="dialog" aria-labelledby="q-scope-title">' +
@@ -426,7 +415,6 @@
     state.$root.find('[data-svc-count="leases"]').text(leases.length);
     state.$root.find('[data-svc-count="reservations"]').text(reservations.length);
     state.$root.find('[data-svc-count="dns"]').text(overrides.length);
-    state.$root.find('[data-svc-count="dns-sub"]').text(overrides.length);
 
     var scopesHtml = scopes
       .map(function (sc) {
@@ -763,7 +751,10 @@
     Hive.services.dhcpDns.saveDnsOverride({ id: state.editingDnsId, hostname: hostname, value: value }).then(function () {
       $('#q-dns-ov-modal').modal('hide');
       $('#q-svc-tabs-ctx .ui.secondary.pointing.menu .item[data-tab="dns"]').tab('change tab', 'dns');
-      switchDnsSubTab('rewrites');
+      var rewritesEl = state.$root && state.$root.find('#q-dns-section-rewrites')[0];
+      if (rewritesEl && typeof rewritesEl.scrollIntoView === 'function') {
+        rewritesEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
       Hive.ui.notify({ title: 'DNS Rewrite Staged', message: hostname + ' -> ' + value, type: 'success' });
     }).catch(function (err) { notifyError('DNS Rewrite Save Failed', err); });
   }
@@ -786,7 +777,6 @@
     var token = state.mountToken;
     state.$root = $container;
     state.leaseSearch = '';
-    state.dnsSubTab = 'resolvers';
     cleanupDetachedModals();
 
     Hive.services.dhcpDns.getOverview().then(function (data) {
@@ -875,16 +865,15 @@
         '  </div>' +
 
         '  <div class="ui tab q-tab-plain" data-tab="dns">' +
-        '    <div class="q-dns-subnav">' +
-        '      <div class="ui secondary menu">' +
-        '        <a class="item active" data-dns-subtab="resolvers"><i data-lucide="server" class="q-icon q-icon-sm" style="margin-right:6px;"></i>Resolvers &amp; Policy</a>' +
-        '        <a class="item" data-dns-subtab="rewrites"><i data-lucide="globe" class="q-icon q-icon-sm" style="margin-right:6px;"></i>Local DNS Rewrites <span class="ui label q-mono" data-svc-count="dns-sub">0</span></a>' +
-        '        <a class="item" data-dns-subtab="encryption"><i data-lucide="shield-check" class="q-icon q-icon-sm" style="margin-right:6px;"></i>Encrypted DNS &amp; Profiles</a>' +
-        '        <a class="item" data-dns-subtab="access"><i data-lucide="lock" class="q-icon q-icon-sm" style="margin-right:6px;"></i>Access Control</a>' +
-        '      </div>' +
-        '    </div>' +
 
-        '    <div class="q-dns-subpane" data-dns-subpane="resolvers">' +
+        '    <section class="q-dns-section" id="q-dns-section-resolvers">' +
+        '      <div class="q-dns-section-head">' +
+        '        <span class="q-dns-section-icon" aria-hidden="true"><i data-lucide="server" class="q-icon q-icon-sm"></i></span>' +
+        '        <div>' +
+        '          <h2 class="q-dns-section-title">Upstream Resolvers &amp; Core Policy</h2>' +
+        '          <p class="q-dns-section-desc">Primary DNS upstreams, caching behavior, blocking responses, rate limiting, and advanced resolver tuning.</p>' +
+        '        </div>' +
+        '      </div>' +
         '      <form class="ui form" id="q-dns-settings-form" novalidate>' +
 
         '        <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
@@ -1030,7 +1019,7 @@
         '              <h2 class="q-card-title" style="margin:0;">Advanced Resolver Tuning</h2>' +
         '              <p class="q-card-subtitle" style="margin:2px 0 0;">EDNS Client Subnet (ECS), private reverse DNS (PTR), client hostname resolution, and external upstream file.</p>' +
         '            </div>' +
-        '            <span class="ui mini label">Expand</span>' +
+        '            <span class="q-dns-details-chevron" aria-hidden="true"><i data-lucide="chevron-down" class="q-icon q-icon-sm"></i></span>' +
         '          </summary>' +
         '          <div class="q-dns-advanced-body">' +
         '            <div class="two fields">' +
@@ -1066,12 +1055,19 @@
         '          <button type="submit" class="ui primary button"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Stage DNS Settings</span></button>' +
         '        </div>' +
         '      </form>' +
-        '    </div>' +
+        '    </section>' +
 
-        '    <div class="q-dns-subpane" data-dns-subpane="rewrites" hidden>' +
+        '    <section class="q-dns-section" id="q-dns-section-rewrites">' +
+        '      <div class="q-dns-section-head">' +
+        '        <span class="q-dns-section-icon" aria-hidden="true"><i data-lucide="globe" class="q-icon q-icon-sm"></i></span>' +
+        '        <div>' +
+        '          <h2 class="q-dns-section-title">Local DNS Rewrites</h2>' +
+        '          <p class="q-dns-section-desc">Authoritative split-horizon domain overrides for internal LAN and WireGuard services.</p>' +
+        '        </div>' +
+        '      </div>' +
         '      <div class="q-card">' +
         '        <div class="q-card-header">' +
-        '          <div><h2 class="q-card-title">Local DNS Rewrites</h2><p class="q-card-subtitle">Split-horizon domain answers served authoritatively across LAN &amp; WireGuard clients.</p></div>' +
+        '          <div><h2 class="q-card-title">Configured Domain Rewrites</h2><p class="q-card-subtitle">Return fixed IPv4, IPv6, or CNAME targets before querying upstream DNS.</p></div>' +
         '          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">' +
         '            <div class="ui toggle checkbox" id="q-dns-rewrites-enabled-chk"><input type="checkbox" id="q-dns-rewrites-enabled"><label for="q-dns-rewrites-enabled">Rewrites Enabled</label></div>' +
         '            <button type="button" class="ui primary small button" id="q-add-dns-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add DNS Rewrite</span></button>' +
@@ -1084,9 +1080,51 @@
         '          </table>' +
         '        </div>' +
         '      </div>' +
-        '    </div>' +
+        '    </section>' +
 
-        '    <div class="q-dns-subpane" data-dns-subpane="encryption" hidden>' +
+        '    <section class="q-dns-section" id="q-dns-section-access">' +
+        '      <div class="q-dns-section-head">' +
+        '        <span class="q-dns-section-icon" aria-hidden="true"><i data-lucide="lock" class="q-icon q-icon-sm"></i></span>' +
+        '        <div>' +
+        '          <h2 class="q-dns-section-title">Access Control</h2>' +
+        '          <p class="q-dns-section-desc">Allow or refuse DNS queries by client IP, CIDR, ClientID, or disallowed domain.</p>' +
+        '        </div>' +
+        '      </div>' +
+        '      <div class="q-card">' +
+        '        <div class="q-card-header">' +
+        '          <div><h2 class="q-card-title">DNS Client &amp; Host Access Lists</h2><p class="q-card-subtitle">Restrict resolver access and drop disallowed domains before upstream lookup. Saved immediately.</p></div>' +
+        '          <button type="button" class="ui small primary button" id="q-dns-access-save">Save Access Lists</button>' +
+        '        </div>' +
+        '        <div class="ui form" id="q-dns-access-form">' +
+        '          <div class="three fields" style="margin-bottom:0;">' +
+        '            <div class="field">' +
+        '              <label for="q-dns-access-allow">Allowed Clients</label>' +
+        '              <textarea id="q-dns-access-allow" rows="5" class="q-mono" placeholder="192.168.10.0/24"></textarea>' +
+        '              <div class="q-field-hint">One IP, CIDR, or ClientID per line. Leave empty to allow all.</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-access-deny">Disallowed Clients</label>' +
+        '              <textarea id="q-dns-access-deny" rows="5" class="q-mono"></textarea>' +
+        '              <div class="q-field-hint">Clients explicitly refused by the DNS server.</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-access-blocked">Disallowed Domains / Hosts</label>' +
+        '              <textarea id="q-dns-access-blocked" rows="5" class="q-mono" placeholder="example.com"></textarea>' +
+        '              <div class="q-field-hint">Domains or AdGuard rules dropped before upstream lookup.</div>' +
+        '            </div>' +
+        '          </div>' +
+        '        </div>' +
+        '      </div>' +
+        '    </section>' +
+
+        '    <section class="q-dns-section" id="q-dns-section-encryption">' +
+        '      <div class="q-dns-section-head">' +
+        '        <span class="q-dns-section-icon" aria-hidden="true"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i></span>' +
+        '        <div>' +
+        '          <h2 class="q-dns-section-title">Encrypted DNS &amp; Client Profiles</h2>' +
+        '          <p class="q-dns-section-desc">Serve DoH, DoT, DoQ, and DNSCrypt endpoints with TLS certificates and generate Apple device profiles.</p>' +
+        '        </div>' +
+        '      </div>' +
         '      <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '        <div class="q-card-header">' +
         '          <div><h2 class="q-card-title">Encrypted DNS Listeners</h2><p class="q-card-subtitle">Configure DoH, DoT, DoQ, and DNSCrypt listeners with TLS certificates. Saved immediately.</p></div>' +
@@ -1165,35 +1203,7 @@
         '          </div>' +
         '        </div>' +
         '      </div>' +
-        '    </div>' +
-
-        '    <div class="q-dns-subpane" data-dns-subpane="access" hidden>' +
-        '      <div class="q-card">' +
-        '        <div class="q-card-header">' +
-        '          <div><h2 class="q-card-title">DNS Access Control</h2><p class="q-card-subtitle">Restrict resolver access by client IP, CIDR, or ClientID, and block disallowed domains. Saved immediately.</p></div>' +
-        '          <button type="button" class="ui small primary button" id="q-dns-access-save">Save Access Lists</button>' +
-        '        </div>' +
-        '        <div class="ui form" id="q-dns-access-form">' +
-        '          <div class="three fields" style="margin-bottom:0;">' +
-        '            <div class="field">' +
-        '              <label for="q-dns-access-allow">Allowed Clients</label>' +
-        '              <textarea id="q-dns-access-allow" rows="5" class="q-mono" placeholder="192.168.10.0/24"></textarea>' +
-        '              <div class="q-field-hint">One IP, CIDR, or ClientID per line. Leave empty to allow all.</div>' +
-        '            </div>' +
-        '            <div class="field">' +
-        '              <label for="q-dns-access-deny">Disallowed Clients</label>' +
-        '              <textarea id="q-dns-access-deny" rows="5" class="q-mono"></textarea>' +
-        '              <div class="q-field-hint">Clients explicitly refused by the DNS server.</div>' +
-        '            </div>' +
-        '            <div class="field">' +
-        '              <label for="q-dns-access-blocked">Disallowed Domains / Hosts</label>' +
-        '              <textarea id="q-dns-access-blocked" rows="5" class="q-mono" placeholder="example.com"></textarea>' +
-        '              <div class="q-field-hint">Domains or AdGuard rules dropped before upstream lookup.</div>' +
-        '            </div>' +
-        '          </div>' +
-        '        </div>' +
-        '      </div>' +
-        '    </div>' +
+        '    </section>' +
 
         '  </div>' +
         '</div>' +
@@ -1203,7 +1213,6 @@
       if (Hive.icons) Hive.icons.render();
       if (Hive.ui) Hive.ui.init($container);
       renderActiveTab();
-      switchDnsSubTab(state.dnsSubTab);
 
       // Populate DHCP interface dropdown immediately with fallback, then hydrate live from AdGuardHome
       populateDhcpInterfaceDropdown(fallbackDhcpInterfaces(), false);
@@ -1217,10 +1226,6 @@
       });
     }).catch(function (err) {
       if (token === state.mountToken) notifyError('DHCP & DNS Load Failed', err);
-    });
-
-    $container.on('click.qDhcpDns', '[data-dns-subtab]', function () {
-      switchDnsSubTab($(this).attr('data-dns-subtab'));
     });
 
     $container.on('change.qDhcpDns', '#q-dns-blocking-mode', syncBlockingModeFields);
