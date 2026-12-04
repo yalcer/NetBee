@@ -69,7 +69,9 @@
       if (q) {
         var hay = (
           r.id + ' ' + chain + ' ' + (r.inIface || 'any') + ' ' + (r.outIface || '') + ' ' +
-          r.action + ' ' + r.protocol + ' ' + r.source + ' ' + r.destination + ' ' + r.port + ' ' + r.description
+          r.action + ' ' + r.protocol + ' ' + (r.srcMac || '') + ' ' + r.source + ' ' + (r.srcPort || '') + ' ' +
+          r.destination + ' ' + r.port + ' ' + (r.icmpType || '') + ' ' + (r.setDscp || '') + ' ' +
+          ((r.weekdays || []).join(' ')) + ' ' + (r.startTime || '') + ' ' + (r.stopTime || '') + ' ' + r.description
         ).toLowerCase();
         if (hay.indexOf(q) === -1) return false;
       }
@@ -276,6 +278,7 @@
       '            <div class="menu">' +
       '              <div class="item" data-value="TCP">TCP</div>' +
       '              <div class="item" data-value="UDP">UDP</div>' +
+      '              <div class="item" data-value="TCP+UDP">TCP + UDP</div>' +
       '              <div class="item" data-value="ICMP">ICMP</div>' +
       '              <div class="item" data-value="ICMPV6">ICMPv6</div>' +
       '              <div class="item" data-value="ANY">ANY</div>' +
@@ -301,9 +304,74 @@
       '        <div class="field required" id="q-fw-src-field"><label for="q-fw-src">Source IP / CIDR / Alias</label><input id="q-fw-src" type="text" class="q-mono" value="any" placeholder="any, 192.168.10.50, LAN_NET"><span class="q-field-error" id="q-fw-src-err" hidden>Enter any, a valid IP/CIDR, or a defined alias.</span></div>' +
       '        <div class="field required" id="q-fw-dst-field"><label for="q-fw-dst">Destination IP / CIDR / Alias</label><input id="q-fw-dst" type="text" class="q-mono" value="any" placeholder="any, 1.1.1.1, 2001:db8::/32"><span class="q-field-error" id="q-fw-dst-err" hidden>Enter any, a valid IP/CIDR, or a defined alias.</span></div>' +
       '      </div>' +
-      '      <div class="two fields">' +
-      '        <div class="field" id="q-fw-port-field"><label for="q-fw-port">Destination Port or Range</label><input id="q-fw-port" type="text" class="q-mono" value="443" placeholder="any, 443, 8000-8080"><span class="q-field-error" id="q-fw-port-err" hidden>Enter any, a port (1-65535), or a range (8000-8080).</span></div>' +
+      '      <div class="three fields">' +
+      '        <div class="field" id="q-fw-mac-field"><label for="q-fw-mac">Source MAC (Optional)</label><input id="q-fw-mac" type="text" class="q-mono" placeholder="AA:BB:CC:DD:EE:FF"><span class="q-field-error" id="q-fw-mac-err" hidden>Enter 1–32 valid MAC addresses.</span></div>' +
+      '        <div class="field" id="q-fw-sport-field"><label for="q-fw-sport">Source Port / Range</label><input id="q-fw-sport" type="text" class="q-mono" value="any" placeholder="any, 1024-65535"><span class="q-field-error" id="q-fw-sport-err" hidden>Enter any, port, or range.</span></div>' +
+      '        <div class="field" id="q-fw-port-field"><label for="q-fw-port">Destination Port / Range</label><input id="q-fw-port" type="text" class="q-mono" value="443" placeholder="any, 443, 8000-8080"><span class="q-field-error" id="q-fw-port-err" hidden>Enter any, a port (1-65535), or a range (8000-8080).</span></div>' +
+      '      </div>' +
+      '      <div class="three fields">' +
+      '        <div class="field" id="q-fw-icmp-wrap">' +
+      '          <label>ICMP / ICMPv6 Type</label>' +
+      '          <div class="ui fluid selection dropdown" id="q-fw-icmptype-dd">' +
+      '            <input type="hidden" id="q-fw-icmptype" value=""><i class="dropdown icon"></i><div class="text">Any ICMP Type</div>' +
+      '            <div class="menu">' +
+      '              <div class="item" data-value="">Any ICMP Type</div>' +
+      '              <div class="item" data-value="echo-request">echo-request (Ping)</div>' +
+      '              <div class="item" data-value="echo-reply">echo-reply (Pong)</div>' +
+      '              <div class="item" data-value="destination-unreachable">destination-unreachable</div>' +
+      '              <div class="item" data-value="time-exceeded">time-exceeded (Traceroute)</div>' +
+      '              <div class="item" data-value="parameter-problem">parameter-problem</div>' +
+      '              <div class="item" data-value="packet-too-big" data-v6-only="1">packet-too-big (ICMPv6)</div>' +
+      '              <div class="item" data-value="nd-router-solicit" data-v6-only="1">nd-router-solicit (ICMPv6)</div>' +
+      '              <div class="item" data-value="nd-router-advert" data-v6-only="1">nd-router-advert (ICMPv6)</div>' +
+      '              <div class="item" data-value="nd-neighbor-solicit" data-v6-only="1">nd-neighbor-solicit (ICMPv6)</div>' +
+      '              <div class="item" data-value="nd-neighbor-advert" data-v6-only="1">nd-neighbor-advert (ICMPv6)</div>' +
+      '            </div>' +
+      '          </div>' +
+      '        </div>' +
+      '        <div class="field">' +
+      '          <label>QoS DSCP Remarking</label>' +
+      '          <div class="ui fluid selection dropdown" id="q-fw-dscp-dd">' +
+      '            <input type="hidden" id="q-fw-dscp" value=""><i class="dropdown icon"></i><div class="text">No DSCP Change</div>' +
+      '            <div class="menu">' +
+      '              <div class="item" data-value="">No DSCP Change</div>' +
+      '              <div class="item" data-value="ef">EF — Voice / Gaming (CAKE Voice Tin)</div>' +
+      '              <div class="item" data-value="cs4">CS4 — Real-Time Video</div>' +
+      '              <div class="item" data-value="af41">AF41 — Multimedia Streaming</div>' +
+      '              <div class="item" data-value="cs3">CS3 — Call Signaling</div>' +
+      '              <div class="item" data-value="af21">AF21 — Low-Latency Data</div>' +
+      '              <div class="item" data-value="cs0">CS0 — Best Effort Reset</div>' +
+      '              <div class="item" data-value="cs1">CS1 — Scavenger / Bulk (CAKE Bulk Tin)</div>' +
+      '            </div>' +
+      '          </div>' +
+      '        </div>' +
       '        <div class="field"><label for="q-fw-desc">Rule Name / Description</label><input id="q-fw-desc" type="text" placeholder="Block IoT camera WAN egress"></div>' +
+      '      </div>' +
+      '      <div class="field" id="q-fw-sched-field" style="padding:10px 12px;border-radius:var(--q-radius-sm);border:1px solid var(--q-border-subtle);background:var(--q-elevated);">' +
+      '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">' +
+      '          <label style="margin:0;">Time Schedule (Optional — Active Window &amp; Days)</label>' +
+      '          <div style="display:flex;gap:4px;">' +
+      '            <button type="button" class="ui mini basic button q-fw-day-preset" data-days="Monday,Tuesday,Wednesday,Thursday,Friday">Weekdays</button>' +
+      '            <button type="button" class="ui mini basic button q-fw-day-preset" data-days="Saturday,Sunday">Weekends</button>' +
+      '            <button type="button" class="ui mini button q-btn-ghost q-fw-day-preset" data-days="">Clear</button>' +
+      '          </div>' +
+      '        </div>' +
+      '        <div class="three fields" style="margin-bottom:6px;align-items:center;">' +
+      '          <div class="field"><label for="q-fw-start">Start Time (24h HH:MM)</label><input id="q-fw-start" type="text" class="q-mono" placeholder="22:00 (optional)"></div>' +
+      '          <div class="field"><label for="q-fw-stop">Stop Time (24h HH:MM)</label><input id="q-fw-stop" type="text" class="q-mono" placeholder="07:00 (optional)"></div>' +
+      '          <div class="field"><label>Active Days (empty = every day)</label>' +
+      '            <div class="q-weekday-row" id="q-fw-weekdays">' +
+      '              <span class="q-weekday-chip" data-day="Monday" tabindex="0" role="checkbox" aria-checked="false">Mon</span>' +
+      '              <span class="q-weekday-chip" data-day="Tuesday" tabindex="0" role="checkbox" aria-checked="false">Tue</span>' +
+      '              <span class="q-weekday-chip" data-day="Wednesday" tabindex="0" role="checkbox" aria-checked="false">Wed</span>' +
+      '              <span class="q-weekday-chip" data-day="Thursday" tabindex="0" role="checkbox" aria-checked="false">Thu</span>' +
+      '              <span class="q-weekday-chip" data-day="Friday" tabindex="0" role="checkbox" aria-checked="false">Fri</span>' +
+      '              <span class="q-weekday-chip" data-day="Saturday" tabindex="0" role="checkbox" aria-checked="false">Sat</span>' +
+      '              <span class="q-weekday-chip" data-day="Sunday" tabindex="0" role="checkbox" aria-checked="false">Sun</span>' +
+      '            </div>' +
+      '          </div>' +
+      '        </div>' +
+      '        <span class="q-field-error" id="q-fw-sched-err" hidden>Provide both Start and Stop times as distinct 24-hour HH:MM values (e.g. 22:00 to 07:00).</span>' +
       '      </div>' +
       '      <div class="two fields" style="margin-bottom:0;">' +
       '        <div class="field"><div class="ui toggle checkbox" id="q-fw-log-chk"><input type="checkbox" id="q-fw-log"><label for="q-fw-log">Log matched packets (rate-limited)</label></div></div>' +
@@ -324,7 +392,7 @@
       '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
-      '    <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">Named shortcuts resolved automatically to IP/CIDR or port targets when rules are committed to <code>10-ui-rules.nft</code>.</p>' +
+      '    <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">Reusable network, host, and port objects expanded automatically when firewall policies are committed.</p>' +
       '    <div class="q-table-wrap" style="margin-bottom:var(--q-space-4);"><table class="ui compact striped table"><thead><tr><th>Alias</th><th>Type</th><th>Target</th><th>Purpose</th><th style="width:78px;">Edit</th></tr></thead><tbody id="q-fw-aliases-tbody"></tbody></table></div>' +
       '    <form class="ui form" id="q-al-form" novalidate style="padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
       '      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--q-space-3);">' +
@@ -348,17 +416,17 @@
       // Raw Custom .nft & Live Ruleset Inspector Modal
       '<div class="ui modal" id="q-fw-raw-modal" role="dialog" aria-labelledby="q-fw-raw-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-fw-raw-title"><i data-lucide="file-code" class="q-icon q-text-accent"></i><span>Advanced nftables Drop-In &amp; Live Ruleset</span></span>' +
+      '    <span class="q-modal-header-title" id="q-fw-raw-title"><i data-lucide="file-code" class="q-icon q-text-accent"></i><span>Advanced Policy Rules &amp; Active Ruleset</span></span>' +
       '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content" id="q-fw-raw-tabs-ctx">' +
       '    <div class="ui secondary pointing menu" data-tab-context="#q-fw-raw-tabs-ctx" style="margin-bottom:var(--q-space-3);">' +
-      '      <a class="item active" data-tab="dropin">Custom Drop-In (<code>00-custom.nft</code>)</a>' +
-      '      <a class="item" data-tab="ruleset" id="q-fw-load-ruleset-tab">Live Kernel Ruleset (<code>nft -j</code>)</a>' +
+      '      <a class="item active" data-tab="dropin">Advanced Policy Statements</a>' +
+      '      <a class="item" data-tab="ruleset" id="q-fw-load-ruleset-tab">Active Kernel Ruleset</a>' +
       '    </div>' +
       '    <div class="ui tab active q-tab-plain" data-tab="dropin">' +
-      '      <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">Validated with <code>nft -c -f /etc/nftables.conf</code> before activation and protected by the 60-second anti-lockout rollback timer.</p>' +
-      '      <div class="ui form"><div class="field"><textarea id="q-fw-raw-editor" rows="12" class="q-mono" placeholder="# Optional custom nftables statements included inside /etc/nftables.d/00-custom.nft"></textarea></div></div>' +
+      '      <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">Syntax-validated atomically prior to activation and protected by the 60-second automatic rollback safeguard.</p>' +
+      '      <div class="ui form"><div class="field"><textarea id="q-fw-raw-editor" rows="12" class="q-mono" placeholder="# Optional custom nftables policy statements"></textarea></div></div>' +
       '      <div style="display:flex;justify-content:flex-end;margin-top:var(--q-space-3);">' +
       '        <button type="button" class="ui primary small button" id="q-fw-raw-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Validate &amp; Apply Drop-In</span></button>' +
       '      </div>' +
@@ -400,9 +468,9 @@
     if (state.activeChain === 'all') {
       $policy.html('Showing both chains · <strong class="q-mono">' + rows.length + ' custom rules</strong>');
     } else if (state.activeChain === 'input') {
-      $policy.html('Chain <code>custom_input</code> · WAN Default: <span class="ui label q-status-danger q-badge-square q-mono">DROP</span> · LAN: <span class="ui label q-status-success q-badge-square q-mono">ALLOW</span>');
+      $policy.html('Router Input Policy · WAN Default: <span class="ui label q-status-danger q-badge-square q-mono">DROP</span> · LAN: <span class="ui label q-status-success q-badge-square q-mono">ALLOW</span>');
     } else {
-      $policy.html('Chain <code>custom_forward</code> · Evaluated before default LAN/WG → WAN accept');
+      $policy.html('Transit Forward Policy · Evaluated prior to default LAN/VPN outbound allow');
     }
 
     var counts = { all: state.rules.length, input: 0, forward: 0 };
@@ -451,6 +519,21 @@
           ifSummary += ' → ' + esc(r.outIface);
         }
 
+        var protoHtml = esc(r.protocol) + (r.icmpType ? '<span class="q-rule-desc q-mono">' + esc(r.icmpType) + '</span>' : '');
+        var srcHtml =
+          formatEndpoint(r.source) +
+          (r.srcPort && r.srcPort !== 'any' ? ' <span class="q-text-muted">:</span> ' + formatEndpoint(r.srcPort) : '') +
+          (r.srcMac ? '<span class="q-rule-desc q-mono">MAC ' + esc(r.srcMac) + '</span>' : '');
+        var extraBadges = '';
+        if (r.setDscp) {
+          extraBadges += ' <span class="ui mini label q-status-info q-badge-square q-mono">DSCP ' + esc(String(r.setDscp).toUpperCase()) + '</span>';
+        }
+        if ((r.weekdays && r.weekdays.length) || (r.startTime && r.stopTime)) {
+          var dayShort = (r.weekdays || []).map(function (w) { return String(w).slice(0, 3); }).join(',');
+          var timeLbl = (r.startTime && r.stopTime) ? (r.startTime + '–' + r.stopTime) : '';
+          extraBadges += ' <span class="ui mini label q-badge-square q-mono" title="Time-scheduled rule">' + esc((dayShort ? dayShort + ' ' : '') + timeLbl) + '</span>';
+        }
+
         return (
           '<tr class="' + rowClasses.join(' ') + '" data-rule-id="' + esc(r.id) + '"' + (canDrag ? ' draggable="true"' : ' draggable="false"') + '>' +
           '  <td>' +
@@ -463,9 +546,9 @@
           '  </td>' +
           '  <td><span class="ui label ' + fmt.actionBadgeClass(r.action) + ' q-badge-square q-mono">' + esc(r.action.toUpperCase()) + '</span></td>' +
           '  <td><span class="ui label ' + chCls + ' q-badge-square q-mono">' + chLabel + '</span><span class="q-rule-desc q-mono">' + ifSummary + '</span></td>' +
-          '  <td class="q-mono">' + esc(r.protocol) + '</td>' +
-          '  <td>' + formatEndpoint(r.source) + '</td>' +
-          '  <td>' + formatEndpoint(r.destination) + (r.port && r.port !== 'any' ? ' <span class="q-text-muted">:</span> ' + formatEndpoint(r.port) : '') + '<span class="q-rule-desc">' + esc(r.description) + '</span></td>' +
+          '  <td class="q-mono">' + protoHtml + '</td>' +
+          '  <td>' + srcHtml + '</td>' +
+          '  <td>' + formatEndpoint(r.destination) + (r.port && r.port !== 'any' ? ' <span class="q-text-muted">:</span> ' + formatEndpoint(r.port) : '') + extraBadges + '<span class="q-rule-desc">' + esc(r.description) + '</span></td>' +
           '  <td class="q-mono q-text-secondary">' + (r.log ? '<span class="ui mini label q-badge-square q-status-warning">LOG</span>' : '<span class="q-text-muted">—</span>') + '</td>' +
           '  <td><div class="ui fitted toggle checkbox q-fw-toggle" data-id="' + esc(r.id) + '"><input type="checkbox"' + (r.enabled ? ' checked' : '') + ' aria-label="Toggle rule ' + esc(r.id) + '"><label></label></div></td>' +
           '  <td>' +
@@ -493,10 +576,27 @@
   function syncRuleProtoAndChain(proto, chain) {
     var p = String(proto !== undefined ? proto : ($('#q-fw-proto').val() || 'TCP')).toUpperCase();
     var c = String(chain !== undefined ? chain : ($('#q-fw-chain').val() || 'input')).toLowerCase();
-    var hasPort = p === 'TCP' || p === 'UDP';
+    var hasPort = p === 'TCP' || p === 'UDP' || p === 'TCP+UDP';
+    var isIcmp = p === 'ICMP' || p === 'ICMPV6';
     var $port = $('#q-fw-port');
+    var $sport = $('#q-fw-sport');
     $port.prop('disabled', !hasPort);
-    if (!hasPort) $port.val('any');
+    $sport.prop('disabled', !hasPort);
+    if (!hasPort) {
+      $port.val('any');
+      $sport.val('any');
+    }
+
+    var $icmpDd = $('#q-fw-icmptype-dd');
+    if (isIcmp) {
+      $icmpDd.removeClass('disabled');
+      $icmpDd.find('.menu .item[data-v6-only="1"]').toggle(p === 'ICMPV6');
+      if (p === 'ICMP' && $icmpDd.find('.menu .item[data-value="' + ($('#q-fw-icmptype').val() || '') + '"]').attr('data-v6-only') === '1') {
+        $icmpDd.dropdown('set exactly', '');
+      }
+    } else {
+      $icmpDd.dropdown('set exactly', '').addClass('disabled');
+    }
 
     var $outDd = $('#q-fw-outif-dd');
     if (c === 'forward') {
@@ -504,6 +604,24 @@
     } else {
       $outDd.dropdown('set exactly', '').addClass('disabled');
     }
+  }
+
+  function setWeekdayChips(days) {
+    var set = {};
+    (days || []).forEach(function (d) { set[d] = true; });
+    $('#q-fw-weekdays .q-weekday-chip').each(function () {
+      var $chip = $(this);
+      var active = Boolean(set[$chip.attr('data-day')]);
+      $chip.toggleClass('is-active', active).attr('aria-checked', String(active));
+    });
+  }
+
+  function readWeekdayChips() {
+    var out = [];
+    $('#q-fw-weekdays .q-weekday-chip.is-active').each(function () {
+      out.push($(this).attr('data-day'));
+    });
+    return out;
   }
 
   function openRuleModal(id) {
@@ -526,15 +644,22 @@
 
     $('#q-fw-src').val(r ? r.source : 'any');
     $('#q-fw-dst').val(r ? r.destination : 'any');
+    $('#q-fw-mac').val(r ? (r.srcMac || '') : '');
+    $('#q-fw-sport').val(r ? (r.srcPort || 'any') : 'any');
     $('#q-fw-port').val(r ? r.port : '443');
+    $('#q-fw-icmptype-dd').dropdown('set exactly', r ? (r.icmpType || '') : '');
+    $('#q-fw-dscp-dd').dropdown('set exactly', r ? (r.setDscp || '') : '');
+    $('#q-fw-start').val(r ? (r.startTime || '') : '');
+    $('#q-fw-stop').val(r ? (r.stopTime || '') : '');
+    setWeekdayChips(r ? (r.weekdays || []) : []);
     syncRuleProtoAndChain(proto, chain);
 
     $('#q-fw-desc').val(r ? r.description : '');
     $('#q-fw-log-chk').checkbox(r && r.log ? 'set checked' : 'set unchecked');
     $('#q-fw-enabled-chk').checkbox(!r || r.enabled ? 'set checked' : 'set unchecked');
 
-    $('#q-fw-src-field, #q-fw-dst-field, #q-fw-port-field').removeClass('error');
-    $('#q-fw-src-err, #q-fw-dst-err, #q-fw-port-err').attr('hidden', true);
+    $('#q-fw-src-field, #q-fw-dst-field, #q-fw-mac-field, #q-fw-sport-field, #q-fw-port-field, #q-fw-sched-field').removeClass('error');
+    $('#q-fw-src-err, #q-fw-dst-err, #q-fw-mac-err, #q-fw-sport-err, #q-fw-port-err, #q-fw-sched-err').attr('hidden', true);
 
     Hive.ui.openModal('#q-fw-rule-modal');
   }
@@ -546,17 +671,25 @@
     var protocol = ($('#q-fw-proto').val() || 'TCP').toUpperCase();
     var inIface = $('#q-fw-inif').val() || '';
     var outIface = chain === 'forward' ? ($('#q-fw-outif').val() || '') : '';
+    var srcMac = $.trim($('#q-fw-mac').val());
     var source = $.trim($('#q-fw-src').val()) || 'any';
     var destination = $.trim($('#q-fw-dst').val()) || 'any';
-    var hasPort = protocol === 'TCP' || protocol === 'UDP';
+    var hasPort = protocol === 'TCP' || protocol === 'UDP' || protocol === 'TCP+UDP';
+    var isIcmp = protocol === 'ICMP' || protocol === 'ICMPV6';
+    var srcPort = hasPort ? ($.trim($('#q-fw-sport').val()) || 'any') : 'any';
     var port = hasPort ? ($.trim($('#q-fw-port').val()) || 'any') : 'any';
+    var icmpType = isIcmp ? ($('#q-fw-icmptype').val() || '') : '';
+    var setDscp = $('#q-fw-dscp').val() || '';
+    var startTime = $.trim($('#q-fw-start').val());
+    var stopTime = $.trim($('#q-fw-stop').val());
+    var weekdays = readWeekdayChips();
     var description = $.trim($('#q-fw-desc').val()) || (action.toUpperCase() + ' ' + protocol + ' rule');
     var log = $('#q-fw-log').is(':checked');
     var enabled = $('#q-fw-enabled').is(':checked');
 
     var ok = true;
-    $('#q-fw-src-field, #q-fw-dst-field, #q-fw-port-field').removeClass('error');
-    $('#q-fw-src-err, #q-fw-dst-err, #q-fw-port-err').attr('hidden', true);
+    $('#q-fw-src-field, #q-fw-dst-field, #q-fw-mac-field, #q-fw-sport-field, #q-fw-port-field, #q-fw-sched-field').removeClass('error');
+    $('#q-fw-src-err, #q-fw-dst-err, #q-fw-mac-err, #q-fw-sport-err, #q-fw-port-err, #q-fw-sched-err').attr('hidden', true);
 
     if (!v.isAddressSpec(source, state.aliases)) {
       $('#q-fw-src-field').addClass('error');
@@ -566,6 +699,11 @@
     if (!v.isAddressSpec(destination, state.aliases)) {
       $('#q-fw-dst-field').addClass('error');
       $('#q-fw-dst-err').text('Enter any, a valid IP/CIDR, or a defined alias.').removeAttr('hidden');
+      ok = false;
+    }
+    if (srcMac && !v.isMacSpec(srcMac)) {
+      $('#q-fw-mac-field').addClass('error');
+      $('#q-fw-mac-err').removeAttr('hidden');
       ok = false;
     }
 
@@ -581,12 +719,30 @@
       $('#q-fw-src-err').text('ICMPv6 cannot be combined with IPv4 addresses.').removeAttr('hidden');
       ok = false;
     }
+    if (hasPort && !v.isPortSpec(srcPort, state.aliases)) {
+      $('#q-fw-sport-field').addClass('error');
+      $('#q-fw-sport-err').removeAttr('hidden');
+      ok = false;
+    }
     if (hasPort && !v.isPortSpec(port, state.aliases)) {
       $('#q-fw-port-field').addClass('error');
       $('#q-fw-port-err').text('Enter any, ports/ranges (80, 443, 8000-8080), or a port alias.').removeAttr('hidden');
       ok = false;
     }
+    if ((startTime !== '') !== (stopTime !== '') || (startTime && (!v.isTimeHHMM(startTime) || !v.isTimeHHMM(stopTime) || startTime === stopTime))) {
+      $('#q-fw-sched-field').addClass('error');
+      $('#q-fw-sched-err').removeAttr('hidden');
+      ok = false;
+    }
     if (!ok) return;
+
+    if (srcMac) {
+      srcMac = srcMac
+        .split(',')
+        .map(function (m) { return m.trim().replace(/-/g, ':').toLowerCase(); })
+        .filter(Boolean)
+        .join(',');
+    }
 
     var stRef = Hive.store ? Hive.store.getState() : {};
     var lanIf = (stRef.lanConfig && stRef.lanConfig.interface) || 'eth0';
@@ -602,9 +758,16 @@
         zone: zone,
         action: action,
         protocol: protocol,
+        srcMac: srcMac,
         source: source,
+        srcPort: srcPort,
         destination: destination,
         port: port,
+        icmpType: icmpType,
+        setDscp: setDscp,
+        weekdays: weekdays,
+        startTime: startTime,
+        stopTime: stopTime,
         log: log,
         enabled: enabled,
         description: description
@@ -620,8 +783,8 @@
   }
 
   function openRawModal() {
-    $('#q-fw-raw-editor').val('Loading /etc/nftables.d/00-custom.nft...');
-    $('#q-fw-ruleset-pre').text('Click tab to load live nft -j ruleset...');
+    $('#q-fw-raw-editor').val('Loading advanced policy statements...');
+    $('#q-fw-ruleset-pre').text('Select tab to inspect active kernel ruleset...');
     Hive.ui.openModal('#q-fw-raw-modal');
     Hive.services.firewall
       .getRaw()
@@ -639,9 +802,13 @@
     var inIface = $('#q-sim-inif').val() || 'eth1';
     var outIface = chain === 'forward' ? ($('#q-sim-outif').val() || '') : '';
     var protocol = $('#q-sim-proto').val() || 'TCP';
+    var srcMac = $.trim($('#q-sim-mac').val());
     var source = $.trim($('#q-sim-src').val());
+    var srcPort = $.trim($('#q-sim-sport').val());
     var destination = $.trim($('#q-sim-dst').val());
     var port = $.trim($('#q-sim-port').val());
+    var simDay = $('#q-sim-day').val() || '';
+    var simTime = $.trim($('#q-sim-time').val());
 
     if (!v.isIP(source) || !v.isIP(destination) || v.isIPv6(source) !== v.isIPv6(destination)) {
       Hive.ui.notify({
@@ -649,6 +816,10 @@
         message: 'Provide valid Source and Destination IP addresses of the same IP family (IPv4 or IPv6).',
         type: 'error'
       });
+      return;
+    }
+    if (srcMac && !v.isMAC(srcMac)) {
+      Hive.ui.notify({ title: 'Invalid Source MAC', message: 'Enter a valid MAC address (AA:BB:CC:DD:EE:FF) or leave blank.', type: 'error' });
       return;
     }
     if ((protocol === 'TCP' || protocol === 'UDP') && !v.isPortNumber(port)) {
@@ -659,9 +830,29 @@
       });
       return;
     }
+    if (srcPort && !v.isPortNumber(srcPort)) {
+      Hive.ui.notify({ title: 'Invalid Source Port', message: 'Enter a valid source port (1–65535) or leave blank.', type: 'error' });
+      return;
+    }
+    if (simTime && !v.isTimeHHMM(simTime)) {
+      Hive.ui.notify({ title: 'Invalid Time', message: 'Enter time in 24h HH:MM format (e.g. 22:30) or leave blank.', type: 'error' });
+      return;
+    }
 
     Hive.services.firewall
-      .simulatePacket({ chain: chain, inIface: inIface, outIface: outIface, protocol: protocol, source: source, destination: destination, port: port })
+      .simulatePacket({
+        chain: chain,
+        inIface: inIface,
+        outIface: outIface,
+        protocol: protocol,
+        srcMac: srcMac,
+        source: source,
+        srcPort: srcPort,
+        destination: destination,
+        port: port,
+        weekday: simDay,
+        time: simTime
+      })
       .then(function (res) {
         var fmt = Hive.format;
         var esc = fmt.escapeHtml;
@@ -680,13 +871,14 @@
         renderTable();
 
         var badge = '<span class="ui label ' + fmt.actionBadgeClass(res.action) + ' q-badge-square q-mono">' + esc(res.action.toUpperCase()) + '</span>';
+        var dscpBadge = res.setDscp ? ' <span class="ui mini label q-status-info q-badge-square q-mono">DSCP ' + esc(res.setDscp.toUpperCase()) + '</span>' : '';
         var detail = res.matched
           ? 'Matched custom rule <strong class="q-mono">' + esc(res.rule.id) + '</strong> (#' + res.ruleIndex + ' in <code>' + esc(chain) + '</code>): ' + esc(res.rule.description)
           : 'No custom rule matched in <code>' + esc(chain) + '</code> — fell through to base policy (<strong class="q-mono">' + esc(res.defaultPolicy) + '</strong>).';
 
         state.$root
           .find('#q-sim-result')
-          .html('<div>' + badge + ' <span style="margin-left:8px;">' + detail + '</span></div><button type="button" class="ui mini button q-btn-ghost" id="q-sim-clear-btn">Clear highlight</button>')
+          .html('<div>' + badge + dscpBadge + ' <span style="margin-left:8px;">' + detail + '</span></div><button type="button" class="ui mini button q-btn-ghost" id="q-sim-clear-btn">Clear highlight</button>')
           .removeAttr('hidden');
       });
   }
@@ -729,14 +921,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">Firewall Rules</h1>' +
-        '    <p class="q-page-subtitle">Stateful <code>nftables</code> packet filtering, hardware/software flowtable offload, and custom drop-in validation.</p>' +
-        '  </div>' +
-        '  <div class="q-page-actions">' +
-        '    <button type="button" class="ui basic button" id="q-fw-aliases-btn"><i data-lucide="tag" class="q-icon q-icon-sm"></i><span>Aliases</span></button>' +
-        '    <button type="button" class="ui basic button" id="q-fw-raw-btn"><i data-lucide="file-code" class="q-icon q-icon-sm"></i><span>Custom .nft</span></button>' +
-        '    <button type="button" class="ui basic button" id="q-fw-reload-btn"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i><span>Reload</span></button>' +
-        '    <button type="button" class="ui secondary button" id="q-fw-sim-toggle"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>Simulator</span></button>' +
-        '    <button type="button" class="ui primary button" id="q-fw-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Rule</span></button>' +
+        '    <p class="q-page-subtitle">Stateful zone and interface access control, hardware/software fastpath flow acceleration, packet match simulation, and custom security policies.</p>' +
         '  </div>' +
         '</div>' +
 
@@ -744,10 +929,14 @@
         '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);">' +
         '    <div>' +
-        '      <h2 class="q-card-title"><i data-lucide="zap" class="q-icon q-text-accent"></i><span>Global Firewall &amp; Fastpath Toggles</span></h2>' +
-        '      <p class="q-card-subtitle">Managed in <code>/etc/nftables.d/10-ui-rules.nft</code> and <code>S42nft-offload</code>.</p>' +
+        '      <h2 class="q-card-title"><i data-lucide="zap" class="q-icon q-text-accent"></i><span>Global Security Posture &amp; Fastpath Acceleration</span></h2>' +
+        '      <p class="q-card-subtitle">Line-rate session offload, transparent LAN DNS interception, and inbound VPN port access controls.</p>' +
         '    </div>' +
-        '    <span class="ui label q-mono" id="q-fw-offload-badge">—</span>' +
+        '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '      <span class="ui label q-mono" id="q-fw-offload-badge">—</span>' +
+        '      <button type="button" class="ui mini basic button" id="q-fw-raw-btn"><i data-lucide="file-code" class="q-icon q-icon-sm"></i><span>Advanced Ruleset</span></button>' +
+        '      <button type="button" class="ui mini secondary button" id="q-fw-reload-btn"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i><span>Reload Policy</span></button>' +
+        '    </div>' +
         '  </div>' +
         '  <form class="ui form" id="q-fw-toggles-form" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
         '    <div style="display:flex;align-items:center;gap:24px;flex-wrap:wrap;">' +
@@ -795,6 +984,10 @@
         '    <div class="field" style="margin:0;"><label for="q-sim-src">Source IP</label><input id="q-sim-src" type="text" class="q-mono" value="198.51.100.25"></div>' +
         '    <div class="field" style="margin:0;"><label for="q-sim-dst">Destination IP</label><input id="q-sim-dst" type="text" class="q-mono" value="192.168.10.1"></div>' +
         '    <div class="field" style="margin:0;"><label for="q-sim-port">Dest Port</label><input id="q-sim-port" type="number" class="q-mono" value="443"></div>' +
+        '    <div class="field" style="margin:0;"><label for="q-sim-mac">Src MAC (Opt)</label><input id="q-sim-mac" type="text" class="q-mono" placeholder="AA:BB:..."></div>' +
+        '    <div class="field" style="margin:0;"><label for="q-sim-sport">Src Port (Opt)</label><input id="q-sim-sport" type="number" class="q-mono" placeholder="any"></div>' +
+        '    <div class="field" style="margin:0;"><label>Day (Opt)</label><div class="ui fluid selection dropdown" id="q-sim-day-dd"><input type="hidden" id="q-sim-day" value="Monday"><i class="dropdown icon"></i><div class="text">Mon</div><div class="menu"><div class="item" data-value="Monday">Mon</div><div class="item" data-value="Tuesday">Tue</div><div class="item" data-value="Wednesday">Wed</div><div class="item" data-value="Thursday">Thu</div><div class="item" data-value="Friday">Fri</div><div class="item" data-value="Saturday">Sat</div><div class="item" data-value="Sunday">Sun</div></div></div></div>' +
+        '    <div class="field" style="margin:0;"><label for="q-sim-time">Time (Opt)</label><input id="q-sim-time" type="text" class="q-mono" placeholder="22:30"></div>' +
         '    <button type="submit" class="ui primary button" id="q-sim-run-btn" style="height:38px;">Evaluate</button>' +
         '  </form>' +
         '  <div class="q-sim-result" id="q-sim-result" hidden></div>' +
@@ -823,9 +1016,12 @@
         '        <div class="item" data-value="reject">Reject</div>' +
         '      </div>' +
         '    </div>' +
+        '    <span class="q-dnd-hint" id="q-fw-dnd-hint"></span>' +
         '  </div>' +
         '  <div class="q-toolbar-right">' +
-        '    <span class="q-dnd-hint" id="q-fw-dnd-hint"></span>' +
+        '    <button type="button" class="ui small basic button" id="q-fw-aliases-btn"><i data-lucide="tag" class="q-icon q-icon-sm"></i><span>Aliases</span></button>' +
+        '    <button type="button" class="ui small secondary button" id="q-fw-sim-toggle"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>Simulator</span></button>' +
+        '    <button type="button" class="ui small primary button" id="q-fw-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Rule</span></button>' +
         '  </div>' +
         '</div>' +
 
@@ -1098,6 +1294,21 @@
 
     $(document).on('click.qFirewallModal', '#q-fw-save-btn', saveRuleModal);
     $(document).on('submit.qFirewallModal', '#q-fw-rule-form', function (e) { e.preventDefault(); saveRuleModal(); });
+    $(document).on('click.qFirewallModal', '.q-weekday-chip', function () {
+      var $c = $(this);
+      var next = !$c.hasClass('is-active');
+      $c.toggleClass('is-active', next).attr('aria-checked', String(next));
+    });
+    $(document).on('keydown.qFirewallModal', '.q-weekday-chip', function (e) {
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        $(this).trigger('click');
+      }
+    });
+    $(document).on('click.qFirewallModal', '.q-fw-day-preset', function () {
+      var raw = $(this).attr('data-days') || '';
+      setWeekdayChips(raw ? raw.split(',') : []);
+    });
     $(document).on('submit.qFirewallModal', '#q-al-form', function (e) { e.preventDefault(); saveAliasForm(); });
     $(document).on('click.qFirewallModal', '#q-al-cancel-edit', resetAliasForm);
     $(document).on('click.qFirewallModal', '.q-al-edit-btn', function () {
@@ -1155,14 +1366,14 @@
         .then(function () {
           $('#q-fw-raw-modal').modal('hide');
           Hive.ui.notify({
-            title: 'Custom Drop-In Applied',
-            message: '00-custom.nft validated and loaded. Confirm within 60s in the rollback banner.',
+            title: 'Advanced Policy Applied',
+            message: 'Policy statements validated and activated. Confirm within 60s in the rollback banner.',
             type: 'warning',
             displayTime: 4500
           });
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'nftables Validation Failed', message: err.message || 'Syntax error in 00-custom.nft', type: 'error', displayTime: 5000 });
+          Hive.ui.notify({ title: 'Policy Validation Failed', message: err.message || 'Syntax error in advanced policy statements.', type: 'error', displayTime: 5000 });
         })
         .finally(function () {
           $btn.removeClass('loading disabled');

@@ -1,6 +1,7 @@
 /* ==========================================================================
    Hive — System Module: General & Services (#/system/settings)
-   Hostname/Timezone/Chrony NTP, 17 System Daemons, Crond & Kernel Sysctl
+   Hostname/Timezone/Chrony NTP, 18 System Daemons (Boot Autostart + rc.local),
+   Connectivity Watchdog, Crond Scheduler, Packet Steering & Kernel Sysctl
    ========================================================================== */
 (function (window, $) {
   'use strict';
@@ -136,6 +137,11 @@
     );
   }
 
+  function syncWatchdogRebootField(act) {
+    var val = String(act || $('#q-wd-action').val() || 'wan_reconnect');
+    $('#q-wd-reboot-after').prop('disabled', val !== 'wan_and_reboot');
+  }
+
   function renderAll() {
     if (!state.$root || !state.data) return;
     var d = state.data;
@@ -175,10 +181,13 @@
     var sourcesOut = (d.general && d.general.ntpSources) ? ('\n\n' + d.general.ntpSources) : '';
     state.$root.find('#q-set-ntp-status').text(trackingOut + sourcesOut);
 
-    // Tab 2: Daemons Table
+    // Tab 2: Daemons Table + Custom Boot Script Editor
     var rows = (d.daemons || [])
       .map(function (svc) {
         var running = Boolean(svc.running);
+        var kind = svc.kind || 'daemon';
+        var autostart = svc.autostart !== false;
+        var canToggleBoot = Boolean(svc.canToggleAutostart);
         var acts = Array.isArray(svc.actions) && svc.actions.length ? svc.actions : ['restart'];
         var btns = acts
           .map(function (act) {
@@ -187,17 +196,56 @@
           })
           .join('');
 
+        var bootCell = '';
+        if (canToggleBoot) {
+          bootCell =
+            '<div class="ui fitted toggle checkbox q-svc-boot-toggle" data-name="' + esc(svc.name) + '">' +
+            '  <input type="checkbox"' + (autostart ? ' checked' : '') + ' aria-label="Toggle boot autostart for ' + esc(svc.name) + '"><label></label>' +
+            '</div>';
+        } else if (svc.initScript) {
+          bootCell = '<span class="ui mini label q-badge-square q-mono" title="Protected core system service">Core System</span>';
+        } else {
+          bootCell = '<span class="q-text-muted q-mono" style="font-size:11.5px;">On-Demand</span>';
+        }
+
+        var statusLabel = running ? 'running' : 'stopped';
+        var statusCls = running ? 'q-status-success' : 'q-status-danger';
+        var dotCls = running ? 'is-success' : 'is-danger';
+        var pidCellHtml = '';
+
+        if (kind === 'kernel') {
+          statusLabel = running ? 'active' : 'standby';
+          statusCls = running ? 'q-status-success' : '';
+          dotCls = running ? 'is-success' : '';
+          pidCellHtml = '<span class="ui mini label q-badge-square q-mono" title="In-kernel subsystem">Kernel</span>';
+        } else if (kind === 'oneshot') {
+          statusLabel = running ? 'enabled' : 'disabled';
+          statusCls = running ? 'q-status-info' : '';
+          dotCls = running ? 'is-info' : '';
+          pidCellHtml = '<span class="ui mini label q-badge-square q-mono" title="Boot startup script">Boot Hook</span>';
+        } else {
+          var pidText = svc.pid && svc.pid !== '—' ? String(svc.pid) : (running ? 'Active' : '—');
+          pidCellHtml = '<span class="q-mono">' + esc(pidText) + '</span>';
+        }
+
         return (
           '<tr>' +
           '  <td><strong class="q-mono">' + esc(svc.name) + '</strong><span class="q-rule-desc">' + esc(svc.description) + '</span></td>' +
-          '  <td><span class="ui label ' + (running ? 'q-status-success' : 'q-status-danger') + '"><span class="q-status-dot ' + (running ? 'is-success' : 'is-danger') + '"></span>' + (running ? 'running' : 'stopped') + '</span></td>' +
-          '  <td class="q-mono q-text-secondary">' + esc(svc.pid || '—') + '</td>' +
+          '  <td><span class="ui label ' + statusCls + '"><span class="q-status-dot ' + dotCls + '"></span>' + statusLabel + '</span></td>' +
+          '  <td>' + bootCell + '</td>' +
+          '  <td class="q-mono q-text-secondary">' + pidCellHtml + '</td>' +
           '  <td><div class="q-row-actions" style="flex-wrap:wrap;">' + btns + '</div></td>' +
           '</tr>'
         );
       })
       .join('');
-    state.$root.find('#q-set-daemons-tbody').html(rows || '<tr><td colspan="4" style="text-align:center;padding:24px;color:var(--q-text-muted);">No service telemetry reported.</td></tr>');
+    state.$root.find('#q-set-daemons-tbody').html(rows || '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">No service telemetry reported.</td></tr>');
+    state.$root.find('#q-set-daemons-tbody .ui.checkbox').checkbox();
+
+    var $rcEditor = state.$root.find('#q-rclocal-editor');
+    if ($rcEditor.length && document.activeElement !== $rcEditor[0]) {
+      $rcEditor.val(d.rcLocal || '#!/bin/sh\n# Custom startup commands executed at the end of system boot\nexit 0\n');
+    }
 
     // Tab 3: Scheduled Tasks (crond)
     var cron = d.cron || { crondRunning: false, systemJobs: [], jobs: [] };
@@ -227,7 +275,39 @@
       .join('');
     state.$root.find('#q-cron-tbody').html(cronRows || '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">No user scheduled tasks configured.</td></tr>');
 
-    // Tab 4: Kernel Sysctl
+    // Tab 4: Connectivity Watchdog (Watchcat)
+    var wd = d.watchdog || {};
+    var wdc = wd.config || { enabled: false, targets: ['1.1.1.1', '8.8.8.8'], intervalSec: 30, failThreshold: 6, action: 'wan_reconnect', rebootAfterChecks: 20 };
+    var wds = wd.status || { online: true, consecutiveFailures: 0, recoveriesCount: 0 };
+
+    state.$root.find('#q-wd-kpi-state').html(wdc.enabled ? '<span class="q-text-success">Monitoring</span>' : '<span class="q-text-muted">Disabled</span>');
+    state.$root.find('#q-wd-kpi-intv').text('Every ' + (wdc.intervalSec || 30) + 's · Fail @ ' + (wdc.failThreshold || 6));
+    state.$root.find('#q-wd-kpi-health').html(
+      wds.online !== false
+        ? '<span class="q-text-success">Online</span>'
+        : '<span class="q-text-danger">Unreachable</span>'
+    );
+    state.$root.find('#q-wd-kpi-probe').text(
+      wds.lastTarget
+        ? (wds.lastTarget + (wds.lastRttMs ? ' (' + Number(wds.lastRttMs).toFixed(1) + ' ms)' : ''))
+        : (wds.consecutiveFailures > 0 ? (wds.consecutiveFailures + ' failed checks') : 'Awaiting probe')
+    );
+    state.$root.find('#q-wd-kpi-rec').text(fmt.number(wds.recoveriesCount || 0));
+    state.$root.find('#q-wd-kpi-lastact').text(wds.lastAction || 'No recovery triggered');
+
+    var $wdForm = state.$root.find('#q-wd-form');
+    var wdEditing = $wdForm.length && $wdForm[0].contains(document.activeElement);
+    if (!wdEditing) {
+      $('#q-wd-enabled-chk').checkbox(wdc.enabled ? 'set checked' : 'set unchecked');
+      $('#q-wd-targets').val((Array.isArray(wdc.targets) && wdc.targets.length ? wdc.targets : ['1.1.1.1', '8.8.8.8']).join(', '));
+      $('#q-wd-interval').val(wdc.intervalSec || 30);
+      $('#q-wd-fail').val(wdc.failThreshold || 6);
+      $('#q-wd-action-dd').dropdown('set selected', wdc.action || 'wan_reconnect');
+      $('#q-wd-reboot-after').val(wdc.rebootAfterChecks || 20);
+      syncWatchdogRebootField(wdc.action || 'wan_reconnect');
+    }
+
+    // Tab 5: Kernel Sysctl & Packet Steering
     var sc = d.sysctl || {};
     state.$root.find('#q-sc-ctcur').text('Active sessions: ' + fmt.number(sc.conntrackCount || 0));
     var $scForm = state.$root.find('#q-sysctl-form');
@@ -235,6 +315,7 @@
     if (!scEditing) {
       $('#q-sc-ctmax').val(sc.conntrackMax || 131072);
       $('#q-sc-rpf-dd').dropdown('set selected', String(sc.rpFilter !== undefined ? sc.rpFilter : 1));
+      $('#q-sc-psteer-dd').dropdown('set selected', sc.packetSteering || 'enabled');
       $('#q-sc-syncookies-chk').checkbox(sc.tcpSyncookies !== false ? 'set checked' : 'set unchecked');
       $('#q-sc-bcast-chk').checkbox(sc.icmpEchoIgnoreBroadcasts !== false ? 'set checked' : 'set unchecked');
       $('#q-sc-v4fwd-chk').checkbox(sc.ipv4Forwarding !== false ? 'set checked' : 'set unchecked');
@@ -305,7 +386,7 @@
     req
       .then(function () {
         $('#q-cron-modal').modal('hide');
-        Hive.ui.notify({ title: 'Cron Schedule Saved', message: 'Updated /etc/cron/crontabs/root and reloaded crond.', type: 'success' });
+        Hive.ui.notify({ title: 'Scheduled Task Saved', message: 'Updated maintenance schedule and reloaded scheduler.', type: 'success' });
         loadAndRender();
       })
       .catch(function (err) {
@@ -313,6 +394,34 @@
       })
       .finally(function () {
         $btn.removeClass('loading disabled');
+      });
+  }
+
+  function saveRcLocalScript(runNow) {
+    var content = $('#q-rclocal-editor').val() || '';
+    var $btn = $(runNow ? '#q-rclocal-run-btn' : '#q-rclocal-save-btn');
+    if ($btn.hasClass('loading')) return;
+    $btn.addClass('loading disabled');
+    Hive.services.settings
+      .saveRcLocal(content, runNow)
+      .then(function (res) {
+        if (state.$root) {
+          if (runNow) {
+            state.$root.find('#q-rclocal-out').text((res && res.output) ? res.output : 'Script executed with exit code 0 (no stdout).').removeAttr('hidden');
+          }
+        }
+        Hive.ui.notify({
+          title: runNow ? 'Startup Script Executed' : 'Startup Script Saved',
+          message: runNow ? 'Shell syntax verified and executed cleanly.' : 'Shell syntax verified and persisted for system boot.',
+          type: 'success'
+        });
+        loadAndRender();
+      })
+      .catch(function (err) {
+        Hive.ui.notify({ title: 'rc.local Error', message: err.message || 'Syntax check or execution failed.', type: 'error', displayTime: 5000 });
+      })
+      .finally(function () {
+        if (state.$root) $btn.removeClass('loading disabled');
       });
   }
 
@@ -339,7 +448,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">General &amp; Services</h1>' +
-        '    <p class="q-page-subtitle">Hostname, timezone, Chrony NTP server, 17 init.d daemons, BusyBox <code>crond</code> tasks, and kernel <code>sysctl</code> tuning.</p>' +
+        '    <p class="q-page-subtitle">Appliance identity, NTP time synchronization, managed system services, scheduled automation, connectivity watchdog, and kernel tuning.</p>' +
         '  </div>' +
         '</div>' +
 
@@ -349,6 +458,7 @@
         '      <a class="item active" data-tab="general">Identity &amp; Chrony NTP</a>' +
         '      <a class="item" data-tab="daemons">System Daemons <span class="ui label q-mono" data-set-count="daemons">0</span></a>' +
         '      <a class="item" data-tab="cron">Scheduled Tasks <span class="ui label q-mono" data-set-count="cron">0</span></a>' +
+        '      <a class="item" data-tab="watchdog">Connectivity Watchdog</a>' +
         '      <a class="item" data-tab="sysctl">Kernel Tuning &amp; Power</a>' +
         '    </div>' +
         '  </div>' +
@@ -356,7 +466,7 @@
         // Tab 1: General Identity & Time
         '  <div class="ui tab active q-tab-plain" data-tab="general">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>Hostname, Timezone &amp; Chrony NTP</span></h2><p class="q-card-subtitle">Updates <code>/etc/hostname</code>, <code>/etc/localtime</code>, and <code>/etc/chrony.conf</code>.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>Hostname, Timezone &amp; Chrony NTP</span></h2><p class="q-card-subtitle">Configure router identity, local time zone, and authoritative NTP time servers.</p></div></div>' +
         '      <form class="ui form" id="q-set-general-form" novalidate>' +
         '        <div class="two fields">' +
         '          <div class="field required" id="q-set-host-field"><label for="q-set-host">Router Hostname</label><input id="q-set-host" type="text" class="q-mono" placeholder="netbee"><span class="q-field-error" id="q-set-host-err" hidden>Enter a valid single-label RFC hostname (letters, digits, hyphens).</span></div>' +
@@ -375,25 +485,40 @@
         '    </div>' +
 
         '    <div class="q-card">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span>Live Chrony Synchronization Status</span></h2><p class="q-card-subtitle">Output from <code>chronyc tracking</code> and <code>chronyc sources</code>.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span>Live Chrony Synchronization Status</span></h2><p class="q-card-subtitle">Real-time clock stratum, reference offset, and upstream NTP peer reachability.</p></div></div>' +
         '      <pre class="q-code-block" id="q-set-ntp-status" style="max-height:240px;"></pre>' +
         '    </div>' +
         '  </div>' +
 
-        // Tab 2: System Daemons
+        // Tab 2: System Daemons & Custom Boot Script
         '  <div class="ui tab q-tab-plain" data-tab="daemons">' +
+        '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="cpu" class="q-icon q-text-accent"></i><span>Managed System Services</span></h2><p class="q-card-subtitle">Monitor active userland daemons, in-kernel subsystems, boot autostart policies, and service lifecycle controls.</p></div><button type="button" class="ui mini secondary button" id="q-set-svc-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Status</span></button></div>' +
+        '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Service &amp; Role</th><th style="width:116px;">Status</th><th style="width:124px;">Boot Autostart</th><th style="width:98px;">PID / Scope</th><th style="width:250px;">Actions</th></tr></thead><tbody id="q-set-daemons-tbody"></tbody></table></div>' +
+        '    </div>' +
+
         '    <div class="q-card">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="cpu" class="q-icon q-text-accent"></i><span>Managed NetBee OS Services</span></h2><p class="q-card-subtitle">Live process state and direct SysV <code>/etc/init.d/S*</code> service controls.</p></div><button type="button" class="ui mini basic button" id="q-set-svc-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button></div>' +
-        '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Service &amp; Role</th><th style="width:120px;">Status</th><th style="width:90px;">PID</th><th style="width:260px;">Actions</th></tr></thead><tbody id="q-set-daemons-tbody"></tbody></table></div>' +
+        '      <div class="q-card-header">' +
+        '        <div><h2 class="q-card-title"><i data-lucide="file-terminal" class="q-icon q-text-accent"></i><span>Custom Startup Script</span></h2><p class="q-card-subtitle">Executed automatically at the end of system startup. Validated for POSIX shell syntax prior to saving and included in configuration backups.</p></div>' +
+        '      </div>' +
+        '      <div class="ui form">' +
+        '        <div class="field"><textarea id="q-rclocal-editor" rows="7" class="q-mono" spellcheck="false"></textarea></div>' +
+        '        <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">' +
+        '          <button type="button" class="ui secondary small button" id="q-rclocal-run-btn"><i data-lucide="play" class="q-icon q-icon-sm"></i><span>Save &amp; Run Now</span></button>' +
+        '          <button type="button" class="ui primary small button" id="q-rclocal-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Save Startup Script</span></button>' +
+        '        </div>' +
+        '      </div>' +
+        '      <pre class="q-code-block" id="q-rclocal-out" style="margin-top:var(--q-space-3);" hidden></pre>' +
         '    </div>' +
         '  </div>' +
 
-        // Tab 3: Scheduled Tasks (crond)
+        // Tab 3: Scheduled Tasks
         '  <div class="ui tab q-tab-plain" data-tab="cron">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
         '        <div>' +
-        '          <h2 class="q-card-title" style="margin-bottom:4px;">Mandatory RAM Logrotate Safeguard</h2>' +
+        '          <h2 class="q-card-title" style="margin-bottom:4px;">Automatic RAM Log Rotation Safeguard</h2>' +
+        '          <p class="q-card-subtitle" style="margin-bottom:4px;">Built-in hourly maintenance task preventing volatile log partitions from exhausting system memory.</p>' +
         '          <code id="q-cron-sysjob" style="font-size:12px;"></code>' +
         '        </div>' +
         '        <span class="ui label q-mono" id="q-cron-daemon-badge">—</span>' +
@@ -402,19 +527,62 @@
 
         '    <div class="q-card">' +
         '      <div class="q-card-header">' +
-        '        <div><h2 class="q-card-title">Custom Scheduled Tasks (<code>/etc/cron/crontabs/root</code>)</h2><p class="q-card-subtitle">Injection-safe whitelisted router maintenance schedules executed by BusyBox <code>crond</code>.</p></div>' +
+        '        <div><h2 class="q-card-title">Automated Maintenance Schedules</h2><p class="q-card-subtitle">Recurring router maintenance operations executed automatically on your defined schedule.</p></div>' +
         '        <button type="button" class="ui primary small button" id="q-cron-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Task</span></button>' +
         '      </div>' +
         '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Task Name</th><th style="width:150px;">Cron Expression</th><th>Action</th><th style="width:100px;">Status</th><th style="width:86px;">Edit</th></tr></thead><tbody id="q-cron-tbody"></tbody></table></div>' +
         '    </div>' +
         '  </div>' +
 
-        // Tab 4: Kernel Tuning & Power
+        // Tab 4: Connectivity Watchdog (Watchcat)
+        '  <div class="ui tab q-tab-plain" data-tab="watchdog">' +
+        '    <div class="q-kpi-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));">' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Watchdog Engine</span><span class="q-kpi-icon"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wd-kpi-state">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-wd-kpi-intv"></span></div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">WAN Reachability</span><span class="q-kpi-icon"><i data-lucide="activity" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wd-kpi-health">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-wd-kpi-probe"></span></div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Auto-Recoveries</span><span class="q-kpi-icon"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wd-kpi-rec">0</div><div class="q-kpi-sub"><span class="q-mono" id="q-wd-kpi-lastact"></span></div></div>' +
+        '    </div>' +
+        '    <div class="q-card">' +
+        '      <div class="q-card-header">' +
+        '        <div><h2 class="q-card-title"><i data-lucide="heart-pulse" class="q-icon q-text-accent"></i><span>WAN Connectivity Watchdog</span></h2><p class="q-card-subtitle">Continuously monitors upstream reachability and automatically triggers DHCP renewal or PPPoE reconnection upon link loss. Reboot escalation enforces a 10-minute minimum uptime guard.</p></div>' +
+        '        <button type="button" class="ui secondary small button" id="q-wd-probe-btn"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>Probe Now</span></button>' +
+        '      </div>' +
+        '      <form class="ui form" id="q-wd-form" novalidate>' +
+        '        <div class="two fields">' +
+        '          <div class="field required" id="q-wd-targets-field">' +
+        '            <label for="q-wd-targets">Probe Targets (1–8 Comma-Separated Hosts or IPs)</label>' +
+        '            <input id="q-wd-targets" type="text" class="q-mono" value="1.1.1.1, 8.8.8.8" placeholder="1.1.1.1, 8.8.8.8">' +
+        '            <span class="q-field-error" id="q-wd-targets-err" hidden>Enter 1–8 valid IP addresses or hostnames.</span>' +
+        '          </div>' +
+        '          <div class="field">' +
+        '            <label>Recovery Escalation Policy</label>' +
+        '            <div class="ui fluid selection dropdown" id="q-wd-action-dd" data-q-manual-init>' +
+        '              <input type="hidden" id="q-wd-action" value="wan_reconnect"><i class="dropdown icon"></i><div class="text">Reconnect WAN Uplink Only</div>' +
+        '              <div class="menu">' +
+        '                <div class="item" data-value="wan_reconnect">Reconnect WAN Uplink Only (DHCP renew / PPPoE redial)</div>' +
+        '                <div class="item" data-value="wan_and_reboot">Reconnect WAN first, then Reboot Router if still offline</div>' +
+        '              </div>' +
+        '            </div>' +
+        '          </div>' +
+        '        </div>' +
+        '        <div class="three fields">' +
+        '          <div class="field"><label for="q-wd-interval">Probe Interval (10 – 600 sec)</label><input id="q-wd-interval" type="number" class="q-mono" min="10" max="600" value="30"></div>' +
+        '          <div class="field"><label for="q-wd-fail">WAN Reconnect After Failures (1 – 60)</label><input id="q-wd-fail" type="number" class="q-mono" min="1" max="60" value="6"></div>' +
+        '          <div class="field"><label for="q-wd-reboot-after">Reboot After Failures (&gt; Reconnect Threshold)</label><input id="q-wd-reboot-after" type="number" class="q-mono" min="2" max="240" value="20"></div>' +
+        '        </div>' +
+        '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
+        '          <div class="ui toggle checkbox" id="q-wd-enabled-chk"><input type="checkbox" id="q-wd-enabled"><label for="q-wd-enabled">Enable background connectivity watchdog</label></div>' +
+        '          <button type="submit" class="ui primary small button" id="q-wd-save-btn">Save Watchdog Policy</button>' +
+        '        </div>' +
+        '      </form>' +
+        '    </div>' +
+        '  </div>' +
+
+        // Tab 5: Kernel Tuning & Power
         '  <div class="ui tab q-tab-plain" data-tab="sysctl">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Router Kernel Parameters (<code>99-netbee-router.conf</code>)</span></h2><p class="q-card-subtitle">Applied immediately via <code>sysctl -p</code> and persisted across reboots.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Router Kernel Parameters &amp; Multi-Core Packet Steering</span></h2><p class="q-card-subtitle">Connection tracking table capacity, anti-spoofing reverse-path validation, and multi-core RPS/XPS packet steering applied immediately and persisted across reboots.</p></div></div>' +
         '      <form class="ui form" id="q-sysctl-form" novalidate>' +
-        '        <div class="two fields">' +
+        '        <div class="three fields">' +
         '          <div class="field">' +
         '            <label for="q-sc-ctmax">Max Conntrack Entries (4096 – 1048576)</label>' +
         '            <input id="q-sc-ctmax" type="number" class="q-mono" min="4096" max="1048576" value="131072">' +
@@ -428,6 +596,17 @@
         '                <div class="item" data-value="1">1 — Strict (Recommended anti-spoofing)</div>' +
         '                <div class="item" data-value="2">2 — Loose (Multi-WAN / asymmetric routes)</div>' +
         '                <div class="item" data-value="0">0 — Disabled</div>' +
+        '              </div>' +
+        '            </div>' +
+        '          </div>' +
+        '          <div class="field">' +
+        '            <label>Packet Steering (RPS / RFS / XPS)</label>' +
+        '            <div class="ui fluid selection dropdown" id="q-sc-psteer-dd">' +
+        '              <input type="hidden" id="q-sc-psteer" value="enabled"><i class="dropdown icon"></i><div class="text">Worker Cores (CPU1..3)</div>' +
+        '              <div class="menu">' +
+        '                <div class="item" data-value="enabled">Worker Cores CPU1..N-1 (Recommended RPi 5)</div>' +
+        '                <div class="item" data-value="all_cpus">All CPU Cores CPU0..N-1 (Symmetric)</div>' +
+        '                <div class="item" data-value="disabled">Disabled (Hardware IRQ Queue Only)</div>' +
         '              </div>' +
         '            </div>' +
         '          </div>' +
@@ -460,6 +639,7 @@
       $container.html(html);
       if (Hive.icons) Hive.icons.render();
       if (Hive.ui) Hive.ui.init($container);
+      $('#q-wd-action-dd').dropdown({ onChange: syncWatchdogRebootField });
       renderAll();
     });
 
@@ -496,9 +676,36 @@
         });
     });
 
-    // Tab 2 Daemon Actions
+    // Tab 2 Daemon Actions, Boot Autostart & /etc/rc.local
     $container.on('click.qSettings', '#q-set-svc-refresh', function () {
       Hive.services.system.getSnapshot().then(loadAndRender);
+    });
+
+    $container.on('change.qSettings', '.q-svc-boot-toggle input', function () {
+      var $chk = $(this).closest('.q-svc-boot-toggle');
+      var name = $chk.attr('data-name');
+      var enable = this.checked;
+      Hive.services.settings
+        .toggleServiceAutostart(name, enable)
+        .then(function () {
+          Hive.ui.notify({
+            title: enable ? 'Boot Autostart Enabled' : 'Boot Autostart Disabled',
+            message: name + ' will ' + (enable ? 'start automatically' : 'stay disabled') + ' on future boots.',
+            type: enable ? 'success' : 'warning'
+          });
+          loadAndRender();
+        })
+        .catch(function (err) {
+          $chk.checkbox(enable ? 'set unchecked' : 'set checked');
+          Hive.ui.notify({ title: 'Autostart Change Blocked', message: err.message || 'Could not update boot autostart.', type: 'error' });
+        });
+    });
+
+    $container.on('click.qSettings', '#q-rclocal-save-btn', function () {
+      saveRcLocalScript(false);
+    });
+    $container.on('click.qSettings', '#q-rclocal-run-btn', function () {
+      saveRcLocalScript(true);
     });
 
     $container.on('click.qSettings', '.q-svc-op-btn', function () {
@@ -544,14 +751,14 @@
       var taskName = $(this).attr('data-name') || id;
       Hive.ui.confirm({
         title: 'Delete Scheduled Task?',
-        message: 'Remove "' + taskName + '" from /etc/cron/crontabs/root permanently?',
+        message: 'Permanently remove scheduled task "' + taskName + '"?',
         confirmText: 'Delete Task',
         danger: true,
         onConfirm: function () {
           Hive.services.settings
             .deleteCronJob(id)
             .then(function () {
-              Hive.ui.notify({ title: 'Scheduled Task Deleted', message: 'Removed task from /etc/cron/crontabs/root.', type: 'warning' });
+              Hive.ui.notify({ title: 'Scheduled Task Deleted', message: 'Removed "' + taskName + '" from maintenance schedules.', type: 'warning' });
               loadAndRender();
             })
             .catch(function (err) {
@@ -561,7 +768,89 @@
       });
     });
 
-    // Tab 4 Sysctl & Power
+    // Tab 4 Watchdog
+    $container.on('click.qSettings', '#q-wd-probe-btn', function () {
+      var $btn = $(this);
+      if ($btn.hasClass('loading')) return;
+      $btn.addClass('loading disabled');
+      Hive.services.settings
+        .probeWatchdog()
+        .then(function (res) {
+          var st = (res && res.status) || {};
+          Hive.ui.notify({
+            title: st.online ? 'Watchdog Probe Succeeded' : 'Watchdog Probe Unreachable',
+            message: st.online
+              ? ('Reached ' + (st.last_target || 'target') + (st.last_rtt_ms ? ' in ' + Number(st.last_rtt_ms).toFixed(1) + ' ms.' : '.'))
+              : 'All configured probe targets timed out.',
+            type: st.online ? 'success' : 'warning'
+          });
+          loadAndRender();
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'Probe Failed', message: err.message || 'Could not run watchdog probe.', type: 'error' });
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
+    });
+
+    $container.on('submit.qSettings', '#q-wd-form', function (e) {
+      e.preventDefault();
+      var v = Hive.validators;
+      var targets = String($('#q-wd-targets').val() || '')
+        .split(',')
+        .map(function (s) { return $.trim(s); })
+        .filter(Boolean);
+      var intervalSec = Number($('#q-wd-interval').val() || 30);
+      var failThreshold = Number($('#q-wd-fail').val() || 6);
+      var action = $('#q-wd-action').val() || 'wan_reconnect';
+      var rebootAfter = Number($('#q-wd-reboot-after').val() || 20);
+      var enabled = $('#q-wd-enabled').is(':checked');
+
+      $('#q-wd-targets-field').removeClass('error');
+      $('#q-wd-targets-err').attr('hidden', true);
+
+      if (!targets.length || targets.length > 8 || !targets.every(function (t) { return v.isIPv4(t) || v.isIPv6(t) || v.isHostname(t); })) {
+        $('#q-wd-targets-field').addClass('error');
+        $('#q-wd-targets-err').removeAttr('hidden');
+        return;
+      }
+      if (!Number.isInteger(intervalSec) || intervalSec < 10 || intervalSec > 600) {
+        Hive.ui.notify({ title: 'Invalid Interval', message: 'Probe interval must be between 10 and 600 seconds.', type: 'error' });
+        return;
+      }
+      if (!Number.isInteger(failThreshold) || failThreshold < 1 || failThreshold > 60) {
+        Hive.ui.notify({ title: 'Invalid Threshold', message: 'Failure threshold must be between 1 and 60 checks.', type: 'error' });
+        return;
+      }
+      if (action === 'wan_and_reboot' && (!Number.isInteger(rebootAfter) || rebootAfter <= failThreshold || rebootAfter > 240)) {
+        Hive.ui.notify({ title: 'Invalid Reboot Threshold', message: 'Reboot threshold must be greater than failure threshold (up to 240).', type: 'error' });
+        return;
+      }
+
+      var $btn = $('#q-wd-save-btn').addClass('loading disabled');
+      Hive.services.settings
+        .saveWatchdog({
+          enabled: enabled,
+          targets: targets,
+          interval_sec: intervalSec,
+          fail_threshold: failThreshold,
+          action: action,
+          reboot_after_checks: action === 'wan_and_reboot' ? rebootAfter : Math.max(failThreshold + 10, rebootAfter || 20)
+        })
+        .then(function () {
+          Hive.ui.notify({ title: 'Watchdog Policy Saved', message: enabled ? 'Connectivity watchdog is now active.' : 'Connectivity watchdog disabled.', type: 'success' });
+          loadAndRender();
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'Watchdog Error', message: err.message || 'Could not save watchdog policy.', type: 'error' });
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
+    });
+
+    // Tab 5 Sysctl, Packet Steering & Power
     $container.on('submit.qSettings', '#q-sysctl-form', function (e) {
       e.preventDefault();
       var ctMax = Number($('#q-sc-ctmax').val() || 131072);
@@ -575,13 +864,14 @@
         .saveSysctl({
           conntrack_max: ctMax,
           rp_filter: Number($('#q-sc-rpf').val() || 1),
+          packet_steering: $('#q-sc-psteer').val() || 'enabled',
           tcp_syncookies: $('#q-sc-syncookies').is(':checked'),
           icmp_echo_ignore_broadcasts: $('#q-sc-bcast').is(':checked'),
           ipv4_forwarding: $('#q-sc-v4fwd').is(':checked'),
           ipv6_forwarding: $('#q-sc-v6fwd').is(':checked')
         })
         .then(function () {
-          Hive.ui.notify({ title: 'Kernel Parameters Applied', message: '99-netbee-router.conf updated and applied via sysctl.', type: 'success' });
+          Hive.ui.notify({ title: 'Kernel & Steering Applied', message: 'Kernel networking and multi-core packet steering parameters updated.', type: 'success' });
           loadAndRender();
         })
         .catch(function (err) {
@@ -630,6 +920,10 @@
 
     state.stateListener = function (e) {
       var reason = e && e.detail ? e.detail.reason : '';
+      if (reason === 'watchdog-refresh') {
+        loadAndRender();
+        return;
+      }
       if (Hive.store.isRuntimeOnlyReason(reason)) return;
       loadAndRender();
     };

@@ -350,7 +350,7 @@
       .createPeerLive({ name: name, allowedIps: allowedIps, publicKey: publicKey, usePsk: usePsk })
       .then(function (res) {
         $('#q-wg-peer-modal').modal('hide');
-        Hive.ui.notify({ title: 'WireGuard Peer Created', message: 'Peer ' + name + ' created on netbeed.', type: 'success' });
+        Hive.ui.notify({ title: 'WireGuard Peer Created', message: 'Peer "' + name + '" provisioned and ready for export.', type: 'success' });
         if (res && res.clientConfig) {
           window.setTimeout(function () {
             showConfigModal(name, res.clientConfig, publicKey === '');
@@ -394,12 +394,18 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">WireGuard VPN</h1>' +
-        '    <p class="q-page-subtitle">Kernel-space <code>wg0</code> encrypted remote access server, Curve25519 key generation, and client profile export.</p>' +
+        '    <p class="q-page-subtitle">Encrypted remote-access VPN server, Curve25519 key generation, post-quantum preshared keys, and client profile export.</p>' +
         '  </div>' +
-        '  <div class="q-page-actions">' +
-        '    <div class="ui toggle checkbox" id="q-wg-top-enabled-chk" style="margin-right:8px;"><input type="checkbox" id="q-wg-top-enabled"><label for="q-wg-top-enabled">Enable wg0</label></div>' +
-        '    <button type="button" class="ui secondary button" id="q-wg-srv-btn"><i data-lucide="settings" class="q-icon q-icon-sm"></i><span>Server Settings</span></button>' +
-        '    <button type="button" class="ui primary button" id="q-add-wg-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add WireGuard Peer</span></button>' +
+        '</div>' +
+
+        '<div class="q-card" style="margin-bottom:var(--q-space-4);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
+        '  <div>' +
+        '    <h2 class="q-card-title" style="margin-bottom:4px;"><i data-lucide="lock-keyhole" class="q-icon q-text-accent"></i><span>WireGuard Server Listener (<code>wg0</code>)</span></h2>' +
+        '    <p class="q-card-subtitle">Configure tunnel subnet, UDP listen port, public DDNS/IP endpoint, and inbound WAN firewall access.</p>' +
+        '  </div>' +
+        '  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">' +
+        '    <div class="ui toggle checkbox" id="q-wg-top-enabled-chk"><input type="checkbox" id="q-wg-top-enabled"><label for="q-wg-top-enabled">Enable wg0</label></div>' +
+        '    <button type="button" class="ui small secondary button" id="q-wg-srv-btn"><i data-lucide="settings" class="q-icon q-icon-sm"></i><span>Server Settings</span></button>' +
         '  </div>' +
         '</div>' +
 
@@ -409,9 +415,12 @@
         '  <div class="q-card-header">' +
         '    <div>' +
         '      <h2 class="q-card-title">Authorized WireGuard Peers</h2>' +
-        '      <p class="q-card-subtitle">Live handshake telemetry and transfer counters read directly from <code>wg show wg0 dump</code>.</p>' +
+        '      <p class="q-card-subtitle">Real-time peer handshake timestamps and encrypted tunnel transfer counters.</p>' +
         '    </div>' +
-        '    <button type="button" class="ui mini basic button" id="q-wg-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Handshakes</span></button>' +
+        '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '      <button type="button" class="ui small basic button" id="q-wg-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Handshakes</span></button>' +
+        '      <button type="button" class="ui small primary button" id="q-add-wg-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add WireGuard Peer</span></button>' +
+        '    </div>' +
         '  </div>' +
         '  <div class="q-table-wrap">' +
         '    <table class="ui selectable striped table">' +

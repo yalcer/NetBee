@@ -833,24 +833,21 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">Network Interfaces</h1>' +
-        '    <p class="q-page-subtitle">Dynamic LAN/WAN port assignment, role swap, 802.1Q VLAN tagging, DHCP / Static / PPPoE WAN, IPv6, and NIC offloads.</p>' +
-        '  </div>' +
-        '  <div class="q-page-actions">' +
-        '    <button type="button" class="ui secondary button" id="q-wan-reconnect-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Reconnect WAN</span></button>' +
-        '    <button type="button" class="ui secondary button" id="q-swap-roles-btn"><i data-lucide="arrow-left-right" class="q-icon q-icon-sm"></i><span>Swap LAN ↔ WAN</span></button>' +
-        '    <button type="button" class="ui secondary button q-open-lan-btn"><i data-lucide="network" class="q-icon q-icon-sm"></i><span>Configure LAN</span></button>' +
-        '    <button type="button" class="ui primary button q-open-wan-btn"><i data-lucide="globe" class="q-icon q-icon-sm"></i><span>Configure WAN</span></button>' +
+        '    <p class="q-page-subtitle">Physical and virtual port assignment, atomic LAN/WAN role swap, 802.1Q VLAN tagging, DHCP / Static / PPPoE uplinks, IPv6, and hardware NIC offloads.</p>' +
         '  </div>' +
         '</div>' +
 
         '<div class="q-backup-grid" style="margin-bottom:var(--q-space-4);">' +
-        '  <div class="q-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
+        '  <div class="q-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
         '    <div><div class="q-kpi-label">LAN Configuration</div><div class="q-mono" style="margin-top:4px;font-weight:600;" id="q-if-lan-summary"></div></div>' +
-        '    <button type="button" class="ui mini secondary button q-open-lan-btn">Edit LAN</button>' +
+        '    <button type="button" class="ui mini secondary button q-open-lan-btn"><i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>Configure LAN</span></button>' +
         '  </div>' +
-        '  <div class="q-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
+        '  <div class="q-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
         '    <div><div class="q-kpi-label">WAN Uplink Mode</div><div class="q-mono" style="margin-top:4px;font-weight:600;" id="q-if-wan-summary"></div></div>' +
-        '    <button type="button" class="ui mini primary button q-open-wan-btn">Edit WAN</button>' +
+        '    <div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+        '      <button type="button" class="ui mini basic button" id="q-wan-reconnect-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Reconnect</span></button>' +
+        '      <button type="button" class="ui mini primary button q-open-wan-btn"><i data-lucide="globe" class="q-icon q-icon-sm"></i><span>Configure WAN</span></button>' +
+        '    </div>' +
         '  </div>' +
         '</div>' +
 
@@ -858,9 +855,10 @@
         '  <div class="q-toolbar-left">' +
         '    <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-if-search" placeholder="Search device, driver, IP, MAC..."></div>' +
         '    <div class="ui selection dropdown" id="q-if-zone-filter" data-q-manual-init style="min-width:150px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Zones</div><div class="menu"><div class="item" data-value="all">All Zones</div><div class="item" data-value="lan">LAN</div><div class="item" data-value="wan">WAN</div><div class="item" data-value="vpn">WireGuard VPN</div><div class="item" data-value="unassigned">Spare / Unassigned</div></div></div>' +
+        '    <span class="ui label q-mono" id="q-if-count"></span>' +
         '  </div>' +
         '  <div class="q-toolbar-right">' +
-        '    <span class="ui label q-mono" id="q-if-count"></span>' +
+        '    <button type="button" class="ui mini secondary button" id="q-swap-roles-btn"><i data-lucide="arrow-left-right" class="q-icon q-icon-sm"></i><span>Swap LAN ↔ WAN</span></button>' +
         '    <div class="ui mini icon buttons" id="q-if-view-btns">' +
         '      <button type="button" class="ui button active" data-view="table" title="Table view" aria-label="Table view"><i data-lucide="list" class="q-icon q-icon-sm"></i></button>' +
         '      <button type="button" class="ui button" data-view="cards" title="Card view" aria-label="Card view"><i data-lucide="layout-grid" class="q-icon q-icon-sm"></i></button>' +

@@ -104,6 +104,44 @@
     var cur = $dd.find('input[type="hidden"]').val() || 'eth0';
     $dd.find('.menu').html(opts);
     $dd.dropdown('refresh').dropdown('set selected', cur);
+
+    var lanIf = (Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.interface) || 'eth0';
+    var $wolIf = $('#q-wol-iface-dd');
+    if ($wolIf.length) {
+      $wolIf.find('.menu').html(opts);
+      $wolIf.dropdown('refresh').dropdown('set selected', lanIf);
+    }
+
+    var $wolDev = $('#q-wol-dev-dd');
+    if ($wolDev.length && Hive.store) {
+      var st = Hive.store.getState();
+      var seenMac = {};
+      var devItems = ['<div class="item" data-value="">Select known LAN device (optional)...</div>'];
+      ((st.dhcp && st.dhcp.reservations) || []).forEach(function (r) {
+        if (r.mac && !seenMac[r.mac.toUpperCase()]) {
+          seenMac[r.mac.toUpperCase()] = true;
+          devItems.push('<div class="item" data-value="' + esc(r.mac.toUpperCase()) + '"><strong>' + esc(r.hostname) + '</strong> (' + esc(r.ip) + ') — <span class="q-mono">' + esc(r.mac.toUpperCase()) + '</span></div>');
+        }
+      });
+      ((st.dhcp && st.dhcp.leases) || []).forEach(function (l) {
+        if (l.mac && !seenMac[l.mac.toUpperCase()]) {
+          seenMac[l.mac.toUpperCase()] = true;
+          devItems.push('<div class="item" data-value="' + esc(l.mac.toUpperCase()) + '"><strong>' + esc(l.hostname) + '</strong> (' + esc(l.ip) + ') — <span class="q-mono">' + esc(l.mac.toUpperCase()) + '</span></div>');
+        }
+      });
+      (st.neighbors || []).forEach(function (n) {
+        if (Hive.validators && Hive.validators.isMAC(n.mac) && !seenMac[n.mac.toUpperCase()]) {
+          seenMac[n.mac.toUpperCase()] = true;
+          devItems.push('<div class="item" data-value="' + esc(n.mac.toUpperCase()) + '"><span class="q-mono">' + esc(n.ip) + '</span> — <span class="q-mono">' + esc(n.mac.toUpperCase()) + '</span></div>');
+        }
+      });
+      $wolDev.find('.menu').html(devItems.join(''));
+      $wolDev.dropdown({
+        onChange: function (val) {
+          if (val) $('#q-wol-mac').val(val);
+        }
+      });
+    }
   }
 
   function renderPacketTable(summary) {
@@ -140,7 +178,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">Network Diagnostics</h1>' +
-        '    <p class="q-page-subtitle">Execute live ICMP ping, MTR path analysis, DNS <code>nslookup</code>, bounded <code>tcpdump</code> captures, and <code>iperf3</code> throughput benchmarks.</p>' +
+        '    <p class="q-page-subtitle">Real-time ICMP reachability, MTR hop-by-hop path analysis, DNS resolution checks, bounded packet inspection, throughput benchmarks, and Wake-on-LAN.</p>' +
         '  </div>' +
         '</div>' +
 
@@ -151,6 +189,7 @@
         '      <a class="item" data-tab="dns">DNS Lookup (nslookup)</a>' +
         '      <a class="item" data-tab="capture">Packet Capture (tcpdump)</a>' +
         '      <a class="item" data-tab="iperf">Bandwidth Benchmark (iperf3)</a>' +
+        '      <a class="item" data-tab="wol">Wake-on-LAN (WoL)</a>' +
         '    </div>' +
         '  </div>' +
 
@@ -169,7 +208,7 @@
         '        </div>' +
         '      </form>' +
         '      <div class="q-console">' +
-        '        <div class="q-console-header"><span>netbeed diagnostics</span><span id="q-dg-console-status">ready</span></div>' +
+        '        <div class="q-console-header"><span>Diagnostic Output</span><span id="q-dg-console-status">ready</span></div>' +
         '        <pre class="q-console-body" id="q-dg-console">Select ICMP Ping or MTR Traceroute and click "Run Probe".</pre>' +
         '      </div>' +
         '    </div>' +
@@ -181,7 +220,7 @@
         '      <form class="ui form" id="q-dg-dns-form" novalidate style="margin-bottom:var(--q-space-4);">' +
         '        <div class="two fields">' +
         '          <div class="field required"><label for="q-dg-dns-host">Hostname / Domain</label><input id="q-dg-dns-host" type="text" class="q-mono" value="cloudflare.com" placeholder="example.com"></div>' +
-        '          <div class="field"><label for="q-dg-dns-srv">DNS Server (Optional — leave blank for local AdGuardHome)</label><input id="q-dg-dns-srv" type="text" class="q-mono" placeholder="127.0.0.1 or 1.1.1.1"></div>' +
+        '          <div class="field"><label for="q-dg-dns-srv">DNS Server (Optional — leave blank for local resolver)</label><input id="q-dg-dns-srv" type="text" class="q-mono" placeholder="127.0.0.1 or 1.1.1.1"></div>' +
         '        </div>' +
         '        <button type="submit" class="ui primary small button" id="q-dg-dns-btn"><i data-lucide="search" class="q-icon q-icon-sm"></i><span>Run nslookup</span></button>' +
         '      </form>' +
@@ -240,6 +279,39 @@
         '          </div>' +
         '        </div>' +
         '        <div id="q-iperf-srv-status"></div>' +
+        '      </div>' +
+        '    </div>' +
+        '  </div>' +
+
+        // Tab 5: Wake-on-LAN Magic Packet Sender
+        '  <div class="ui tab q-tab-plain" data-tab="wol">' +
+        '    <div class="q-card">' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="zap" class="q-icon q-text-accent"></i><span>Wake-on-LAN Magic Packet Transmitter</span></h2><p class="q-card-subtitle">Broadcasts an IEEE 802.3 102-byte Magic Packet (<code>FF:FF:FF:FF:FF:FF</code> + 16x MAC) across the LAN broadcast domain.</p></div></div>' +
+        '      <form class="ui form" id="q-wol-form" novalidate style="margin-bottom:var(--q-space-4);">' +
+        '        <div class="field">' +
+        '          <label>Quick-Pick Known LAN Host (Static Leases, DHCP Leases &amp; ARP)</label>' +
+        '          <div class="ui fluid search selection dropdown" id="q-wol-dev-dd" data-q-manual-init><input type="hidden" id="q-wol-dev" value=""><i class="dropdown icon"></i><div class="default text">Select known LAN device (optional)...</div><div class="menu"></div></div>' +
+        '        </div>' +
+        '        <div class="three fields">' +
+        '          <div class="field required" id="q-wol-mac-field">' +
+        '            <label for="q-wol-mac">Target Hardware MAC Address</label>' +
+        '            <input id="q-wol-mac" type="text" class="q-mono" placeholder="AA:BB:CC:DD:EE:FF">' +
+        '            <span class="q-field-error" id="q-wol-mac-err" hidden>Enter a valid 48-bit MAC address (AA:BB:CC:DD:EE:FF).</span>' +
+        '          </div>' +
+        '          <div class="field">' +
+        '            <label>Broadcast Interface</label>' +
+        '            <div class="ui fluid selection dropdown" id="q-wol-iface-dd"><input type="hidden" id="q-wol-iface" value="eth0"><i class="dropdown icon"></i><div class="text">eth0</div><div class="menu"></div></div>' +
+        '          </div>' +
+        '          <div class="field">' +
+        '            <label>Destination UDP Port</label>' +
+        '            <div class="ui fluid selection dropdown" id="q-wol-port-dd"><input type="hidden" id="q-wol-port" value="9"><i class="dropdown icon"></i><div class="text">UDP 9 (Discard — Standard)</div><div class="menu"><div class="item" data-value="9">UDP 9 (Discard — Standard)</div><div class="item" data-value="7">UDP 7 (Echo)</div></div></div>' +
+        '          </div>' +
+        '        </div>' +
+        '        <button type="submit" class="ui primary small button" id="q-wol-send-btn"><i data-lucide="zap" class="q-icon q-icon-sm"></i><span>Send Magic Packet</span></button>' +
+        '      </form>' +
+        '      <div class="q-console">' +
+        '        <div class="q-console-header"><span>wake-on-lan</span><span id="q-wol-st">ready</span></div>' +
+        '        <pre class="q-console-body" id="q-wol-out">Select a known LAN host or enter a MAC address and click "Send Magic Packet".</pre>' +
         '      </div>' +
         '    </div>' +
         '  </div>' +
@@ -400,6 +472,45 @@
         .catch(function (err) {
           Hive.ui.notify({ title: 'Stop Failed', message: err.message, type: 'error' });
           $btn.removeClass('loading disabled');
+        });
+    });
+
+    $container.on('submit.qDiag', '#q-wol-form', function (e) {
+      e.preventDefault();
+      var mac = $.trim($('#q-wol-mac').val()).replace(/-/g, ':').toUpperCase();
+      var iface = $('#q-wol-iface').val() || 'eth0';
+      var port = Number($('#q-wol-port').val() || 9);
+      $('#q-wol-mac-field').removeClass('error');
+      $('#q-wol-mac-err').attr('hidden', true);
+
+      if (!Hive.validators.isMAC(mac)) {
+        $('#q-wol-mac-field').addClass('error');
+        $('#q-wol-mac-err').removeAttr('hidden');
+        return;
+      }
+
+      var $btn = $('#q-wol-send-btn').addClass('loading disabled');
+      $('#q-wol-st').text('transmitting...');
+      Hive.services.diagnostics
+        .wakeOnLan(mac, iface, port)
+        .then(function (res) {
+          var targets = (res && Array.isArray(res.targets) && res.targets.length) ? res.targets.join(', ') : ('broadcast:' + port);
+          $('#q-wol-out').text(
+            'Transmitted 102-byte IEEE 802.3 Magic Packet\n' +
+            '  Target MAC : ' + mac + '\n' +
+            '  Interface  : ' + iface + '\n' +
+            '  Broadcast  : ' + targets
+          );
+          $('#q-wol-st').text('sent');
+          Hive.ui.notify({ title: 'Magic Packet Sent', message: 'Sent Wake-on-LAN frame to ' + mac + '.', type: 'success' });
+        })
+        .catch(function (err) {
+          $('#q-wol-out').text('Error: ' + (err.message || 'Failed to send Magic Packet.'));
+          $('#q-wol-st').text('error');
+          Hive.ui.notify({ title: 'Wake-on-LAN Failed', message: err.message || 'Failed to transmit Magic Packet.', type: 'error' });
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
         });
     });
   }

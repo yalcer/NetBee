@@ -1,6 +1,6 @@
 /* ==========================================================================
    Hive — Flow Summary (#/overview/flows)
-   Live nf_conntrack table inspection, single-flow termination & table flush.
+   Live nf_conntrack table inspection, DHCP/rDNS hostnames & flow termination.
    ========================================================================== */
 (function (window, $) {
   'use strict';
@@ -16,6 +16,9 @@
     proto: 'all',
     flowState: 'all',
     liveEnabled: true,
+    rdnsEnabled: false,
+    rdnsLoading: false,
+    rdnsCache: {},
     timerId: null
   };
 
@@ -39,14 +42,84 @@
     return val.toFixed(2) + ' MB';
   }
 
-  function getFiltered() {
+  function buildLocalHostMap() {
+    var map = {};
+    if (!Hive.store) return map;
+    var st = Hive.store.getState();
+    if (st.lanConfig && st.lanConfig.ip) {
+      map[st.lanConfig.ip] = (st.system && st.system.fqdn) || 'netbee.lan';
+    }
+    ((st.dhcp && st.dhcp.reservations) || []).forEach(function (r) {
+      if (r.ip && r.hostname) map[r.ip] = r.hostname + '.lan';
+    });
+    ((st.dhcp && st.dhcp.leases) || []).forEach(function (l) {
+      if (l.ip && l.hostname && l.hostname !== 'unknown-host' && !map[l.ip]) {
+        map[l.ip] = l.hostname + '.lan';
+      }
+    });
+    ((st.vpn && st.vpn.wireguard && st.vpn.wireguard.peers) || []).forEach(function (p) {
+      var ipPart = String(p.allowedIps || '').split(',')[0].split('/')[0].trim();
+      if (ipPart && p.name && !map[ipPart]) map[ipPart] = p.name + '.vpn';
+    });
+    return map;
+  }
+
+  function resolveHostLabel(ip, localMap) {
+    if (!ip) return '';
+    if (localMap && localMap[ip]) return localMap[ip];
+    if (state.rdnsEnabled && state.rdnsCache[ip] && state.rdnsCache[ip] !== '-') {
+      return state.rdnsCache[ip];
+    }
+    return '';
+  }
+
+  function triggerRdnsLookupIfNeeded() {
+    if (!state.rdnsEnabled || state.rdnsLoading || !state.flows.length) return;
+    var localMap = buildLocalHostMap();
+    var pending = [];
+    var seen = {};
+    for (var i = 0; i < state.flows.length && pending.length < 64; i++) {
+      var f = state.flows[i];
+      [f.srcIp, f.dstIp].forEach(function (ip) {
+        if (!ip || ip === '0.0.0.0' || seen[ip] || localMap[ip] || state.rdnsCache[ip] !== undefined) return;
+        if (Hive.validators && Hive.validators.isIP(ip)) {
+          seen[ip] = true;
+          pending.push(ip);
+        }
+      });
+    }
+    if (!pending.length) return;
+
+    var token = state.mountToken;
+    state.rdnsLoading = true;
+    if (state.$root) state.$root.find('#q-fl-rdns-toggle').addClass('loading');
+    Hive.services.diagnostics
+      .resolveRdns(pending)
+      .then(function (res) {
+        if (!state.$root || token !== state.mountToken) return;
+        var names = (res && res.names) || {};
+        pending.forEach(function (ip) {
+          state.rdnsCache[ip] = names[ip] || '-';
+        });
+        updateSummaryAndTable();
+      })
+      .catch(function () {})
+      .finally(function () {
+        state.rdnsLoading = false;
+        if (state.$root) state.$root.find('#q-fl-rdns-toggle').removeClass('loading');
+      });
+  }
+
+  function getFiltered(localMap) {
     var q = state.search.toLowerCase();
     return state.flows.filter(function (f) {
       if (state.zone !== 'all' && f.zone !== state.zone) return false;
       if (state.proto !== 'all' && f.protocol !== state.proto) return false;
       if (state.flowState !== 'all' && f.state.indexOf(state.flowState) === -1) return false;
       if (q) {
-        var hay = (f.protocol + ' ' + f.srcIp + ':' + f.srcPort + ' ' + f.dstIp + ':' + f.dstPort + ' ' + f.state + ' ' + f.raw).toLowerCase();
+        var sHost = resolveHostLabel(f.srcIp, localMap);
+        var dHost = resolveHostLabel(f.dstIp, localMap);
+        var hay = (f.protocol + ' ' + f.srcIp + ':' + f.srcPort + ' ' + sHost + ' ' + f.dstIp + ':' + f.dstPort + ' ' + dHost + ' ' + f.state + ' ' + f.raw).toLowerCase();
         if (hay.indexOf(q) === -1) return false;
       }
       return true;
@@ -74,6 +147,7 @@
     var fmt = Hive.format;
     var esc = fmt.escapeHtml;
     var sys = Hive.store.getState().system || {};
+    var localMap = buildLocalHostMap();
 
     var established = state.flows.filter(function (f) { return f.state.indexOf('ESTABLISHED') !== -1 || f.state.indexOf('ASSURED') !== -1; });
     var totalMb = state.flows.reduce(function (acc, f) { return acc + Number(f.bytesMb || 0); }, 0);
@@ -127,56 +201,77 @@
     state.$root.find('#q-fl-live-label').text(state.liveEnabled ? 'Pause Refresh' : 'Resume Refresh');
     state.$root.find('#q-fl-live-icon').html('<i data-lucide="' + (state.liveEnabled ? 'pause' : 'play') + '" class="q-icon q-icon-sm"></i>');
 
-    var rows = getFiltered();
+    var $rdnsBtn = state.$root.find('#q-fl-rdns-toggle');
+    $rdnsBtn
+      .attr('aria-pressed', String(state.rdnsEnabled))
+      .toggleClass('primary', state.rdnsEnabled)
+      .toggleClass('basic', !state.rdnsEnabled);
+    state.$root.find('#q-fl-rdns-label').text(state.rdnsEnabled ? 'rDNS Active' : 'Resolve Hostnames');
+
+    var rows = getFiltered(localMap);
     state.$root.find('#q-fl-count').text(rows.length + ' of ' + state.flows.length + ' flows');
 
     var $tbody = state.$root.find('#q-fl-tbody');
     if (!rows.length) {
+      if (Hive.lazy) Hive.lazy.disconnect($tbody);
       $tbody.html('<tr><td colspan="8" style="text-align:center;padding:28px;color:var(--q-text-muted);">No conntrack entries match the current filter.</td></tr>');
       if (Hive.icons) Hive.icons.render();
       return;
     }
 
-    var html = rows
-      .slice(0, 250)
-      .map(function (f) {
-        var isEst = f.state.indexOf('ESTABLISHED') !== -1 || f.state.indexOf('ASSURED') !== -1;
-        var stCls = isEst ? 'q-status-success' : 'q-status-info';
-        var dotCls = isEst ? 'is-success' : 'is-info';
-        var srcEndpoint = f.srcPort && f.srcPort !== '—' ? f.srcIp + ':' + f.srcPort : f.srcIp;
-        var dstEndpoint = f.dstPort && f.dstPort !== '—' ? f.dstIp + ':' + f.dstPort : f.dstIp;
+    var capped = rows.slice(0, 250);
+    function renderFlowRow(f) {
+      var isEst = f.state.indexOf('ESTABLISHED') !== -1 || f.state.indexOf('ASSURED') !== -1;
+      var stCls = isEst ? 'q-status-success' : 'q-status-info';
+      var dotCls = isEst ? 'is-success' : 'is-info';
+      var srcEndpoint = f.srcPort && f.srcPort !== '—' ? f.srcIp + ':' + f.srcPort : f.srcIp;
+      var dstEndpoint = f.dstPort && f.dstPort !== '—' ? f.dstIp + ':' + f.dstPort : f.dstIp;
+      var srcHost = resolveHostLabel(f.srcIp, localMap);
+      var dstHost = resolveHostLabel(f.dstIp, localMap);
 
-        return (
-          '<tr>' +
-          '  <td><span class="ui label q-badge-square q-mono">' + esc(f.protocol) + '</span></td>' +
-          '  <td class="q-mono">' + esc(srcEndpoint) + '</td>' +
-          '  <td class="q-mono">' + esc(dstEndpoint) + '</td>' +
-          '  <td><span class="ui label ' + fmt.zoneBadgeClass(f.zone) + ' q-badge-square q-mono">' + esc(fmt.zoneLabel(f.zone)) + '</span></td>' +
-          '  <td><span class="ui label ' + stCls + '"><span class="q-status-dot ' + dotCls + '"></span>' + esc(f.state) + '</span></td>' +
-          '  <td class="q-mono"><strong>' + formatTransferMb(f.bytesMb) + '</strong><span class="q-rule-desc">' + fmt.number(f.packets) + ' pkts</span></td>' +
-          '  <td class="q-mono q-text-secondary">TTL ' + formatDuration(f.timeoutSec) + '</td>' +
-          '  <td><div class="q-row-actions">' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-fl-inspect-btn" data-id="' + esc(f.id) + '" title="Inspect flow" aria-label="Inspect flow ' + esc(srcEndpoint + ' to ' + dstEndpoint) + '"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button>' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-fl-kill-btn" data-id="' + esc(f.id) + '" title="Terminate state" aria-label="Terminate flow ' + esc(srcEndpoint + ' to ' + dstEndpoint) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
-          '  </div></td>' +
-          '</tr>'
-        );
-      })
-      .join('');
+      return (
+        '<tr>' +
+        '  <td><span class="ui label q-badge-square q-mono">' + esc(f.protocol) + '</span></td>' +
+        '  <td class="q-mono">' + esc(srcEndpoint) + (srcHost ? '<span class="q-rule-desc">' + esc(srcHost) + '</span>' : '') + '</td>' +
+        '  <td class="q-mono">' + esc(dstEndpoint) + (dstHost ? '<span class="q-rule-desc">' + esc(dstHost) + '</span>' : '') + '</td>' +
+        '  <td><span class="ui label ' + fmt.zoneBadgeClass(f.zone) + ' q-badge-square q-mono">' + esc(fmt.zoneLabel(f.zone)) + '</span></td>' +
+        '  <td><span class="ui label ' + stCls + '"><span class="q-status-dot ' + dotCls + '"></span>' + esc(f.state) + '</span></td>' +
+        '  <td class="q-mono"><strong>' + formatTransferMb(f.bytesMb) + '</strong><span class="q-rule-desc">' + fmt.number(f.packets) + ' pkts</span></td>' +
+        '  <td class="q-mono q-text-secondary">TTL ' + formatDuration(f.timeoutSec) + '</td>' +
+        '  <td><div class="q-row-actions">' +
+        '    <button type="button" class="ui mini icon button q-btn-ghost q-fl-inspect-btn" data-id="' + esc(f.id) + '" title="Inspect flow" aria-label="Inspect flow ' + esc(srcEndpoint + ' to ' + dstEndpoint) + '"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button>' +
+        '    <button type="button" class="ui mini icon button q-btn-ghost q-fl-kill-btn" data-id="' + esc(f.id) + '" title="Terminate state" aria-label="Terminate flow ' + esc(srcEndpoint + ' to ' + dstEndpoint) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
+        '  </div></td>' +
+        '</tr>'
+      );
+    }
 
-    $tbody.html(html);
-    if (Hive.icons) Hive.icons.render();
+    if (Hive.lazy && Hive.lazy.renderTableRows) {
+      Hive.lazy.renderTableRows($tbody, capped, renderFlowRow, {
+        batchSize: 50,
+        colspan: 8,
+        onBatchRendered: function (el) {
+          if (Hive.icons) Hive.icons.render(el);
+        }
+      });
+    } else {
+      $tbody.html(capped.map(renderFlowRow).join(''));
+      if (Hive.icons) Hive.icons.render($tbody[0]);
+    }
   }
 
   function openInspectModal(id) {
     var f = state.flows.find(function (x) { return x.id === id; });
     if (!f) return;
     var esc = Hive.format.escapeHtml;
+    var localMap = buildLocalHostMap();
+    var srcHost = resolveHostLabel(f.srcIp, localMap);
+    var dstHost = resolveHostLabel(f.dstIp, localMap);
     $('#q-fi-kill-btn').attr('data-id', f.id);
     $('#q-fi-details').html(
       '<div class="q-kv-row"><span class="q-kv-label">Protocol</span><span class="q-kv-value q-mono">' + esc(f.protocol) + '</span></div>' +
-      '<div class="q-kv-row"><span class="q-kv-label">Source</span><span class="q-kv-value q-mono">' + esc(f.srcIp + (f.srcPort !== '—' ? ':' + f.srcPort : '')) + '</span></div>' +
-      '<div class="q-kv-row"><span class="q-kv-label">Destination</span><span class="q-kv-value q-mono">' + esc(f.dstIp + (f.dstPort !== '—' ? ':' + f.dstPort : '')) + '</span></div>' +
+      '<div class="q-kv-row"><span class="q-kv-label">Source</span><span class="q-kv-value q-mono">' + esc(f.srcIp + (f.srcPort !== '—' ? ':' + f.srcPort : '')) + (srcHost ? ' <span class="q-text-muted">(' + esc(srcHost) + ')</span>' : '') + '</span></div>' +
+      '<div class="q-kv-row"><span class="q-kv-label">Destination</span><span class="q-kv-value q-mono">' + esc(f.dstIp + (f.dstPort !== '—' ? ':' + f.dstPort : '')) + (dstHost ? ' <span class="q-text-muted">(' + esc(dstHost) + ')</span>' : '') + '</span></div>' +
       '<div class="q-kv-row"><span class="q-kv-label">State / Timeout</span><span class="q-kv-value q-mono">' + esc(f.state) + ' · ' + formatDuration(f.timeoutSec) + '</span></div>' +
       '<div class="q-kv-row"><span class="q-kv-label">Counters</span><span class="q-kv-value q-mono">' + formatTransferMb(f.bytesMb) + ' · ' + Hive.format.number(f.packets) + ' pkts</span></div>' +
       '<div style="margin-top:8px;"><span class="q-kv-label" style="display:block;margin-bottom:4px;">Kernel Entry</span><pre class="q-code-block" style="white-space:pre-wrap;word-break:break-all;font-size:11px;">' + esc(f.raw) + '</pre></div>'
@@ -194,6 +289,7 @@
         if (!state.$root || token !== state.mountToken) return;
         state.flows = list;
         updateSummaryAndTable();
+        triggerRdnsLookupIfNeeded();
       });
     }, 4000);
   }
@@ -213,6 +309,7 @@
     state.zone = 'all';
     state.proto = 'all';
     state.flowState = 'all';
+    state.rdnsLoading = false;
     cleanupDetachedModals();
 
     Hive.services.flows.list().then(function (list) {
@@ -223,19 +320,12 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">Flow Summary</h1>' +
-        '    <p class="q-page-subtitle">Real-time Linux kernel <code>nf_conntrack</code> session tracking, protocol breakdown, and state termination.</p>' +
-        '  </div>' +
-        '  <div class="q-page-actions">' +
-        '    <button type="button" class="ui secondary button" id="q-fl-live-toggle" aria-pressed="true">' +
-        '      <span id="q-fl-live-icon"><i data-lucide="pause" class="q-icon q-icon-sm"></i></span>' +
-        '      <span id="q-fl-live-label">Pause Refresh</span>' +
-        '    </button>' +
-        '    <button type="button" class="ui basic negative button" id="q-fl-flush-btn"><i data-lucide="trash-2" class="q-icon q-icon-sm"></i><span>Flush All Flows</span></button>' +
+        '    <p class="q-page-subtitle">Real-time stateful session tracking, reverse-DNS hostname resolution, protocol distribution, and selective connection termination.</p>' +
         '  </div>' +
         '</div>' +
 
         '<div class="q-kpi-grid">' +
-        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Kernel Entries</span><span class="q-kpi-icon"><i data-lucide="waves" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-fl-kpi-active">0</div><div class="q-kpi-sub"><span id="q-fl-kpi-total"></span><span>nf_conntrack</span></div></div>' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Active Sessions</span><span class="q-kpi-icon"><i data-lucide="waves" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-fl-kpi-active">0</div><div class="q-kpi-sub"><span id="q-fl-kpi-total"></span><span>State Table</span></div></div>' +
         '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Established / Assured</span><span class="q-kpi-icon"><i data-lucide="check-circle-2" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-fl-kpi-est">0</div><div class="q-kpi-sub"><span>Verified 2-way</span><span class="q-text-success">Active</span></div></div>' +
         '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Tracked Volume</span><span class="q-kpi-icon"><i data-lucide="activity" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-fl-kpi-vol">0 MB</div><div class="q-kpi-sub"><span id="q-fl-kpi-pkts"></span><span>Accounted</span></div></div>' +
         '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Top Source Zone</span><span class="q-kpi-icon"><i data-lucide="network" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" style="font-size:18px;" id="q-fl-kpi-top-zone">—</div><div class="q-kpi-sub"><span id="q-fl-kpi-top-vol">—</span><span>Origin</span></div></div>' +
@@ -262,10 +352,21 @@
 
         '<div class="q-toolbar">' +
         '  <div class="q-toolbar-left">' +
-        '    <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-fl-search" placeholder="Search IP, port, state..."></div>' +
+        '    <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-fl-search" placeholder="Search IP, hostname, port, state..."></div>' +
         '    <div class="ui selection dropdown" id="q-fl-zone-dd" data-q-manual-init style="min-width:130px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Zones</div><div class="menu"><div class="item" data-value="all">All Zones</div><div class="item" data-value="lan">LAN</div><div class="item" data-value="wan">WAN</div><div class="item" data-value="vpn">VPN</div></div></div>' +
         '    <div class="ui selection dropdown" id="q-fl-proto-dd" data-q-manual-init style="min-width:120px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Protos</div><div class="menu"><div class="item" data-value="all">All Protos</div><div class="item" data-value="TCP">TCP</div><div class="item" data-value="UDP">UDP</div><div class="item" data-value="ICMP">ICMP</div></div></div>' +
         '    <div class="ui selection dropdown" id="q-fl-state-dd" data-q-manual-init style="min-width:150px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All States</div><div class="menu"><div class="item" data-value="all">All States</div><div class="item" data-value="ESTABLISHED">ESTABLISHED</div><div class="item" data-value="TIME_WAIT">TIME_WAIT</div><div class="item" data-value="ASSURED">ASSURED</div></div></div>' +
+        '  </div>' +
+        '  <div class="q-toolbar-right">' +
+        '    <button type="button" class="ui small basic button" id="q-fl-rdns-toggle" aria-pressed="false">' +
+        '      <i data-lucide="globe" class="q-icon q-icon-sm"></i>' +
+        '      <span id="q-fl-rdns-label">Resolve Hostnames</span>' +
+        '    </button>' +
+        '    <button type="button" class="ui small secondary button" id="q-fl-live-toggle" aria-pressed="true">' +
+        '      <span id="q-fl-live-icon"><i data-lucide="pause" class="q-icon q-icon-sm"></i></span>' +
+        '      <span id="q-fl-live-label">Pause Refresh</span>' +
+        '    </button>' +
+        '    <button type="button" class="ui small basic negative button" id="q-fl-flush-btn"><i data-lucide="trash-2" class="q-icon q-icon-sm"></i><span>Flush All Flows</span></button>' +
         '  </div>' +
         '</div>' +
 
@@ -286,12 +387,21 @@
       $('#q-fl-state-dd').dropdown({ onChange: function (v) { state.flowState = v || 'all'; updateSummaryAndTable(); } });
 
       updateSummaryAndTable();
+      triggerRdnsLookupIfNeeded();
       startTicker();
     });
 
     $container.on('input.qFlows', '#q-fl-search', function () {
       state.search = $.trim($(this).val());
       updateSummaryAndTable();
+    });
+
+    $container.on('click.qFlows', '#q-fl-rdns-toggle', function () {
+      state.rdnsEnabled = !state.rdnsEnabled;
+      updateSummaryAndTable();
+      if (state.rdnsEnabled) {
+        triggerRdnsLookupIfNeeded();
+      }
     });
 
     $container.on('click.qFlows', '#q-fl-live-toggle', function () {
@@ -376,6 +486,9 @@
     stopTicker();
     $(document).off('.qFlowsModal');
     cleanupDetachedModals();
+    if (Hive.lazy && state.$root) {
+      Hive.lazy.disconnect(state.$root);
+    }
     if (state.$root) {
       state.$root.off('.qFlows');
       state.$root = null;
