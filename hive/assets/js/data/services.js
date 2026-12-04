@@ -4044,11 +4044,89 @@
 
     firmware: {
       getOverview: function () {
-        return Hive.services.system.getSnapshot().then(function (snap) {
+        return Promise.all([
+          Hive.services.system.getSnapshot(),
+          safeGet('/system/ota/status')
+        ]).then(function (arr) {
           return {
-            system: snap.system
+            system: arr[0].system,
+            ota: arr[1] || null
           };
         });
+      },
+
+      getOtaStatus: function () {
+        return Hive.api.request('/system/ota/status', { method: 'GET' });
+      },
+
+      getOtaProgress: function () {
+        return Hive.api.request('/system/ota/progress', { method: 'GET' });
+      },
+
+      inspectOtaBundle: function (file) {
+        return Hive.api.request('/system/ota/inspect', {
+          method: 'POST',
+          rawBody: true,
+          contentType: 'application/octet-stream',
+          body: file
+        });
+      },
+
+      installOtaBundle: function (file, onUploadProgress) {
+        return new Promise(function (resolve, reject) {
+          var xhr = new window.XMLHttpRequest();
+          xhr.open('POST', Hive.api.baseUrl + '/system/ota/install', true);
+          xhr.withCredentials = true;
+          xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+          var csrf = Hive.auth && Hive.auth.getCsrfToken ? Hive.auth.getCsrfToken() : '';
+          if (csrf) {
+            xhr.setRequestHeader('X-CSRF-Token', csrf);
+          }
+          if (xhr.upload && typeof onUploadProgress === 'function') {
+            xhr.upload.onprogress = function (ev) {
+              if (ev.lengthComputable && ev.total > 0) {
+                onUploadProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+              }
+            };
+          }
+          xhr.onload = function () {
+            var data = null;
+            try {
+              data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+            } catch (e) {
+              data = { raw: xhr.responseText };
+            }
+            if (xhr.status === 401) {
+              if (Hive.auth) Hive.auth.handleUnauthorized();
+              reject(new Error('Authentication required — please sign in.'));
+              return;
+            }
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve(data);
+            } else {
+              reject(new Error((data && (data.error || data.message)) || ('Upload failed (HTTP ' + xhr.status + ')')));
+            }
+          };
+          xhr.onerror = function () {
+            reject(new Error('Network error while uploading OTA bundle.'));
+          };
+          xhr.send(file);
+        });
+      },
+
+      installOtaUrl: function (url) {
+        return Hive.api.request('/system/ota/install', {
+          method: 'POST',
+          body: { url: String(url || '').trim() }
+        });
+      },
+
+      markOtaGood: function () {
+        return Hive.api.request('/system/ota/mark-good', { method: 'POST' });
+      },
+
+      rebootOta: function () {
+        return Hive.api.request('/system/ota/reboot', { method: 'POST' });
       },
 
       downloadBackup: function () {
