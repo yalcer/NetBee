@@ -15,6 +15,7 @@
     interfaces: [],
     dhcpInterfaces: [],
     leaseSearch: '',
+    dnsSubTab: 'resolvers',
     editingScopeId: null,
     editingResId: null,
     editingDnsId: null,
@@ -74,6 +75,269 @@
     return Boolean(v6Port && Hive.validators.isIPv6(v6Port[1]) && Hive.validators.isPortNumber(Number(v6Port[2])));
   }
 
+  function setDropdownValue($dd, value) {
+    if (!$dd || !$dd.length) return;
+    if (!$dd.data('moduleDropdown')) {
+      $dd.dropdown({ fullTextSearch: 'exact' });
+    }
+    $dd.dropdown('set selected', String(value || ''));
+  }
+
+  function fallbackDhcpInterfaces() {
+    return (state.interfaces || [])
+      .map(function (i) {
+        if (!i || !i.device) return null;
+        return {
+          name: i.device,
+          mac: i.mac || '',
+          mtu: Number(i.mtu || 0),
+          ipv4: i.ipv4 && i.ipv4 !== '—' ? [i.ipv4] : [],
+          ipv6: i.ipv6 && i.ipv6 !== '—' ? [i.ipv6] : [],
+          gateway: i.gateway && i.gateway !== '—' ? i.gateway : '',
+          flags: i.status === 'up' ? 'UP' : 'DOWN',
+          up: i.status === 'up'
+        };
+      })
+      .filter(Boolean);
+  }
+
+  function populateDhcpInterfaceDropdown(list, preserveSelection) {
+    if (!state.$root) return;
+    var esc = Hive.format.escapeHtml;
+    var items = Array.isArray(list) ? list : [];
+    state.dhcpInterfaces = items;
+
+    var $dd = state.$root.find('#q-dhcp-iface-dd');
+    var $input = state.$root.find('#q-dhcp-iface');
+    var $menu = $dd.find('.menu');
+    var prevVal = $.trim($input.val());
+
+    var menuHtml = items
+      .map(function (item) {
+        var primaryIp = Array.isArray(item.ipv4) && item.ipv4.length ? item.ipv4[0] : '';
+        return (
+          '<div class="item" data-value="' + esc(item.name) + '">' +
+          '<span class="q-mono">' + esc(item.name) + '</span>' +
+          (primaryIp ? ' <span class="q-text-muted q-mono" style="margin-left:6px;font-size:12px;">' + esc(primaryIp) + '</span>' : '') +
+          '</div>'
+        );
+      })
+      .join('');
+
+    $menu.html(menuHtml);
+
+    if ($dd.data('moduleDropdown')) {
+      $dd.dropdown('refresh');
+    } else {
+      $dd.dropdown({ fullTextSearch: 'exact' });
+    }
+
+    var names = items.map(function (item) { return item.name; });
+    var target = '';
+    if (preserveSelection && prevVal && names.indexOf(prevVal) !== -1) {
+      target = prevVal;
+    } else {
+      var scopeIface = (state.dhcp && state.dhcp.scopes && state.dhcp.scopes[0] && state.dhcp.scopes[0].iface) || 'eth0';
+      if (names.indexOf(scopeIface) !== -1) {
+        target = scopeIface;
+      } else if (names.length) {
+        target = names[0];
+      }
+    }
+
+    if (target) {
+      $dd.dropdown('set selected', target);
+    } else {
+      $input.val('');
+      $dd.dropdown('clear');
+    }
+  }
+
+  function renderDhcpInterfacesTable(list) {
+    var esc = Hive.format.escapeHtml;
+    if (!Array.isArray(list) || !list.length) {
+      return '<div class="q-text-muted">No DHCP-capable network interfaces reported by AdGuardHome.</div>';
+    }
+    var rows = list
+      .map(function (item) {
+        var v4 = Array.isArray(item.ipv4) && item.ipv4.length ? item.ipv4.join(', ') : '—';
+        var v6 = Array.isArray(item.ipv6) && item.ipv6.length ? item.ipv6.join(', ') : '—';
+        var badge = item.up
+          ? '<span class="ui mini label q-status-success">UP</span>'
+          : '<span class="ui mini label q-status-warning">DOWN</span>';
+        var flagsText = item.flags ? ' <span class="q-text-muted q-mono" style="font-size:11px;">' + esc(item.flags) + '</span>' : '';
+        return (
+          '<tr>' +
+          '  <td class="q-mono"><strong>' + esc(item.name) + '</strong></td>' +
+          '  <td class="q-mono q-text-secondary">' + esc(item.mac || '—') + '</td>' +
+          '  <td class="q-mono">' + esc(v4) + '</td>' +
+          '  <td class="q-mono q-text-secondary">' + esc(v6) + '</td>' +
+          '  <td class="q-mono">' + esc(item.gateway || '—') + '</td>' +
+          '  <td class="q-mono">' + esc(item.mtu ? String(item.mtu) : '—') + '</td>' +
+          '  <td>' + badge + flagsText + '</td>' +
+          '</tr>'
+        );
+      })
+      .join('');
+
+    return (
+      '<div class="q-table-wrap">' +
+      '  <table class="ui compact striped table" style="margin:0;">' +
+      '    <thead><tr><th>Name</th><th>MAC</th><th>IPv4</th><th>IPv6</th><th>Gateway</th><th>MTU</th><th>State / Flags</th></tr></thead>' +
+      '    <tbody>' + rows + '</tbody>' +
+      '  </table>' +
+      '</div>'
+    );
+  }
+
+  function renderDhcpFindResult(iface, response) {
+    var esc = Hive.format.escapeHtml;
+    var data = (response && (response.data || response.result)) || response || {};
+    var v4 = data.v4 || {};
+    var v6 = data.v6 || {};
+    var v4Other = v4.other_server || {};
+    var v4Static = v4.static_ip || {};
+    var v6Other = v6.other_server || {};
+
+    function otherServerBadge(foundVal) {
+      var norm = String(foundVal || '').toLowerCase();
+      if (norm === 'no' || norm === 'false') return '<span class="ui mini label q-status-success">No Other Server</span>';
+      if (norm === 'yes' || norm === 'true') return '<span class="ui mini label q-status-warning">Other Server Found</span>';
+      if (norm === 'error') return '<span class="ui mini label q-status-danger">Probe Error</span>';
+      return '<span class="ui mini label">' + esc(foundVal || 'Unknown') + '</span>';
+    }
+
+    function staticIpBadge(staticVal) {
+      var norm = String(staticVal || '').toLowerCase();
+      if (norm === 'yes' || norm === 'true') return '<span class="ui mini label q-status-success">Static IP</span>';
+      if (norm === 'no' || norm === 'false') return '<span class="ui mini label q-status-warning">Non-Static</span>';
+      if (norm === 'error') return '<span class="ui mini label q-status-danger">Check Error</span>';
+      return '<span class="ui mini label">' + esc(staticVal || 'Unknown') + '</span>';
+    }
+
+    return (
+      '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">' +
+      '  <span class="q-text-secondary" style="font-size:12px;">Active DHCP probe completed on <strong class="q-mono">' + esc(iface) + '</strong></span>' +
+      '</div>' +
+      '<div class="q-diag-cards">' +
+      '  <div class="q-diag-card">' +
+      '    <div class="q-diag-card-head"><span class="q-diag-card-title">DHCPv4 Other Server</span>' + otherServerBadge(v4Other.found) + '</div>' +
+      (v4Other.error ? '<div class="q-text-danger" style="font-size:12px;">' + esc(v4Other.error) + '</div>' : '<div class="q-text-muted" style="font-size:12px;">' + (String(v4Other.found || '').toLowerCase() === 'yes' ? 'Another DHCPv4 server responded on this link.' : 'No conflicting DHCPv4 server detected.') + '</div>') +
+      '  </div>' +
+      '  <div class="q-diag-card">' +
+      '    <div class="q-diag-card-head"><span class="q-diag-card-title">Static IPv4 Status</span>' + staticIpBadge(v4Static.static) + '</div>' +
+      '    <div class="q-mono" style="font-size:12px;">' + esc(v4Static.ip || 'No IPv4 reported') + '</div>' +
+      (v4Static.error ? '<div class="q-text-danger" style="font-size:12px;">' + esc(v4Static.error) + '</div>' : '') +
+      '  </div>' +
+      '  <div class="q-diag-card">' +
+      '    <div class="q-diag-card-head"><span class="q-diag-card-title">DHCPv6 Other Server</span>' + otherServerBadge(v6Other.found) + '</div>' +
+      (v6Other.error ? '<div class="q-text-danger" style="font-size:12px;">' + esc(v6Other.error) + '</div>' : '<div class="q-text-muted" style="font-size:12px;">' + (String(v6Other.found || '').toLowerCase() === 'yes' ? 'Another DHCPv6 server responded on this link.' : 'No conflicting DHCPv6 server detected.') + '</div>') +
+      '  </div>' +
+      '</div>' +
+      '<details style="margin-top:10px;">' +
+      '  <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">Raw diagnostic JSON</summary>' +
+      '  <pre class="q-mono" style="white-space:pre-wrap;margin:8px 0 0;font-size:12px;color:var(--q-text-secondary);">' + esc(JSON.stringify(response, null, 2)) + '</pre>' +
+      '</details>'
+    );
+  }
+
+  function renderUpstreamTestResults(response) {
+    var esc = Hive.format.escapeHtml;
+    var map = (response && (response.results || response.data)) || response || {};
+    if (typeof map !== 'object' || Array.isArray(map)) {
+      return '<div class="q-text-muted q-mono">' + esc(JSON.stringify(response, null, 2)) + '</div>';
+    }
+    var keys = Object.keys(map);
+    if (!keys.length) {
+      return '<div class="q-text-muted">No upstream test results returned.</div>';
+    }
+    var okCount = 0;
+    var rows = keys
+      .map(function (server) {
+        var val = String(map[server] || '');
+        var isOk = val.toUpperCase() === 'OK';
+        if (isOk) okCount += 1;
+        return (
+          '<div class="q-upstream-test-row">' +
+          '  <span class="q-mono">' + esc(server) + '</span>' +
+          '  <span style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          (isOk
+            ? '<span class="ui mini label q-status-success">OK</span>'
+            : '<span class="ui mini label q-status-danger">Failed</span><span class="q-text-danger" style="font-size:12px;">' + esc(val || 'Unreachable') + '</span>') +
+          '  </span>' +
+          '</div>'
+        );
+      })
+      .join('');
+
+    var summaryBadge = okCount === keys.length
+      ? '<span class="ui mini label q-status-success">' + okCount + ' / ' + keys.length + ' Reachable</span>'
+      : '<span class="ui mini label q-status-warning">' + okCount + ' / ' + keys.length + ' Reachable</span>';
+
+    return (
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">' +
+      '  <span class="q-text-secondary" style="font-size:12px;font-weight:600;">Upstream Connectivity Check</span>' +
+      summaryBadge +
+      '</div>' +
+      rows
+    );
+  }
+
+  function renderEncryptionResult(validate, response) {
+    var esc = Hive.format.escapeHtml;
+    var data = response && typeof response === 'object' ? response : {};
+    var valid = data.valid_cert !== false && data.valid_key !== false && data.valid_pair !== false && !data.warning_validation;
+    var badge = valid
+      ? '<span class="ui mini label q-status-success">' + (validate ? 'Valid Configuration' : 'Saved') + '</span>'
+      : '<span class="ui mini label q-status-warning">Check Warnings</span>';
+    var details = [];
+    if (data.subject) details.push('Subject: ' + data.subject);
+    if (data.issuer) details.push('Issuer: ' + data.issuer);
+    if (data.not_after) details.push('Expires: ' + data.not_after);
+    if (data.warning_validation) details.push('Warning: ' + data.warning_validation);
+
+    return (
+      '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
+      '  <span class="q-text-secondary" style="font-size:12px;">' + (validate ? 'Encryption validation result' : 'Encryption settings saved') + '</span>' +
+      badge +
+      '</div>' +
+      (details.length ? '<div class="q-mono q-text-secondary" style="font-size:12px;margin-top:6px;">' + esc(details.join(' · ')) + '</div>' : '') +
+      '<details style="margin-top:8px;">' +
+      '  <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">Raw response JSON</summary>' +
+      '  <pre class="q-mono" style="white-space:pre-wrap;margin:8px 0 0;font-size:12px;color:var(--q-text-secondary);">' + esc(JSON.stringify(response, null, 2)) + '</pre>' +
+      '</details>'
+    );
+  }
+
+  function syncBlockingModeFields() {
+    if (!state.$root) return;
+    var mode = state.$root.find('#q-dns-blocking-mode').val() || 'default';
+    state.$root.find('#q-dns-custom-block-fields').prop('hidden', mode !== 'custom_ip');
+  }
+
+  function syncCustomEcsField() {
+    if (!state.$root) return;
+    var checked = state.$root.find('#q-dns-edns-custom').is(':checked');
+    state.$root.find('#q-dns-edns-custom-ip-wrap').prop('hidden', !checked);
+  }
+
+  function syncEncryptionFields() {
+    if (!state.$root) return;
+    var enabled = state.$root.find('#q-dns-en-enabled').is(':checked');
+    state.$root.find('#q-dns-en-cert-fields').prop('hidden', !enabled);
+    state.$root.find('#q-dns-en-disabled-note').prop('hidden', enabled);
+  }
+
+  function switchDnsSubTab(subTab) {
+    if (!state.$root) return;
+    state.dnsSubTab = subTab || 'resolvers';
+    state.$root.find('[data-dns-subtab]').removeClass('active');
+    state.$root.find('[data-dns-subtab="' + state.dnsSubTab + '"]').addClass('active');
+    state.$root.find('[data-dns-subpane]').prop('hidden', true);
+    var $pane = state.$root.find('[data-dns-subpane="' + state.dnsSubTab + '"]').prop('hidden', false);
+    if (Hive.icons && $pane.length) Hive.icons.render($pane[0]);
+  }
+
   function renderModalsHtml() {
     return (
       '<div class="ui small modal" id="q-scope-modal" role="dialog" aria-labelledby="q-scope-title">' +
@@ -87,11 +351,15 @@
       '        <div class="field required" id="q-sc-start-field"><label for="q-sc-start">Pool Start IP</label><input id="q-sc-start" type="text" class="q-mono"><span class="q-field-error" id="q-sc-start-err" hidden>Enter a valid IPv4 address.</span></div>' +
       '        <div class="field required" id="q-sc-end-field"><label for="q-sc-end">Pool End IP</label><input id="q-sc-end" type="text" class="q-mono"><span class="q-field-error" id="q-sc-end-err" hidden>Enter a valid IPv4 address.</span></div>' +
       '      </div>' +
-      '      <div class="two fields"><div class="field"><label for="q-sc-lease">DHCPv4 Lease Duration (Hours)</label><input id="q-sc-lease" type="number" class="q-mono" min="1" max="720" value="24"></div><div class="field"><label for="q-sc-v6-start">DHCPv6 Range Start (empty disables DHCPv6)</label><input id="q-sc-v6-start" type="text" class="q-mono" placeholder="fd00::100"><span class="q-field-error" id="q-sc-v6-start-err" hidden>Enter a valid IPv6 address or leave empty to disable DHCPv6.</span></div></div>' +
-      '      <div class="field"><label for="q-sc-v6-lease">DHCPv6 Lease Duration (Hours)</label><input id="q-sc-v6-lease" type="number" class="q-mono" min="1" max="720" value="24"></div>' +
+      '      <div class="two fields">' +
+      '        <div class="field"><label for="q-sc-lease">DHCPv4 Lease Duration</label><input id="q-sc-lease" type="number" class="q-mono" min="1" max="720" value="24"><div class="q-field-hint">Hours (1–720).</div></div>' +
+      '        <div class="field" id="q-sc-v6-start-field"><label for="q-sc-v6-start">DHCPv6 Range Start</label><input id="q-sc-v6-start" type="text" class="q-mono" placeholder="fd00::100"><div class="q-field-hint">Leave empty to disable DHCPv6.</div><span class="q-field-error" id="q-sc-v6-start-err" hidden>Enter a valid IPv6 address or leave empty to disable DHCPv6.</span></div>' +
+      '      </div>' +
+      '      <div class="field"><label for="q-sc-v6-lease">DHCPv6 Lease Duration</label><input id="q-sc-v6-lease" type="number" class="q-mono" min="1" max="720" value="24"><div class="q-field-hint">Hours (1–720).</div></div>' +
       '      <div class="field" id="q-sc-opts-field">' +
-      '        <label for="q-sc-opts">Custom DHCPv4 Options (1 per line — <code>&lt;code 1-254&gt; &lt;ip|ips|text|hex&gt; &lt;value&gt;</code>)</label>' +
+      '        <label for="q-sc-opts">Custom DHCPv4 Options</label>' +
       '        <textarea id="q-sc-opts" rows="3" class="q-mono" placeholder="42 ip 192.168.10.1&#10;6 ips 192.168.10.1,1.1.1.1&#10;66 text 192.168.10.50"></textarea>' +
+      '        <div class="q-field-hint">One per line: <code>&lt;code 1-254&gt; &lt;ip|ips|text|hex&gt; &lt;value&gt;</code></div>' +
       '        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">' +
       '          <button type="button" class="ui mini basic button q-dhcp-opt-preset" data-opt="42 ip {LAN_IP}">+ Opt 42 NTP (Router)</button>' +
       '          <button type="button" class="ui mini basic button q-dhcp-opt-preset" data-opt="6 ips {LAN_IP},1.1.1.1">+ Opt 6 DNS List</button>' +
@@ -135,8 +403,8 @@
       '  </div>' +
       '  <div class="content">' +
       '    <form class="ui form" id="q-dns-ov-form" novalidate>' +
-      '      <div class="field required" id="q-dns-host-field"><label for="q-dns-host">Domain / FQDN</label><input id="q-dns-host" type="text" class="q-mono" placeholder="homeassistant.lan"><span class="q-field-error" id="q-dns-host-err" hidden>Enter a valid hostname or domain.</span></div>' +
-      '      <div class="field required" id="q-dns-val-field" style="margin-bottom:0;"><label for="q-dns-val">Answer (IPv4, IPv6, or CNAME Target)</label><input id="q-dns-val" type="text" class="q-mono" placeholder="192.168.10.25"><span class="q-field-error" id="q-dns-val-err" hidden>Enter a valid IP address or target domain.</span></div>' +
+      '      <div class="field required" id="q-dns-host-field"><label for="q-dns-host">Domain / FQDN</label><input id="q-dns-host" type="text" class="q-mono" placeholder="homeassistant.lan"><div class="q-field-hint">Exact domain or wildcard (e.g. <code>*.lan</code>).</div><span class="q-field-error" id="q-dns-host-err" hidden>Enter a valid hostname or domain.</span></div>' +
+      '      <div class="field required" id="q-dns-val-field" style="margin-bottom:0;"><label for="q-dns-val">Answer</label><input id="q-dns-val" type="text" class="q-mono" placeholder="192.168.10.25"><div class="q-field-hint">IPv4, IPv6, or CNAME target hostname.</div><span class="q-field-error" id="q-dns-val-err" hidden>Enter a valid IP address or target domain.</span></div>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
@@ -149,16 +417,20 @@
 
   function renderActiveTab() {
     if (!state.$root || !state.dhcp || !state.dns) return;
-    var fmt = Hive.format;
-    var esc = fmt.escapeHtml;
+    var esc = Hive.format.escapeHtml;
+    var scopes = state.dhcp.scopes || [];
+    var leases = state.dhcp.leases || [];
+    var reservations = state.dhcp.reservations || [];
+    var overrides = state.dns.overrides || [];
 
-    state.$root.find('[data-svc-count="leases"]').text(state.dhcp.leases.length);
-    state.$root.find('[data-svc-count="reservations"]').text(state.dhcp.reservations.length);
-    state.$root.find('[data-svc-count="dns"]').text(state.dns.overrides.length);
+    state.$root.find('[data-svc-count="leases"]').text(leases.length);
+    state.$root.find('[data-svc-count="reservations"]').text(reservations.length);
+    state.$root.find('[data-svc-count="dns"]').text(overrides.length);
+    state.$root.find('[data-svc-count="dns-sub"]').text(overrides.length);
 
-    var scopesHtml = state.dhcp.scopes
+    var scopesHtml = scopes
       .map(function (sc) {
-        var used = state.dhcp.leases.length;
+        var used = leases.length;
         var pct = Math.max(2, Math.round((used / Math.max(1, sc.poolSize)) * 100));
         var dhcpOpts = state.dhcp.options || [];
         var optsSummary = dhcpOpts.length ? dhcpOpts.join(' · ') : 'Default (Router DNS + Gateway)';
@@ -172,7 +444,7 @@
           '  </div>' +
           '  <div class="q-kv-list" style="margin-bottom:10px;">' +
           '    <div class="q-kv-row"><span class="q-kv-label">Pool Range</span><span class="q-kv-value q-mono">' + esc(sc.rangeStart + ' – ' + sc.rangeEnd) + '</span></div>' +
-          '    <div class="q-kv-row"><span class="q-kv-label">Gateway / DNS</span><span class="q-kv-value q-mono">' + esc(sc.gatewayIp || sc.dnsServer) + ' · Lease ' + sc.leaseHours + 'h</span></div>' +
+          '    <div class="q-kv-row"><span class="q-kv-label">Gateway / DNS</span><span class="q-kv-value q-mono">' + esc(sc.gatewayIp || sc.dnsServer) + ' · Lease ' + esc(String(sc.leaseHours)) + 'h</span></div>' +
           '    <div class="q-kv-row"><span class="q-kv-label">Custom DHCP Options</span><span class="q-kv-value q-mono">' + esc(optsSummary) + '</span></div>' +
           '    <div class="q-kv-row"><span class="q-kv-label">DHCPv6 Pool</span><span class="q-kv-value q-mono">' + esc(v6Summary) + '</span></div>' +
           '    <div class="q-kv-row"><span class="q-kv-label">Active Leases</span><span class="q-kv-value q-mono">' + used + ' / ' + sc.poolSize + '</span></div>' +
@@ -185,7 +457,7 @@
     state.$root.find('#q-dhcp-scopes').html(scopesHtml);
 
     var q = state.leaseSearch.toLowerCase();
-    var filteredLeases = state.dhcp.leases.filter(function (l) {
+    var filteredLeases = leases.filter(function (l) {
       if (!q) return true;
       return (l.ip + ' ' + l.mac + ' ' + l.hostname).toLowerCase().indexOf(q) !== -1;
     });
@@ -193,7 +465,7 @@
     var leaseRows = filteredLeases.length
       ? filteredLeases
           .map(function (l) {
-            var pinned = state.dhcp.reservations.some(function (r) { return r.mac.toLowerCase() === l.mac.toLowerCase(); });
+            var pinned = reservations.some(function (r) { return r.mac.toLowerCase() === l.mac.toLowerCase(); });
             return (
               '<tr>' +
               '  <td class="q-mono"><strong>' + esc(l.ip) + '</strong></td>' +
@@ -213,7 +485,7 @@
       : '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-text-muted);">No active dynamic DHCP leases.</td></tr>';
     state.$root.find('#q-dhcp-leases-tbody').html(leaseRows);
 
-    var resRows = state.dhcp.reservations
+    var resRows = reservations
       .map(function (r) {
         return (
           '<tr>' +
@@ -236,10 +508,10 @@
     var dnsEditing = $dnsForm.length && $dnsForm[0].contains(document.activeElement);
     if (!dnsEditing) {
       state.$root.find('#q-dns-upstreams').val((state.dns.resolvers || []).join('\n'));
-      state.$root.find('#q-dns-mode-dd').dropdown('set selected', state.dns.upstreamMode || 'load_balance');
+      setDropdownValue(state.$root.find('#q-dns-mode-dd'), state.dns.upstreamMode || 'load_balance');
       state.$root.find('#q-dns-bootstrap').val((state.dns.bootstrapDns || []).join(', '));
       state.$root.find('#q-dns-fallback').val((state.dns.fallbackDns || []).join('\n'));
-      state.$root.find('#q-dns-blocking-mode').dropdown('set selected', state.dns.blockingMode || 'default');
+      setDropdownValue(state.$root.find('#q-dns-blocking-mode-dd'), state.dns.blockingMode || 'default');
       state.$root.find('#q-dns-blocking-ipv4').val(state.dns.blockingIpv4 || '');
       state.$root.find('#q-dns-blocking-ipv6').val(state.dns.blockingIpv6 || '');
       state.$root.find('#q-dns-ratelimit').val(state.dns.ratelimit !== undefined ? state.dns.ratelimit : 0);
@@ -263,6 +535,8 @@
       state.$root.find('#q-dns-sec-chk').checkbox(state.dns.dnssecEnabled ? 'set checked' : 'set unchecked');
       state.$root.find('#q-dns-optcache-chk').checkbox(state.dns.cacheOptimistic !== false ? 'set checked' : 'set unchecked');
       state.$root.find('#q-dns-edns-chk').checkbox(state.dns.ednsCsEnabled ? 'set checked' : 'set unchecked');
+      syncBlockingModeFields();
+      syncCustomEcsField();
     }
 
     var encryption = state.dns.encryption || {};
@@ -285,7 +559,9 @@
       state.$root.find('#q-dns-en-force-chk').checkbox(encryption.force_https ? 'set checked' : 'set unchecked');
       state.$root.find('#q-dns-en-http3-chk').checkbox(encryption.serve_http3 ? 'set checked' : 'set unchecked');
       state.$root.find('#q-dns-en-plain-chk').checkbox(encryption.serve_plain_dns !== false ? 'set checked' : 'set unchecked');
+      syncEncryptionFields();
     }
+
     var access = state.dns.access || {};
     var accessEditing = state.$root.find('#q-dns-access-form').length && state.$root.find('#q-dns-access-form')[0].contains(document.activeElement);
     if (!accessEditing) {
@@ -295,7 +571,7 @@
     }
     state.$root.find('#q-dns-rewrites-enabled-chk').checkbox(state.dns.rewritesEnabled !== false ? 'set checked' : 'set unchecked');
 
-    var ovRows = state.dns.overrides
+    var ovRows = overrides
       .map(function (ov) {
         return (
           '<tr>' +
@@ -316,19 +592,20 @@
   }
 
   function openScopeModal(id) {
-    var sc = state.dhcp.scopes[0];
+    var scopes = (state.dhcp && state.dhcp.scopes) || [];
+    var sc = scopes.find(function (s) { return s.id === id; }) || scopes[0];
     if (!sc) return;
-    state.editingScopeId = id;
+    state.editingScopeId = sc.id;
     $('#q-sc-dev').text(sc.iface);
     $('#q-sc-start').val(sc.rangeStart);
     $('#q-sc-end').val(sc.rangeEnd);
     $('#q-sc-lease').val(sc.leaseHours);
-    $('#q-sc-v6-start').val(state.dhcp.v6 && state.dhcp.v6.rangeStart || '');
-    $('#q-sc-v6-lease').val(state.dhcp.v6 && state.dhcp.v6.leaseHours || 24);
+    $('#q-sc-v6-start').val((state.dhcp.v6 && state.dhcp.v6.rangeStart) || '');
+    $('#q-sc-v6-lease').val((state.dhcp.v6 && state.dhcp.v6.leaseHours) || 24);
     $('#q-sc-opts').val((state.dhcp.options || []).join('\n'));
     $('#q-sc-enabled-chk').checkbox(sc.enabled ? 'set checked' : 'set unchecked');
-    $('#q-sc-start-field, #q-sc-end-field, #q-sc-opts-field').removeClass('error');
-    $('#q-sc-start-err, #q-sc-end-err, #q-sc-opts-err').attr('hidden', true);
+    $('#q-sc-start-field, #q-sc-end-field, #q-sc-v6-start-field, #q-sc-opts-field').removeClass('error');
+    $('#q-sc-start-err, #q-sc-end-err, #q-sc-v6-start-err, #q-sc-opts-err').attr('hidden', true);
     Hive.ui.openModal('#q-scope-modal');
   }
 
@@ -346,20 +623,18 @@
     var enabled = $('#q-sc-enabled').is(':checked');
 
     var ok = true;
-    $('#q-sc-start-field, #q-sc-end-field, #q-sc-opts-field').removeClass('error');
+    $('#q-sc-start-field, #q-sc-end-field, #q-sc-v6-start-field, #q-sc-opts-field').removeClass('error');
     $('#q-sc-start-err').text('Enter a valid IPv4 address.').attr('hidden', true);
     $('#q-sc-end-err').text('Enter a valid IPv4 address.').attr('hidden', true);
+    $('#q-sc-v6-start-err').attr('hidden', true);
     $('#q-sc-opts-err').attr('hidden', true);
 
     if (!v.isIPv4(rangeStart)) { $('#q-sc-start-field').addClass('error'); $('#q-sc-start-err').removeAttr('hidden'); ok = false; }
     if (!v.isIPv4(rangeEnd)) { $('#q-sc-end-field').addClass('error'); $('#q-sc-end-err').removeAttr('hidden'); ok = false; }
     if (v6RangeStart && !v.isIPv6(v6RangeStart)) {
-      $('#q-sc-v6-start').closest('.field').addClass('error');
+      $('#q-sc-v6-start-field').addClass('error');
       $('#q-sc-v6-start-err').removeAttr('hidden');
       ok = false;
-    } else {
-      $('#q-sc-v6-start').closest('.field').removeClass('error');
-      $('#q-sc-v6-start-err').attr('hidden', true);
     }
     if (optLines.length > 32 || !optLines.every(v.isDhcpOptionLine)) {
       $('#q-sc-opts-field').addClass('error');
@@ -406,7 +681,8 @@
 
   function openResModal(id) {
     state.editingResId = id || null;
-    var r = id ? state.dhcp.reservations.find(function (x) { return x.id === id; }) : null;
+    var reservations = (state.dhcp && state.dhcp.reservations) || [];
+    var r = id ? reservations.find(function (x) { return x.id === id; }) : null;
     $('#q-res-heading').text(r ? 'Edit Static DHCP Lease' : 'Add Static DHCP Lease');
     $('#q-res-host').val(r ? r.hostname : '');
     $('#q-res-mac').val(r ? r.mac : '');
@@ -448,14 +724,15 @@
 
     Hive.services.dhcpDns.saveReservation({ id: state.editingResId, hostname: hostname, mac: mac, ip: ip }).then(function () {
       $('#q-res-modal').modal('hide');
-      $('#q-svc-tabs-ctx .ui.menu .item[data-tab="reservations"]').tab('change tab', 'reservations');
+      $('#q-svc-tabs-ctx .ui.secondary.pointing.menu .item[data-tab="reservations"]').tab('change tab', 'reservations');
       Hive.ui.notify({ title: 'Static Lease Staged', message: hostname + ' (' + ip + ') queued.', type: 'success' });
     }).catch(function (err) { notifyError('Static Lease Save Failed', err); });
   }
 
   function openDnsOvModal(id) {
     state.editingDnsId = id || null;
-    var ov = id ? state.dns.overrides.find(function (x) { return x.id === id; }) : null;
+    var overrides = (state.dns && state.dns.overrides) || [];
+    var ov = id ? overrides.find(function (x) { return x.id === id; }) : null;
     $('#q-dns-ov-heading').text(ov ? 'Edit DNS Rewrite' : 'Add DNS Rewrite');
     $('#q-dns-host').val(ov ? ov.hostname : '');
     $('#q-dns-val').val(ov ? ov.value : '');
@@ -485,7 +762,8 @@
 
     Hive.services.dhcpDns.saveDnsOverride({ id: state.editingDnsId, hostname: hostname, value: value }).then(function () {
       $('#q-dns-ov-modal').modal('hide');
-      $('#q-svc-tabs-ctx .ui.menu .item[data-tab="dns"]').tab('change tab', 'dns');
+      $('#q-svc-tabs-ctx .ui.secondary.pointing.menu .item[data-tab="dns"]').tab('change tab', 'dns');
+      switchDnsSubTab('rewrites');
       Hive.ui.notify({ title: 'DNS Rewrite Staged', message: hostname + ' -> ' + value, type: 'success' });
     }).catch(function (err) { notifyError('DNS Rewrite Save Failed', err); });
   }
@@ -508,6 +786,7 @@
     var token = state.mountToken;
     state.$root = $container;
     state.leaseSearch = '';
+    state.dnsSubTab = 'resolvers';
     cleanupDetachedModals();
 
     Hive.services.dhcpDns.getOverview().then(function (data) {
@@ -536,10 +815,33 @@
         '  <div class="ui tab active q-tab-plain" data-tab="leases">' +
         '    <div style="margin-bottom:var(--q-space-4);" id="q-dhcp-scopes"></div>' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title">DHCP Diagnostics &amp; Recovery</h2><p class="q-card-subtitle">Inspect AdGuardHome network interfaces, locate active DHCP servers, or explicitly reset DHCP configuration and active leases.</p></div>' +
-        '        <div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="ui mini secondary button" id="q-dhcp-ifaces-btn">List Interfaces</button><button type="button" class="ui mini secondary button" id="q-dhcp-find-btn">Find Active DHCP</button><button type="button" class="ui mini basic negative button" id="q-dhcp-reset-leases-btn">Reset Leases</button><button type="button" class="ui mini basic negative button" id="q-dhcp-reset-btn">Reset DHCP Config</button></div>' +
+        '      <div class="q-card-header">' +
+        '        <div>' +
+        '          <h2 class="q-card-title">DHCP Diagnostics &amp; Recovery</h2>' +
+        '          <p class="q-card-subtitle">Inspect AdGuardHome network interfaces, detect conflicting DHCP servers, or reset DHCP state.</p>' +
+        '        </div>' +
+        '        <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '          <button type="button" class="ui mini secondary button" id="q-dhcp-ifaces-btn"><i data-lucide="network" class="q-icon q-icon-sm"></i><span>List Interfaces</span></button>' +
+        '          <button type="button" class="ui mini secondary button" id="q-dhcp-find-btn"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>Find Active DHCP</span></button>' +
+        '          <button type="button" class="ui mini basic negative button" id="q-dhcp-reset-leases-btn">Reset Leases</button>' +
+        '          <button type="button" class="ui mini basic negative button" id="q-dhcp-reset-btn">Reset DHCP Config</button>' +
+        '        </div>' +
         '      </div>' +
-        '      <div class="two fields" style="margin-bottom:8px;"><div class="field"><label for="q-dhcp-iface">Interface</label><select class="ui dropdown" id="q-dhcp-iface"><option value="">Select interface</option></select></div><div class="field"><label>Diagnostic result</label><pre id="q-dhcp-diagnostic-result" class="q-mono" style="white-space:pre-wrap;margin:0;color:var(--q-text-secondary);">No diagnostic run yet.</pre></div></div>' +
+        '      <div class="ui form">' +
+        '        <div class="field" style="max-width:420px;">' +
+        '          <label for="q-dhcp-iface">Network Interface</label>' +
+        '          <div class="ui fluid selection dropdown" id="q-dhcp-iface-dd" data-q-manual-init>' +
+        '            <input type="hidden" id="q-dhcp-iface" value="">' +
+        '            <i class="dropdown icon"></i>' +
+        '            <div class="default text">Select interface</div>' +
+        '            <div class="menu"></div>' +
+        '          </div>' +
+        '          <div class="q-field-hint">Select the interface to probe for active DHCPv4/DHCPv6 servers.</div>' +
+        '        </div>' +
+        '        <div id="q-dhcp-diagnostic-result" class="q-diag-result-box">' +
+        '          <span class="q-text-muted" style="font-size:13px;">No diagnostic run yet. Click List Interfaces or Find Active DHCP to inspect.</span>' +
+        '        </div>' +
+        '      </div>' +
         '    </div>' +
         '    <div class="q-card">' +
         '      <div class="q-toolbar">' +
@@ -573,112 +875,326 @@
         '  </div>' +
 
         '  <div class="ui tab q-tab-plain" data-tab="dns">' +
-        '    <div class="q-card" style="margin-bottom:var(--q-space-5);">' +
-        '      <div class="q-card-header">' +
-        '        <div><h2 class="q-card-title">Upstream DNS Resolvers</h2><p class="q-card-subtitle">One resolver per line — supports IPv4/IPv6, DNS-over-TLS (<code>tls://</code>), DNS-over-HTTPS (<code>https://</code>), and DNS-over-QUIC (<code>quic://</code>).</p></div>' +
-        '        <div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="ui secondary small button" id="q-dns-test-upstreams-btn"><i data-lucide="activity" class="q-icon q-icon-sm"></i><span>Test Upstreams</span></button><button type="button" class="ui secondary small button" id="q-clear-dns-cache-btn"><i data-lucide="eraser" class="q-icon q-icon-sm"></i><span>Clear DNS Cache</span></button></div>' +
+        '    <div class="q-dns-subnav">' +
+        '      <div class="ui secondary menu">' +
+        '        <a class="item active" data-dns-subtab="resolvers"><i data-lucide="server" class="q-icon q-icon-sm" style="margin-right:6px;"></i>Resolvers &amp; Policy</a>' +
+        '        <a class="item" data-dns-subtab="rewrites"><i data-lucide="globe" class="q-icon q-icon-sm" style="margin-right:6px;"></i>Local DNS Rewrites <span class="ui label q-mono" data-svc-count="dns-sub">0</span></a>' +
+        '        <a class="item" data-dns-subtab="encryption"><i data-lucide="shield-check" class="q-icon q-icon-sm" style="margin-right:6px;"></i>Encrypted DNS &amp; Profiles</a>' +
+        '        <a class="item" data-dns-subtab="access"><i data-lucide="lock" class="q-icon q-icon-sm" style="margin-right:6px;"></i>Access Control</a>' +
         '      </div>' +
+        '    </div>' +
+
+        '    <div class="q-dns-subpane" data-dns-subpane="resolvers">' +
         '      <form class="ui form" id="q-dns-settings-form" novalidate>' +
-        '        <div class="two fields">' +
-        '          <div class="field"><label for="q-dns-upstreams">Upstream Servers (1 per line)</label><textarea id="q-dns-upstreams" rows="4" class="q-mono" placeholder="tls://1.1.1.1\nhttps://dns.quad9.net/dns-query"></textarea></div>' +
-        '          <div class="field">' +
-        '            <label>Upstream Query Strategy</label>' +
-        '            <div class="ui fluid selection dropdown" id="q-dns-mode-dd">' +
-        '              <input type="hidden" id="q-dns-mode" value="load_balance"><i class="dropdown icon"></i><div class="text">Load Balance</div>' +
-        '              <div class="menu">' +
-        '                <div class="item" data-value="load_balance">Load Balance (Weighted RTT)</div>' +
-        '                <div class="item" data-value="parallel">Parallel Queries (Lowest Latency)</div>' +
-        '                <div class="item" data-value="fastest_addr">Fastest IP Address (Probe A/AAAA)</div>' +
+
+        '        <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '          <div class="q-card-header">' +
+        '            <div><h2 class="q-card-title">Resolvers &amp; Upstreams</h2><p class="q-card-subtitle">Encrypted and plain upstream resolvers, query strategy, fallback, and bootstrap IPs.</p></div>' +
+        '            <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '              <button type="button" class="ui secondary small button" id="q-dns-test-upstreams-btn"><i data-lucide="activity" class="q-icon q-icon-sm"></i><span>Test Upstreams</span></button>' +
+        '              <button type="button" class="ui secondary small button" id="q-clear-dns-cache-btn"><i data-lucide="eraser" class="q-icon q-icon-sm"></i><span>Clear DNS Cache</span></button>' +
+        '            </div>' +
+        '          </div>' +
+        '          <div class="two fields">' +
+        '            <div class="field">' +
+        '              <label for="q-dns-upstreams">Upstream DNS Servers</label>' +
+        '              <textarea id="q-dns-upstreams" rows="5" class="q-mono" placeholder="tls://1.1.1.1&#10;https://dns.quad9.net/dns-query"></textarea>' +
+        '              <div class="q-field-hint">One per line. Supports IP, <code>tls://</code>, <code>https://</code>, <code>quic://</code>, and domain-scoped <code>[/lan/]192.168.10.2</code>.</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label>Upstream Query Mode</label>' +
+        '              <div class="ui fluid selection dropdown" id="q-dns-mode-dd">' +
+        '                <input type="hidden" id="q-dns-mode" value="load_balance">' +
+        '                <i class="dropdown icon"></i>' +
+        '                <div class="text">Load Balance (Weighted RTT)</div>' +
+        '                <div class="menu">' +
+        '                  <div class="item" data-value="load_balance">Load Balance (Weighted RTT)</div>' +
+        '                  <div class="item" data-value="parallel">Parallel Queries (Lowest Latency)</div>' +
+        '                  <div class="item" data-value="fastest_addr">Fastest IP Address (Probe A/AAAA)</div>' +
+        '                </div>' +
+        '              </div>' +
+        '              <div class="q-field-hint">Controls how queries are dispatched across multiple upstreams.</div>' +
+        '              <label for="q-dns-bootstrap" style="margin-top:12px;">Bootstrap DNS Servers</label>' +
+        '              <input id="q-dns-bootstrap" type="text" class="q-mono" placeholder="1.1.1.1, 9.9.9.9">' +
+        '              <div class="q-field-hint">Comma-separated plain IPs used to resolve DoH/DoT hostnames.</div>' +
+        '            </div>' +
+        '          </div>' +
+        '          <div class="field" style="margin-bottom:0;">' +
+        '            <label for="q-dns-fallback">Fallback DNS Servers</label>' +
+        '            <textarea id="q-dns-fallback" rows="2" class="q-mono" placeholder="tls://1.1.1.1&#10;https://dns.quad9.net/dns-query"></textarea>' +
+        '            <div class="q-field-hint">Optional backup resolvers queried only when all primary upstreams fail.</div>' +
+        '          </div>' +
+        '          <div id="q-dns-upstream-test-result" class="q-upstream-test-list" hidden></div>' +
+        '        </div>' +
+
+        '        <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '          <div class="q-card-header">' +
+        '            <div><h2 class="q-card-title">Cache &amp; Performance</h2><p class="q-card-subtitle">In-memory response caching, TTL bounds, DNSSEC validation, and resolver timeout.</p></div>' +
+        '            <div class="ui toggle checkbox" id="q-dns-cache-enabled-chk"><input type="checkbox" id="q-dns-cache-enabled"><label for="q-dns-cache-enabled">Enable DNS Cache</label></div>' +
+        '          </div>' +
+        '          <div class="four fields">' +
+        '            <div class="field">' +
+        '              <label for="q-dns-cache">Cache Size</label>' +
+        '              <input id="q-dns-cache" type="number" class="q-mono" min="0" max="67108864">' +
+        '              <div class="q-field-hint">Bytes (max 67,108,864).</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-cache-ttl-min">Cache TTL Min</label>' +
+        '              <input id="q-dns-cache-ttl-min" type="number" min="0" class="q-mono">' +
+        '              <div class="q-field-hint">Seconds (0 = respect upstream).</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-cache-ttl-max">Cache TTL Max</label>' +
+        '              <input id="q-dns-cache-ttl-max" type="number" min="0" class="q-mono">' +
+        '              <div class="q-field-hint">Seconds (0 = no override).</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-upstream-timeout">Upstream Timeout</label>' +
+        '              <input id="q-dns-upstream-timeout" type="number" min="1" class="q-mono" value="10">' +
+        '              <div class="q-field-hint">Seconds before failing over.</div>' +
+        '            </div>' +
+        '          </div>' +
+        '          <div class="three fields" style="margin-bottom:0;">' +
+        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-optcache-chk"><input type="checkbox" id="q-dns-optcache" checked><label for="q-dns-optcache">Optimistic Caching</label></div><div class="q-field-hint">Serve expired entries while refreshing in background.</div></div>' +
+        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-sec-chk"><input type="checkbox" id="q-dns-sec"><label for="q-dns-sec">DNSSEC Validation</label></div><div class="q-field-hint">Request and validate DNSSEC signatures.</div></div>' +
+        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-disable-ipv6-chk"><input type="checkbox" id="q-dns-disable-ipv6"><label for="q-dns-disable-ipv6">Disable IPv6 Answers</label></div><div class="q-field-hint">Drop AAAA responses for IPv4-only networks.</div></div>' +
+        '          </div>' +
+        '        </div>' +
+
+        '        <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '          <div class="q-card-header">' +
+        '            <div><h2 class="q-card-title">Blocking &amp; Rate Limiting</h2><p class="q-card-subtitle">Control how blocked domains respond and throttle abusive per-client query floods.</p></div>' +
+        '          </div>' +
+        '          <div class="two fields">' +
+        '            <div class="field">' +
+        '              <label>Blocking Mode</label>' +
+        '              <div class="ui fluid selection dropdown" id="q-dns-blocking-mode-dd">' +
+        '                <input type="hidden" id="q-dns-blocking-mode" value="default">' +
+        '                <i class="dropdown icon"></i>' +
+        '                <div class="text">Default</div>' +
+        '                <div class="menu">' +
+        '                  <div class="item" data-value="default">Default (0.0.0.0 / ::)</div>' +
+        '                  <div class="item" data-value="refused">REFUSED</div>' +
+        '                  <div class="item" data-value="nxdomain">NXDOMAIN</div>' +
+        '                  <div class="item" data-value="null_ip">Null IP (0.0.0.0 / ::)</div>' +
+        '                  <div class="item" data-value="custom_ip">Custom IP Address</div>' +
+        '                </div>' +
+        '              </div>' +
+        '              <div class="q-field-hint">DNS response returned when a domain matches a blocklist.</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-blocked-ttl">Blocked Response TTL</label>' +
+        '              <input id="q-dns-blocked-ttl" type="number" min="0" class="q-mono" value="0">' +
+        '              <div class="q-field-hint">Seconds clients cache blocked answers (0 = default).</div>' +
+        '            </div>' +
+        '          </div>' +
+        '          <div class="two fields" id="q-dns-custom-block-fields" hidden>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-blocking-ipv4">Custom Blocking IPv4</label>' +
+        '              <input id="q-dns-blocking-ipv4" type="text" class="q-mono" placeholder="0.0.0.0">' +
+        '              <div class="q-field-hint">Returned for blocked A queries in Custom IP mode.</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-blocking-ipv6">Custom Blocking IPv6</label>' +
+        '              <input id="q-dns-blocking-ipv6" type="text" class="q-mono" placeholder="::">' +
+        '              <div class="q-field-hint">Returned for blocked AAAA queries in Custom IP mode.</div>' +
+        '            </div>' +
+        '          </div>' +
+        '          <div class="three fields">' +
+        '            <div class="field">' +
+        '              <label for="q-dns-ratelimit">Rate Limit</label>' +
+        '              <input id="q-dns-ratelimit" type="number" class="q-mono" min="0" max="10000" value="0">' +
+        '              <div class="q-field-hint">Requests/sec per client (0 = unlimited).</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-ratelimit-v4-prefix">IPv4 Subnet Prefix</label>' +
+        '              <input id="q-dns-ratelimit-v4-prefix" type="number" min="0" max="32" class="q-mono">' +
+        '              <div class="q-field-hint">Mask length (0–32, default 24).</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-ratelimit-v6-prefix">IPv6 Subnet Prefix</label>' +
+        '              <input id="q-dns-ratelimit-v6-prefix" type="number" min="0" max="128" class="q-mono">' +
+        '              <div class="q-field-hint">Mask length (0–128, default 56).</div>' +
+        '            </div>' +
+        '          </div>' +
+        '          <div class="field" style="margin-bottom:0;">' +
+        '            <label for="q-dns-ratelimit-whitelist">Rate-Limit Whitelist</label>' +
+        '            <textarea id="q-dns-ratelimit-whitelist" rows="2" class="q-mono" placeholder="192.168.10.10"></textarea>' +
+        '            <div class="q-field-hint">Client IPv4/IPv6 addresses exempt from rate limiting (one per line).</div>' +
+        '          </div>' +
+        '        </div>' +
+
+        '        <details class="q-dns-advanced-details">' +
+        '          <summary>' +
+        '            <div>' +
+        '              <h2 class="q-card-title" style="margin:0;">Advanced Resolver Tuning</h2>' +
+        '              <p class="q-card-subtitle" style="margin:2px 0 0;">EDNS Client Subnet (ECS), private reverse DNS (PTR), client hostname resolution, and external upstream file.</p>' +
+        '            </div>' +
+        '            <span class="ui mini label">Expand</span>' +
+        '          </summary>' +
+        '          <div class="q-dns-advanced-body">' +
+        '            <div class="two fields">' +
+        '              <div class="field"><div class="ui toggle checkbox" id="q-dns-edns-chk"><input type="checkbox" id="q-dns-edns"><label for="q-dns-edns">EDNS Client Subnet (ECS)</label></div><div class="q-field-hint">Forward client subnet hint to upstream resolvers for CDN geo-routing.</div></div>' +
+        '              <div class="field"><div class="ui toggle checkbox" id="q-dns-edns-custom-chk"><input type="checkbox" id="q-dns-edns-custom"><label for="q-dns-edns-custom">Use Custom ECS Address</label></div><div class="q-field-hint">Send a fixed public IP instead of the client subnet.</div></div>' +
+        '            </div>' +
+        '            <div class="field" id="q-dns-edns-custom-ip-wrap" style="max-width:360px;" hidden>' +
+        '              <label for="q-dns-edns-custom-ip">Custom ECS IP</label>' +
+        '              <input id="q-dns-edns-custom-ip" type="text" class="q-mono" placeholder="203.0.113.1">' +
+        '              <div class="q-field-hint">IPv4 or IPv6 address advertised in EDNS Client Subnet option.</div>' +
+        '            </div>' +
+        '            <div class="two fields">' +
+        '              <div class="field"><div class="ui toggle checkbox" id="q-dns-private-ptr-chk"><input type="checkbox" id="q-dns-private-ptr"><label for="q-dns-private-ptr">Use Private Reverse DNS Resolvers</label></div><div class="q-field-hint">Query local PTR servers for RFC1918 reverse lookups.</div></div>' +
+        '              <div class="field"><div class="ui toggle checkbox" id="q-dns-resolve-clients-chk"><input type="checkbox" id="q-dns-resolve-clients"><label for="q-dns-resolve-clients">Resolve Client Hostnames</label></div><div class="q-field-hint">Perform rDNS lookups to label LAN clients in query logs.</div></div>' +
+        '            </div>' +
+        '            <div class="two fields" style="margin-bottom:0;">' +
+        '              <div class="field">' +
+        '                <label for="q-dns-local-ptr">Local PTR Upstreams</label>' +
+        '                <textarea id="q-dns-local-ptr" rows="3" class="q-mono"></textarea>' +
+        '                <div id="q-dns-local-ptr-defaults" class="q-field-hint"></div>' +
+        '              </div>' +
+        '              <div class="field">' +
+        '                <label for="q-dns-upstream-file">Upstream DNS File Path</label>' +
+        '                <input id="q-dns-upstream-file" type="text" class="q-mono" autocomplete="off" placeholder="/etc/adguardhome/upstreams.txt">' +
+        '                <div class="q-field-hint">Optional server-side file path overriding the upstream list above.</div>' +
         '              </div>' +
         '            </div>' +
-        '            <label for="q-dns-bootstrap" style="margin-top:12px;">Bootstrap DNS IPs (for DoH/DoT Hostnames)</label>' +
-        '            <input id="q-dns-bootstrap" type="text" class="q-mono" placeholder="1.1.1.1, 9.9.9.9">' +
-        '            <label for="q-dns-fallback" style="margin-top:12px;">Fallback DNS (one resolver per line)</label>' +
-        '            <textarea id="q-dns-fallback" rows="2" class="q-mono" placeholder="tls://1.1.1.1\nhttps://dns.quad9.net/dns-query"></textarea>' +
         '          </div>' +
-        '        </div>' +
-        '        <div class="three fields">' +
-        '          <div class="field"><label for="q-dns-blocking-mode">Blocked response mode</label><select class="ui dropdown" id="q-dns-blocking-mode"><option value="default">Default</option><option value="refused">Refused</option><option value="nxdomain">NXDOMAIN</option><option value="null_ip">Null IP</option><option value="custom_ip">Custom IP</option></select></div>' +
-        '          <div class="field"><label for="q-dns-blocking-ipv4">Custom blocked IPv4</label><input id="q-dns-blocking-ipv4" type="text" class="q-mono" placeholder="0.0.0.0"></div>' +
-        '          <div class="field"><label for="q-dns-blocking-ipv6">Custom blocked IPv6</label><input id="q-dns-blocking-ipv6" type="text" class="q-mono" placeholder="::"></div>' +
-        '        </div>' +
-        '        <div class="two fields">' +
-        '          <div class="field">' +
-        '            <div class="ui toggle checkbox" id="q-dns-cache-enabled-chk"><input type="checkbox" id="q-dns-cache-enabled"><label for="q-dns-cache-enabled">Enable DNS response cache</label></div>' +
-        '            <label for="q-dns-cache" style="margin-top:10px;">DNS Cache Size (Bytes, max 67,108,864)</label>' +
-        '            <input id="q-dns-cache" type="number" class="q-mono" min="0" max="67108864">' +
-        '          </div>' +
-        '          <div class="field">' +
-        '            <label for="q-dns-ratelimit">Per-Client Rate Limit (Queries/sec, 0 = Unlimited)</label>' +
-        '            <input id="q-dns-ratelimit" type="number" class="q-mono" min="0" max="10000" value="0">' +
-        '            <label for="q-dns-blocked-ttl" style="margin-top:10px;">Blocked response TTL (seconds)</label>' +
-        '            <input id="q-dns-blocked-ttl" type="number" min="0" class="q-mono" value="0">' +
-        '          </div>' +
-        '        </div>' +
-        '        <div class="three fields">' +
-        '          <div class="field"><label for="q-dns-cache-ttl-min">Minimum cache TTL (seconds)</label><input id="q-dns-cache-ttl-min" type="number" min="0" class="q-mono"></div>' +
-        '          <div class="field"><label for="q-dns-cache-ttl-max">Maximum cache TTL (seconds)</label><input id="q-dns-cache-ttl-max" type="number" min="0" class="q-mono"></div>' +
-        '          <div class="field"><label for="q-dns-upstream-timeout">Upstream timeout (seconds)</label><input id="q-dns-upstream-timeout" type="number" min="1" class="q-mono" value="10"></div>' +
-        '        </div>' +
-        '        <div class="three fields">' +
-        '          <div class="field"><label for="q-dns-ratelimit-v4-prefix">Rate-limit IPv4 subnet prefix</label><input id="q-dns-ratelimit-v4-prefix" type="number" min="0" max="32" class="q-mono"></div>' +
-        '          <div class="field"><label for="q-dns-ratelimit-v6-prefix">Rate-limit IPv6 subnet prefix</label><input id="q-dns-ratelimit-v6-prefix" type="number" min="0" max="128" class="q-mono"></div>' +
-        '          <div class="field"><label for="q-dns-ratelimit-whitelist">Rate-limit whitelist (one IP per line)</label><textarea id="q-dns-ratelimit-whitelist" rows="2" class="q-mono"></textarea></div>' +
-        '        </div>' +
-        '        <div class="three fields">' +
-        '          <div class="field"><div class="ui toggle checkbox" id="q-dns-disable-ipv6-chk"><input type="checkbox" id="q-dns-disable-ipv6"><label for="q-dns-disable-ipv6">Disable IPv6 DNS answers</label></div></div>' +
-        '          <div class="field"><div class="ui toggle checkbox" id="q-dns-private-ptr-chk"><input type="checkbox" id="q-dns-private-ptr"><label for="q-dns-private-ptr">Use private PTR resolvers</label></div></div>' +
-        '          <div class="field"><div class="ui toggle checkbox" id="q-dns-resolve-clients-chk"><input type="checkbox" id="q-dns-resolve-clients"><label for="q-dns-resolve-clients">Resolve client names</label></div></div>' +
-        '        </div>' +
-        '        <div class="two fields">' +
-        '          <div class="field"><div class="ui toggle checkbox" id="q-dns-edns-custom-chk"><input type="checkbox" id="q-dns-edns-custom"><label for="q-dns-edns-custom">Use custom EDNS Client Subnet address</label></div><label for="q-dns-edns-custom-ip" style="margin-top:10px;">Custom ECS IP</label><input id="q-dns-edns-custom-ip" type="text" class="q-mono" placeholder="203.0.113.1"></div>' +
-        '          <div class="field"><label for="q-dns-local-ptr">Local PTR upstreams (one per line)</label><textarea id="q-dns-local-ptr" rows="3" class="q-mono"></textarea><div id="q-dns-local-ptr-defaults" class="q-text-muted" style="font-size:11px;"></div></div>' +
-        '        </div>' +
-        '        <div class="field"><label for="q-dns-upstream-file">Upstream DNS file path (optional)</label><input id="q-dns-upstream-file" type="text" class="q-mono" autocomplete="off"></div>' +
-        '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
-        '          <div style="display:flex;gap:22px;flex-wrap:wrap;">' +
-        '            <div class="ui toggle checkbox" id="q-dns-sec-chk"><input type="checkbox" id="q-dns-sec"><label for="q-dns-sec">DNSSEC Validation</label></div>' +
-        '            <div class="ui toggle checkbox" id="q-dns-optcache-chk"><input type="checkbox" id="q-dns-optcache" checked><label for="q-dns-optcache">Optimistic Cache</label></div>' +
-        '            <div class="ui toggle checkbox" id="q-dns-edns-chk"><input type="checkbox" id="q-dns-edns"><label for="q-dns-edns">EDNS Client Subnet (ECS)</label></div>' +
-        '          </div>' +
-        '          <button type="submit" class="ui primary small button">Stage Resolver Settings</button>' +
+        '        </details>' +
+
+        '        <div class="q-dns-stage-bar">' +
+        '          <span class="q-text-secondary" style="font-size:12.5px;">Changes to Resolvers, Cache, Blocking, and Advanced Tuning are staged together until you click Apply.</span>' +
+        '          <button type="submit" class="ui primary button"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Stage DNS Settings</span></button>' +
         '        </div>' +
         '      </form>' +
-        '      <pre id="q-dns-upstream-test-result" class="q-mono" style="white-space:pre-wrap;margin:12px 0 0;color:var(--q-text-secondary);" hidden></pre>' +
         '    </div>' +
 
-        '    <div class="q-card" style="margin-bottom:var(--q-space-5);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title">DNS Encryption</h2><p class="q-card-subtitle">Configure DoH/DoT/DoQ listener and certificate options. Validate before saving.</p></div><div style="display:flex;gap:8px;"><button type="button" class="ui mini secondary button" id="q-dns-encryption-validate">Validate</button><button type="button" class="ui mini primary button" id="q-dns-encryption-save">Save Encryption</button></div></div>' +
-        '      <div class="ui form" id="q-dns-encryption-form">' +
-        '        <div class="three fields"><div class="field"><div class="ui toggle checkbox" id="q-dns-en-enabled-chk"><input type="checkbox" id="q-dns-en-enabled"><label for="q-dns-en-enabled">Enable encrypted DNS</label></div></div><div class="field"><label for="q-dns-en-server">Server name</label><input id="q-dns-en-server" type="text" class="q-mono" placeholder="dns.example.net"></div><div class="field"><label for="q-dns-en-https-port">HTTPS port</label><input id="q-dns-en-https-port" type="number" class="q-mono" min="0" max="65535"></div></div>' +
-        '        <div class="three fields"><div class="field"><label for="q-dns-en-dot-port">DNS-over-TLS port</label><input id="q-dns-en-dot-port" type="number" class="q-mono" min="0" max="65535"></div><div class="field"><label for="q-dns-en-doq-port">DNS-over-QUIC port</label><input id="q-dns-en-doq-port" type="number" class="q-mono" min="0" max="65535"></div><div class="field"><label for="q-dns-en-dnscrypt-port">DNSCrypt port (0 disables)</label><input id="q-dns-en-dnscrypt-port" type="number" class="q-mono" min="0" max="65535"></div></div>' +
-        '        <div class="two fields"><div class="field"><label for="q-dns-en-cert-path">Certificate path</label><input id="q-dns-en-cert-path" type="text" class="q-mono" autocomplete="off"></div><div class="field"><label for="q-dns-en-key-path">Private key path</label><input id="q-dns-en-key-path" type="text" class="q-mono" autocomplete="off"></div></div>' +
-        '        <div class="two fields"><div class="field"><label for="q-dns-en-dnscrypt-file">DNSCrypt configuration file</label><input id="q-dns-en-dnscrypt-file" type="text" class="q-mono" autocomplete="off"></div><div class="field" style="display:flex;gap:16px;align-items:center;padding-top:24px;"><div class="ui toggle checkbox" id="q-dns-en-force-chk"><input type="checkbox" id="q-dns-en-force"><label for="q-dns-en-force">Force HTTPS</label></div><div class="ui toggle checkbox" id="q-dns-en-http3-chk"><input type="checkbox" id="q-dns-en-http3"><label for="q-dns-en-http3">Serve HTTP/3</label></div><div class="ui toggle checkbox" id="q-dns-en-plain-chk"><input type="checkbox" id="q-dns-en-plain"><label for="q-dns-en-plain">Allow plain DNS</label></div></div></div>' +
-        '        <div class="field"><label for="q-dns-en-cert-chain">Certificate chain PEM</label><textarea id="q-dns-en-cert-chain" rows="4" class="q-mono" placeholder="-----BEGIN CERTIFICATE-----"></textarea></div>' +
-        '        <div class="field"><label for="q-dns-en-private-key">Private key PEM</label><textarea id="q-dns-en-private-key" rows="4" class="q-mono" autocomplete="off" placeholder="Paste only when adding or replacing the key"></textarea><div class="q-text-muted" style="font-size:11px;">Private keys are sent only when saved or validated and are never returned by netbeed. Leave blank to keep the saved key.</div></div>' +
+        '    <div class="q-dns-subpane" data-dns-subpane="rewrites" hidden>' +
+        '      <div class="q-card">' +
+        '        <div class="q-card-header">' +
+        '          <div><h2 class="q-card-title">Local DNS Rewrites</h2><p class="q-card-subtitle">Split-horizon domain answers served authoritatively across LAN &amp; WireGuard clients.</p></div>' +
+        '          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">' +
+        '            <div class="ui toggle checkbox" id="q-dns-rewrites-enabled-chk"><input type="checkbox" id="q-dns-rewrites-enabled"><label for="q-dns-rewrites-enabled">Rewrites Enabled</label></div>' +
+        '            <button type="button" class="ui primary small button" id="q-add-dns-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add DNS Rewrite</span></button>' +
+        '          </div>' +
+        '        </div>' +
+        '        <div class="q-table-wrap">' +
+        '          <table class="ui selectable striped table">' +
+        '            <thead><tr><th>Domain / FQDN</th><th>Type</th><th>Answer</th><th style="width:86px;">Edit</th></tr></thead>' +
+        '            <tbody id="q-dns-ov-tbody"></tbody>' +
+        '          </table>' +
+        '        </div>' +
         '      </div>' +
-        '      <div class="ui form" id="q-dns-mobile-config" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--q-border-subtle);"><div class="q-card-subtitle" style="margin-bottom:10px;">Generate Apple DNS configuration profiles. A DNS hostname is required; Client ID is optional.</div><div class="three fields"><div class="field"><label for="q-dns-mobile-host">DNS hostname</label><input id="q-dns-mobile-host" type="text" class="q-mono" placeholder="dns.example.net"></div><div class="field"><label for="q-dns-mobile-client">Client ID (optional)</label><input id="q-dns-mobile-client" type="text" class="q-mono" placeholder="family-phone"></div><div class="field" style="display:flex;align-items:flex-end;gap:8px;"><button type="button" class="ui mini secondary button" id="q-dns-mobile-doh">Download DoH Profile</button><button type="button" class="ui mini secondary button" id="q-dns-mobile-dot">Download DoT Profile</button></div></div></div>' +
-        '      <pre id="q-dns-encryption-result" class="q-mono" style="white-space:pre-wrap;margin:8px 0 0;color:var(--q-text-secondary);" hidden></pre>' +
         '    </div>' +
 
-        '    <div class="q-card" style="margin-bottom:var(--q-space-5);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title">DNS Access Lists</h2><p class="q-card-subtitle">Allow, deny, and block host patterns using one entry per line.</p></div><button type="button" class="ui mini primary button" id="q-dns-access-save">Save Access Lists</button></div>' +
-        '      <div class="ui form" id="q-dns-access-form"><div class="three fields"><div class="field"><label for="q-dns-access-allow">Allowed clients</label><textarea id="q-dns-access-allow" rows="3" class="q-mono" placeholder="192.168.10.0/24"></textarea></div><div class="field"><label for="q-dns-access-deny">Disallowed clients</label><textarea id="q-dns-access-deny" rows="3" class="q-mono"></textarea></div><div class="field"><label for="q-dns-access-blocked">Blocked hosts</label><textarea id="q-dns-access-blocked" rows="3" class="q-mono"></textarea></div></div></div>' +
+        '    <div class="q-dns-subpane" data-dns-subpane="encryption" hidden>' +
+        '      <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '        <div class="q-card-header">' +
+        '          <div><h2 class="q-card-title">Encrypted DNS Listeners</h2><p class="q-card-subtitle">Configure DoH, DoT, DoQ, and DNSCrypt listeners with TLS certificates. Saved immediately.</p></div>' +
+        '          <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '            <button type="button" class="ui mini secondary button" id="q-dns-encryption-validate">Validate</button>' +
+        '            <button type="button" class="ui mini primary button" id="q-dns-encryption-save">Save Encryption</button>' +
+        '          </div>' +
+        '        </div>' +
+        '        <div class="ui form" id="q-dns-encryption-form">' +
+        '          <div class="two fields">' +
+        '            <div class="field">' +
+        '              <div class="ui toggle checkbox" id="q-dns-en-enabled-chk" style="margin-top:6px;"><input type="checkbox" id="q-dns-en-enabled"><label for="q-dns-en-enabled">Enable Encrypted DNS</label></div>' +
+        '              <div class="q-field-hint">Serve DNS-over-HTTPS, DNS-over-TLS, and DNS-over-QUIC listeners.</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-en-server">Server Name</label>' +
+        '              <input id="q-dns-en-server" type="text" class="q-mono" placeholder="dns.example.net">' +
+        '              <div class="q-field-hint">FQDN matching the TLS certificate SAN/CN.</div>' +
+        '            </div>' +
+        '          </div>' +
+        '          <div class="four fields">' +
+        '            <div class="field"><label for="q-dns-en-https-port">HTTPS (DoH) Port</label><input id="q-dns-en-https-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">0 disables.</div></div>' +
+        '            <div class="field"><label for="q-dns-en-dot-port">DoT Port</label><input id="q-dns-en-dot-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">Default 853.</div></div>' +
+        '            <div class="field"><label for="q-dns-en-doq-port">DoQ Port</label><input id="q-dns-en-doq-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">Default 853.</div></div>' +
+        '            <div class="field"><label for="q-dns-en-dnscrypt-port">DNSCrypt Port</label><input id="q-dns-en-dnscrypt-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">0 disables.</div></div>' +
+        '          </div>' +
+        '          <div class="three fields">' +
+        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-en-plain-chk"><input type="checkbox" id="q-dns-en-plain"><label for="q-dns-en-plain">Allow Plain DNS (Port 53)</label></div></div>' +
+        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-en-http3-chk"><input type="checkbox" id="q-dns-en-http3"><label for="q-dns-en-http3">Serve HTTP/3</label></div></div>' +
+        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-en-force-chk"><input type="checkbox" id="q-dns-en-force"><label for="q-dns-en-force">Force HTTPS Redirect</label></div></div>' +
+        '          </div>' +
+        '          <div id="q-dns-en-disabled-note" class="q-field-hint" style="margin-top:4px;">Enable Encrypted DNS above to configure TLS certificate paths, PEM chains, and private keys.</div>' +
+        '          <div id="q-dns-en-cert-fields" hidden>' +
+        '            <div class="three fields">' +
+        '              <div class="field"><label for="q-dns-en-cert-path">Certificate Path</label><input id="q-dns-en-cert-path" type="text" class="q-mono" autocomplete="off"><div class="q-field-hint">Path on router filesystem.</div></div>' +
+        '              <div class="field"><label for="q-dns-en-key-path">Private Key Path</label><input id="q-dns-en-key-path" type="text" class="q-mono" autocomplete="off"><div class="q-field-hint">Path on router filesystem.</div></div>' +
+        '              <div class="field"><label for="q-dns-en-dnscrypt-file">DNSCrypt Config File</label><input id="q-dns-en-dnscrypt-file" type="text" class="q-mono" autocomplete="off"><div class="q-field-hint">Optional YAML config path.</div></div>' +
+        '            </div>' +
+        '            <div class="two fields" style="margin-bottom:0;">' +
+        '              <div class="field">' +
+        '                <label for="q-dns-en-cert-chain">Certificate Chain PEM</label>' +
+        '                <textarea id="q-dns-en-cert-chain" rows="4" class="q-mono" placeholder="-----BEGIN CERTIFICATE-----"></textarea>' +
+        '                <div class="q-field-hint">Inline PEM certificate chain (alternative to file path).</div>' +
+        '              </div>' +
+        '              <div class="field">' +
+        '                <label for="q-dns-en-private-key">Private Key PEM</label>' +
+        '                <textarea id="q-dns-en-private-key" rows="4" class="q-mono" autocomplete="off" placeholder="Paste only when adding or replacing the key"></textarea>' +
+        '                <div class="q-field-hint">Never returned by netbeed. Leave blank to keep the saved key.</div>' +
+        '              </div>' +
+        '            </div>' +
+        '          </div>' +
+        '        </div>' +
+        '        <div id="q-dns-encryption-result" class="q-diag-result-box" hidden></div>' +
+        '      </div>' +
+
+        '      <div class="q-card">' +
+        '        <div class="q-card-header">' +
+        '          <div><h2 class="q-card-title">Apple DNS Configuration Profiles</h2><p class="q-card-subtitle">Download signed-ready <code>.mobileconfig</code> profiles for iOS, iPadOS, and macOS clients.</p></div>' +
+        '        </div>' +
+        '        <div class="ui form" id="q-dns-mobile-config">' +
+        '          <div class="three fields" style="margin-bottom:0;">' +
+        '            <div class="field">' +
+        '              <label for="q-dns-mobile-host">DNS Hostname</label>' +
+        '              <input id="q-dns-mobile-host" type="text" class="q-mono" placeholder="dns.example.net">' +
+        '              <div class="q-field-hint">Public or LAN FQDN serving DoH/DoT.</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-mobile-client">Client ID</label>' +
+        '              <input id="q-dns-mobile-client" type="text" class="q-mono" placeholder="family-phone">' +
+        '              <div class="q-field-hint">Optional per-device identifier.</div>' +
+        '            </div>' +
+        '            <div class="field" style="display:flex;align-items:center;gap:8px;padding-top:22px;flex-wrap:wrap;">' +
+        '              <button type="button" class="ui small secondary button" id="q-dns-mobile-doh"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>DoH Profile</span></button>' +
+        '              <button type="button" class="ui small secondary button" id="q-dns-mobile-dot"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>DoT Profile</span></button>' +
+        '            </div>' +
+        '          </div>' +
+        '        </div>' +
+        '      </div>' +
         '    </div>' +
 
-        '    <div class="q-card">' +
-        '      <div class="q-card-header">' +
-        '        <div><h2 class="q-card-title">Local DNS Rewrites</h2><p class="q-card-subtitle">Split-horizon domain answers served authoritatively across LAN &amp; WireGuard clients.</p></div>' +
-        '        <div style="display:flex;align-items:center;gap:12px;"><div class="ui toggle checkbox" id="q-dns-rewrites-enabled-chk"><input type="checkbox" id="q-dns-rewrites-enabled"><label for="q-dns-rewrites-enabled">Enabled</label></div>' +
-        '        <button type="button" class="ui primary small button" id="q-add-dns-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add DNS Rewrite</span></button></div>' +
-        '      </div>' +
-        '      <div class="q-table-wrap">' +
-        '        <table class="ui selectable striped table">' +
-        '          <thead><tr><th>Domain / FQDN</th><th>Type</th><th>Answer</th><th style="width:86px;">Edit</th></tr></thead>' +
-        '          <tbody id="q-dns-ov-tbody"></tbody>' +
-        '        </table>' +
+        '    <div class="q-dns-subpane" data-dns-subpane="access" hidden>' +
+        '      <div class="q-card">' +
+        '        <div class="q-card-header">' +
+        '          <div><h2 class="q-card-title">DNS Access Control</h2><p class="q-card-subtitle">Restrict resolver access by client IP, CIDR, or ClientID, and block disallowed domains. Saved immediately.</p></div>' +
+        '          <button type="button" class="ui small primary button" id="q-dns-access-save">Save Access Lists</button>' +
+        '        </div>' +
+        '        <div class="ui form" id="q-dns-access-form">' +
+        '          <div class="three fields" style="margin-bottom:0;">' +
+        '            <div class="field">' +
+        '              <label for="q-dns-access-allow">Allowed Clients</label>' +
+        '              <textarea id="q-dns-access-allow" rows="5" class="q-mono" placeholder="192.168.10.0/24"></textarea>' +
+        '              <div class="q-field-hint">One IP, CIDR, or ClientID per line. Leave empty to allow all.</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-access-deny">Disallowed Clients</label>' +
+        '              <textarea id="q-dns-access-deny" rows="5" class="q-mono"></textarea>' +
+        '              <div class="q-field-hint">Clients explicitly refused by the DNS server.</div>' +
+        '            </div>' +
+        '            <div class="field">' +
+        '              <label for="q-dns-access-blocked">Disallowed Domains / Hosts</label>' +
+        '              <textarea id="q-dns-access-blocked" rows="5" class="q-mono" placeholder="example.com"></textarea>' +
+        '              <div class="q-field-hint">Domains or AdGuard rules dropped before upstream lookup.</div>' +
+        '            </div>' +
+        '          </div>' +
+        '        </div>' +
         '      </div>' +
         '    </div>' +
+
         '  </div>' +
         '</div>' +
         renderModalsHtml();
@@ -687,9 +1203,29 @@
       if (Hive.icons) Hive.icons.render();
       if (Hive.ui) Hive.ui.init($container);
       renderActiveTab();
+      switchDnsSubTab(state.dnsSubTab);
+
+      // Populate DHCP interface dropdown immediately with fallback, then hydrate live from AdGuardHome
+      populateDhcpInterfaceDropdown(fallbackDhcpInterfaces(), false);
+      Hive.services.dhcpDns.getDhcpInterfaces().then(function (list) {
+        if (!state.$root || token !== state.mountToken) return;
+        if (Array.isArray(list) && list.length) {
+          populateDhcpInterfaceDropdown(list, false);
+        }
+      }).catch(function () {
+        // Fallback interfaces already populated cleanly
+      });
     }).catch(function (err) {
       if (token === state.mountToken) notifyError('DHCP & DNS Load Failed', err);
     });
+
+    $container.on('click.qDhcpDns', '[data-dns-subtab]', function () {
+      switchDnsSubTab($(this).attr('data-dns-subtab'));
+    });
+
+    $container.on('change.qDhcpDns', '#q-dns-blocking-mode', syncBlockingModeFields);
+    $container.on('change.qDhcpDns', '#q-dns-edns-custom', syncCustomEcsField);
+    $container.on('change.qDhcpDns', '#q-dns-en-enabled', syncEncryptionFields);
 
     $container.on('input.qDhcpDns', '#q-lease-search', function () {
       state.leaseSearch = $.trim($(this).val());
@@ -698,22 +1234,11 @@
 
     $container.on('click.qDhcpDns', '#q-dhcp-ifaces-btn', function () {
       var $btn = $(this).addClass('loading disabled');
-      Hive.services.dhcpDns.getDhcpInterfaces().then(function (response) {
+      Hive.services.dhcpDns.getDhcpInterfaces().then(function (list) {
         if (!state.$root) return;
-        var interfaces = response && (response.interfaces || response.data || response);
-        var list = Array.isArray(interfaces) ? interfaces : Object.keys(interfaces || {}).map(function (name) {
-          var details = interfaces[name];
-          return Object.assign({ name: name }, details && typeof details === 'object' ? details : {});
-        });
-        state.dhcpInterfaces = list;
-        var $select = state.$root.find('#q-dhcp-iface').empty().append($('<option>').val('').text('Select interface'));
-        list.forEach(function (item) {
-          var name = typeof item === 'string' ? item : (item.name || item.interface || item.iface || item.device || '');
-          if (name) $select.append($('<option>').val(name).text(name + (item && item.ip ? ' — ' + item.ip : '')));
-        });
-        if (!list.length) $select.append($('<option>').val('').text('No DHCP interfaces found'));
-        $select.dropdown('refresh');
-        state.$root.find('#q-dhcp-diagnostic-result').text(JSON.stringify(response, null, 2));
+        var resolved = Array.isArray(list) && list.length ? list : fallbackDhcpInterfaces();
+        populateDhcpInterfaceDropdown(resolved, true);
+        state.$root.find('#q-dhcp-diagnostic-result').html(renderDhcpInterfacesTable(resolved));
       }).catch(function (err) {
         notifyError('Interface Discovery Failed', err);
       }).finally(function () {
@@ -722,11 +1247,16 @@
     });
 
     $container.on('click.qDhcpDns', '#q-dhcp-find-btn', function () {
+      var iface = $.trim(state.$root.find('#q-dhcp-iface').val());
+      if (!iface) {
+        Hive.ui.notify({ title: 'Interface Required', message: 'Select a network interface before probing for active DHCP servers.', type: 'warning' });
+        return;
+      }
       var $btn = $(this).addClass('loading disabled');
-      Hive.services.dhcpDns.findActiveDhcp(state.$root.find('#q-dhcp-iface').val()).then(function (response) {
+      Hive.services.dhcpDns.findActiveDhcp(iface).then(function (response) {
         if (!state.$root) return;
-        state.$root.find('#q-dhcp-diagnostic-result').text(JSON.stringify(response, null, 2));
-        Hive.ui.notify({ title: 'DHCP Diagnostic Complete', message: 'Active DHCP discovery result received.', type: 'info' });
+        state.$root.find('#q-dhcp-diagnostic-result').html(renderDhcpFindResult(iface, response));
+        Hive.ui.notify({ title: 'DHCP Diagnostic Complete', message: 'Active DHCP probe finished on ' + iface + '.', type: 'info' });
       }).catch(function (err) {
         notifyError('DHCP Discovery Failed', err);
       }).finally(function () {
@@ -747,8 +1277,16 @@
           var request = resetLeases ? Hive.services.dhcpDns.resetDhcpLeases() : Hive.services.dhcpDns.resetDhcp();
           request.then(function (response) {
             if (!state.$root) return;
-            state.$root.find('#q-dhcp-diagnostic-result').text(JSON.stringify(response, null, 2));
-            Hive.ui.notify({ title: resetLeases ? 'DHCP Leases Reset' : 'DHCP Configuration Reset', message: 'The requested reset completed.', type: 'success' });
+            var esc = Hive.format.escapeHtml;
+            var summary = resetLeases ? 'Dynamic DHCP leases were cleared.' : 'DHCP configuration was reset to defaults.';
+            state.$root.find('#q-dhcp-diagnostic-result').html(
+              '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
+              '  <span>' + esc(summary) + '</span>' +
+              '  <span class="ui mini label q-status-success">Completed</span>' +
+              '</div>' +
+              (response ? '<details style="margin-top:8px;"><summary class="q-text-muted" style="cursor:pointer;font-size:12px;">Raw response JSON</summary><pre class="q-mono" style="white-space:pre-wrap;margin:8px 0 0;font-size:12px;color:var(--q-text-secondary);">' + esc(JSON.stringify(response, null, 2)) + '</pre></details>' : '')
+            );
+            Hive.ui.notify({ title: resetLeases ? 'DHCP Leases Reset' : 'DHCP Configuration Reset', message: summary, type: 'success' });
             return Hive.services.dhcpDns.getOverview().then(function (data) {
               if (!state.$root) return;
               state.dhcp = data.dhcp;
@@ -787,7 +1325,8 @@
         return;
       }
       Hive.services.dhcpDns.testUpstreams({ upstream_dns: upstreams, bootstrap_dns: bootstrapDns, fallback_dns: fallbackDns, private_upstream: privateUpstreams }).then(function (response) {
-        state.$root.find('#q-dns-upstream-test-result').text(JSON.stringify(response, null, 2)).prop('hidden', false);
+        if (!state.$root) return;
+        state.$root.find('#q-dns-upstream-test-result').html(renderUpstreamTestResults(response)).prop('hidden', false);
       }).catch(function (err) {
         notifyError('Upstream Test Failed', err);
       }).finally(function () {
@@ -820,13 +1359,13 @@
         if (privateKeyPem) config.private_key = window.btoa(privateKeyPem);
       } catch (encodeErr) {
         notifyError('Invalid PEM Text', encodeErr);
-        $btn.removeClass('loading disabled');
         return;
       }
       $btn.addClass('loading disabled');
       var request = validate ? Hive.services.dhcpDns.validateEncryption(config) : Hive.services.dhcpDns.saveEncryption(config);
       request.then(function (response) {
-        state.$root.find('#q-dns-encryption-result').text(JSON.stringify(response, null, 2)).prop('hidden', false);
+        if (!state.$root) return;
+        state.$root.find('#q-dns-encryption-result').html(renderEncryptionResult(validate, response)).prop('hidden', false);
         if (!validate) {
           var savedConfig = Object.assign({}, (response && response.config) || config);
           delete savedConfig.private_key;
@@ -882,7 +1421,9 @@
         state.dns.rewritesEnabled = enabled;
         Hive.ui.notify({ title: 'DNS Rewrite Setting Saved', message: 'Local rewrites ' + (enabled ? 'enabled.' : 'disabled.'), type: 'success' });
       }).catch(function (err) {
-        state.$root.find('#q-dns-rewrites-enabled-chk').checkbox(state.dns.rewritesEnabled ? 'set checked' : 'set unchecked');
+        if (state.$root) {
+          state.$root.find('#q-dns-rewrites-enabled-chk').checkbox(state.dns.rewritesEnabled ? 'set checked' : 'set unchecked');
+        }
         notifyError('Rewrite Setting Save Failed', err);
       });
     });
@@ -895,10 +1436,10 @@
           Hive.ui.notify({ title: 'DNS Cache Cleared', message: 'Flushed AdGuardHome resolver cache.', type: 'success' });
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Clear Failed', message: err.message, type: 'error' });
+          notifyError('Clear Failed', err);
         })
-        .then(function () {
-          $btn.removeClass('loading disabled');
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
         });
     });
 
@@ -933,7 +1474,7 @@
           Hive.ui.notify({ title: 'Magic Packet Sent', message: 'Sent Wake-on-LAN frame to ' + mac + '.', type: 'success' });
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Wake-on-LAN Failed', message: err.message || 'Could not transmit Magic Packet.', type: 'error' });
+          Hive.ui.notify({ title: 'Wake-on-LAN Failed', message: (err && err.message) || 'Could not transmit Magic Packet.', type: 'error' });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
