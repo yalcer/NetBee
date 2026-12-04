@@ -187,7 +187,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">Users &amp; Access</h1>' +
-        '    <p class="q-page-subtitle">Web administrator credentials, pre-created Linux accounts (<code>root</code> / <code>netbee</code>), Dropbear SSH hardening, and HTTPS TLS certificates.</p>' +
+        '    <p class="q-page-subtitle">Web administrator credentials, local system accounts, SSH access policies &amp; authorized keys, and HTTPS TLS certificates.</p>' +
         '  </div>' +
         '</div>' +
 
@@ -203,7 +203,7 @@
         // Tab 1: Web Password & Pre-Created OS Accounts
         '  <div class="ui tab active q-tab-plain" data-tab="accounts">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Change Web Control Plane Password (<code>admin</code>)</span></h2><p class="q-card-subtitle">Hashed with Argon2id / bcrypt in <code>netbeed</code> state. Optionally synchronize with SSH/console UNIX accounts.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Change Web Control Plane Password (<code>admin</code>)</span></h2><p class="q-card-subtitle">Protected with salted cryptographic hashing. Optionally synchronize credentials with local console and SSH accounts.</p></div></div>' +
         '      <form class="ui form" id="q-web-pw-form" novalidate>' +
         '        <div class="three fields">' +
         '          <div class="field required"><label for="q-wpw-cur">Current Web Password</label><input id="q-wpw-cur" type="password" autocomplete="current-password" required></div>' +
@@ -221,7 +221,7 @@
         '    </div>' +
 
         '    <div class="q-card">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="users" class="q-icon q-text-accent"></i><span>NetBee OS System &amp; Administrator Accounts</span></h2><p class="q-card-subtitle">Read directly from <code>/etc/passwd</code> and <code>/etc/shadow</code>. Service daemons run under locked non-interactive accounts.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="users" class="q-icon q-text-accent"></i><span>System &amp; Administrator Accounts</span></h2><p class="q-card-subtitle">Pre-provisioned administrative accounts and isolated non-interactive service identities.</p></div></div>' +
         '      <div class="q-table-wrap">' +
         '        <table class="ui selectable striped table">' +
         '          <thead><tr><th>Account &amp; Home</th><th>Role</th><th>Shell &amp; Groups</th><th>SSH Keys</th><th>Login Posture</th><th style="width:136px;">Password</th></tr></thead>' +
@@ -234,7 +234,7 @@
         // Tab 2: Dropbear SSH Policy & Authorized Keys
         '  <div class="ui tab q-tab-plain" data-tab="ssh">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Dropbear SSH Daemon Policy (LAN :22)</span></h2><p class="q-card-subtitle">Bound strictly to LAN interface in <code>/etc/default/dropbear</code> with anti-lockout key verification.</p></div><span class="ui label q-status-success">Server-Only Hardened</span></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>SSH Access Policy (LAN :22)</span></h2><p class="q-card-subtitle">Bound strictly to the trusted LAN interface with anti-lockout public-key verification.</p></div><span class="ui label q-status-success">Server-Only Hardened</span></div>' +
         '      <form class="ui form" id="q-ssh-pol-form" novalidate>' +
         '        <div class="three fields" style="align-items:center;">' +
         '          <div class="field"><div class="ui toggle checkbox" id="q-ssh-pwauth-chk"><input type="checkbox" id="q-ssh-pwauth"><label for="q-ssh-pwauth">Allow SSH Password Login</label></div></div>' +
@@ -248,7 +248,7 @@
         '    </div>' +
 
         '    <div class="q-card">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="key-round" class="q-icon q-text-accent"></i><span>Authorized OpenSSH Public Keys</span></h2><p class="q-card-subtitle">Managed across <code>/home/netbee/.ssh/authorized_keys</code> and <code>/root/.ssh/authorized_keys</code>.</p></div><button type="button" class="ui secondary small button" id="q-open-ssh-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add SSH Key</span></button></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="key-round" class="q-icon q-text-accent"></i><span>Authorized OpenSSH Public Keys</span></h2><p class="q-card-subtitle">Ed25519 and RSA public keys authorized for administrative SSH access.</p></div><button type="button" class="ui secondary small button" id="q-open-ssh-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add SSH Key</span></button></div>' +
         '      <div class="q-table-wrap"><table class="ui striped table"><thead><tr><th style="width:100px;">Account</th><th>Comment / Algorithm</th><th>Key Material</th><th style="width:68px;">Revoke</th></tr></thead><tbody id="q-ssh-tbody"></tbody></table></div>' +
         '    </div>' +
         '  </div>' +
@@ -256,7 +256,7 @@
         // Tab 3: HTTPS / TLS Certificate
         '  <div class="ui tab q-tab-plain" data-tab="tls">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="lock" class="q-icon q-text-accent"></i><span>Active HTTPS Listener Certificate</span></h2><p class="q-card-subtitle">Served by <code>netbeed</code> on TCP/443 (TLS 1.2+ modern cipher suites only).</p></div><span class="ui label q-mono" id="q-tls-badge">—</span></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="lock" class="q-icon q-text-accent"></i><span>Active HTTPS Listener Certificate</span></h2><p class="q-card-subtitle">Active TLS 1.2+ X.509 certificate securing HTTPS management on TCP/443.</p></div><span class="ui label q-mono" id="q-tls-badge">—</span></div>' +
         '      <div class="q-kv-list" id="q-tls-meta"></div>' +
         '      <div style="display:flex;justify-content:flex-end;margin-top:var(--q-space-3);">' +
         '        <button type="button" class="ui basic negative small button" id="q-tls-reset-btn" style="display:none;">Revert to Auto Self-Signed Certificate</button>' +

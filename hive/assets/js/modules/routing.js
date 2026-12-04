@@ -75,7 +75,10 @@
           '<div class="q-card">' +
           '  <div class="q-gateway-top" style="margin-bottom:8px;">' +
           '    <span class="q-gateway-name"><span class="q-status-dot ' + (online ? 'is-success' : 'is-warning') + '"></span><span class="q-mono">' + esc(gw.name) + '</span></span>' +
-          '    <span class="ui label ' + (online ? 'q-status-success' : 'q-status-warning') + '">' + (online ? 'Active Default Route' : 'Awaiting Uplink') + '</span>' +
+          '    <div style="display:flex;align-items:center;gap:8px;">' +
+          '      <span class="ui label ' + (online ? 'q-status-success' : 'q-status-warning') + '">' + (online ? 'Active Default Route' : 'Awaiting Uplink') + '</span>' +
+          '      <button type="button" class="ui mini secondary button" id="q-rt-wan-recon-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Reconnect WAN</span></button>' +
+          '    </div>' +
           '  </div>' +
           '  <div class="q-gateway-metrics">' +
           '    <div><span class="q-gateway-metric-label">Next Hop</span><span class="q-gateway-metric-val q-mono">' + esc(gw.address) + '</span></div>' +
@@ -144,21 +147,28 @@
       return (n.ip + ' ' + n.mac + ' ' + n.iface + ' ' + n.state).toLowerCase().indexOf(nq) !== -1;
     });
     state.$root.find('#q-nb-count').text(neighFiltered.length + ' neighbors');
+    var lanDev = (Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.interface) || 'eth0';
     var neighRows = neighFiltered.length
       ? neighFiltered
           .map(function (n) {
             var reach = n.state.indexOf('REACHABLE') !== -1 || n.state.indexOf('PERMANENT') !== -1;
+            var canWol = Hive.validators && Hive.validators.isMAC(n.mac) && n.iface === lanDev;
             return (
               '<tr>' +
               '  <td class="q-mono"><strong>' + esc(n.ip) + '</strong></td>' +
               '  <td class="q-mono q-text-secondary">' + esc(n.mac) + '</td>' +
               '  <td><span class="ui label q-badge-square q-mono">' + esc(n.iface) + '</span></td>' +
               '  <td><span class="ui label ' + (reach ? 'q-status-success' : '') + ' q-mono">' + esc(n.state) + '</span></td>' +
+              '  <td>' +
+              (canWol
+                ? '<button type="button" class="ui mini basic button q-nb-wol-btn" data-mac="' + esc(n.mac) + '" data-iface="' + esc(n.iface) + '" title="Send Wake-on-LAN Magic Packet"><i data-lucide="zap" class="q-icon q-icon-sm"></i><span>Wake</span></button>'
+                : '<span class="q-text-muted">—</span>') +
+              '  </td>' +
               '</tr>'
             );
           })
           .join('')
-      : '<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--q-text-muted);">No ARP / NDP neighbor entries found.</td></tr>';
+      : '<tr><td colspan="5" style="text-align:center;padding:20px;color:var(--q-text-muted);">No ARP / NDP neighbor entries found.</td></tr>';
     state.$root.find('#q-nb-tbody').html(neighRows);
 
     if (Hive.icons) Hive.icons.render();
@@ -297,11 +307,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">Routing &amp; Neighbors</h1>' +
-        '    <p class="q-page-subtitle">WAN upstream gateway status, persisted static IPv4/IPv6 routes, LPM lookup, and live ARP/NDP neighbors.</p>' +
-        '  </div>' +
-        '  <div class="q-page-actions">' +
-        '    <button type="button" class="ui secondary button" id="q-rt-wan-recon-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Reconnect WAN</span></button>' +
-        '    <button type="button" class="ui primary button" id="q-rt-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Static Route</span></button>' +
+        '    <p class="q-page-subtitle">Upstream WAN gateway reachability, persisted static IPv4/IPv6 routes, longest-prefix path resolution, and live ARP/NDP neighbor tables.</p>' +
         '  </div>' +
         '</div>' +
 
@@ -311,7 +317,7 @@
         '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);">' +
         '    <div>' +
         '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="radar" class="q-icon q-text-accent"></i><span>Route Lookup (Longest Prefix Match)</span></h2>' +
-        '      <p class="q-card-subtitle">Evaluate egress interface and next hop across kernel connected subnets, static routes, and default gateway.</p>' +
+        '      <p class="q-card-subtitle">Evaluate egress interface and next hop across connected subnets, static routes, and default gateway.</p>' +
         '    </div>' +
         '  </div>' +
         '  <form class="ui form q-lpm-bar" id="q-lpm-form" novalidate>' +
@@ -327,6 +333,9 @@
         '      <h2 class="q-card-title" style="margin-right:12px;"><i data-lucide="git-fork" class="q-icon q-text-accent"></i><span>Persisted Static Routes</span></h2>' +
         '      <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-rt-search" placeholder="Filter CIDR, gateway, interface..."></div>' +
         '    </div>' +
+        '    <div class="q-toolbar-right">' +
+        '      <button type="button" class="ui primary small button" id="q-rt-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Static Route</span></button>' +
+        '    </div>' +
         '  </div>' +
         '  <div class="q-table-wrap">' +
         '    <table class="ui selectable striped table">' +
@@ -339,8 +348,8 @@
         '<div class="q-card" style="margin-bottom: var(--q-space-5);">' +
         '  <div class="q-card-header">' +
         '    <div>' +
-        '      <h2 class="q-card-title"><i data-lucide="link" class="q-icon q-text-accent"></i><span>Kernel Connected Subnets</span></h2>' +
-        '      <p class="q-card-subtitle">Live direct routes reported by <code>ip route show</code>.</p>' +
+        '      <h2 class="q-card-title"><i data-lucide="link" class="q-icon q-text-accent"></i><span>Directly Connected Subnets</span></h2>' +
+        '      <p class="q-card-subtitle">Active link-local and interface-attached prefixes in the kernel forwarding table.</p>' +
         '    </div>' +
         '  </div>' +
         '  <div class="q-table-wrap">' +
@@ -361,7 +370,7 @@
         '  </div>' +
         '  <div class="q-table-wrap">' +
         '    <table class="ui selectable striped table">' +
-        '      <thead><tr><th>Neighbor IP</th><th>Hardware MAC (LLAddr)</th><th>Interface</th><th>NUD State</th></tr></thead>' +
+        '      <thead><tr><th>Neighbor IP</th><th>Hardware MAC (LLAddr)</th><th>Interface</th><th>NUD State</th><th style="width:94px;">Wake</th></tr></thead>' +
         '      <tbody id="q-nb-tbody"></tbody>' +
         '    </table>' +
         '  </div>' +
@@ -428,6 +437,25 @@
       Hive.services.routing.deleteRoute($(this).attr('data-id')).then(function () {
         Hive.ui.notify({ title: 'Route Removal Staged', message: 'Static route queued for deletion.', type: 'warning' });
       });
+    });
+
+    $container.on('click.qRouting', '.q-nb-wol-btn', function () {
+      var $btn = $(this);
+      if ($btn.hasClass('loading')) return;
+      var mac = $btn.attr('data-mac');
+      var iface = $btn.attr('data-iface') || 'eth0';
+      $btn.addClass('loading disabled');
+      Hive.services.diagnostics
+        .wakeOnLan(mac, iface, 9)
+        .then(function () {
+          Hive.ui.notify({ title: 'Magic Packet Sent', message: 'Broadcasted 102-byte WoL packet to ' + mac + ' on ' + iface + '.', type: 'success' });
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'Wake-on-LAN Failed', message: err.message || 'Could not send Magic Packet.', type: 'error' });
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
     });
 
     $(document).on('click.qRoutingModal', '#q-rt-save-btn', saveRouteModal);

@@ -76,6 +76,9 @@
       '          <input id="q-pf-desc" type="text" placeholder="Home HTTPS reverse proxy">' +
       '        </div>' +
       '      </div>' +
+      '      <div class="field">' +
+      '        <div class="ui toggle checkbox" id="q-pf-loopback-chk"><input type="checkbox" id="q-pf-loopback" checked><label for="q-pf-loopback">Enable NAT Loopback (Hairpin NAT — allow LAN clients to reach internal server via WAN IP/DDNS)</label></div>' +
+      '      </div>' +
       '      <div class="field" style="margin-bottom:0;">' +
       '        <div class="ui toggle checkbox" id="q-pf-enabled-chk"><input type="checkbox" id="q-pf-enabled" checked><label for="q-pf-enabled">Rule enabled (auto-generates matching WAN forward accept rule)</label></div>' +
       '      </div>' +
@@ -113,13 +116,16 @@
       .map(function (r) {
         var srcLabel = r.sourceCidr ? '<span class="q-mono">' + esc(r.sourceCidr) + '</span>' : '<span class="q-text-muted">Any WAN</span>';
         var tgtPort = r.intPortRaw === 0 ? esc(r.extPort) : esc(r.targetPort || r.extPort);
+        var loopbackBadge = r.natLoopback
+          ? ' <span class="ui mini label q-status-info q-badge-square q-mono" style="margin-left:6px;" title="Hairpin NAT / NAT Loopback enabled on LAN">LOOPBACK</span>'
+          : '';
         return (
           '<tr class="' + (r.enabled ? '' : 'q-rule-disabled') + '">' +
           '  <td><span class="ui label q-net-wan q-badge-square q-mono">$WAN_IFS</span></td>' +
           '  <td class="q-mono">' + esc(r.protocol) + '</td>' +
           '  <td class="q-mono"><strong>:' + esc(r.extPort) + '</strong></td>' +
           '  <td>' + srcLabel + '</td>' +
-          '  <td class="q-mono">' + esc(r.targetIp) + '<span class="q-text-muted">:</span>' + tgtPort + '<span class="q-rule-desc">' + esc(r.description) + '</span></td>' +
+          '  <td class="q-mono">' + esc(r.targetIp) + '<span class="q-text-muted">:</span>' + tgtPort + loopbackBadge + '<span class="q-rule-desc">' + esc(r.description) + '</span></td>' +
           '  <td><div class="ui fitted toggle checkbox q-pf-toggle" data-id="' + esc(r.id) + '"><input type="checkbox"' + (r.enabled ? ' checked' : '') + ' aria-label="Toggle port forward ' + esc(r.extPort) + '"><label></label></div></td>' +
           '  <td><div class="q-row-actions">' +
           '    <button type="button" class="ui mini icon button q-btn-ghost q-pf-edit-btn" data-id="' + esc(r.id) + '" aria-label="Edit port forward"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
@@ -158,6 +164,7 @@
     $('#q-pf-tport').val(r && r.intPortRaw > 0 ? String(r.intPortRaw) : '');
     $('#q-pf-src').val(r ? (r.sourceCidr || '') : '');
     $('#q-pf-desc').val(r ? r.description : '');
+    $('#q-pf-loopback-chk').checkbox(r ? (r.natLoopback ? 'set checked' : 'set unchecked') : 'set checked');
     $('#q-pf-enabled-chk').checkbox(!r || r.enabled ? 'set checked' : 'set unchecked');
     syncTargetPortState();
 
@@ -174,6 +181,7 @@
     var targetPortRaw = $.trim($('#q-pf-tport').val());
     var sourceCidr = $.trim($('#q-pf-src').val());
     var description = $.trim($('#q-pf-desc').val()) || ('DNAT ' + protocol + '/' + extPort + ' -> ' + targetIp);
+    var natLoopback = $('#q-pf-loopback').is(':checked');
     var enabled = $('#q-pf-enabled').is(':checked');
 
     var ok = true;
@@ -214,6 +222,7 @@
         targetPort: intPortNum > 0 ? String(intPortNum) : extPort,
         intPortRaw: intPortNum,
         sourceCidr: sourceCidr,
+        natLoopback: natLoopback,
         description: description,
         enabled: enabled
       })
@@ -254,10 +263,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">NAT &amp; Port Forward</h1>' +
-        '    <p class="q-page-subtitle">Inbound WAN destination NAT (DNAT) port forwarding and automatic outbound WAN masquerade.</p>' +
-        '  </div>' +
-        '  <div class="q-page-actions">' +
-        '    <button type="button" class="ui primary button" id="q-add-pf-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Port Forward</span></button>' +
+        '    <p class="q-page-subtitle">Inbound WAN destination NAT (DNAT) port forwarding, hairpin NAT reflection, and automatic outbound WAN masquerade.</p>' +
         '  </div>' +
         '</div>' +
 
@@ -268,9 +274,9 @@
         '      <h2 class="q-card-title" style="margin-bottom:4px;"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Outbound WAN Masquerade (SNAT)</span></h2>' +
         '      <div id="q-nat-wan-summary"></div>' +
         '    </div>' +
-        '    <span class="ui label q-status-success q-mono">Hardened Auto-Masquerade</span>' +
+        '    <span class="ui label q-status-success q-mono">Auto-Masquerade Active</span>' +
         '  </div>' +
-        '  <p class="q-text-secondary" style="margin:var(--q-space-3) 0 0;font-size:12.5px;">NetBee OS automatically masquerades LAN and WireGuard egress traffic across active WAN interfaces (DHCP, PPPoE, or ONT VLAN) with TCP MSS clamping. Every enabled Port Forward below emits both <code>prerouting dnat</code> and <code>custom_forward accept</code> rules atomically.</p>' +
+        '  <p class="q-text-secondary" style="margin:var(--q-space-3) 0 0;font-size:12.5px;">Outbound LAN and WireGuard traffic is automatically masqueraded across active WAN uplinks (DHCP, Static, PPPoE, or 802.1Q VLAN) with TCP MSS clamping. Enabled port forwards atomically provision both inbound destination translation and stateful forwarding access.</p>' +
         '</div>' +
 
         // Port Forwarding Table Card
@@ -278,8 +284,9 @@
         '  <div class="q-card-header">' +
         '    <div>' +
         '      <h2 class="q-card-title">Inbound Port Forwarding Rules (DNAT) <span class="ui label q-mono" data-nat-count="dnat" style="margin-left:6px;">0</span></h2>' +
-        '      <p class="q-card-subtitle">Forward external TCP/UDP ports or ranges to internal LAN hosts with optional source CIDR restriction.</p>' +
+        '      <p class="q-card-subtitle">Forward external TCP/UDP ports or ranges to internal LAN hosts with optional source CIDR restriction and NAT loopback.</p>' +
         '    </div>' +
+        '    <button type="button" class="ui primary small button" id="q-add-pf-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Port Forward</span></button>' +
         '  </div>' +
         '  <div class="q-table-wrap">' +
         '    <table class="ui selectable striped table">' +
