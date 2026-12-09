@@ -1,0 +1,196 @@
+package sys
+
+import (
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestValidatorsStrictSecurityGuards(t *testing.T) {
+	// Interfaces
+	for _, good := range []string{"eth0", "eth1.35", "wg0", "ppp0", "ifb4eth1"} {
+		if !ValidIface(good) {
+			t.Errorf("ValidIface(%q) = false, want true", good)
+		}
+	}
+	for _, bad := range []string{"", "-eth0", "eth0;id", "../eth0", "verylonginterfacename"} {
+		if ValidIface(bad) {
+			t.Errorf("ValidIface(%q) = true, want false", bad)
+		}
+	}
+
+	// Hosts & Hostnames
+	for _, good := range []string{"1.1.1.1", "2606:4700:4700::1111", "netbee.local", "dns.cloudflare.com"} {
+		if !ValidHost(good) {
+			t.Errorf("ValidHost(%q) = false, want true", good)
+		}
+	}
+	for _, bad := range []string{"", "-bad.com", "host:443", "a..b", "foo;whoami", "bad host"} {
+		if ValidHost(bad) {
+			t.Errorf("ValidHost(%q) = true, want false", bad)
+		}
+	}
+
+	// MAC specs
+	macs, ok := ValidMACSpec("AA-BB-CC-DD-EE-FF, 00:11:22:33:44:55")
+	if !ok || len(macs) != 2 || macs[0] != "aa:bb:cc:dd:ee:ff" {
+		t.Fatalf("ValidMACSpec failed: ok=%v macs=%v", ok, macs)
+	}
+	if _, ok := ValidMACSpec("not-a-mac"); ok {
+		t.Fatalf("expected invalid MAC rejection")
+	}
+
+	// Time HH:MM
+	if !ValidTimeHHMM("00:00") || !ValidTimeHHMM("23:59") {
+		t.Fatalf("ValidTimeHHMM rejected valid times")
+	}
+	for _, bad := range []string{"24:00", "12:60", "9:00", "ab:cd", ""} {
+		if ValidTimeHHMM(bad) {
+			t.Errorf("ValidTimeHHMM(%q) = true, want false", bad)
+		}
+	}
+
+	// WireGuard keys (strict 32-byte base64, 44 chars ending with '=')
+	if !ValidWGKey("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=") {
+		t.Fatalf("ValidWGKey rejected valid 32-byte base64 key")
+	}
+	if ValidWGKey("short") || ValidWGKey("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==") {
+		t.Fatalf("ValidWGKey accepted invalid key")
+	}
+
+	// Unicast IPv4 host validation (rejects network, broadcast, loopback, multicast)
+	if !ValidUnicastIPv4Host("192.168.10.1", "255.255.255.0") {
+		t.Fatalf("expected 192.168.10.1/24 valid")
+	}
+	for _, bad := range []string{"192.168.10.0", "192.168.10.255", "127.0.0.1", "224.0.0.1", "0.0.0.0"} {
+		if ValidUnicastIPv4Host(bad, "255.255.255.0") {
+			t.Errorf("ValidUnicastIPv4Host(%q) = true, want false", bad)
+		}
+	}
+
+	// Port specs & safe strings
+	if !ValidPortSpec("443") || !ValidPortSpec("8000-8100") {
+		t.Fatalf("ValidPortSpec rejected valid ports")
+	}
+	for _, bad := range []string{"0", "65536", "9000-8000", "80,443", "http"} {
+		if ValidPortSpec(bad) {
+			t.Errorf("ValidPortSpec(%q) = true, want false", bad)
+		}
+	}
+	if !ValidSafeString("NetBee-Router_01") || ValidSafeString("foo;rm -rf /") || ValidSafeString("bad$(id)") {
+		t.Fatalf("ValidSafeString behavior invalid")
+	}
+	if err := ValidateVLAN(35); err != nil {
+		t.Fatalf("ValidateVLAN(35) failed: %v", err)
+	}
+	if err := ValidateVLAN(0); err == nil {
+		t.Fatalf("ValidateVLAN(0) should fail")
+	}
+	if err := ValidateVLAN(4095); err == nil {
+		t.Fatalf("ValidateVLAN(4095) should fail")
+	}
+}
+
+func TestRollbackManagerConfirmManualRevertAndAutoExpiry(t *testing.T) {
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "config.conf")
+	created := filepath.Join(dir, "new.conf")
+	if err := os.WriteFile(existing, []byte("original-v1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	rm := NewRollbackManager()
+	if rm.Status().Active {
+		t.Fatalf("new RollbackManager should be inactive")
+	}
+
+	// 1) Begin -> mutate -> RevertNow restores original content, mode, deletes newly created file, and runs LIFO hooks
+	var hookOrder []int
+	rm.Begin("test-1", 5*time.Second, []string{existing, created}, func() { hookOrder = append(hookOrder, 1) })
+	if err := os.WriteFile(existing, []byte("broken-v2\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(created, []byte("temp-new\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	// Second Begin while active preserves the ORIGINAL snapshot of existing!
+	rm.Begin("test-2", 5*time.Second, []string{existing}, func() { hookOrder = append(hookOrder, 2) })
+	if err := os.WriteFile(existing, []byte("broken-v3\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	st := rm.Status()
+	if !st.Active || st.Reason != "test-2" {
+		t.Fatalf("unexpected pending status: %+v", st)
+	}
+	if !rm.RevertNow() {
+		t.Fatalf("RevertNow returned false")
+	}
+	if rm.Status().Active {
+		t.Fatalf("expected inactive after RevertNow")
+	}
+
+	got, err := os.ReadFile(existing)
+	if err != nil || string(got) != "original-v1\n" {
+		t.Fatalf("existing file not restored to original-v1: got=%q err=%v", string(got), err)
+	}
+	info, err := os.Stat(existing)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("restored file mode = %o, want 0600", info.Mode().Perm())
+	}
+	if _, err := os.Stat(created); !os.IsNotExist(err) {
+		t.Fatalf("newly created file should have been removed on revert")
+	}
+	if len(hookOrder) != 2 || hookOrder[0] != 2 || hookOrder[1] != 1 {
+		t.Fatalf("revert hooks did not execute in LIFO order: %v", hookOrder)
+	}
+
+	// 2) Confirm cancels timer and keeps mutated file permanently
+	var reverted atomic.Bool
+	rm.Begin("confirm-test", 150*time.Millisecond, []string{existing}, func() { reverted.Store(true) })
+	if err := os.WriteFile(existing, []byte("confirmed-v2\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !rm.Confirm() {
+		t.Fatalf("Confirm returned false")
+	}
+	time.Sleep(250 * time.Millisecond)
+	if reverted.Load() {
+		t.Fatalf("confirmed transaction should NOT auto-revert")
+	}
+	got, _ = os.ReadFile(existing)
+	if string(got) != "confirmed-v2\n" {
+		t.Fatalf("confirmed file changed: %q", string(got))
+	}
+
+	// 3) Auto-expiration triggers rollback automatically without manual RevertNow()
+	var autoReverted atomic.Bool
+	rm.Begin("auto-expire", 120*time.Millisecond, []string{existing}, func() { autoReverted.Store(true) })
+	if err := os.WriteFile(existing, []byte("unconfirmed-bad\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && !autoReverted.Load() {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !autoReverted.Load() {
+		t.Fatalf("auto-rollback timer did not fire")
+	}
+	got, _ = os.ReadFile(existing)
+	if string(got) != "confirmed-v2\n" {
+		t.Fatalf("auto-rollback did not restore file: %q", string(got))
+	}
+}
+
+func TestRunCommandAndTimeout(t *testing.T) {
+	res, err := RunWithInput(2*time.Second, "hello-netbee", "cat")
+	if err != nil || res.Stdout != "hello-netbee" || res.ExitCode != 0 {
+		t.Fatalf("RunWithInput cat failed: res=%+v err=%v", res, err)
+	}
+	_, err = Run(150*time.Millisecond, "sleep", "5")
+	if err == nil {
+		t.Fatalf("expected timeout error from sleep 5")
+	}
+}
