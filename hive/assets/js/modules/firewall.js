@@ -350,30 +350,32 @@
       '        <div class="field"><label for="q-fw-desc">Rule Name / Description</label><input id="q-fw-desc" type="text" placeholder="Block IoT camera WAN egress"></div>' +
       '      </div>' +
       '      <div class="field" id="q-fw-sched-field" style="padding:10px 12px;border-radius:var(--q-radius-sm);border:1px solid var(--q-border-subtle);background:var(--q-elevated);">' +
-      '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">' +
-      '          <label style="margin:0;">Time Schedule (Optional — Active Window &amp; Days)</label>' +
-      '          <div style="display:flex;gap:4px;">' +
+      '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
+      '          <div class="ui toggle checkbox" id="q-fw-sched-en-chk"><input type="checkbox" id="q-fw-sched-en"><label for="q-fw-sched-en" style="font-weight:600;">Enable Time Schedule (Active Window &amp; Days)</label></div>' +
+      '          <div id="q-fw-sched-presets" style="display:flex;gap:4px;" hidden>' +
       '            <button type="button" class="ui mini basic button q-fw-day-preset" data-days="Monday,Tuesday,Wednesday,Thursday,Friday">Weekdays</button>' +
       '            <button type="button" class="ui mini basic button q-fw-day-preset" data-days="Saturday,Sunday">Weekends</button>' +
       '            <button type="button" class="ui mini button q-btn-ghost q-fw-day-preset" data-days="">Clear</button>' +
       '          </div>' +
       '        </div>' +
-      '        <div class="three fields" style="margin-bottom:6px;align-items:center;">' +
-      '          <div class="field"><label for="q-fw-start">Start Time (24h HH:MM)</label><input id="q-fw-start" type="text" class="q-mono" placeholder="22:00 (optional)"></div>' +
-      '          <div class="field"><label for="q-fw-stop">Stop Time (24h HH:MM)</label><input id="q-fw-stop" type="text" class="q-mono" placeholder="07:00 (optional)"></div>' +
-      '          <div class="field"><label>Active Days (empty = every day)</label>' +
-      '            <div class="q-weekday-row" id="q-fw-weekdays">' +
-      '              <span class="q-weekday-chip" data-day="Monday" tabindex="0" role="checkbox" aria-checked="false">Mon</span>' +
-      '              <span class="q-weekday-chip" data-day="Tuesday" tabindex="0" role="checkbox" aria-checked="false">Tue</span>' +
-      '              <span class="q-weekday-chip" data-day="Wednesday" tabindex="0" role="checkbox" aria-checked="false">Wed</span>' +
-      '              <span class="q-weekday-chip" data-day="Thursday" tabindex="0" role="checkbox" aria-checked="false">Thu</span>' +
-      '              <span class="q-weekday-chip" data-day="Friday" tabindex="0" role="checkbox" aria-checked="false">Fri</span>' +
-      '              <span class="q-weekday-chip" data-day="Saturday" tabindex="0" role="checkbox" aria-checked="false">Sat</span>' +
-      '              <span class="q-weekday-chip" data-day="Sunday" tabindex="0" role="checkbox" aria-checked="false">Sun</span>' +
+      '        <div id="q-fw-sched-body" style="margin-top:10px;" hidden>' +
+      '          <div class="three fields" style="margin-bottom:6px;align-items:center;">' +
+      '            <div class="field"><label for="q-fw-start">Start Time (24h HH:MM)</label><input id="q-fw-start" type="text" class="q-mono" placeholder="22:00 (optional)"></div>' +
+      '            <div class="field"><label for="q-fw-stop">Stop Time (24h HH:MM)</label><input id="q-fw-stop" type="text" class="q-mono" placeholder="07:00 (optional)"></div>' +
+      '            <div class="field"><label>Active Days (empty = every day)</label>' +
+      '              <div class="q-weekday-row" id="q-fw-weekdays">' +
+      '                <span class="q-weekday-chip" data-day="Monday" tabindex="0" role="checkbox" aria-checked="false">Mon</span>' +
+      '                <span class="q-weekday-chip" data-day="Tuesday" tabindex="0" role="checkbox" aria-checked="false">Tue</span>' +
+      '                <span class="q-weekday-chip" data-day="Wednesday" tabindex="0" role="checkbox" aria-checked="false">Wed</span>' +
+      '                <span class="q-weekday-chip" data-day="Thursday" tabindex="0" role="checkbox" aria-checked="false">Thu</span>' +
+      '                <span class="q-weekday-chip" data-day="Friday" tabindex="0" role="checkbox" aria-checked="false">Fri</span>' +
+      '                <span class="q-weekday-chip" data-day="Saturday" tabindex="0" role="checkbox" aria-checked="false">Sat</span>' +
+      '                <span class="q-weekday-chip" data-day="Sunday" tabindex="0" role="checkbox" aria-checked="false">Sun</span>' +
+      '              </div>' +
       '            </div>' +
       '          </div>' +
+      '          <span class="q-field-error" id="q-fw-sched-err" hidden>Provide both Start and Stop times as distinct 24-hour HH:MM values (e.g. 22:00 to 07:00).</span>' +
       '        </div>' +
-      '        <span class="q-field-error" id="q-fw-sched-err" hidden>Provide both Start and Stop times as distinct 24-hour HH:MM values (e.g. 22:00 to 07:00).</span>' +
       '      </div>' +
       '      <div class="two fields" style="margin-bottom:0;">' +
       '        <div class="field"><div class="ui toggle checkbox" id="q-fw-log-chk"><input type="checkbox" id="q-fw-log"><label for="q-fw-log">Log matched packets (rate-limited)</label></div></div>' +
@@ -643,6 +645,16 @@
     return out;
   }
 
+  function syncScheduleToggle(enabled) {
+    var on = enabled !== undefined ? Boolean(enabled) : $('#q-fw-sched-en').is(':checked');
+    $('#q-fw-sched-body').prop('hidden', !on);
+    $('#q-fw-sched-presets').prop('hidden', !on);
+    if (!on) {
+      $('#q-fw-sched-field').removeClass('error');
+      $('#q-fw-sched-err').attr('hidden', true);
+    }
+  }
+
   function openRuleModal(id) {
     state.editingId = id || null;
     var r = id ? state.rules.find(function (x) { return x.id === id; }) : null;
@@ -674,6 +686,9 @@
     $('#q-fw-start').val(r ? (r.startTime || '') : '');
     $('#q-fw-stop').val(r ? (r.stopTime || '') : '');
     setWeekdayChips(r ? (r.weekdays || []) : []);
+    var hasSched = Boolean(r && ((r.startTime && r.stopTime) || (r.weekdays && r.weekdays.length)));
+    $('#q-fw-sched-en-chk').checkbox(hasSched ? 'set checked' : 'set unchecked');
+    syncScheduleToggle(hasSched);
     syncRuleProtoAndChain(proto, chain);
 
     $('#q-fw-desc').val(r ? r.description : '');
@@ -702,9 +717,10 @@
     var port = hasPort ? ($.trim($('#q-fw-port').val()) || 'any') : 'any';
     var icmpType = isIcmp ? ($('#q-fw-icmptype').val() || '') : '';
     var setDscp = $('#q-fw-dscp').val() || '';
-    var startTime = $.trim($('#q-fw-start').val());
-    var stopTime = $.trim($('#q-fw-stop').val());
-    var weekdays = readWeekdayChips();
+    var schedEnabled = $('#q-fw-sched-en').is(':checked');
+    var startTime = schedEnabled ? $.trim($('#q-fw-start').val()) : '';
+    var stopTime = schedEnabled ? $.trim($('#q-fw-stop').val()) : '';
+    var weekdays = schedEnabled ? readWeekdayChips() : [];
     var description = $.trim($('#q-fw-desc').val()) || (action.toUpperCase() + ' ' + protocol + ' rule');
     var log = $('#q-fw-log').is(':checked');
     var enabled = $('#q-fw-enabled').is(':checked');
@@ -1319,6 +1335,7 @@
 
     $(document).on('click.qFirewallModal', '#q-fw-save-btn', saveRuleModal);
     $(document).on('submit.qFirewallModal', '#q-fw-rule-form', function (e) { e.preventDefault(); saveRuleModal(); });
+    $(document).on('change.qFirewallModal', '#q-fw-sched-en', function () { syncScheduleToggle(this.checked); });
     $(document).on('click.qFirewallModal', '.q-weekday-chip', function () {
       var $c = $(this);
       var next = !$c.hasClass('is-active');

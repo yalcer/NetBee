@@ -418,7 +418,7 @@
     var scopesHtml = scopes
       .map(function (sc) {
         var used = leases.length;
-        var pct = Math.min(100, Math.max(2, Math.round((used / Math.max(1, sc.poolSize)) * 100)));
+        var pct = used > 0 ? Math.min(100, Math.max(2, Math.round((used / Math.max(1, sc.poolSize)) * 100))) : 0;
         var dhcpOpts = state.dhcp.options || [];
         var optsSummary = dhcpOpts.length ? dhcpOpts.join(' · ') : 'Default (Router DNS + Gateway)';
         var dhcpV6 = state.dhcp.v6 || {};
@@ -436,7 +436,7 @@
           '    <div class="q-kv-row"><span class="q-kv-label">DHCPv6 Pool</span><span class="q-kv-value q-mono">' + esc(v6Summary) + '</span></div>' +
           '    <div class="q-kv-row"><span class="q-kv-label">Active Leases</span><span class="q-kv-value q-mono">' + used + ' / ' + sc.poolSize + '</span></div>' +
           '  </div>' +
-          '  <div class="ui tiny ' + (sc.enabled ? 'success' : '') + ' progress" data-percent="' + pct + '"><div class="bar" style="width:' + pct + '%;"></div></div>' +
+          '  <div class="ui tiny ' + (sc.enabled ? 'success' : '') + ' progress" data-percent="' + pct + '"><div class="bar" style="width:' + pct + '%;min-width:0;' + (pct === 0 ? 'display:none;' : '') + '"></div></div>' +
           '</div>'
         );
       })
