@@ -70,6 +70,7 @@ rm -f \
 	/root/.ssh/authorized_keys \
 	/home/netbee/.ssh/authorized_keys
 rm -rf /etc/wireguard/*
+rm -f /data/ota/*.raucb 2>/dev/null || true
 
 echo "Restoring hardened NetBee OS factory defaults..."
 printf "netbee\n" > /etc/hostname

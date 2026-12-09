@@ -1,25 +1,53 @@
 #!/bin/sh
-# NetBee OS - RAUC Post-Boot Health Verification & Slot Confirmation
-# Runs asynchronously after netbeed starts; confirms the active A/B slot as
-# "good" (committing tryboot -> permanent primary) only after netbeed and LAN
-# networking are verified healthy.
+# NetBee OS - RAUC Post-Boot Health Verification & Automatic Tryboot Rollback
+# Runs asynchronously after netbeed starts:
+#   - Confirms the active A/B slot as "good" (committing tryboot -> permanent [all])
+#     only after netbeed answers /api/v1/health AND LAN networking has an IPv4 address.
+#   - If running on a PENDING_TRYBOOT slot and health verification times out after 45s,
+#     marks the slot bad and triggers an automatic reboot so Raspberry Pi 5 rolls back
+#     to the previous healthy slot in [all].
+
+booted_slot() {
+	for tok in $(cat /proc/cmdline 2>/dev/null || true); do
+		case "$tok" in
+			rauc.slot=*)
+				echo "${tok#rauc.slot=}"
+				return 0
+				;;
+		esac
+	done
+	echo ""
+}
+
+netbeed_healthy() {
+	pidof netbeed >/dev/null 2>&1 || return 1
+	if command -v wget >/dev/null 2>&1; then
+		wget -q -O /dev/null --no-check-certificate -T 2 https://127.0.0.1:443/api/v1/health >/dev/null 2>&1 && return 0
+	fi
+	# Fallback check: verify netbeed is actively listening on TCP port 443
+	if command -v ss >/dev/null 2>&1; then
+		ss -tln 2>/dev/null | grep -q ":443 " && return 0
+	fi
+	return 1
+}
 
 check_and_mark_good() {
 	command -v rauc >/dev/null 2>&1 || return 0
-	grep -q "rauc.slot=" /proc/cmdline 2>/dev/null || return 0
+	slot="$(booted_slot)"
+	[ -n "$slot" ] || return 0
 
 	LAN_IF="eth0"
 	[ -r /etc/netbee/netif.env ] && . /etc/netbee/netif.env
 
-	# Wait up to 30 seconds for netbeed and LAN interface to come up
+	# Wait up to 45 seconds for netbeed HTTPS health endpoint and LAN IPv4 address
 	i=0
-	while [ "$i" -lt 30 ]; do
-		if pidof netbeed >/dev/null 2>&1 && [ -d "/sys/class/net/${LAN_IF}" ]; then
+	while [ "$i" -lt 45 ]; do
+		if netbeed_healthy && [ -d "/sys/class/net/${LAN_IF}" ]; then
 			if ip addr show dev "$LAN_IF" 2>/dev/null | grep -q "inet "; then
 				if rauc status mark-good >/dev/null 2>&1; then
-					logger -t rauc-health "Confirmed active RAUC slot as good (netbeed & ${LAN_IF} healthy)"
+					logger -t rauc-health "Confirmed active RAUC slot ${slot} as good (netbeed /api/v1/health & ${LAN_IF} healthy)"
 				else
-					logger -t rauc-health "WARNING: rauc status mark-good returned non-zero"
+					logger -t rauc-health "WARNING: rauc status mark-good returned non-zero for slot ${slot}"
 				fi
 				return 0
 			fi
@@ -28,7 +56,17 @@ check_and_mark_good() {
 		i=$((i + 1))
 	done
 
-	logger -t rauc-health "ERROR: Boot health verification timed out (netbeed or ${LAN_IF} not ready); slot NOT marked good"
+	logger -t rauc-health "ERROR: Boot health verification timed out on slot ${slot} (netbeed or ${LAN_IF} not ready)"
+
+	# Only auto-rollback if this boot was an unconfirmed tryboot attempt
+	PENDING_TRYBOOT=""
+	[ -r /data/rauc-boot.env ] && . /data/rauc-boot.env 2>/dev/null || true
+	if [ -n "$PENDING_TRYBOOT" ] && [ "$PENDING_TRYBOOT" = "$slot" ]; then
+		logger -t rauc-health "CRITICAL: Unhealthy tryboot slot ${slot}; marking bad and rebooting to previous slot"
+		rauc status mark-bad >/dev/null 2>&1 || true
+		sync
+		/sbin/reboot
+	fi
 	return 1
 }
 

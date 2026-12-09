@@ -24,6 +24,8 @@ Administration Commands (require 'root' — run 'su -'):
   sqm <start|stop|status>       Control CAKE Smart Queue Management
   backup [out.tar.gz]           Create encrypted/0600 configuration archive
   restore <in.tar.gz>           Restore configuration archive
+  ota <status|info|install|mark-good|rollback|reboot>
+                                Manage RAUC A/B atomic OTA firmware updates
   factory-reset [--yes]         Reset router configuration to factory defaults
 EOF
 }
@@ -103,6 +105,50 @@ case "$sub" in
 	restore)
 		need_root "restore"
 		exec /usr/sbin/netbee-backup restore "$@"
+		;;
+	ota)
+		action="${1:-status}"
+		[ "$#" -gt 0 ] && shift
+		command -v rauc >/dev/null 2>&1 || { echo "Error: rauc is not installed." >&2; exit 1; }
+		case "$action" in
+			status)
+				exec rauc status --detailed
+				;;
+			info|inspect)
+				[ "$#" -ge 1 ] || { echo "Usage: netbee-cli ota info <bundle.raucb>" >&2; exit 1; }
+				exec rauc info "$1"
+				;;
+			install)
+				need_root "ota install"
+				[ "$#" -ge 1 ] || { echo "Usage: netbee-cli ota install <bundle.raucb|url>" >&2; exit 1; }
+				exec rauc install "$1"
+				;;
+			mark-good)
+				need_root "ota mark-good"
+				exec rauc status mark-good
+				;;
+			rollback|switch)
+				need_root "ota rollback"
+				rauc status mark-active other
+				echo "Staged standby slot via tryboot. Run 'netbee-cli ota reboot' to boot into it."
+				;;
+			reboot)
+				need_root "ota reboot"
+				PENDING_TRYBOOT=""
+				[ -r /data/rauc-boot.env ] && . /data/rauc-boot.env 2>/dev/null || true
+				if [ -n "$PENDING_TRYBOOT" ]; then
+					echo "Rebooting into Slot ${PENDING_TRYBOOT} via RPi 5 tryboot..."
+					exec /usr/bin/netbeed --reboot-tryboot
+				else
+					echo "Rebooting system..."
+					exec /sbin/reboot
+				fi
+				;;
+			*)
+				echo "Usage: netbee-cli ota {status|info <file>|install <file|url>|mark-good|rollback|reboot}" >&2
+				exit 1
+				;;
+		esac
 		;;
 	factory-reset)
 		need_root "factory-reset"

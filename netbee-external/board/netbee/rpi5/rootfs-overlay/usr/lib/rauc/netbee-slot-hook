@@ -1,7 +1,7 @@
 #!/bin/sh
 # NetBee OS - RAUC Slot Post-Install Hook
 # Preserves slot-specific kernel cmdline.txt on boot slots and migrates
-# live router /etc/* configuration files onto the newly flashed rootfs slot.
+# live router /etc/* configuration files and service states onto the newly flashed rootfs slot.
 
 set -eu
 
@@ -54,6 +54,7 @@ case "$EVENT" in
 				dst="${SLOT_MNT}/${rel}"
 				if [ -L "$src" ] || [ -f "$src" ]; then
 					mkdir -p "$(dirname "$dst")"
+					rm -f "$dst"
 					cp -a "$src" "$dst"
 				fi
 			done
@@ -61,7 +62,8 @@ case "$EVENT" in
 			# 2. Preserve user-disabled SysV init services (K??* state)
 			for kscript in /etc/init.d/K[0-9][0-9]*; do
 				[ -f "$kscript" ] || continue
-				base="${kscript##*/K}"
+				name="$(basename "$kscript")"
+				base="${name#K}"
 				if [ -f "${SLOT_MNT}/etc/init.d/S${base}" ]; then
 					mv -f "${SLOT_MNT}/etc/init.d/S${base}" "${SLOT_MNT}/etc/init.d/K${base}"
 				fi

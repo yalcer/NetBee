@@ -29,6 +29,14 @@ if [ -L "${TARGET_DIR}/var/log" ]; then
 fi
 mkdir -p "${TARGET_DIR}/var/log"
 
+# Replace Buildroot /etc/dropbear -> /var/run/dropbear symlink with a real directory
+# so SSH host keys persist across reboots and bind-mount cleanly onto /data across A/B OTA
+if [ -L "${TARGET_DIR}/etc/dropbear" ]; then
+	rm -f "${TARGET_DIR}/etc/dropbear"
+fi
+mkdir -p "${TARGET_DIR}/etc/dropbear"
+chmod 0700 "${TARGET_DIR}/etc/dropbear"
+
 # Ensure /etc/inittab remounts / with microSD wear-leveling flags (noatime,commit=30)
 if [ -f "${TARGET_DIR}/etc/inittab" ]; then
 	sed -i 's|mount -o remount,rw /|mount -o remount,rw,noatime,commit=30 /|' "${TARGET_DIR}/etc/inittab"

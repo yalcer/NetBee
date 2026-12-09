@@ -1,7 +1,7 @@
 #!/bin/sh
 # NetBee OS - Persistent /data Partition Binder (A/B OTA Config Preservation)
 # Runs before network, firewall, AdGuardHome, SSH, and netbeed so all router
-# state lives on /dev/mmcblk0p6 (/data) and survives A <-> B RAUC upgrades.
+# state lives on /data (LABEL=netbee-data / /dev/mmcblk0p6) and survives A <-> B RAUC upgrades.
 
 DATA_MNT="/data"
 PERSIST_ROOT="${DATA_MNT}/persist"
@@ -24,9 +24,8 @@ PERSIST_DIRS="
 start() {
 	mkdir -p "$DATA_MNT"
 	if ! mountpoint -q "$DATA_MNT" 2>/dev/null; then
-		if [ -b /dev/mmcblk0p6 ]; then
-			mount -t ext4 -o rw,noatime,commit=30 /dev/mmcblk0p6 "$DATA_MNT" 2>/dev/null || true
-		fi
+		mount -t ext4 -o rw,noatime,commit=30 LABEL=netbee-data "$DATA_MNT" 2>/dev/null || \
+			{ [ -b /dev/mmcblk0p6 ] && mount -t ext4 -o rw,noatime,commit=30 /dev/mmcblk0p6 "$DATA_MNT" 2>/dev/null; } || true
 	fi
 
 	# Skip cleanly when running in single-disk QEMU mode (no /data partition)
@@ -36,9 +35,18 @@ start() {
 
 	printf "Binding persistent /data config directories: "
 	mkdir -p "$PERSIST_ROOT" "${DATA_MNT}/ota"
+	chmod 0700 "${DATA_MNT}/ota"
 
 	for dir in $PERSIST_DIRS; do
 		target="${PERSIST_ROOT}${dir}"
+		# Buildroot packages (e.g. dropbear) may ship /etc/<dir> as a symlink to /var/run;
+		# replace symlink with a real directory so mount --bind succeeds and keys persist.
+		if [ -L "$dir" ]; then
+			rm -f "$dir"
+		fi
+		if [ -L "$target" ]; then
+			rm -f "$target"
+		fi
 		mkdir -p "$dir"
 		if [ ! -d "$target" ]; then
 			mkdir -p "$(dirname "$target")"
@@ -52,6 +60,8 @@ start() {
 			mount --bind "$target" "$dir" 2>/dev/null || true
 		fi
 	done
+
+	chmod 0700 /etc/dropbear /etc/wireguard /root/.ssh /home/netbee/.ssh /etc/netbee/tls 2>/dev/null || true
 
 	echo "OK"
 }
