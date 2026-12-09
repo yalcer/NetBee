@@ -32,24 +32,67 @@
     });
   }
 
+  function formatLocalQueryTime(raw) {
+    if (!raw) return '—';
+    var d = new Date(raw);
+    if (!isNaN(d.getTime())) {
+      var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+        pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    }
+    return String(raw).replace('T', ' ').slice(0, 19);
+  }
+
   function mapQueryLogRows(response) {
     var rows = Array.isArray(response && response.data) ? response.data : (Array.isArray(response) ? response : []);
     return rows.map(function (q, idx) {
-      var reason = String(q.reason || '');
+      var reason = String(q.reason || 'NotFilteredNotFound');
       var isBlocked = reason.indexOf('Filtered') === 0 || reason.indexOf('Blocked') !== -1;
       var isAllowed = reason.indexOf('NotFilteredWhiteList') === 0;
+      var isRewritten = reason.indexOf('Rewrite') === 0;
       var question = q.question || {};
-      var time = q.time || q.timestamp || '';
+      var timeRaw = q.time || q.timestamp || '';
+      var rules = Array.isArray(q.rules) ? q.rules.map(function (rule) {
+        return {
+          text: String((rule && rule.text) || ''),
+          filterListId: rule && rule.filter_list_id !== undefined ? Number(rule.filter_list_id) : null
+        };
+      }).filter(function (rule) { return rule.text || rule.filterListId !== null; }) : [];
+      var answers = Array.isArray(q.answer) ? q.answer.map(function (a) {
+        return {
+          type: String((a && a.type) || ''),
+          value: String((a && a.value) || ''),
+          ttl: a && a.ttl !== undefined ? Number(a.ttl) : null
+        };
+      }) : [];
+      var origAnswers = Array.isArray(q.original_answer) ? q.original_answer.map(function (a) {
+        return {
+          type: String((a && a.type) || ''),
+          value: String((a && a.value) || '')
+        };
+      }) : [];
       return {
-        id: String(q.id || ('ql-' + idx)),
-        time: time ? String(time).replace('T', ' ').slice(0, 19) : '—',
+        id: String(q.id || ('ql-' + idx + '-' + timeRaw)),
+        time: formatLocalQueryTime(timeRaw),
+        timeRaw: String(timeRaw || ''),
         clientIp: q.client || q.client_ip || '—',
         clientName: (q.client_info && q.client_info.name) || q.client_name || q.client || 'LAN Client',
-        domain: String(question.name || q.domain || '—').replace(/\.$/, ''),
+        clientProto: String(q.client_proto || ''),
+        clientId: String(q.client_id || ''),
+        domain: String(question.unicode_name || question.name || q.domain || '—').replace(/\.$/, ''),
         type: question.type || q.type || 'A',
-        action: isBlocked ? 'blocked' : (isAllowed ? 'allowlisted' : 'allowed'),
-        source: reason || q.reason || 'Upstream',
-        latencyMs: Number(Number(q.elapsedMs || q.elapsed_ms || q.latency_ms || 0).toFixed(1))
+        action: isBlocked ? 'blocked' : (isAllowed ? 'allowlisted' : (isRewritten ? 'rewritten' : 'allowed')),
+        reason: reason,
+        source: reason || 'Upstream',
+        rules: rules,
+        serviceName: String(q.service_name || ''),
+        upstream: String(q.upstream || ''),
+        cached: Boolean(q.cached),
+        dnssec: Boolean(q.answer_dnssec),
+        rcode: String(q.status || ''),
+        answers: answers,
+        originalAnswers: origAnswers,
+        latencyMs: Number(Number(q.elapsedMs || q.elapsed_ms || q.latency_ms || 0).toFixed(2))
       };
     });
   }
@@ -102,6 +145,7 @@
     var blocked = [];
     var allowlist = [];
     var passthrough = [];
+    var simpleDomainRe = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i;
     (rulesArr || []).forEach(function (raw, idx) {
       var line = String(raw || '').trim();
       if (!line) return;
@@ -114,38 +158,39 @@
         var caretA = restA.indexOf('^');
         var domA = (caretA !== -1 ? restA.slice(0, caretA) : restA).trim();
         var modA = caretA !== -1 ? restA.slice(caretA + 1).trim() : '';
-        if (domA) {
+        if (!modA && simpleDomainRe.test(domA)) {
           allowlist.push({
             id: 'alw-' + idx + '-' + domA.replace(/[^a-zA-Z0-9.-]/g, '_'),
-            domain: domA,
+            domain: domA.toLowerCase(),
             rawRule: line,
-            reason: modA ? ('AdGuard exception (' + modA + ')') : 'AdGuard exception rule',
+            reason: 'AdGuard exception rule',
             addedAt: 'Active'
           });
+          return;
         }
-      } else if (line.indexOf('||') === 0) {
+        passthrough.push(line);
+        return;
+      }
+      if (line.indexOf('||') === 0) {
         var restB = line.slice(2);
         var caretB = restB.indexOf('^');
         var domB = (caretB !== -1 ? restB.slice(0, caretB) : restB).trim();
         var modB = caretB !== -1 ? restB.slice(caretB + 1).trim() : '';
-        if (domB) {
+        if (!modB && simpleDomainRe.test(domB)) {
           blocked.push({
             id: 'blk-' + idx + '-' + domB.replace(/[^a-zA-Z0-9.-]/g, '_'),
-            domain: domB,
+            domain: domB.toLowerCase(),
             rawRule: line,
-            reason: modB ? ('AdGuard block (' + modB + ')') : 'AdGuard custom block rule',
+            reason: 'AdGuard custom block rule',
             addedAt: 'Active'
           });
+          return;
         }
-      } else {
-        blocked.push({
-          id: 'raw-' + idx,
-          domain: line,
-          rawRule: line,
-          reason: 'Custom filter rule',
-          addedAt: 'Active'
-        });
+        passthrough.push(line);
+        return;
       }
+      // Keep non-domain rules (regex, hosts, $dnsrewrite, etc.) intact in Advanced Rules
+      passthrough.push(line);
     });
     return { blocked: blocked, allowlist: allowlist, passthrough: passthrough };
   }
@@ -1119,7 +1164,7 @@
           st.adblock.queriesToday = totalQ;
           st.adblock.blockedToday = blkQ;
           st.adblock.blockedPercent = totalQ > 0 ? Number(((blkQ / totalQ) * 100).toFixed(1)) : 0;
-          st.adblock.avgLatencyMs = Number((avgRaw < 2 ? avgRaw * 1000 : avgRaw).toFixed(1));
+          st.adblock.avgLatencyMs = Number((avgRaw * 1000).toFixed(1));
         }
 
         if (dnsFiltRes) {
@@ -1962,6 +2007,12 @@
         return Hive.api.request('/dns/rules', {
           method: 'PUT',
           body: { rules: buildAdGuardUserRules(next.adblock.customBlocked, next.adblock.allowlist, next.adblock.passthroughRules) }
+        }).then(function (res) {
+          // AdGuardHome rebuilds its URL filter engine asynchronously after set_rules;
+          // pause briefly so immediate bootstrap/check_host sees the updated ruleset.
+          return new Promise(function (resolve) {
+            window.setTimeout(function () { resolve(res); }, 250);
+          });
         });
       });
     }
@@ -2493,12 +2544,49 @@
 
     dhcpDns: {
       getOverview: function () {
-        return ensureDomain('dhcpDns').then(function (st) {
-          return {
-            dhcp: clone(st.dhcp),
-            dns: clone(st.dns),
-            interfaces: clone(st.interfaces)
-          };
+        return ensureDomain('dhcpDns').then(function () {
+          return safeGet('/dhcp/status').then(function (dhcpRes) {
+            if (dhcpRes) {
+              updateRuntime(function (st) {
+                var lanIf = (st.dhcp.scopes[0] && st.dhcp.scopes[0].iface) || st.lanConfig.interface || 'eth0';
+                st.dhcp.leases = (dhcpRes.leases || []).map(function (l, i) {
+                  return {
+                    id: 'lease-' + i + '-' + (l.mac || ''),
+                    hostname: l.hostname || 'unknown-host',
+                    ip: l.ip || '—',
+                    mac: l.mac || '—',
+                    iface: dhcpRes.interface_name || lanIf,
+                    expires: l.expires ? String(l.expires).replace('T', ' ').slice(0, 19) : 'Active'
+                  };
+                });
+              }, 'dhcp-refresh');
+            }
+            var st = Hive.store.getState();
+            return {
+              dhcp: clone(st.dhcp),
+              dns: clone(st.dns),
+              interfaces: clone(st.interfaces)
+            };
+          });
+        });
+      },
+
+      refreshLeases: function () {
+        return Hive.api.request('/dhcp/status', { method: 'GET' }).then(function (dhcpRes) {
+          updateRuntime(function (st) {
+            var lanIf = (st.dhcp.scopes[0] && st.dhcp.scopes[0].iface) || st.lanConfig.interface || 'eth0';
+            st.dhcp.leases = ((dhcpRes && dhcpRes.leases) || []).map(function (l, i) {
+              return {
+                id: 'lease-' + i + '-' + (l.mac || ''),
+                hostname: l.hostname || 'unknown-host',
+                ip: l.ip || '—',
+                mac: l.mac || '—',
+                iface: (dhcpRes && dhcpRes.interface_name) || lanIf,
+                expires: l.expires ? String(l.expires).replace('T', ' ').slice(0, 19) : 'Active'
+              };
+            });
+          }, 'dhcp-refresh');
+          return clone(Hive.store.getState().dhcp);
         });
       },
 
@@ -2729,7 +2817,9 @@
         return Hive.api.request('/dns/encryption', { method: 'PUT', body: config }).then(function (response) {
           var current = response && response.config;
           if (!current && response && typeof response.enabled === 'boolean') current = response;
-          updateRuntime(function (st) { st.dns.encryption = clone(current || config); }, 'dns-encryption');
+          var sanitized = clone(current || config);
+          delete sanitized.private_key;
+          updateRuntime(function (st) { st.dns.encryption = sanitized; }, 'dns-encryption');
           return response;
         });
       },
@@ -3451,17 +3541,20 @@
           });
         });
         var queryString = queryParts.join('&');
-        var statsUrl = '/dns/stats' + (statsRecent > 0 ? '?recent=' + encodeURIComponent(statsRecent) : '');
+        var curStatsInterval = Number((Hive.store.getState().adblock.statsConfig && Hive.store.getState().adblock.statsConfig.interval) || 86400000);
+        var safeRecent = statsRecent > 0 && statsRecent <= curStatsInterval ? statsRecent : 0;
+        var statsUrl = '/dns/stats' + (safeRecent > 0 ? '?recent=' + encodeURIComponent(safeRecent) : '');
         return Promise.all([
           Hive.api.request('/dns/querylog' + (queryString ? '?' + queryString : ''), { method: 'GET' }),
-          Hive.api.request(statsUrl, { method: 'GET' }),
-          Hive.api.request('/dns/status', { method: 'GET' })
+          safeGet(statsUrl),
+          safeGet('/dns/status')
         ]).then(function (arr) {
           var qlRes = arr[0];
           var dnsMetrics = arr[1];
           var dnsStatRes = arr[2];
           Hive.store.updateRuntimeState(function (st) {
             st.adblock.queryLog = mapQueryLogRows(qlRes);
+            st.adblock.queryLogOldest = (qlRes && qlRes.oldest) ? String(qlRes.oldest) : '';
             if (dnsMetrics) {
               st.adblock.statistics = clone(dnsMetrics);
               var totalQ = Number(dnsMetrics.num_dns_queries || 0);
@@ -3470,7 +3563,7 @@
               st.adblock.queriesToday = totalQ;
               st.adblock.blockedToday = blkQ;
               st.adblock.blockedPercent = totalQ > 0 ? Number(((blkQ / totalQ) * 100).toFixed(1)) : 0;
-              st.adblock.avgLatencyMs = Number((avgRaw < 2 ? avgRaw * 1000 : avgRaw).toFixed(1));
+              st.adblock.avgLatencyMs = Number((avgRaw * 1000).toFixed(1));
             }
             if (dnsStatRes) {
               st.adblock.running = Boolean(dnsStatRes.running);
@@ -3481,7 +3574,10 @@
       },
 
       refreshStats: function (recent) {
-        var url = '/dns/stats' + (Number(recent) > 0 ? '?recent=' + encodeURIComponent(Number(recent)) : '');
+        var reqRecent = Number(recent) || 0;
+        var curStatsInterval = Number((Hive.store.getState().adblock.statsConfig && Hive.store.getState().adblock.statsConfig.interval) || 86400000);
+        if (reqRecent > curStatsInterval) reqRecent = 0;
+        var url = '/dns/stats' + (reqRecent > 0 ? '?recent=' + encodeURIComponent(reqRecent) : '');
         return Hive.api.request(url, { method: 'GET' }).then(function (metrics) {
           updateRuntime(function (st) {
             st.adblock.statistics = clone(metrics || {});
@@ -3492,7 +3588,7 @@
             st.adblock.queriesToday = totalQ;
             st.adblock.blockedToday = blockedQ;
             st.adblock.blockedPercent = totalQ > 0 ? Number(((blockedQ / totalQ) * 100).toFixed(1)) : 0;
-            st.adblock.avgLatencyMs = Number((avgRaw < 2 ? avgRaw * 1000 : avgRaw).toFixed(1));
+            st.adblock.avgLatencyMs = Number((avgRaw * 1000).toFixed(1));
           }, 'stats-refresh');
           return clone(metrics || {});
         });
@@ -3601,15 +3697,28 @@
       },
 
       addRule: function (listType, payload) {
-        var domain = String(payload.domain || '').trim().toLowerCase().replace(/\.$/, '');
+        var domain = String(payload.domain || '').trim().toLowerCase().replace(/^\*\./, '').replace(/\.$/, '');
+        if (!domain || domain === '—') {
+          return Promise.resolve({ ok: false, reason: 'Enter a valid domain name.' });
+        }
         var isAllow = listType === 'allow';
         var st = Hive.store.getState().adblock;
         var arr = isAllow ? st.allowlist : st.customBlocked;
-        if (arr.some(function (r) { return r.domain.toLowerCase() === domain; })) {
+        if (arr.some(function (r) { return r.domain.toLowerCase().replace(/^\*\./, '') === domain; })) {
           return Promise.resolve({ ok: false, reason: '"' + domain + '" already exists in this list.' });
         }
         var id = (isAllow ? 'alw-' : 'blk-') + domain.replace(/[^a-zA-Z0-9.-]/g, '_');
         Hive.store.stageMutation({ module: 'AdBlock' }, function (state) {
+          // Enforce mutual exclusion: remove conflicting entry from the opposite list so the new rule always takes effect
+          if (isAllow) {
+            state.adblock.customBlocked = (state.adblock.customBlocked || []).filter(function (x) {
+              return x.domain.toLowerCase().replace(/^\*\./, '') !== domain;
+            });
+          } else {
+            state.adblock.allowlist = (state.adblock.allowlist || []).filter(function (x) {
+              return x.domain.toLowerCase().replace(/^\*\./, '') !== domain;
+            });
+          }
           var target = isAllow ? state.adblock.allowlist : state.adblock.customBlocked;
           target.unshift({
             id: id,
@@ -3739,15 +3848,15 @@
         return Promise.resolve({ ok: true, id: id });
       },
 
-      clearQueryLog: function () {
+      clearQueryLog: function (filters) {
         return Hive.api.request('/dns/querylog/clear', { method: 'POST' }).then(function () {
-          return Hive.services.adblock.refreshQueryLog();
+          return Hive.services.adblock.refreshQueryLog(filters);
         });
       },
 
-      resetStats: function () {
+      resetStats: function (filters) {
         return Hive.api.request('/dns/stats/reset', { method: 'POST' }).then(function () {
-          return Hive.services.adblock.refreshQueryLog();
+          return Hive.services.adblock.refreshQueryLog(filters);
         });
       },
 

@@ -364,7 +364,7 @@
           return resp.blob().then(function (blob) {
             return {
               blob: blob,
-              filename: match ? match[1] : 'netbee-backup.tar.gz'
+              filename: match ? match[1] : ''
             };
           });
         }
