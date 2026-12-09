@@ -17,6 +17,7 @@
   var state = {
     $root: null,
     mountToken: 0,
+    redirectTimer: null,
     step: 0,
     maxVisited: 0,
     applying: false,
@@ -275,7 +276,6 @@
     $('#q-wiz-back-btn').prop('hidden', state.step === 0 || state.completed);
     $('#q-wiz-next-btn').prop('hidden', state.step === STEPS.length - 1 || state.completed);
     $('#q-wiz-finish-btn').prop('hidden', state.step !== STEPS.length - 1 || state.completed);
-    $('#q-wiz-launch-btn').prop('hidden', !state.completed);
 
     if (state.step === 2) {
       renderWanHardwareBanner();
@@ -287,21 +287,30 @@
     if (Hive.icons) Hive.icons.render(state.$root[0]);
   }
 
-  function finishAndLeave(skipped) {
-    try {
-      window.sessionStorage.setItem('hive.firstBootDismissed', '1');
-    } catch (e) {}
+  function redirectToDashboardAnimated(token) {
+    if (!state.$root || token !== state.mountToken) return;
+    $('#q-wiz-complete-banner').removeAttr('hidden');
+    if (Hive.icons) Hive.icons.render($('#q-wiz-complete-banner')[0]);
+
     if (Hive.services && (Hive.services.bootstrapCore || Hive.services.bootstrapAll)) {
       (Hive.services.bootstrapCore || Hive.services.bootstrapAll)().catch(function () {});
     }
-    if (skipped) {
-      Hive.ui.notify({
-        title: 'Setup Skipped for Now',
-        message: 'You can re-open the Setup Wizard anytime via Ctrl+K or the notifications bell.',
-        type: 'info',
-        displayTime: 4000
-      });
-    }
+
+    if (state.redirectTimer) window.clearTimeout(state.redirectTimer);
+    state.redirectTimer = window.setTimeout(function () {
+      if (!state.$root || token !== state.mountToken) return;
+      state.$root.find('.q-setup-shell').addClass('is-exiting');
+      state.redirectTimer = window.setTimeout(function () {
+        if (token !== state.mountToken) return;
+        if (Hive.router) {
+          Hive.router.navigate('/overview/system');
+        }
+      }, 320);
+    }, 1050);
+  }
+
+  function returnToDashboard() {
+    if (state.mustChangePassword) return;
     if (Hive.router) {
       Hive.router.navigate('/overview/system');
     }
@@ -417,11 +426,12 @@
     }
 
     var $list = $('#q-wiz-apply-list');
+    var runToken = state.mountToken;
     if (!tasks.length) {
       state.applying = false;
       state.completed = true;
       goToStep(3);
-      finishAndLeave(false);
+      redirectToDashboardAnimated(runToken);
       return;
     }
 
@@ -467,19 +477,15 @@
         return;
       }
       state.completed = true;
-      try {
-        window.sessionStorage.setItem('hive.firstBootDismissed', '1');
-      } catch (e) {}
+      state.mustChangePassword = false;
       goToStep(3);
       Hive.ui.notify({
         title: 'NetBee OS Setup Complete',
-        message: 'Your router is secured and ready to manage.',
+        message: 'Your router is secured and ready. Opening Hive Dashboard...',
         type: 'success',
-        displayTime: 4500
+        displayTime: 3500
       });
-      if (Hive.services && (Hive.services.bootstrapCore || Hive.services.bootstrapAll)) {
-        (Hive.services.bootstrapCore || Hive.services.bootstrapAll)().catch(function () {});
-      }
+      redirectToDashboardAnimated(runToken);
     });
   }
 
@@ -522,7 +528,9 @@
       '        <i data-lucide="sun" class="q-icon q-icon-md q-theme-icon-light"></i>' +
       '        <i data-lucide="moon" class="q-icon q-icon-md q-theme-icon-dark"></i>' +
       '      </button>' +
-      '      <button type="button" class="ui small secondary button" id="q-setup-skip-btn"><span>Skip to Dashboard</span><i data-lucide="arrow-right" class="q-icon q-icon-sm"></i></button>' +
+      (state.mustChangePassword
+        ? '      <span class="ui small label q-status-warning q-mono"><span class="q-status-dot is-warning"></span>Initial Setup Required</span>'
+        : '      <button type="button" class="ui small secondary button" id="q-setup-back-dash-btn"><span>Back to Dashboard</span><i data-lucide="arrow-right" class="q-icon q-icon-sm"></i></button>') +
       '    </div>' +
       '  </div>' +
 
@@ -642,6 +650,16 @@
       '        </div>' +
       '        <div class="q-setup-summary" id="q-wiz-summary"></div>' +
       '        <div class="q-setup-apply-list" id="q-wiz-apply-list" hidden></div>' +
+      '        <div class="q-setup-complete-banner" id="q-wiz-complete-banner" hidden>' +
+      '          <div class="q-setup-complete-head">' +
+      '            <span class="q-setup-complete-icon"><i data-lucide="check" class="q-icon q-icon-md"></i></span>' +
+      '            <div>' +
+      '              <div style="font-weight:600;color:var(--q-success-text);font-size:14px;">All Settings Applied Successfully</div>' +
+      '              <div style="font-size:12.5px;color:var(--q-text-secondary);">Redirecting automatically to Hive Dashboard...</div>' +
+      '            </div>' +
+      '          </div>' +
+      '          <div class="q-setup-redirect-track"><div class="q-setup-redirect-fill"></div></div>' +
+      '        </div>' +
       '      </div>' +
       '    </div>' +
 
@@ -652,7 +670,6 @@
       '      <div style="display:flex;align-items:center;gap:10px;">' +
       '        <button type="button" class="ui primary button" id="q-wiz-next-btn"><span>Next Step</span><i data-lucide="arrow-right" class="q-icon q-icon-sm"></i></button>' +
       '        <button type="button" class="ui primary button" id="q-wiz-finish-btn" hidden><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Apply &amp; Complete Setup</span></button>' +
-      '        <button type="button" class="ui primary button" id="q-wiz-launch-btn" hidden><i data-lucide="layout-dashboard" class="q-icon q-icon-sm"></i><span>Open Hive Dashboard</span></button>' +
       '      </div>' +
       '    </div>' +
       '  </div>' +
@@ -789,12 +806,8 @@
     }, 60);
 
     // Event bindings
-    $container.on('click.qSetup', '#q-setup-skip-btn', function () {
-      finishAndLeave(true);
-    });
-
-    $container.on('click.qSetup', '#q-wiz-launch-btn', function () {
-      finishAndLeave(false);
+    $container.on('click.qSetup', '#q-setup-back-dash-btn', function () {
+      returnToDashboard();
     });
 
     $container.on('click.qSetup', '#q-wiz-toggle-pw', function () {
@@ -865,6 +878,10 @@
 
   function unmount() {
     state.mountToken += 1;
+    if (state.redirectTimer) {
+      window.clearTimeout(state.redirectTimer);
+      state.redirectTimer = null;
+    }
     document.documentElement.classList.remove('q-setup-mode');
     if (state.$root) {
       state.$root.off('.qSetup');

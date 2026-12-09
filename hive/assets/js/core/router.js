@@ -177,6 +177,23 @@
     if (route === '/foundation/shell') {
       route = DEFAULT_ROUTE;
     }
+    // Enforce mandatory First-Boot Setup Wizard until default password is changed
+    if (
+      Hive.auth &&
+      typeof Hive.auth.isAuthenticated === 'function' &&
+      Hive.auth.isAuthenticated() &&
+      Hive.auth.getSession().mustChangePassword &&
+      route !== '/setup'
+    ) {
+      route = '/setup';
+      if (window.location.hash !== '#/setup') {
+        try {
+          window.history.replaceState(null, '', '#/setup');
+        } catch (e) {
+          window.location.hash = '#/setup';
+        }
+      }
+    }
     var $mount = $('#q-module-mount');
     var $placeholder = $('#q-shell-placeholder-view');
 
