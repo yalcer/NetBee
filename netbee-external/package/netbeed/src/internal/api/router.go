@@ -235,12 +235,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/dhcp/leases/static", s.requireAuth(s.handleDHCPStaticDel))
 	mux.HandleFunc("/api/v1/adguard/", s.requireAuth(s.handleAdGuardProxy))
 
-	// WireGuard VPN
+	// WireGuard VPN (Server wg0 & Outbound Client wg1)
 	mux.HandleFunc("GET /api/v1/vpn/wireguard", s.requireAuth(s.handleGetWireGuard))
 	mux.HandleFunc("PUT /api/v1/vpn/wireguard", s.requireAuth(s.handleSetWireGuard))
 	mux.HandleFunc("POST /api/v1/vpn/wireguard/peers", s.requireAuth(s.handleAddWireGuardPeer))
 	mux.HandleFunc("PATCH /api/v1/vpn/wireguard/peers/{id}", s.requireAuth(s.handlePatchWireGuardPeer))
 	mux.HandleFunc("DELETE /api/v1/vpn/wireguard/peers/{id}", s.requireAuth(s.handleDelWireGuardPeer))
+	mux.HandleFunc("GET /api/v1/vpn/wireguard-client", s.requireAuth(s.handleGetWireGuardClient))
+	mux.HandleFunc("PUT /api/v1/vpn/wireguard-client", s.requireAuth(s.handleSetWireGuardClient))
+	mux.HandleFunc("POST /api/v1/vpn/wireguard-client/import", s.requireAuth(s.handleImportWireGuardClientConf))
 
 	// SQM/CAKE QoS & vnStat Traffic
 	mux.HandleFunc("GET /api/v1/qos/sqm", s.requireAuth(s.handleGetSQM))
@@ -419,6 +422,13 @@ func (s *Server) RestoreRuntimeOnBoot() {
 			log.Printf("boot restore WireGuard failed: %v", err)
 		} else {
 			log.Printf("boot restore WireGuard (%s) active", st.WireGuard.Interface)
+		}
+	}
+	if st.WireGuardClient.Enabled && st.WireGuardClient.PrivateKey != "" {
+		if err := applyWireGuardClient(st.WireGuardClient, st.LAN); err != nil {
+			log.Printf("boot restore WireGuard Client failed: %v", err)
+		} else {
+			log.Printf("boot restore WireGuard Client (%s) active", st.WireGuardClient.Interface)
 		}
 	}
 	restorePersistedRoutes(st.StaticRoutes)

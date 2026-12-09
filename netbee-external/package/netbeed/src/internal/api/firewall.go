@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -338,9 +339,13 @@ func RenderCustomNFTForLAN(fw config.FirewallState, lan config.LANState) string 
 			parts = append(parts, fmt.Sprintf("meta hour %q-%q", rule.StartTime, rule.StopTime))
 		}
 
-		var suffix []string
+		suffix := []string{"counter"}
 		if rule.Log {
 			suffix = append(suffix, fmt.Sprintf(`limit rate 10/minute log prefix "netbee-%s: "`, rule.ID))
+		}
+		ruleComment := ""
+		if rule.ID != "" {
+			ruleComment = fmt.Sprintf(` comment "nb-rule:%s"`, rule.ID)
 		}
 		verdictFor := func(isV6Family bool) string {
 			if rule.Action != "reject" {
@@ -365,22 +370,22 @@ func RenderCustomNFTForLAN(fw config.FirewallState, lan config.LANState) string 
 					line := append(append([]string{}, parts...), fmt.Sprintf("ip6 dscp set %s", dscp))
 					line = append(line, suffix...)
 					line = append(line, verdictFor(true))
-					fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line, " "))
+					fmt.Fprintf(&b, "add rule inet netbee_fw %s %s%s\n", chain, strings.Join(line, " "), ruleComment)
 				} else if v4 {
 					line := append(append([]string{}, parts...), fmt.Sprintf("ip dscp set %s", dscp))
 					line = append(line, suffix...)
 					line = append(line, verdictFor(false))
-					fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line, " "))
+					fmt.Fprintf(&b, "add rule inet netbee_fw %s %s%s\n", chain, strings.Join(line, " "), ruleComment)
 				} else {
 					line4 := append(append([]string{}, parts...), fmt.Sprintf("ip dscp set %s", dscp))
 					line4 = append(line4, suffix...)
 					line4 = append(line4, verdictFor(false))
-					fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line4, " "))
+					fmt.Fprintf(&b, "add rule inet netbee_fw %s %s%s\n", chain, strings.Join(line4, " "), ruleComment)
 
 					line6 := append(append([]string{}, parts...), fmt.Sprintf("ip6 dscp set %s", dscp))
 					line6 = append(line6, suffix...)
 					line6 = append(line6, verdictFor(true))
-					fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line6, " "))
+					fmt.Fprintf(&b, "add rule inet netbee_fw %s %s%s\n", chain, strings.Join(line6, " "), ruleComment)
 				}
 			}
 			continue
@@ -390,7 +395,7 @@ func RenderCustomNFTForLAN(fw config.FirewallState, lan config.LANState) string 
 		parts = append(parts, verdictFor(v6))
 		renderedLine := strings.Join(parts, " ")
 		for _, chain := range targetChains {
-			fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, renderedLine)
+			fmt.Fprintf(&b, "add rule inet netbee_fw %s %s%s\n", chain, renderedLine, ruleComment)
 		}
 	}
 
@@ -670,11 +675,67 @@ func (s *Server) handleFirewallRuleset(w http.ResponseWriter, r *http.Request) {
 	writeValidatedRawJSON(w, http.StatusOK, []byte(res.Stdout), "{}")
 }
 
+type RuleHitCounter struct {
+	Packets uint64 `json:"packets"`
+	Bytes   uint64 `json:"bytes"`
+}
+
+// ParseFirewallRuleCounters extracts per-rule packet/byte hit counts from `nft -j list table inet netbee_fw`.
+// Rules tagged with comment "nb-rule:<id>" are aggregated across chains (e.g. outbound rules in custom_forward + custom_output).
+func ParseFirewallRuleCounters(raw []byte) map[string]RuleHitCounter {
+	out := make(map[string]RuleHitCounter)
+	var doc struct {
+		Nftables []struct {
+			Rule *struct {
+				Comment string            `json:"comment"`
+				Expr    []json.RawMessage `json:"expr"`
+			} `json:"rule"`
+		} `json:"nftables"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return out
+	}
+	for _, entry := range doc.Nftables {
+		if entry.Rule == nil || !strings.HasPrefix(entry.Rule.Comment, "nb-rule:") {
+			continue
+		}
+		ruleID := strings.TrimPrefix(entry.Rule.Comment, "nb-rule:")
+		if ruleID == "" {
+			continue
+		}
+		for _, rawExpr := range entry.Rule.Expr {
+			var exprObj struct {
+				Counter *struct {
+					Packets uint64 `json:"packets"`
+					Bytes   uint64 `json:"bytes"`
+				} `json:"counter"`
+			}
+			if err := json.Unmarshal(rawExpr, &exprObj); err == nil && exprObj.Counter != nil {
+				cur := out[ruleID]
+				cur.Packets += exprObj.Counter.Packets
+				cur.Bytes += exprObj.Counter.Bytes
+				out[ruleID] = cur
+				break
+			}
+		}
+	}
+	return out
+}
+
+func readLiveFirewallCounters() map[string]RuleHitCounter {
+	res, err := sys.Run(3*time.Second, "nft", "-j", "list", "table", "inet", "netbee_fw")
+	if err != nil {
+		return map[string]RuleHitCounter{}
+	}
+	return ParseFirewallRuleCounters([]byte(res.Stdout))
+}
+
 func (s *Server) handleGetFirewallConfig(w http.ResponseWriter, r *http.Request) {
 	fw := s.Store.Get().Firewall
 	writeJSON(w, http.StatusOK, map[string]any{
 		"config":         fw,
 		"offload_active": isFlowOffloadActive(),
+		"counters":       readLiveFirewallCounters(),
 	})
 }
 

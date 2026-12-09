@@ -517,3 +517,433 @@ func (s *Server) handleDelWireGuardPeer(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
+
+// =============================================================================
+// WireGuard VPN Client Mode (wg1) — Outbound VPN, Split Tunneling & Kill Switch
+// =============================================================================
+
+var (
+	wgClientConfPath   = "/etc/wireguard/wg1.conf"
+	wgClientNftPath    = "/etc/nftables.d/15-wg-client.nft"
+	wgClientTableID    = "51821"
+	wgClientFwMarkHex  = "51821"
+)
+
+func redactWGClientState(wgc config.WireGuardClientState) config.WireGuardClientState {
+	out := wgc
+	out.HasPrivateKey = strings.TrimSpace(wgc.PrivateKey) != ""
+	out.PrivateKey = ""
+	out.HasPSK = strings.TrimSpace(wgc.PresharedKey) != ""
+	out.PresharedKey = ""
+	if out.RoutedDevices == nil {
+		out.RoutedDevices = []string{}
+	}
+	return out
+}
+
+// ParseWireGuardClientConf parses a standard WireGuard .conf file (Mullvad, ProtonVPN, Surfshark, etc.).
+func ParseWireGuardClientConf(raw string) (config.WireGuardClientState, error) {
+	if len(raw) > 32768 {
+		return config.WireGuardClientState{}, fmt.Errorf("configuration text too large")
+	}
+	out := config.WireGuardClientState{
+		Interface:           "wg1",
+		MTU:                 1420,
+		AllowedIPs:          "0.0.0.0/0, ::/0",
+		PersistentKeepalive: 25,
+		RouteMode:           "all_lan",
+		RoutedDevices:       []string{},
+	}
+	section := ""
+	for _, rawLine := range strings.Split(raw, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			section = strings.ToLower(strings.TrimSpace(line[1 : len(line)-1]))
+			continue
+		}
+		parts := strings.SplitN(line, "=", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		k := strings.ToLower(strings.TrimSpace(parts[0]))
+		v := strings.TrimSpace(parts[1])
+		switch section {
+		case "interface":
+			switch k {
+			case "privatekey":
+				out.PrivateKey = v
+			case "address":
+				out.Address = v
+			case "dns":
+				out.DNS = v
+			case "mtu":
+				if m, err := strconv.Atoi(v); err == nil && m >= 1280 && m <= 1500 {
+					out.MTU = m
+				}
+			}
+		case "peer":
+			switch k {
+			case "publickey":
+				out.PeerPublicKey = v
+			case "presharedkey":
+				out.PresharedKey = v
+			case "endpoint":
+				out.Endpoint = v
+			case "allowedips":
+				if v != "" {
+					out.AllowedIPs = v
+				}
+			case "persistentkeepalive":
+				if ka, err := strconv.Atoi(v); err == nil && ka >= 0 && ka <= 65535 {
+					out.PersistentKeepalive = ka
+				}
+			}
+		}
+	}
+	if out.PrivateKey == "" || out.PeerPublicKey == "" || out.Endpoint == "" || out.Address == "" {
+		return out, fmt.Errorf("config must include [Interface] PrivateKey, Address and [Peer] PublicKey, Endpoint")
+	}
+	return out, nil
+}
+
+func validateWireGuardClient(wgc *config.WireGuardClientState) error {
+	if wgc.Interface == "" {
+		wgc.Interface = "wg1"
+	}
+	if !sys.ValidIface(wgc.Interface) || wgc.Interface == "wg0" {
+		return fmt.Errorf("invalid client interface name (expected wg1)")
+	}
+	wgc.Name = strings.TrimSpace(wgc.Name)
+	if wgc.Name != "" && !sys.ValidSafeString(wgc.Name) {
+		return fmt.Errorf("invalid profile name")
+	}
+	wgc.PrivateKey = strings.TrimSpace(wgc.PrivateKey)
+	wgc.PeerPublicKey = strings.TrimSpace(wgc.PeerPublicKey)
+	wgc.PresharedKey = strings.TrimSpace(wgc.PresharedKey)
+	wgc.Address = strings.TrimSpace(wgc.Address)
+	wgc.DNS = strings.TrimSpace(wgc.DNS)
+	wgc.Endpoint = strings.TrimSpace(wgc.Endpoint)
+	wgc.AllowedIPs = strings.TrimSpace(wgc.AllowedIPs)
+	if wgc.AllowedIPs == "" {
+		wgc.AllowedIPs = "0.0.0.0/0, ::/0"
+	}
+	if wgc.MTU == 0 {
+		wgc.MTU = 1420
+	}
+	if wgc.MTU < 1280 || wgc.MTU > 1500 {
+		return fmt.Errorf("MTU must be between 1280 and 1500")
+	}
+	if wgc.PersistentKeepalive < 0 || wgc.PersistentKeepalive > 65535 {
+		return fmt.Errorf("persistent_keepalive must be between 0 and 65535")
+	}
+	if wgc.RouteMode == "" {
+		wgc.RouteMode = "all_lan"
+	}
+	if wgc.RouteMode != "all_lan" && wgc.RouteMode != "selected_devices" {
+		return fmt.Errorf("route_mode must be all_lan or selected_devices")
+	}
+
+	cleanedDevs := make([]string, 0, len(wgc.RoutedDevices))
+	seenDev := map[string]bool{}
+	for _, d := range wgc.RoutedDevices {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			continue
+		}
+		if !sys.ValidIPOrCIDR(d) || isIPv6Addr(d) {
+			return fmt.Errorf("invalid routed device IPv4/CIDR: %s", d)
+		}
+		if !seenDev[d] {
+			seenDev[d] = true
+			cleanedDevs = append(cleanedDevs, d)
+		}
+	}
+	wgc.RoutedDevices = cleanedDevs
+
+	if wgc.PrivateKey != "" && !sys.ValidWGKey(wgc.PrivateKey) {
+		return fmt.Errorf("invalid WireGuard private_key")
+	}
+	if wgc.PeerPublicKey != "" && !sys.ValidWGKey(wgc.PeerPublicKey) {
+		return fmt.Errorf("invalid WireGuard peer_public_key")
+	}
+	if wgc.PresharedKey != "" && !sys.ValidWGKey(wgc.PresharedKey) {
+		return fmt.Errorf("invalid WireGuard preshared_key")
+	}
+	if wgc.DNS != "" && !sys.ValidIPList(wgc.DNS) {
+		return fmt.Errorf("invalid DNS IP list")
+	}
+	if wgc.Address != "" {
+		for _, a := range strings.Split(wgc.Address, ",") {
+			a = strings.TrimSpace(a)
+			if a == "" {
+				continue
+			}
+			if _, _, err := normalizePeerAllowedIPs(a); err != nil {
+				return fmt.Errorf("invalid tunnel address %q", a)
+			}
+		}
+	}
+	if wgc.Endpoint != "" {
+		host, portStr, err := net.SplitHostPort(wgc.Endpoint)
+		if err != nil {
+			return fmt.Errorf("endpoint must be host:port (e.g. 185.213.154.66:51820)")
+		}
+		p, pErr := strconv.Atoi(portStr)
+		if pErr != nil || !sys.ValidPort(p) || (!sys.ValidHost(host) && net.ParseIP(host) == nil) {
+			return fmt.Errorf("invalid endpoint host or port")
+		}
+	}
+
+	if wgc.Enabled {
+		if wgc.PrivateKey == "" {
+			return fmt.Errorf("private_key is required when WireGuard Client is enabled")
+		}
+		if wgc.PeerPublicKey == "" {
+			return fmt.Errorf("peer_public_key is required when WireGuard Client is enabled")
+		}
+		if wgc.Address == "" {
+			return fmt.Errorf("tunnel address is required when WireGuard Client is enabled")
+		}
+		if wgc.Endpoint == "" {
+			return fmt.Errorf("endpoint host:port is required when WireGuard Client is enabled")
+		}
+	}
+	return nil
+}
+
+// RenderWireGuardClientConf renders /etc/wireguard/wg1.conf with FwMark to prevent WAN routing loops.
+func RenderWireGuardClientConf(wgc config.WireGuardClientState) string {
+	var b strings.Builder
+	b.WriteString("[Interface]\n")
+	fmt.Fprintf(&b, "PrivateKey = %s\n", wgc.PrivateKey)
+	fmt.Fprintf(&b, "FwMark = %s\n", wgClientFwMarkHex)
+	b.WriteString("\n[Peer]\n")
+	fmt.Fprintf(&b, "PublicKey = %s\n", wgc.PeerPublicKey)
+	if wgc.PresharedKey != "" {
+		fmt.Fprintf(&b, "PresharedKey = %s\n", wgc.PresharedKey)
+	}
+	fmt.Fprintf(&b, "Endpoint = %s\n", wgc.Endpoint)
+	allowed := wgc.AllowedIPs
+	if allowed == "" {
+		allowed = "0.0.0.0/0, ::/0"
+	}
+	fmt.Fprintf(&b, "AllowedIPs = %s\n", allowed)
+	if wgc.PersistentKeepalive > 0 {
+		fmt.Fprintf(&b, "PersistentKeepalive = %d\n", wgc.PersistentKeepalive)
+	}
+	return b.String()
+}
+
+// RenderWireGuardClientNFT generates /etc/nftables.d/15-wg-client.nft for wg1 NAT, forwarding, MSS clamping, and Kill Switch.
+func RenderWireGuardClientNFT(wgc config.WireGuardClientState) string {
+	var b strings.Builder
+	b.WriteString("# Managed by NetBee OS (netbeed) - WireGuard Client (wg1) NAT & Kill Switch\n")
+	if !wgc.Enabled {
+		return b.String()
+	}
+	iface := wgc.Interface
+	if iface == "" {
+		iface = "wg1"
+	}
+	fmt.Fprintf(&b, "add rule ip netbee_nat postrouting oifname %q masquerade comment \"nb-wg-client-nat\"\n", iface)
+	fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname %q accept comment \"nb-wg-client-fwd\"\n", iface)
+	fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward oifname %q tcp flags syn tcp option maxseg size set rt mtu comment \"nb-wg-client-mss\"\n", iface)
+
+	if wgc.KillSwitch {
+		if wgc.RouteMode == "selected_devices" {
+			if len(wgc.RoutedDevices) > 0 {
+				fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS ip saddr %s counter drop comment \"nb-wg-killswitch\"\n",
+					formatNftSetOrSingle(wgc.RoutedDevices))
+			}
+		} else {
+			b.WriteString("add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS counter drop comment \"nb-wg-killswitch\"\n")
+		}
+	}
+	return b.String()
+}
+
+func clearWireGuardClientRoutingRules() {
+	// Remove previous NetBee WireGuard Client ip rules cleanly (bounded iterations)
+	for i := 0; i < 64; i++ {
+		if _, err := sys.Run(2*time.Second, "ip", "-4", "rule", "del", "lookup", wgClientTableID); err != nil {
+			break
+		}
+	}
+	for i := 0; i < 8; i++ {
+		if _, err := sys.Run(2*time.Second, "ip", "-4", "rule", "del", "priority", "5000"); err != nil {
+			break
+		}
+	}
+	_, _ = sys.Run(2*time.Second, "ip", "-4", "route", "flush", "table", wgClientTableID)
+	_, _ = sys.Run(2*time.Second, "ip", "-6", "route", "flush", "table", wgClientTableID)
+}
+
+func applyWireGuardClient(wgc config.WireGuardClientState, lan config.LANState) error {
+	iface := wgc.Interface
+	if iface == "" {
+		iface = "wg1"
+	}
+
+	clearWireGuardClientRoutingRules()
+	if err := config.AtomicWriteFile(wgClientNftPath, []byte(RenderWireGuardClientNFT(wgc)), 0644); err != nil {
+		return err
+	}
+
+	if !wgc.Enabled {
+		_, _ = sys.Run(5*time.Second, "ip", "link", "del", iface)
+		_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
+		return nil
+	}
+
+	if err := config.AtomicWriteFile(wgClientConfPath, []byte(RenderWireGuardClientConf(wgc)), 0600); err != nil {
+		return err
+	}
+	_, _ = sys.Run(3*time.Second, "modprobe", "wireguard")
+	_, _ = sys.Run(3*time.Second, "ip", "link", "add", iface, "type", "wireguard")
+	_, _ = sys.Run(3*time.Second, "ip", "address", "flush", "dev", iface)
+
+	hasV4 := false
+	hasV6 := false
+	for _, rawAddr := range strings.Split(wgc.Address, ",") {
+		addr, parsedIP, err := normalizePeerAllowedIPs(rawAddr)
+		if err != nil {
+			continue
+		}
+		if _, err := sys.Run(3*time.Second, "ip", "address", "add", addr, "dev", iface); err != nil {
+			return err
+		}
+		if parsedIP.To4() != nil {
+			hasV4 = true
+		} else {
+			hasV6 = true
+		}
+	}
+	if wgc.MTU >= 1280 && wgc.MTU <= 1500 {
+		_, _ = sys.Run(3*time.Second, "ip", "link", "set", "dev", iface, "mtu", strconv.Itoa(wgc.MTU))
+	}
+	if _, err := sys.Run(5*time.Second, "wg", "setconf", iface, wgClientConfPath); err != nil {
+		return err
+	}
+	if _, err := sys.Run(3*time.Second, "ip", "link", "set", "up", "dev", iface); err != nil {
+		return err
+	}
+
+	// Policy-based routing in dedicated table 51821 while preserving direct LAN management reachability
+	lanSub := lanCIDR(lan)
+	if hasV4 {
+		if _, err := sys.Run(3*time.Second, "ip", "-4", "route", "replace", "default", "dev", iface, "table", wgClientTableID); err != nil {
+			return err
+		}
+		_, _ = sys.Run(2*time.Second, "ip", "-4", "rule", "add", "priority", "5000", "to", lanSub, "lookup", "main")
+		if wgc.RouteMode == "selected_devices" {
+			for _, devIP := range wgc.RoutedDevices {
+				_, _ = sys.Run(2*time.Second, "ip", "-4", "rule", "add", "priority", "5100", "from", devIP, "lookup", wgClientTableID)
+			}
+		} else {
+			_, _ = sys.Run(2*time.Second, "ip", "-4", "rule", "add", "priority", "5100", "from", lanSub, "lookup", wgClientTableID)
+		}
+	}
+	if hasV6 {
+		_, _ = sys.Run(3*time.Second, "ip", "-6", "route", "replace", "default", "dev", iface, "table", wgClientTableID)
+	}
+
+	_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
+	return nil
+}
+
+func (s *Server) handleGetWireGuardClient(w http.ResponseWriter, r *http.Request) {
+	wgc := redactWGClientState(s.Store.Get().WireGuardClient)
+	iface := wgc.Interface
+	if iface == "" {
+		iface = "wg1"
+	}
+	_, err := os.Stat("/sys/class/net/" + iface)
+	active := err == nil
+	var live map[string]any
+	if active {
+		peers := readLiveWGPeers(iface)
+		if p, ok := peers[wgc.PeerPublicKey]; ok {
+			live = p
+		} else {
+			for _, p := range peers {
+				live = p
+				break
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"config": wgc,
+		"active": active,
+		"live":   live,
+	})
+}
+
+func (s *Server) handleImportWireGuardClientConf(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ConfigText string `json:"config_text"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	parsed, err := ParseWireGuardClientConf(req.ConfigText)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := validateWireGuardClient(&parsed); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"parsed": parsed,
+	})
+}
+
+func (s *Server) handleSetWireGuardClient(w http.ResponseWriter, r *http.Request) {
+	var req config.WireGuardClientState
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	cur := s.Store.Get()
+	if strings.TrimSpace(req.PrivateKey) == "" {
+		req.PrivateKey = cur.WireGuardClient.PrivateKey
+	}
+	if strings.TrimSpace(req.PresharedKey) == "" && req.HasPSK {
+		req.PresharedKey = cur.WireGuardClient.PresharedKey
+	}
+	if err := validateWireGuardClient(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	var saved config.WireGuardClientState
+	var lan config.LANState
+	if err := s.Store.Update(func(st *config.State) error {
+		st.WireGuardClient = req
+		saved = st.WireGuardClient
+		lan = st.LAN
+		return nil
+	}); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	if err := applyWireGuardClient(saved, lan); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if cur.Firewall.FlowOffload && !saved.Enabled {
+		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"config": redactWGClientState(saved),
+	})
+}

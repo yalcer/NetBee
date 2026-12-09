@@ -877,9 +877,9 @@ func TestApplianceHardeningRejectSyntaxVirtualEthtoolAndRollbackIsolation(t *tes
 		},
 	}, "192.168.10.1")
 	for _, want := range []string{
-		"tcp dport 25 reject with tcp reset",
-		"ip saddr 192.168.10.0/24 udp dport 1900 reject with icmp type port-unreachable",
-		"ip6 saddr 2001:db8::/64 udp dport 1900 reject with icmpv6 type port-unreachable",
+		"tcp dport 25 counter reject with tcp reset",
+		"ip saddr 192.168.10.0/24 udp dport 1900 counter reject with icmp type port-unreachable",
+		"ip6 saddr 2001:db8::/64 udp dport 1900 counter reject with icmpv6 type port-unreachable",
 	} {
 		if !strings.Contains(nft, want) {
 			t.Fatalf("RenderCustomNFT missing %q in:\n%s", want, nft)
@@ -1118,7 +1118,7 @@ func TestFirewallMultiMemberSetsAndCSPHeader(t *testing.T) {
 	}
 
 	rendered := RenderCustomNFT(config.FirewallState{CustomRules: []config.FirewallRule{validRule}}, "192.168.10.1")
-	expected := `add rule inet netbee_fw custom_forward iifname "eth0" oifname "eth1" ip saddr { 192.168.10.0/24, 10.0.0.0/8, 172.16.0.0/12 } tcp dport { 80, 443, 8000-8080 } drop`
+	expected := `add rule inet netbee_fw custom_forward iifname "eth0" oifname "eth1" ip saddr { 192.168.10.0/24, 10.0.0.0/8, 172.16.0.0/12 } tcp dport { 80, 443, 8000-8080 } counter drop comment "nb-rule:r_multi_alias"`
 	if !strings.Contains(rendered, expected) {
 		t.Fatalf("expected rendered nftables anonymous set:\nwant: %s\ngot:\n%s", expected, rendered)
 	}
@@ -1363,8 +1363,8 @@ func TestPhase1All13BackendFeatures(t *testing.T) {
 		`meta l4proto { tcp, udp } th sport 1024-65535 th dport 443`,
 		`meta day { "Monday", "Tuesday", "Wednesday", "Thursday", "Sunday" }`,
 		`meta hour "22:00"-"07:00"`,
-		`ip dscp set ef accept`,
-		`icmp type echo-request accept`,
+		`ip dscp set ef counter accept`,
+		`icmp type echo-request counter accept`,
 		`fib daddr type local ip daddr != 192.168.10.1 ip daddr != 127.0.0.0/8 tcp dport 32400 dnat to 192.168.10.50:32400`,
 		`oifname $LAN_IF ip saddr 192.168.10.0/24 ip daddr 192.168.10.50 tcp dport 32400 masquerade`,
 	} {
@@ -1768,10 +1768,10 @@ func TestFirewallOutboundAndOutputChains(t *testing.T) {
 		t.Fatalf("expected valid outbound rule, got %v", err)
 	}
 	rendered := RenderCustomNFT(config.FirewallState{CustomRules: []config.FirewallRule{outboundRule}}, "192.168.10.1")
-	if !strings.Contains(rendered, "add rule inet netbee_fw custom_forward ip daddr 151.101.66.167 drop") {
+	if !strings.Contains(rendered, `add rule inet netbee_fw custom_forward ip daddr 151.101.66.167 counter drop comment "nb-rule:r-blk-ip"`) {
 		t.Fatalf("missing custom_forward rule in rendered nft:\n%s", rendered)
 	}
-	if !strings.Contains(rendered, "add rule inet netbee_fw custom_output ip daddr 151.101.66.167 drop") {
+	if !strings.Contains(rendered, `add rule inet netbee_fw custom_output ip daddr 151.101.66.167 counter drop comment "nb-rule:r-blk-ip"`) {
 		t.Fatalf("missing custom_output rule in rendered nft:\n%s", rendered)
 	}
 
@@ -1789,7 +1789,7 @@ func TestFirewallOutboundAndOutputChains(t *testing.T) {
 		t.Fatalf("expected valid output rule, got %v", err)
 	}
 	outRendered := RenderCustomNFT(config.FirewallState{CustomRules: []config.FirewallRule{outRule}}, "192.168.10.1")
-	if !strings.Contains(outRendered, `add rule inet netbee_fw custom_output oifname "eth1" ip daddr 1.1.1.1 ip protocol icmp drop`) {
+	if !strings.Contains(outRendered, `add rule inet netbee_fw custom_output oifname "eth1" ip daddr 1.1.1.1 ip protocol icmp counter drop comment "nb-rule:r-out-wan"`) {
 		t.Fatalf("unexpected output rule rendering:\n%s", outRendered)
 	}
 	badOut := outRule
@@ -2031,5 +2031,105 @@ func TestDevicePauseRuleBuilderAndRendering(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 when attempting to pause router LAN gateway IP, got %d", rec.Code)
+	}
+}
+
+func TestFirewallRuleHitCounterParsing(t *testing.T) {
+	sampleJSON := []byte(`{
+		"nftables": [
+			{"metainfo": {"version": "1.1.0"}},
+			{"rule": {"family": "inet", "table": "netbee_fw", "chain": "custom_forward", "comment": "nb-rule:r-blk-ip", "expr": [{"match": {}}, {"counter": {"packets": 12, "bytes": 1008}}, {"drop": null}]}},
+			{"rule": {"family": "inet", "table": "netbee_fw", "chain": "custom_output", "comment": "nb-rule:r-blk-ip", "expr": [{"match": {}}, {"counter": {"packets": 5, "bytes": 420}}, {"drop": null}]}},
+			{"rule": {"family": "inet", "table": "netbee_fw", "chain": "custom_input", "comment": "unrelated", "expr": [{"counter": {"packets": 99, "bytes": 9999}}]}}
+		]
+	}`)
+	parsed := ParseFirewallRuleCounters(sampleJSON)
+	c, ok := parsed["r-blk-ip"]
+	if !ok || c.Packets != 17 || c.Bytes != 1428 {
+		t.Fatalf("expected aggregated counter 17 pkts / 1428 bytes for r-blk-ip, got %+v", parsed)
+	}
+	if _, exists := parsed["unrelated"]; exists {
+		t.Fatal("unrelated comment rule must not appear in nb-rule counters map")
+	}
+}
+
+func TestWireGuardClientConfParseRenderAndKillSwitch(t *testing.T) {
+	sampleConf := strings.Join([]string{
+		"[Interface]",
+		"PrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		"Address = 10.64.12.34/32, fc00:bbbb::1/128",
+		"DNS = 10.64.0.1",
+		"MTU = 1420",
+		"",
+		"[Peer]",
+		"PublicKey = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
+		"PresharedKey = CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=",
+		"Endpoint = 185.213.154.66:51820",
+		"AllowedIPs = 0.0.0.0/0, ::/0",
+		"PersistentKeepalive = 25",
+	}, "\n")
+
+	parsed, err := ParseWireGuardClientConf(sampleConf)
+	if err != nil {
+		t.Fatalf("ParseWireGuardClientConf failed: %v", err)
+	}
+	if err := validateWireGuardClient(&parsed); err != nil {
+		t.Fatalf("validateWireGuardClient failed: %v", err)
+	}
+	if parsed.Endpoint != "185.213.154.66:51820" || parsed.MTU != 1420 || parsed.PresharedKey == "" {
+		t.Fatalf("unexpected parsed client config: %+v", parsed)
+	}
+
+	wgConf := RenderWireGuardClientConf(parsed)
+	for _, want := range []string{"FwMark = 51821", "PrivateKey = AAAA", "PublicKey = BBBB", "PresharedKey = CCCC", "Endpoint = 185.213.154.66:51820"} {
+		if !strings.Contains(wgConf, want) {
+			t.Fatalf("RenderWireGuardClientConf missing %q:\n%s", want, wgConf)
+		}
+	}
+
+	// Render NFT with Split Tunneling + Kill Switch
+	parsed.Enabled = true
+	parsed.RouteMode = "selected_devices"
+	parsed.RoutedDevices = []string{"192.168.10.120", "192.168.10.135"}
+	parsed.KillSwitch = true
+	nft := RenderWireGuardClientNFT(parsed)
+	for _, want := range []string{
+		`oifname "wg1" masquerade`,
+		`iifname $LAN_IF oifname "wg1" accept`,
+		`iifname $LAN_IF oifname $WAN_IFS ip saddr { 192.168.10.120, 192.168.10.135 } counter drop comment "nb-wg-killswitch"`,
+	} {
+		if !strings.Contains(nft, want) {
+			t.Fatalf("RenderWireGuardClientNFT missing %q:\n%s", want, nft)
+		}
+	}
+
+	// HTTP /api/v1/vpn/wireguard-client/import & GET redaction
+	srv, _ := newTestServer(t, "")
+	h := srv.Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"netbee"}`)))
+	var lr struct{ Token string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &lr)
+
+	body, _ := json.Marshal(map[string]string{"config_text": sampleConf})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/vpn/wireguard-client/import", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+lr.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "185.213.154.66:51820") {
+		t.Fatalf("POST /api/v1/vpn/wireguard-client/import failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// GET /api/v1/vpn/wireguard-client redacts private key and PSK
+	_ = srv.Store.Update(func(st *config.State) error {
+		st.WireGuardClient = parsed
+		return nil
+	})
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/vpn/wireguard-client", nil)
+	req.Header.Set("Authorization", "Bearer "+lr.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "AAAAA") || strings.Contains(rec.Body.String(), "CCCCC") || !strings.Contains(rec.Body.String(), `"has_private_key":true`) {
+		t.Fatalf("GET /api/v1/vpn/wireguard-client leaked secrets or missing flags: %d %s", rec.Code, rec.Body.String())
 	}
 }

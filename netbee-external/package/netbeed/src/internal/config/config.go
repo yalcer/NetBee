@@ -203,6 +203,26 @@ type WireGuardState struct {
 	Peers      []WireGuardPeer `json:"peers"`
 }
 
+type WireGuardClientState struct {
+	Enabled             bool     `json:"enabled"`
+	Interface           string   `json:"interface"`
+	Name                string   `json:"name,omitempty"`
+	PrivateKey          string   `json:"private_key,omitempty"`
+	HasPrivateKey       bool     `json:"has_private_key,omitempty"`
+	Address             string   `json:"address"`
+	DNS                 string   `json:"dns,omitempty"`
+	MTU                 int      `json:"mtu,omitempty"`
+	PeerPublicKey       string   `json:"peer_public_key"`
+	PresharedKey        string   `json:"preshared_key,omitempty"`
+	HasPSK              bool     `json:"has_psk,omitempty"`
+	Endpoint            string   `json:"endpoint"`
+	AllowedIPs          string   `json:"allowed_ips"`
+	PersistentKeepalive int      `json:"persistent_keepalive"`
+	RouteMode           string   `json:"route_mode"` // "all_lan" or "selected_devices"
+	RoutedDevices       []string `json:"routed_devices"`
+	KillSwitch          bool     `json:"kill_switch"`
+}
+
 type DDNSState struct {
 	Enabled     bool   `json:"enabled"`
 	Provider    string `json:"provider"` // "duckdns", "cloudflare", "noip", "custom"
@@ -228,6 +248,7 @@ type State struct {
 	CronJobs         []CronJob                `json:"cron_jobs"`
 	Firewall         FirewallState            `json:"firewall"`
 	WireGuard        WireGuardState           `json:"wireguard"`
+	WireGuardClient  WireGuardClientState     `json:"wireguard_client"`
 }
 
 func DefaultState() State {
@@ -279,6 +300,16 @@ func DefaultState() State {
 			ListenPort: 51820,
 			DNS:        "192.168.10.1",
 			Peers:      []WireGuardPeer{},
+		},
+		WireGuardClient: WireGuardClientState{
+			Enabled:             false,
+			Interface:           "wg1",
+			MTU:                 1420,
+			AllowedIPs:          "0.0.0.0/0, ::/0",
+			PersistentKeepalive: 25,
+			RouteMode:           "all_lan",
+			RoutedDevices:       []string{},
+			KillSwitch:          false,
 		},
 	}
 }
@@ -364,6 +395,26 @@ func normalizeState(st *State) {
 	if st.WireGuard.Interface == "" {
 		st.WireGuard.Interface = "wg0"
 	}
+	if st.WireGuardClient.Interface == "" {
+		st.WireGuardClient.Interface = "wg1"
+	}
+	if st.WireGuardClient.MTU < 1280 || st.WireGuardClient.MTU > 1500 {
+		st.WireGuardClient.MTU = 1420
+	}
+	if st.WireGuardClient.AllowedIPs == "" {
+		st.WireGuardClient.AllowedIPs = "0.0.0.0/0, ::/0"
+	}
+	if st.WireGuardClient.PersistentKeepalive < 0 || st.WireGuardClient.PersistentKeepalive > 65535 {
+		st.WireGuardClient.PersistentKeepalive = 25
+	}
+	if st.WireGuardClient.RouteMode != "all_lan" && st.WireGuardClient.RouteMode != "selected_devices" {
+		st.WireGuardClient.RouteMode = "all_lan"
+	}
+	if st.WireGuardClient.RoutedDevices == nil {
+		st.WireGuardClient.RoutedDevices = []string{}
+	}
+	st.WireGuardClient.HasPrivateKey = false
+	st.WireGuardClient.HasPSK = false
 	if st.WireGuard.Address == "" {
 		st.WireGuard.Address = "10.66.66.1/24"
 	}
