@@ -420,6 +420,128 @@
     }, 50);
   }
 
+  var firstBootWizardShown = false;
+
+  function renderFirstBootWanSummary() {
+    var $el = $('#q-fb-wan-summary');
+    if (!$el.length || !Hive.store) return;
+    var st = Hive.store.getState();
+    var wanCfg = st.wanConfig || {};
+    var wanDev = wanCfg.interface || 'eth1';
+    var wanIf = (st.interfaces || []).find(function (i) { return i.device === wanDev || i.zone === 'WAN'; });
+    var esc = safeEscape;
+    if (!wanIf) {
+      $el.html(
+        '<span class="ui mini label q-status-warning"><span class="q-status-dot is-warning"></span>No WAN Adapter</span> ' +
+        '<span>Connect a USB 3.0 or PCIe Ethernet adapter to <code class="q-mono">' + esc(wanDev) + '</code>, or configure port roles in Interfaces.</span>'
+      );
+      return;
+    }
+    var up = wanIf.status === 'up';
+    var mode = String(wanCfg.mode || 'dhcp').toUpperCase();
+    var ipText = wanIf.ipv4 && wanIf.ipv4 !== '—' ? wanIf.ipv4 : 'Awaiting IP';
+    $el.html(
+      '<span class="ui mini label ' + (up ? 'q-status-success' : 'q-status-warning') + '">' +
+      '<span class="q-status-dot ' + (up ? 'is-success' : 'is-warning') + '"></span>' +
+      esc(wanIf.device) + (up ? ' Link Up' : ' Link Down') + '</span> ' +
+      '<span class="q-mono">' + esc(mode) + ' · ' + esc(ipText) + '</span>'
+    );
+  }
+
+  function openFirstBootWizard() {
+    if (firstBootWizardShown) return;
+    try {
+      if (window.sessionStorage.getItem('hive.firstBootDismissed') === '1') return;
+    } catch (e) {}
+    firstBootWizardShown = true;
+
+    $('#q-firstboot-modal').modal('hide').remove();
+    var html =
+      '<div class="ui small modal" id="q-firstboot-modal" role="dialog" aria-labelledby="q-fb-title">' +
+      '  <div class="header">' +
+      '    <span class="q-modal-header-title" id="q-fb-title"><i data-lucide="sparkles" class="q-icon q-text-accent"></i><span>Welcome to NetBee OS — First-Boot Setup</span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '  </div>' +
+      '  <div class="content">' +
+      '    <p class="q-text-secondary" style="margin-top:0;margin-bottom:16px;">Complete these quick essentials to secure your home router and match your local clock.</p>' +
+      '    <form class="ui form" id="q-fb-form" novalidate>' +
+      '      <div class="field required" id="q-fb-cur-field">' +
+      '        <label for="q-fb-cur-pass">Current Password</label>' +
+      '        <input id="q-fb-cur-pass" type="password" value="netbee" autocomplete="current-password" placeholder="Default: netbee">' +
+      '      </div>' +
+      '      <div class="two fields">' +
+      '        <div class="field required" id="q-fb-new-field">' +
+      '          <label for="q-fb-new-pass">New Administrator Password</label>' +
+      '          <input id="q-fb-new-pass" type="password" autocomplete="new-password" placeholder="At least 8 characters">' +
+      '        </div>' +
+      '        <div class="field required" id="q-fb-cfm-field">' +
+      '          <label for="q-fb-cfm-pass">Confirm New Password</label>' +
+      '          <input id="q-fb-cfm-pass" type="password" autocomplete="new-password" placeholder="Repeat new password">' +
+      '        </div>' +
+      '      </div>' +
+      '      <div class="field">' +
+      '        <div class="ui toggle checkbox" id="q-fb-sync-root-chk">' +
+      '          <input type="checkbox" id="q-fb-sync-root" checked>' +
+      '          <label for="q-fb-sync-root">Also synchronize <code class="q-mono">root</code> SSH &amp; console password</label>' +
+      '        </div>' +
+      '      </div>' +
+      '      <div class="field">' +
+      '        <label>Local Timezone</label>' +
+      '        <div class="ui fluid search selection dropdown" id="q-fb-tz-dd">' +
+      '          <input type="hidden" id="q-fb-tz" value="UTC"><i class="dropdown icon"></i><div class="text">UTC</div>' +
+      '          <div class="menu"><div class="item" data-value="UTC">UTC</div></div>' +
+      '        </div>' +
+      '      </div>' +
+      '      <div class="field" style="margin-bottom:0;">' +
+      '        <label>WAN Uplink Status</label>' +
+      '        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--q-border);border-radius:var(--q-radius-md);background:var(--q-surface-2);">' +
+      '          <div id="q-fb-wan-summary" style="font-size:12.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">Checking physical WAN link...</div>' +
+      '          <button type="button" class="ui mini secondary button" id="q-fb-goto-wan">Configure WAN / PPPoE</button>' +
+      '        </div>' +
+      '      </div>' +
+      '      <div class="q-field-error" id="q-fb-error" style="margin-top:10px;" hidden></div>' +
+      '    </form>' +
+      '  </div>' +
+      '  <div class="actions">' +
+      '    <button type="button" class="ui secondary button" id="q-fb-later-btn">Remind Me Later</button>' +
+      '    <button type="button" class="ui primary button" id="q-fb-save-btn"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i><span>Save &amp; Secure Router</span></button>' +
+      '  </div>' +
+      '</div>';
+
+    $('body').append(html);
+    $('#q-fb-sync-root-chk').checkbox('set checked');
+    $('#q-fb-tz-dd').dropdown();
+    renderFirstBootWanSummary();
+    if (Hive.icons) Hive.icons.render($('#q-firstboot-modal')[0]);
+
+    Hive.ui.openModal('#q-firstboot-modal', {
+      closable: true,
+      onVisible: function () {
+        $('#q-fb-new-pass').trigger('focus');
+      }
+    });
+
+    if (Hive.api) {
+      Hive.api.request('/system/timezones', { method: 'GET' }).then(function (res) {
+        var list = (res && Array.isArray(res.timezones) && res.timezones.length)
+          ? res.timezones
+          : ['UTC', 'Europe/Istanbul', 'Europe/Berlin', 'Europe/London', 'America/New_York'];
+        var current = (res && res.current) || 'UTC';
+        var browserTz = '';
+        try {
+          browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+        } catch (e) {}
+        var preferred = (browserTz && list.indexOf(browserTz) !== -1) ? browserTz : current;
+        var esc = safeEscape;
+        var menuHtml = list.map(function (z) {
+          return '<div class="item" data-value="' + esc(z) + '">' + esc(z) + '</div>';
+        }).join('');
+        $('#q-fb-tz-dd .menu').html(menuHtml);
+        $('#q-fb-tz-dd').dropdown('refresh').dropdown('set selected', preferred);
+      }).catch(function () {});
+    }
+  }
+
   function enterAuthenticatedShell(session) {
     $('#q-login-screen').attr('hidden', true);
     $('#q-login-error').attr('hidden', true);
@@ -439,12 +561,7 @@
         '  </div>' +
         '</div>'
       );
-      Hive.ui.notify({
-        title: 'Security Notice',
-        message: 'Default Web API password is still active. Please update it in Users & Access.',
-        type: 'warning',
-        displayTime: 5500
-      });
+      window.setTimeout(openFirstBootWizard, 350);
     }
 
     // Start router & live SSE stream immediately (0ms, renders structured shimmer skeleton right away)
@@ -463,6 +580,7 @@
       .then(function () {
         syncHostnameDisplay();
         syncStagedIndicator();
+        renderFirstBootWanSummary();
 
         // Prefetch high-frequency module bundles during browser idle time
         var scheduleIdle = window.requestIdleCallback || function (cb) { return window.setTimeout(cb, 1200); };
@@ -821,10 +939,81 @@
           });
       });
 
+      // First-Boot Setup Wizard Handlers
+      $(document).on('click', '#q-fb-later-btn', function () {
+        try { window.sessionStorage.setItem('hive.firstBootDismissed', '1'); } catch (e) {}
+        $('#q-firstboot-modal').modal('hide');
+      });
+
+      $(document).on('click', '#q-fb-goto-wan', function () {
+        try { window.sessionStorage.setItem('hive.firstBootDismissed', '1'); } catch (e) {}
+        $('#q-firstboot-modal').modal('hide');
+        if (Hive.router) Hive.router.navigate('/network/interfaces');
+      });
+
+      $(document).on('click', '#q-fb-save-btn', function () {
+        $('#q-fb-form').trigger('submit');
+      });
+
+      $(document).on('submit', '#q-fb-form', function (e) {
+        e.preventDefault();
+        var curPass = $('#q-fb-cur-pass').val() || '';
+        var newPass = $('#q-fb-new-pass').val() || '';
+        var cfmPass = $('#q-fb-cfm-pass').val() || '';
+        var syncRoot = $('#q-fb-sync-root').is(':checked');
+        var tz = $('#q-fb-tz').val() || '';
+        var $err = $('#q-fb-error').attr('hidden', true).text('');
+
+        if (!curPass) {
+          $err.text('Enter the current password (default: netbee).').removeAttr('hidden');
+          return;
+        }
+        if (newPass.length < 8) {
+          $err.text('New password must be at least 8 characters long.').removeAttr('hidden');
+          return;
+        }
+        if (newPass !== cfmPass) {
+          $err.text('New password and confirmation do not match.').removeAttr('hidden');
+          return;
+        }
+
+        var $btn = $('#q-fb-save-btn').addClass('loading disabled');
+        Hive.services.access
+          .changeWebPassword({
+            currentPassword: curPass,
+            newPassword: newPass,
+            syncRootSsh: syncRoot,
+            syncNetbeeSsh: false
+          })
+          .then(function () {
+            if (tz && Hive.api) {
+              return Hive.api.request('/system/timezone', { method: 'PUT', body: { timezone: tz } }).catch(function () {});
+            }
+          })
+          .then(function () {
+            try { window.sessionStorage.setItem('hive.firstBootDismissed', '1'); } catch (ex) {}
+            $('#q-firstboot-modal').modal('hide');
+            $('#q-notif-dot').attr('hidden', true);
+            Hive.ui.notify({
+              title: 'First-Boot Setup Complete',
+              message: 'Administrator password updated' + (tz ? (' and timezone set to ' + tz) : '') + '.',
+              type: 'success',
+              displayTime: 4500
+            });
+          })
+          .catch(function (err) {
+            $err.text((err && err.message) || 'Failed to save first-boot settings.').removeAttr('hidden');
+          })
+          .finally(function () {
+            $btn.removeClass('loading disabled');
+          });
+      });
+
       window.addEventListener('hive:statechange', function (e) {
         syncStagedIndicator();
         if (!e.detail || e.detail.reason !== 'telemetry') {
           syncHostnameDisplay();
+          renderFirstBootWanSummary();
         }
       });
     }

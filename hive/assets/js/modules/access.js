@@ -11,7 +11,7 @@
     $root: null,
     mountToken: 0,
     access: null,
-    targetOsUser: 'netbee',
+    targetOsUser: 'root',
     stateListener: null
   };
 
@@ -63,10 +63,9 @@
       '      <div class="field">' +
       '        <label>Target OS Account</label>' +
       '        <div class="ui fluid selection dropdown" id="q-ssh-owner-dd">' +
-      '          <input type="hidden" id="q-ssh-owner" value="netbee"><i class="dropdown icon"></i><div class="text">netbee</div>' +
+      '          <input type="hidden" id="q-ssh-owner" value="root"><i class="dropdown icon"></i><div class="text">root</div>' +
       '          <div class="menu">' +
-      '            <div class="item" data-value="netbee"><span class="q-mono">netbee</span> — Unprivileged Admin (/home/netbee/.ssh/authorized_keys)</div>' +
-      '            <div class="item" data-value="root"><span class="q-mono">root</span> — Superuser (/root/.ssh/authorized_keys)</div>' +
+      '            <div class="item active selected" data-value="root"><span class="q-mono">root</span> — Superuser (/root/.ssh/authorized_keys)</div>' +
       '          </div>' +
       '        </div>' +
       '      </div>' +
@@ -95,8 +94,7 @@
     var users = acc.osUsers && acc.osUsers.length
       ? acc.osUsers
       : [
-          { username: 'root', uid: 0, gid: 0, role: 'superuser', home: '/root', shell: '/bin/sh', login_enabled: true, groups: ['root', 'wheel'], ssh_keys_count: 0 },
-          { username: 'netbee', uid: 1000, gid: 1000, role: 'admin', home: '/home/netbee', shell: '/bin/sh', login_enabled: true, groups: ['netbee', 'wheel'], ssh_keys_count: 0 }
+          { username: 'root', uid: 0, gid: 0, role: 'superuser', home: '/root', shell: '/bin/sh', login_enabled: true, groups: ['root', 'wheel'], ssh_keys_count: 0 }
         ];
 
     state.$root.find('[data-acc-count="users"]').text(users.length);
@@ -212,8 +210,7 @@
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
         '          <div style="display:flex;gap:24px;flex-wrap:wrap;">' +
-        '            <div class="ui checkbox" id="q-wpw-sync-netbee-chk"><input type="checkbox" id="q-wpw-sync-netbee"><label for="q-wpw-sync-netbee">Also set as <code>netbee</code> SSH/console password</label></div>' +
-        '            <div class="ui checkbox" id="q-wpw-sync-root-chk"><input type="checkbox" id="q-wpw-sync-root"><label for="q-wpw-sync-root">Also set as <code>root</code> SSH/console password</label></div>' +
+        '            <div class="ui checkbox" id="q-wpw-sync-root-chk"><input type="checkbox" id="q-wpw-sync-root" checked><label for="q-wpw-sync-root">Also synchronize with <code>root</code> SSH/console password</label></div>' +
         '          </div>' +
         '          <button type="submit" class="ui primary small button" id="q-wpw-btn">Update Web Password</button>' +
         '        </div>' +
@@ -308,7 +305,7 @@
         .changeWebPassword({
           currentPassword: cur,
           newPassword: nw,
-          syncNetbeeSsh: $('#q-wpw-sync-netbee').is(':checked'),
+          syncNetbeeSsh: false,
           syncRootSsh: $('#q-wpw-sync-root').is(':checked')
         })
         .then(function () {
@@ -329,7 +326,7 @@
 
     // Open OS Account Password Modal
     $container.on('click.qAccess', '.q-os-pw-btn', function () {
-      state.targetOsUser = $(this).attr('data-user') || 'netbee';
+      state.targetOsUser = $(this).attr('data-user') || 'root';
       $('#q-ospw-user').text(state.targetOsUser);
       $('#q-ospw-p1, #q-ospw-p2').val('');
       $('#q-ospw-p1-field').removeClass('error');
@@ -367,7 +364,7 @@
 
     // Open SSH Key Modal & Delete Key
     $container.on('click.qAccess', '#q-open-ssh-btn', function () {
-      $('#q-ssh-owner-dd').dropdown('set selected', 'netbee');
+      $('#q-ssh-owner-dd').dropdown('set selected', 'root');
       $('#q-ssh-key').val('');
       $('#q-ssh-key-field').removeClass('error');
       $('#q-ssh-key-err').attr('hidden', true);
@@ -470,7 +467,7 @@
     }
 
     function saveSshKey() {
-      var owner = $('#q-ssh-owner').val() || 'netbee';
+      var owner = $('#q-ssh-owner').val() || 'root';
       var pubKey = $.trim($('#q-ssh-key').val());
       $('#q-ssh-key-field').removeClass('error');
       $('#q-ssh-key-err').attr('hidden', true);

@@ -159,6 +159,7 @@
       '    <p class="q-page-subtitle">Real-time hardware telemetry, WAN reachability, and active link status for <span class="q-mono">' + esc(sys.hostname) + '</span>.</p>' +
       '  </div>' +
       '</div>' +
+      '<div id="q-ov-wan-alert" style="margin-bottom:var(--q-space-4);" hidden></div>' +
 
       '<div class="q-kpi-grid">' +
       '  <div class="q-kpi-card">' +
@@ -353,6 +354,28 @@
 
     if (forceChart || !state.chartHovering) {
       Hive.charts.renderThroughput(state.$root.find('#q-ov-throughput-chart'), series);
+    }
+
+    var $wanAlert = state.$root.find('#q-ov-wan-alert');
+    var wanEntry = (ifaces || []).find(function (i) { return i.zone === 'wan'; });
+    if (!wanEntry) {
+      $wanAlert.html(
+        '<div class="ui warning message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
+        '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="unplug" class="q-icon q-message-icon"></i>' +
+        '  <div class="q-message-body"><div class="header">WAN Physical Adapter Not Detected</div><p>Plug your USB-Ethernet or PCIe WAN adapter into Raspberry Pi 5 and connect your ISP modem, or assign an available port in Interfaces.</p></div></div>' +
+        '  <a href="#/network/interfaces" class="ui mini secondary button">Configure Interfaces →</a>' +
+        '</div>'
+      ).removeAttr('hidden');
+    } else if (wanEntry.status !== 'up') {
+      $wanAlert.html(
+        '<div class="ui warning message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
+        '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="wifi-off" class="q-icon q-message-icon"></i>' +
+        '  <div class="q-message-body"><div class="header">WAN Link Down (<code class="q-mono">' + esc(wanEntry.device) + '</code>)</div><p>No Ethernet carrier detected on the WAN uplink port. Check the cable to your ISP modem/ONT or swap LAN/WAN roles if wired in reverse.</p></div></div>' +
+        '  <a href="#/network/interfaces" class="ui mini secondary button">Inspect WAN Link →</a>' +
+        '</div>'
+      ).removeAttr('hidden');
+    } else {
+      $wanAlert.attr('hidden', true).empty();
     }
 
     state.$root.find('#q-ov-gateways').html(buildGatewaysHtml(sys.gateways));
