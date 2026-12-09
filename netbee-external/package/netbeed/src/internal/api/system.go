@@ -4,9 +4,13 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -38,28 +42,32 @@ const (
 )
 
 var allowedBackupExactFiles = map[string]bool{
-	"etc/hostname":                       true,
-	"etc/hosts":                          true,
-	"etc/rc.local":                       true,
-	"etc/network/interfaces":             true,
-	"etc/nftables.conf":                  true,
-	"etc/nftables.vars":                  true,
-	"etc/sysctl.d/99-netbee-router.conf": true,
-	"etc/dhcpcd.conf":                    true,
-	"etc/chrony.conf":                    true,
-	"etc/radvd.conf":                     true,
-	"etc/ppp/pap-secrets":                true,
-	"etc/ppp/chap-secrets":               true,
-	"etc/adguardhome/AdGuardHome.yaml":   true,
-	"etc/default/dropbear":               true,
-	"root/.ssh/authorized_keys":          true,
-	"home/netbee/.ssh/authorized_keys":   true,
+	"etc/hostname":                              true,
+	"etc/hosts":                                 true,
+	"etc/timezone":                              true,
+	"etc/rc.local":                              true,
+	"etc/network/interfaces":                    true,
+	"etc/nftables.conf":                         true,
+	"etc/nftables.vars":                         true,
+	"etc/sysctl.d/99-netbee-router.conf":        true,
+	"etc/udev/rules.d/11-netbee-custom-net.rules": true,
+	"etc/dhcpcd.conf":                           true,
+	"etc/chrony.conf":                           true,
+	"etc/radvd.conf":                            true,
+	"etc/ppp/pap-secrets":                       true,
+	"etc/ppp/chap-secrets":                      true,
+	"etc/adguardhome/AdGuardHome.yaml":          true,
+	"etc/default/dropbear":                      true,
+	"root/.ssh/authorized_keys":                 true,
+	"home/netbee/.ssh/authorized_keys":          true,
 }
 
 var allowedBackupDirs = map[string]bool{
 	"etc":              true,
 	"etc/network":      true,
 	"etc/sysctl.d":     true,
+	"etc/udev":         true,
+	"etc/udev/rules.d": true,
 	"etc/ppp":          true,
 	"etc/adguardhome":  true,
 	"etc/default":      true,
@@ -556,6 +564,7 @@ func (s *Server) handleSetTimezone(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	_ = config.AtomicWriteFile("/etc/timezone", []byte(req.Timezone+"\n"), 0644)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "timezone": req.Timezone})
 }
 
@@ -1007,7 +1016,108 @@ func (s *Server) handleRollbackNow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"reverted": ok})
 }
 
+var encryptedBackupMagic = []byte{'N', 'B', 'B', 'A', 'K', '1', 0, 0}
+
+func deriveBackupKey(passphrase string, salt []byte) []byte {
+	prf := func(key, data []byte) []byte {
+		h := hmac.New(sha256.New, key)
+		h.Write(data)
+		return h.Sum(nil)
+	}
+	buf := make([]byte, len(salt)+4)
+	copy(buf, salt)
+	buf[len(salt)+3] = 1
+	u := prf([]byte(passphrase), buf)
+	dk := make([]byte, len(u))
+	copy(dk, u)
+	for i := 1; i < 100000; i++ {
+		u = prf([]byte(passphrase), u)
+		for j := range dk {
+			dk[j] ^= u[j]
+		}
+	}
+	return dk
+}
+
+// EncryptBackupArchive encrypts a backup tar.gz payload using PBKDF2-HMAC-SHA256 + AES-256-GCM.
+func EncryptBackupArchive(plain []byte, passphrase string) ([]byte, error) {
+	if len(passphrase) < 8 || len(passphrase) > 128 {
+		return nil, errors.New("backup passphrase must be between 8 and 128 characters")
+	}
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, err
+	}
+	key := deriveBackupKey(passphrase, salt)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	ct := gcm.Seal(nil, nonce, plain, encryptedBackupMagic)
+	out := make([]byte, 0, len(encryptedBackupMagic)+len(salt)+len(nonce)+len(ct))
+	out = append(out, encryptedBackupMagic...)
+	out = append(out, salt...)
+	out = append(out, nonce...)
+	out = append(out, ct...)
+	return out, nil
+}
+
+// DecryptBackupArchive decrypts an AES-256-GCM encrypted .nbak archive.
+func DecryptBackupArchive(enc []byte, passphrase string) ([]byte, error) {
+	if !bytes.HasPrefix(enc, encryptedBackupMagic) {
+		return enc, nil
+	}
+	if strings.TrimSpace(passphrase) == "" {
+		return nil, errors.New("encrypted backup requires a passphrase")
+	}
+	headerLen := len(encryptedBackupMagic) + 16 + 12
+	if len(enc) <= headerLen+16 {
+		return nil, errors.New("corrupted encrypted backup archive")
+	}
+	salt := enc[len(encryptedBackupMagic) : len(encryptedBackupMagic)+16]
+	nonce := enc[len(encryptedBackupMagic)+16 : headerLen]
+	ct := enc[headerLen:]
+	key := deriveBackupKey(passphrase, salt)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := gcm.Open(nil, nonce, ct, encryptedBackupMagic)
+	if err != nil {
+		return nil, errors.New("incorrect backup passphrase or corrupted archive")
+	}
+	return plain, nil
+}
+
 func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
+	passphrase := ""
+	if r.Method == http.MethodPost {
+		var req struct {
+			Passphrase string `json:"passphrase"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json body")
+			return
+		}
+		passphrase = req.Passphrase
+		if passphrase != "" && (len(passphrase) < 8 || len(passphrase) > 128) {
+			writeErr(w, http.StatusBadRequest, "backup passphrase must be between 8 and 128 characters")
+			return
+		}
+	}
+
 	tmp := fmt.Sprintf("/tmp/netbee-backup-%d.tar.gz", time.Now().UnixNano())
 	defer os.Remove(tmp)
 	if _, err := sys.Run(15*time.Second, "/usr/sbin/netbee-backup", "create", tmp); err != nil {
@@ -1019,8 +1129,21 @@ func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	ts := time.Now().Format("20060102-150405")
+	if passphrase != "" {
+		enc, err := EncryptBackupArchive(data, passphrase)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="netbee-backup-%s.nbak"`, ts))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(enc)
+		return
+	}
 	w.Header().Set("Content-Type", "application/gzip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="netbee-backup-%s.tar.gz"`, time.Now().Format("20060102-150405")))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="netbee-backup-%s.tar.gz"`, ts))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
 }
@@ -1260,6 +1383,15 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	if len(data) == 0 {
 		writeErr(w, http.StatusBadRequest, "empty backup archive")
 		return
+	}
+	if bytes.HasPrefix(data, encryptedBackupMagic) {
+		passphrase := r.Header.Get("X-Backup-Passphrase")
+		dec, decErr := DecryptBackupArchive(data, passphrase)
+		if decErr != nil {
+			writeErr(w, http.StatusBadRequest, decErr.Error())
+			return
+		}
+		data = dec
 	}
 	if err := ValidateBackupTarGz(data); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())

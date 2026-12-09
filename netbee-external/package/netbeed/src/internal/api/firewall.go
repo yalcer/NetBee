@@ -182,6 +182,11 @@ func RenderCustomNFTForLAN(fw config.FirewallState, lan config.LANState) string 
 		fmt.Fprintf(&b, "add rule inet netbee_fw custom_input iifname $WAN_IFS udp dport %d accept\n", fw.WireGuardPort)
 	}
 
+	if fw.BlockWANPing {
+		b.WriteString("add rule inet netbee_fw custom_input iifname $WAN_IFS icmp type echo-request drop\n")
+		b.WriteString("add rule inet netbee_fw custom_input iifname $WAN_IFS icmpv6 type echo-request drop\n")
+	}
+
 	if fw.TransparentDNS {
 		fmt.Fprintf(&b, "add rule ip netbee_nat prerouting iifname $LAN_IF ip daddr != %s udp dport 53 redirect to :53\n", lanIP)
 		fmt.Fprintf(&b, "add rule ip netbee_nat prerouting iifname $LAN_IF ip daddr != %s tcp dport 53 redirect to :53\n", lanIP)
@@ -727,6 +732,7 @@ func (s *Server) handlePatchFirewallToggles(w http.ResponseWriter, r *http.Reque
 		ExposeWireGuard *bool `json:"expose_wireguard"`
 		WireGuardPort   *int  `json:"wireguard_port"`
 		FlowOffload     *bool `json:"flow_offload"`
+		BlockWANPing    *bool `json:"block_wan_ping"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
@@ -748,6 +754,9 @@ func (s *Server) handlePatchFirewallToggles(w http.ResponseWriter, r *http.Reque
 		}
 		if req.FlowOffload != nil {
 			fw.FlowOffload = *req.FlowOffload
+		}
+		if req.BlockWANPing != nil {
+			fw.BlockWANPing = *req.BlockWANPing
 		}
 		return nil
 	}); err != nil {

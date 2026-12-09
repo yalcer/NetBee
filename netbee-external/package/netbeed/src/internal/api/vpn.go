@@ -228,6 +228,19 @@ func (s *Server) handleSetWireGuard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// Sync AdGuardHome DNS bind_hosts so WireGuard clients can query either LAN IP or WG gateway IP
+	if rawAG, rErr := os.ReadFile(adguardYAMLPath); rErr == nil {
+		wgIPStr := ""
+		if parsedIP, _, pErr := net.ParseCIDR(next.Address); pErr == nil && parsedIP != nil {
+			wgIPStr = parsedIP.String()
+		}
+		updatedAG := UpdateAdGuardWireGuardBindHost(string(rawAG), fullState.LAN.IP, wgIPStr, next.Enabled)
+		if updatedAG != string(rawAG) {
+			if wErr := config.AtomicWriteFile(adguardYAMLPath, []byte(updatedAG), 0600); wErr == nil {
+				_, _ = sys.Run(8*time.Second, "/etc/init.d/S85adguardhome", "restart")
+			}
+		}
+	}
 	if _, err := os.Stat(nftVarsPath); err == nil {
 		_ = syncNetIfConfigs(fullState)
 	}

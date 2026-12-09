@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -14,6 +15,7 @@ import (
 	"encoding/pem"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1799,5 +1801,193 @@ func TestFirewallOutboundAndOutputChains(t *testing.T) {
 	badMac.SrcMAC = "AA:BB:CC:DD:EE:FF"
 	if err := validateFirewallRule(&badMac); err == nil {
 		t.Fatal("expected outbound rule with src_mac to be rejected")
+	}
+}
+
+func TestBlockWANPingNFTRender(t *testing.T) {
+	lan := config.LANState{Interface: "eth0", IP: "192.168.10.1", Netmask: "255.255.255.0"}
+	rendered := RenderCustomNFTForLAN(config.FirewallState{
+		BlockWANPing: true,
+	}, lan)
+	for _, want := range []string{
+		"iifname $WAN_IFS icmp type echo-request drop",
+		"iifname $WAN_IFS icmpv6 type echo-request drop",
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Fatalf("expected Stealth WAN rule %q in rendered nft:\n%s", want, rendered)
+		}
+	}
+
+	renderedOff := RenderCustomNFTForLAN(config.FirewallState{
+		BlockWANPing: false,
+	}, lan)
+	if strings.Contains(renderedOff, "icmp type echo-request drop") {
+		t.Fatalf("did not expect Stealth WAN rule when disabled:\n%s", renderedOff)
+	}
+}
+
+func TestDDNSConfigValidationRedactionAndEndpoints(t *testing.T) {
+	srv, _ := newTestServer(t, "")
+	h := srv.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"netbee"}`)))
+	var lr struct{ Token string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &lr)
+
+	// Invalid provider rejected
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/services/ddns", bytes.NewBufferString(`{"enabled":true,"provider":"bogus","hostname":"home.duckdns.org","token":"secret123","interval_min":15}`))
+	req.Header.Set("Authorization", "Bearer "+lr.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid DDNS provider, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Custom provider rejects plain http:// URL
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/services/ddns", bytes.NewBufferString(`{"enabled":true,"provider":"custom","custom_url":"http://insecure.example.com/?ip={ip}","interval_min":15}`))
+	req.Header.Set("Authorization", "Bearer "+lr.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-HTTPS custom DDNS URL, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Valid DuckDNS config persists and redacts token in response
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/services/ddns", bytes.NewBufferString(`{"enabled":true,"provider":"duckdns","hostname":"myhome.duckdns.org","token":"super-secret-token","interval_min":10}`))
+	req.Header.Set("Authorization", "Bearer "+lr.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 saving valid DuckDNS config, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "super-secret-token") {
+		t.Fatalf("DDNS response leaked plaintext token: %s", rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"has_token":true`) {
+		t.Fatalf("expected has_token:true in DDNS response: %s", rec.Body.String())
+	}
+
+	// Updating interval with empty token preserves existing secret token
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/services/ddns", bytes.NewBufferString(`{"enabled":true,"provider":"duckdns","hostname":"myhome.duckdns.org","token":"","interval_min":30}`))
+	req.Header.Set("Authorization", "Bearer "+lr.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 preserving DDNS token, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if srv.Store.Get().DDNS.Token != "super-secret-token" || srv.Store.Get().DDNS.IntervalMin != 30 {
+		t.Fatalf("expected preserved token and interval=30, got %+v", srv.Store.Get().DDNS)
+	}
+
+	// GET /api/v1/services/ddns returns redacted config and status
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/services/ddns", nil)
+	req.Header.Set("Authorization", "Bearer "+lr.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "super-secret-token") || !strings.Contains(rec.Body.String(), `"has_token":true`) {
+		t.Fatalf("unexpected GET /api/v1/services/ddns response: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestUpdateAdGuardWireGuardBindHost(t *testing.T) {
+	sample := strings.Join([]string{
+		"http:",
+		"  address: 127.0.0.1:3000",
+		"dns:",
+		"  bind_hosts:",
+		"    - 127.0.0.1",
+		"    - 192.168.10.1",
+		"  port: 53",
+		"dhcp:",
+		"  enabled: true",
+	}, "\n") + "\n"
+
+	withWG := UpdateAdGuardWireGuardBindHost(sample, "192.168.10.1", "10.99.0.1", true)
+	for _, want := range []string{"- 127.0.0.1", "- 192.168.10.1", "- 10.99.0.1", "port: 53", "address: 127.0.0.1:3000"} {
+		if !strings.Contains(withWG, want) {
+			t.Fatalf("expected %q in updated AdGuardHome.yaml:\n%s", want, withWG)
+		}
+	}
+
+	withoutWG := UpdateAdGuardWireGuardBindHost(withWG, "192.168.10.1", "10.99.0.1", false)
+	if strings.Contains(withoutWG, "10.99.0.1") {
+		t.Fatalf("expected WireGuard bind host removed when disabled:\n%s", withoutWG)
+	}
+	if !strings.Contains(withoutWG, "- 192.168.10.1") || !strings.Contains(withoutWG, "- 127.0.0.1") {
+		t.Fatalf("expected loopback and LAN bind hosts preserved:\n%s", withoutWG)
+	}
+}
+
+func TestEncryptedBackupArchiveAndAllowlist(t *testing.T) {
+	plain := []byte("netbee-backup-tar-gz-payload-1234567890")
+	enc, err := EncryptBackupArchive(plain, "StrongPass#2026")
+	if err != nil {
+		t.Fatalf("EncryptBackupArchive failed: %v", err)
+	}
+	if !bytes.HasPrefix(enc, encryptedBackupMagic) {
+		t.Fatalf("expected NBBAK1 header prefix")
+	}
+	if bytes.Contains(enc, plain) {
+		t.Fatalf("ciphertext must not contain plaintext payload")
+	}
+
+	dec, err := DecryptBackupArchive(enc, "StrongPass#2026")
+	if err != nil || !bytes.Equal(dec, plain) {
+		t.Fatalf("DecryptBackupArchive round-trip failed: err=%v len=%d", err, len(dec))
+	}
+	if _, err := DecryptBackupArchive(enc, "WrongPass#2026"); err == nil {
+		t.Fatal("expected error when decrypting with wrong passphrase")
+	}
+	if _, err := DecryptBackupArchive(enc, ""); err == nil {
+		t.Fatal("expected error when decrypting with empty passphrase")
+	}
+	// Plaintext gzip archive passes through DecryptBackupArchive untouched
+	passthrough, err := DecryptBackupArchive(plain, "")
+	if err != nil || !bytes.Equal(passthrough, plain) {
+		t.Fatalf("expected plaintext archive passthrough, got err=%v", err)
+	}
+
+	// Backup allowlist accepts etc/timezone and custom udev rules
+	if err := ValidateBackupArchiveEntries("etc/timezone\netc/udev/rules.d/11-netbee-custom-net.rules\n"); err != nil {
+		t.Fatalf("expected timezone and udev rules in backup allowlist: %v", err)
+	}
+}
+
+func TestLANOnlyGuardMiddleware(t *testing.T) {
+	srv, _ := newTestServer(t, "")
+	_ = srv.Store.Update(func(st *config.State) error {
+		st.LAN.IP = "192.168.10.1"
+		st.WireGuard.Enabled = true
+		st.WireGuard.Address = "10.99.0.1/24"
+		return nil
+	})
+	h := srv.Handler()
+
+	cases := []struct {
+		name      string
+		localAddr string
+		wantCode  int
+	}{
+		{"loopback allowed", "127.0.0.1:443", http.StatusOK},
+		{"LAN IP allowed", "192.168.10.1:443", http.StatusOK},
+		{"WireGuard IP allowed", "10.99.0.1:443", http.StatusOK},
+		{"WAN IP blocked", "203.0.113.10:443", http.StatusForbidden},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+			addr, err := net.ResolveTCPAddr("tcp", tc.localAddr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req = req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey, addr))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.wantCode {
+				t.Fatalf("localAddr=%s: want HTTP %d, got %d (%s)", tc.localAddr, tc.wantCode, rec.Code, rec.Body.String())
+			}
+		})
 	}
 }

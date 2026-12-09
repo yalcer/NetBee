@@ -192,6 +192,7 @@ func main() {
 	go apiSrv.RestoreRuntimeOnBoot()
 	go apiSrv.StartLinkMonitor(appCtx)
 	go apiSrv.StartWatchdog(appCtx)
+	go apiSrv.StartDDNS(appCtx)
 
 	httpsSrv := &http.Server{
 		Addr:              cfg.HTTPSAddr,

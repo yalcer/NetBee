@@ -999,6 +999,69 @@ func UpdateAdGuardLANConfig(raw string, oldLAN, newLAN config.LANState) string {
 	return strings.Join(lines, "\n")
 }
 
+// UpdateAdGuardWireGuardBindHost ensures AdGuardHome.yaml dns.bind_hosts includes
+// 127.0.0.1, lanIP, and (when enabled) wgIP so WireGuard peers can resolve DNS on
+// either the LAN gateway IP or the WireGuard gateway IP without touching other sections.
+func UpdateAdGuardWireGuardBindHost(raw, lanIP, wgIP string, enabled bool) string {
+	if lanIP == "" {
+		lanIP = "192.168.10.1"
+	}
+	desired := []string{"127.0.0.1", lanIP}
+	if enabled && wgIP != "" && wgIP != "127.0.0.1" && wgIP != lanIP && net.ParseIP(wgIP) != nil {
+		desired = append(desired, wgIP)
+	}
+	lines := strings.Split(raw, "\n")
+	section := ""
+	startIdx := -1
+	endIdx := -1
+	itemIndent := "    "
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		leading := len(line) - len(strings.TrimLeft(line, " \t"))
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+			if leading == 0 {
+				if startIdx >= 0 && endIdx < 0 {
+					endIdx = i
+				}
+				section = strings.TrimSuffix(trimmed, ":")
+				continue
+			}
+			if section == "dns" && leading == 2 {
+				if startIdx >= 0 && endIdx < 0 {
+					if strings.HasPrefix(trimmed, "-") {
+						itemIndent = line[:leading]
+						continue
+					}
+					endIdx = i
+				}
+				if strings.HasPrefix(trimmed, "bind_hosts:") {
+					startIdx = i
+				}
+				continue
+			}
+			if startIdx >= 0 && endIdx < 0 && strings.HasPrefix(trimmed, "-") {
+				itemIndent = line[:leading]
+			}
+		}
+	}
+	if startIdx < 0 {
+		return raw
+	}
+	if endIdx < 0 {
+		endIdx = len(lines)
+	}
+	replacement := make([]string, 0, len(desired)+1)
+	replacement = append(replacement, lines[startIdx])
+	for _, host := range desired {
+		replacement = append(replacement, itemIndent+"- "+host)
+	}
+	out := make([]string, 0, len(lines)-(endIdx-startIdx)+len(replacement))
+	out = append(out, lines[:startIdx]...)
+	out = append(out, replacement...)
+	out = append(out, lines[endIdx:]...)
+	return strings.Join(out, "\n")
+}
+
 func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 	var req config.LANState
 	if err := decodeJSON(r, &req); err != nil {
