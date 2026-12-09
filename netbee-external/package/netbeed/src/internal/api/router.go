@@ -36,6 +36,7 @@ type Server struct {
 	watchdog  *connectivityWatchdog
 	rdnsCache *reverseDNSCache
 	ota       *otaManager
+	ddns      *ddnsManager
 	aghMu     sync.Mutex
 }
 
@@ -60,6 +61,7 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		watchdog:  newConnectivityWatchdog(),
 		rdnsCache: newReverseDNSCache(),
 		ota:       newOTAManager(),
+		ddns:      newDDNSManager(),
 	}
 }
 
@@ -115,6 +117,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/system/confirm", s.requireAuth(s.handleConfirmCommit))
 	mux.HandleFunc("POST /api/v1/system/rollback", s.requireAuth(s.handleRollbackNow))
 	mux.HandleFunc("GET /api/v1/system/backup", s.requireAuth(s.handleBackupDownload))
+	mux.HandleFunc("POST /api/v1/system/backup", s.requireAuth(s.handleBackupDownload))
 	mux.HandleFunc("GET /api/v1/system/backup/files", s.requireAuth(s.handleGetBackupFiles))
 	mux.HandleFunc("POST /api/v1/system/restore", s.requireAuth(s.handleBackupRestore))
 	mux.HandleFunc("GET /api/v1/system/ota/status", s.requireAuth(s.handleOTAStatus))
@@ -258,6 +261,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/services/cron", s.requireAuth(s.handleAddCron))
 	mux.HandleFunc("PUT /api/v1/services/cron/{id}", s.requireAuth(s.handleUpdateCron))
 	mux.HandleFunc("DELETE /api/v1/services/cron/{id}", s.requireAuth(s.handleDelCron))
+	mux.HandleFunc("GET /api/v1/services/ddns", s.requireAuth(s.handleGetDDNS))
+	mux.HandleFunc("PUT /api/v1/services/ddns", s.requireAuth(s.handleSetDDNS))
+	mux.HandleFunc("POST /api/v1/services/ddns/update", s.requireAuth(s.handleTriggerDDNS))
 
 	// Diagnostics & Temporary Local iperf3 Benchmark Server
 	mux.HandleFunc("POST /api/v1/diag/ping", s.requireAuth(s.handleDiagPing))
@@ -274,7 +280,50 @@ func (s *Server) Handler() http.Handler {
 	// Static User Frontend Hosting (SPA fallback from web_dir)
 	mux.HandleFunc("/", s.handleStaticFrontend)
 
-	return s.corsMiddleware(s.securityHeaders(mux))
+	return s.lanOnlyGuard(s.corsMiddleware(s.securityHeaders(mux)))
+}
+
+// lanOnlyGuard provides defense-in-depth by rejecting HTTP/HTTPS requests arriving on
+// the WAN interface IP even if nftables is momentarily flushed or misconfigured.
+func (s *Server) lanOnlyGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if la, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && la != nil {
+			host, _, err := net.SplitHostPort(la.String())
+			if err != nil {
+				host = la.String()
+			}
+			localIP := net.ParseIP(host)
+			if localIP != nil && !localIP.IsLoopback() {
+				st := s.Store.Get()
+				allowed := false
+				if lanIP := net.ParseIP(st.LAN.IP); lanIP != nil && localIP.Equal(lanIP) {
+					allowed = true
+				}
+				if !allowed && st.WireGuard.Enabled {
+					if wgIP, _, err := net.ParseCIDR(st.WireGuard.Address); err == nil && wgIP != nil && localIP.Equal(wgIP) {
+						allowed = true
+					}
+				}
+				if !allowed && st.LAN.Interface != "" {
+					if iface, err := net.InterfaceByName(st.LAN.Interface); err == nil {
+						if addrs, err := iface.Addrs(); err == nil {
+							for _, a := range addrs {
+								if ipNet, ok := a.(*net.IPNet); ok && ipNet.IP.Equal(localIP) {
+									allowed = true
+									break
+								}
+							}
+						}
+					}
+				}
+				if !allowed {
+					writeErr(w, http.StatusForbidden, "management plane restricted to LAN, WireGuard, and loopback")
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
@@ -296,7 +345,7 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token, X-Backup-Passphrase")
 				if r.Method == http.MethodOptions {
 					w.WriteHeader(http.StatusNoContent)
 					return

@@ -114,6 +114,7 @@ type FirewallState struct {
 	ExposeWireGuard bool           `json:"expose_wireguard"`
 	WireGuardPort   int            `json:"wireguard_port"`
 	FlowOffload     bool           `json:"flow_offload"`
+	BlockWANPing    bool           `json:"block_wan_ping"`
 	CustomRules     []FirewallRule `json:"custom_rules"`
 	PortForwards    []PortForward  `json:"port_forwards"`
 }
@@ -202,6 +203,18 @@ type WireGuardState struct {
 	Peers      []WireGuardPeer `json:"peers"`
 }
 
+type DDNSState struct {
+	Enabled     bool   `json:"enabled"`
+	Provider    string `json:"provider"` // "duckdns", "cloudflare", "noip", "custom"
+	Hostname    string `json:"hostname"`
+	Username    string `json:"username,omitempty"`
+	Token       string `json:"token,omitempty"`
+	HasToken    bool   `json:"has_token,omitempty"`
+	ZoneID      string `json:"zone_id,omitempty"`
+	CustomURL   string `json:"custom_url,omitempty"`
+	IntervalMin int    `json:"interval_min"`
+}
+
 type State struct {
 	WAN              WANState                 `json:"wan"`
 	LAN              LANState                 `json:"lan"`
@@ -209,6 +222,7 @@ type State struct {
 	DisabledServices []string                 `json:"disabled_services,omitempty"`
 	DHCPOptions      []string                 `json:"dhcp_options,omitempty"`
 	Watchdog         WatchdogState            `json:"watchdog"`
+	DDNS             DDNSState                `json:"ddns"`
 	StaticRoutes     []StaticRoute            `json:"static_routes"`
 	Ethtool          map[string]EthtoolConfig `json:"ethtool"`
 	CronJobs         []CronJob                `json:"cron_jobs"`
@@ -241,6 +255,11 @@ func DefaultState() State {
 			FailThreshold:     6,
 			Action:            "wan_reconnect",
 			RebootAfterChecks: 20,
+		},
+		DDNS: DDNSState{
+			Enabled:     false,
+			Provider:    "duckdns",
+			IntervalMin: 15,
 		},
 		StaticRoutes: []StaticRoute{},
 		Ethtool:      map[string]EthtoolConfig{},
@@ -317,6 +336,13 @@ func normalizeState(st *State) {
 	if st.Watchdog.RebootAfterChecks <= st.Watchdog.FailThreshold {
 		st.Watchdog.RebootAfterChecks = st.Watchdog.FailThreshold + 14
 	}
+	if st.DDNS.Provider != "duckdns" && st.DDNS.Provider != "cloudflare" && st.DDNS.Provider != "noip" && st.DDNS.Provider != "custom" {
+		st.DDNS.Provider = "duckdns"
+	}
+	if st.DDNS.IntervalMin < 5 || st.DDNS.IntervalMin > 1440 {
+		st.DDNS.IntervalMin = 15
+	}
+	st.DDNS.HasToken = false
 	if st.StaticRoutes == nil {
 		st.StaticRoutes = []StaticRoute{}
 	}
