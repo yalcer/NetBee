@@ -187,6 +187,7 @@
       }
     ],
     moduleScripts: {
+      '/setup': 'assets/js/modules/setup.js',
       '/overview/system': 'assets/js/modules/overview.js',
       '/overview/flows': 'assets/js/modules/flows.js',
       '/network/interfaces': 'assets/js/modules/interfaces.js',

@@ -241,7 +241,7 @@ Insert the microSD card into the Raspberry Pi 5, connect **LAN (`eth0`)** and **
 
 1. From any device connected to `eth0` (or your LAN Wi-Fi AP), open **`https://192.168.10.1`** in your browser and proceed past the initial local self-signed certificate notice.
 2. Sign in with **`admin`** / **`netbee`**.
-3. Complete the **First-Boot Setup Wizard** modal (change `admin` + synchronized `root` SSH password, select your local timezone, and verify WAN adapter detection).
+3. Complete the dedicated 4-step **First-Boot Setup Wizard** (`#/setup`) — set a strong `admin` + synchronized `root` SSH password, configure router hostname and local timezone, verify your WAN adapter (DHCP or PPPoE/VLAN), and optionally enable Stealth WAN.
 4. *(Recommended)* Open **System → Users & Access** (`#/system/access`) to add your workstation's `ssh-ed25519` public key for `root`, test `ssh root@192.168.10.1`, and disable SSH password authentication. You can also upload a custom X.509 PEM TLS certificate there.
 
 ---

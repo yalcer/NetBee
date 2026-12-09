@@ -1,0 +1,881 @@
+/* ==========================================================================
+   Hive — Dedicated First-Boot Setup Wizard (#/setup)
+   4-Step Guided Onboarding: Security, Identity & Clock, WAN & Protection, Review
+   ========================================================================== */
+(function (window, $) {
+  'use strict';
+
+  var Hive = (window.Hive = window.Hive || {});
+
+  var STEPS = [
+    { id: 0, kicker: 'Step 1', label: 'Security', icon: 'shield-check' },
+    { id: 1, kicker: 'Step 2', label: 'Identity & Clock', icon: 'clock' },
+    { id: 2, kicker: 'Step 3', label: 'WAN & Protection', icon: 'globe' },
+    { id: 3, kicker: 'Step 4', label: 'Review & Finish', icon: 'sparkles' }
+  ];
+
+  var state = {
+    $root: null,
+    mountToken: 0,
+    step: 0,
+    maxVisited: 0,
+    applying: false,
+    completed: false,
+    mustChangePassword: true,
+    initial: {
+      hostname: 'netbee',
+      timezone: 'UTC',
+      wan: null,
+      ifaces: [],
+      blockWanPing: false
+    },
+    form: {
+      curPass: 'netbee',
+      newPass: '',
+      cfmPass: '',
+      syncRootSsh: true,
+      hostname: 'netbee',
+      timezone: 'UTC',
+      browserTzDetected: false,
+      wanChoice: 'keep', // 'keep' | 'dhcp' | 'pppoe'
+      pppoeUser: '',
+      pppoePass: '',
+      vlanEnabled: false,
+      vlanId: 35,
+      blockWanPing: false
+    }
+  };
+
+  function esc(v) {
+    return Hive.format && Hive.format.escapeHtml ? Hive.format.escapeHtml(v) : String(v || '');
+  }
+
+  function evaluatePasswordStrength(pw) {
+    var s = String(pw || '');
+    if (!s) return { pct: 0, cls: '', label: 'Not set' };
+    var score = 0;
+    if (s.length >= 8) score += 1;
+    if (s.length >= 12) score += 1;
+    if (/[a-z]/.test(s) && /[A-Z]/.test(s)) score += 1;
+    if (/\d/.test(s)) score += 1;
+    if (/[^A-Za-z0-9]/.test(s)) score += 1;
+
+    if (s.length < 8 || score <= 1) return { pct: 24, cls: '', label: 'Weak' };
+    if (score === 2) return { pct: 50, cls: 'is-fair', label: 'Fair' };
+    if (score === 3 || score === 4) return { pct: 78, cls: 'is-good', label: 'Strong' };
+    return { pct: 100, cls: 'is-strong', label: 'Excellent' };
+  }
+
+  function updatePasswordMeter() {
+    var info = evaluatePasswordStrength($('#q-wiz-new-pass').val());
+    $('#q-wiz-pw-fill')
+      .attr('class', 'q-pw-meter-fill ' + info.cls)
+      .css('width', info.pct + '%');
+    $('#q-wiz-pw-label').text(info.label);
+  }
+
+  function showStepError(msg) {
+    var $err = $('#q-wiz-error');
+    if (!msg) {
+      $err.attr('hidden', true).text('');
+      return;
+    }
+    $err.text(msg).removeAttr('hidden');
+  }
+
+  function captureCurrentStepInputs() {
+    if (state.step === 0) {
+      state.form.curPass = $('#q-wiz-cur-pass').val() || '';
+      state.form.newPass = $('#q-wiz-new-pass').val() || '';
+      state.form.cfmPass = $('#q-wiz-cfm-pass').val() || '';
+      state.form.syncRootSsh = $('#q-wiz-sync-root').is(':checked');
+    } else if (state.step === 1) {
+      state.form.hostname = $.trim($('#q-wiz-hostname').val() || 'netbee');
+      state.form.timezone = $('#q-wiz-tz').val() || state.form.timezone || 'UTC';
+    } else if (state.step === 2) {
+      state.form.pppoeUser = $.trim($('#q-wiz-pppoe-user').val() || '');
+      state.form.pppoePass = $('#q-wiz-pppoe-pass').val() || '';
+      state.form.vlanEnabled = $('#q-wiz-vlan-en').is(':checked');
+      state.form.vlanId = Number($('#q-wiz-vlan-id').val() || 35);
+      state.form.blockWanPing = $('#q-wiz-wanping').is(':checked');
+    }
+  }
+
+  function validateStep(stepIdx) {
+    captureCurrentStepInputs();
+    showStepError('');
+
+    if (stepIdx === 0) {
+      var changing = state.mustChangePassword || Boolean(state.form.newPass) || Boolean(state.form.cfmPass);
+      if (changing) {
+        if (!state.form.curPass) {
+          showStepError('Enter your current administrator password (default: netbee).');
+          $('#q-wiz-cur-pass').trigger('focus');
+          return false;
+        }
+        if (state.form.newPass.length < 8) {
+          showStepError('New administrator password must be at least 8 characters long.');
+          $('#q-wiz-new-pass').trigger('focus');
+          return false;
+        }
+        if (state.form.newPass === 'netbee') {
+          showStepError('Please choose a new password different from the factory default.');
+          $('#q-wiz-new-pass').trigger('focus');
+          return false;
+        }
+        if (state.form.newPass !== state.form.cfmPass) {
+          showStepError('New password and confirmation do not match.');
+          $('#q-wiz-cfm-pass').trigger('focus');
+          return false;
+        }
+      }
+      return true;
+    }
+
+    if (stepIdx === 1) {
+      var h = state.form.hostname;
+      if (!h || h.indexOf('.') !== -1 || !(Hive.validators && Hive.validators.isHostname(h))) {
+        showStepError('Enter a valid single-label RFC hostname (letters, digits, hyphens; e.g. netbee).');
+        $('#q-wiz-hostname').trigger('focus');
+        return false;
+      }
+      return true;
+    }
+
+    if (stepIdx === 2) {
+      if (state.form.wanChoice === 'pppoe') {
+        if (!state.form.pppoeUser) {
+          showStepError('Enter your ISP PPPoE username, or switch back to DHCP / Keep Current.');
+          $('#q-wiz-pppoe-user').trigger('focus');
+          return false;
+        }
+        if (!state.form.pppoePass && !(state.initial.wan && state.initial.wan.pppoe_user)) {
+          showStepError('Enter your ISP PPPoE password.');
+          $('#q-wiz-pppoe-pass').trigger('focus');
+          return false;
+        }
+        if (state.form.vlanEnabled && (!Number.isInteger(state.form.vlanId) || state.form.vlanId < 1 || state.form.vlanId > 4094)) {
+          showStepError('802.1Q VLAN ID must be an integer between 1 and 4094 (e.g. 35).');
+          $('#q-wiz-vlan-id').trigger('focus');
+          return false;
+        }
+      }
+      return true;
+    }
+
+    return true;
+  }
+
+  function renderWanHardwareBanner() {
+    var $box = $('#q-wiz-wan-status');
+    if (!$box.length) return;
+    var wanCfg = state.initial.wan || {};
+    var wanDev = wanCfg.interface || 'eth1';
+    var ifaces = state.initial.ifaces || [];
+    var wanIf = ifaces.find(function (i) { return i.name === wanDev; });
+
+    if (!wanIf) {
+      $box.html(
+        '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+        '  <span class="ui mini label q-status-warning"><span class="q-status-dot is-warning"></span>No WAN Adapter</span>' +
+        '  <span class="q-text-secondary" style="font-size:12.5px;">Connect a USB 3.0 or PCIe Ethernet NIC (<code class="q-mono">' + esc(wanDev) + '</code>) for internet uplink.</span>' +
+        '</div>'
+      );
+      return;
+    }
+
+    var isUp = String(wanIf.operstate || '').toLowerCase() === 'up' || wanIf.carrier === true;
+    var ipList = Array.isArray(wanIf.ipv4) ? wanIf.ipv4 : [];
+    var ipTxt = ipList.length ? ipList[0] : 'Awaiting lease';
+    var speedTxt = wanIf.speed && wanIf.speed !== 'Unknown!' ? wanIf.speed : '';
+    var curMode = String(wanCfg.mode || 'dhcp').toUpperCase();
+
+    $box.html(
+      '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+      '  <span class="ui mini label ' + (isUp ? 'q-status-success' : 'q-status-warning') + '">' +
+      '    <span class="q-status-dot ' + (isUp ? 'is-success' : 'is-warning') + '"></span>' +
+      '    ' + esc(wanDev) + (isUp ? ' Link Up' : ' Link Down') +
+      '  </span>' +
+      '  <span class="q-mono" style="font-size:12.5px;color:var(--q-text);">' + esc(curMode) + ' · ' + esc(ipTxt) + (speedTxt ? (' · ' + esc(speedTxt)) : '') + '</span>' +
+      '</div>' +
+      '<span class="q-text-muted q-mono" style="font-size:11.5px;">LAN: eth0 (192.168.10.1)</span>'
+    );
+  }
+
+  function syncWanChoiceUI() {
+    var choice = state.form.wanChoice || 'keep';
+    state.$root.find('.q-setup-mode-card').each(function () {
+      var val = $(this).attr('data-wan-choice');
+      var sel = val === choice;
+      $(this).toggleClass('is-selected', sel).attr('aria-pressed', String(sel));
+    });
+    $('#q-wiz-pppoe-panel').prop('hidden', choice !== 'pppoe');
+    $('#q-wiz-vlan-id-wrap').prop('hidden', !$('#q-wiz-vlan-en').is(':checked'));
+  }
+
+  function renderReviewSummary() {
+    var pwDesc = state.form.newPass
+      ? ('New Admin Password' + (state.form.syncRootSsh ? ' + root SSH Sync' : ' (Web Only)'))
+      : 'Keep Existing Password';
+
+    var wanDesc = 'Keep Current (' + String((state.initial.wan && state.initial.wan.mode) || 'DHCP').toUpperCase() + ')';
+    if (state.form.wanChoice === 'dhcp') {
+      wanDesc = 'DHCP (Automatic IPv4 + IPv6-PD)';
+    } else if (state.form.wanChoice === 'pppoe') {
+      wanDesc = 'PPPoE (' + state.form.pppoeUser + ')' + (state.form.vlanEnabled ? (' · VLAN ' + state.form.vlanId) : '');
+    }
+
+    var shieldDesc = state.form.blockWanPing
+      ? 'Stealth WAN Active (Drop WAN Ping)'
+      : 'Standard ICMP Diagnostics Allowed';
+
+    $('#q-wiz-summary').html(
+      '<div class="q-setup-summary-item">' +
+      '  <div class="q-setup-summary-k">Administrator Access</div>' +
+      '  <div class="q-setup-summary-v">' + esc(pwDesc) + '</div>' +
+      '</div>' +
+      '<div class="q-setup-summary-item">' +
+      '  <div class="q-setup-summary-k">Appliance Identity &amp; Clock</div>' +
+      '  <div class="q-setup-summary-v"><span class="q-mono">' + esc(state.form.hostname) + '</span> · ' + esc(state.form.timezone) + '</div>' +
+      '</div>' +
+      '<div class="q-setup-summary-item">' +
+      '  <div class="q-setup-summary-k">WAN Uplink Mode</div>' +
+      '  <div class="q-setup-summary-v">' + esc(wanDesc) + '</div>' +
+      '</div>' +
+      '<div class="q-setup-summary-item">' +
+      '  <div class="q-setup-summary-k">Perimeter Firewall</div>' +
+      '  <div class="q-setup-summary-v">' + esc(shieldDesc) + '</div>' +
+      '</div>'
+    );
+  }
+
+  function goToStep(idx) {
+    state.step = Math.max(0, Math.min(STEPS.length - 1, idx));
+    if (state.step > state.maxVisited) state.maxVisited = state.step;
+    showStepError('');
+
+    state.$root.find('.q-setup-step').each(function () {
+      var sIdx = Number($(this).attr('data-step'));
+      var isActive = sIdx === state.step;
+      var isDone = sIdx < state.step;
+      $(this)
+        .toggleClass('is-active', isActive)
+        .toggleClass('is-done', isDone)
+        .prop('disabled', sIdx > state.maxVisited || state.applying)
+        .attr('aria-current', isActive ? 'step' : 'false');
+      var $num = $(this).find('.q-setup-step-num');
+      $num.html(isDone ? '<i data-lucide="check" class="q-icon q-icon-xs"></i>' : String(sIdx + 1));
+    });
+
+    state.$root.find('.q-setup-pane').each(function () {
+      var pIdx = Number($(this).attr('data-pane'));
+      $(this).prop('hidden', pIdx !== state.step);
+    });
+
+    $('#q-wiz-back-btn').prop('hidden', state.step === 0 || state.completed);
+    $('#q-wiz-next-btn').prop('hidden', state.step === STEPS.length - 1 || state.completed);
+    $('#q-wiz-finish-btn').prop('hidden', state.step !== STEPS.length - 1 || state.completed);
+    $('#q-wiz-launch-btn').prop('hidden', !state.completed);
+
+    if (state.step === 2) {
+      renderWanHardwareBanner();
+      syncWanChoiceUI();
+    } else if (state.step === 3) {
+      renderReviewSummary();
+    }
+
+    if (Hive.icons) Hive.icons.render(state.$root[0]);
+  }
+
+  function finishAndLeave(skipped) {
+    try {
+      window.sessionStorage.setItem('hive.firstBootDismissed', '1');
+    } catch (e) {}
+    if (Hive.services && (Hive.services.bootstrapCore || Hive.services.bootstrapAll)) {
+      (Hive.services.bootstrapCore || Hive.services.bootstrapAll)().catch(function () {});
+    }
+    if (skipped) {
+      Hive.ui.notify({
+        title: 'Setup Skipped for Now',
+        message: 'You can re-open the Setup Wizard anytime via Ctrl+K or the notifications bell.',
+        type: 'info',
+        displayTime: 4000
+      });
+    }
+    if (Hive.router) {
+      Hive.router.navigate('/overview/system');
+    }
+  }
+
+  function setApplyTaskState(id, status, detail) {
+    var $row = $('#q-wiz-task-' + id);
+    if (!$row.length) return;
+    var badge = '';
+    if (status === 'running') {
+      badge = '<span class="ui mini label q-status-info">Applying...</span>';
+    } else if (status === 'done') {
+      badge = '<span class="ui mini label q-status-success">' + esc(detail || 'Done') + '</span>';
+    } else if (status === 'error') {
+      badge = '<span class="ui mini label q-status-danger">' + esc(detail || 'Failed') + '</span>';
+    } else {
+      badge = '<span class="ui mini label">Queued</span>';
+    }
+    $row.find('.q-wiz-task-badge').html(badge);
+  }
+
+  function runApplyPipeline() {
+    if (state.applying) return;
+    captureCurrentStepInputs();
+    showStepError('');
+    state.applying = true;
+
+    var tasks = [];
+    if (state.form.newPass) {
+      tasks.push({
+        id: 'password',
+        label: 'Update administrator password' + (state.form.syncRootSsh ? ' & sync root SSH' : ''),
+        run: function () {
+          return Hive.services.access.changeWebPassword({
+            currentPassword: state.form.curPass,
+            newPassword: state.form.newPass,
+            syncRootSsh: state.form.syncRootSsh,
+            syncNetbeeSsh: false
+          }).then(function () {
+            if (Hive.auth && typeof Hive.auth.clearMustChangePassword === 'function') {
+              Hive.auth.clearMustChangePassword();
+            }
+            $('#q-notif-dot').attr('hidden', true);
+            $('.q-notif-default-pw').remove();
+          });
+        }
+      });
+    }
+
+    if (state.form.hostname && state.form.hostname !== state.initial.hostname) {
+      tasks.push({
+        id: 'hostname',
+        label: 'Set appliance hostname (' + state.form.hostname + ')',
+        run: function () {
+          return Hive.api.request('/system/hostname', {
+            method: 'PUT',
+            body: { hostname: state.form.hostname }
+          });
+        }
+      });
+    }
+
+    if (state.form.timezone && state.form.timezone !== state.initial.timezone) {
+      tasks.push({
+        id: 'timezone',
+        label: 'Configure local timezone (' + state.form.timezone + ')',
+        run: function () {
+          return Hive.api.request('/system/timezone', {
+            method: 'PUT',
+            body: { timezone: state.form.timezone }
+          });
+        }
+      });
+    }
+
+    if (state.form.blockWanPing !== state.initial.blockWanPing) {
+      tasks.push({
+        id: 'stealth',
+        label: state.form.blockWanPing ? 'Enable Stealth WAN (drop WAN ping)' : 'Allow WAN ICMP ping',
+        run: function () {
+          return Hive.api.request('/firewall/toggles', {
+            method: 'PATCH',
+            body: { block_wan_ping: state.form.blockWanPing }
+          });
+        }
+      });
+    }
+
+    if (state.form.wanChoice === 'dhcp' || state.form.wanChoice === 'pppoe') {
+      var curWan = Object.assign({}, state.initial.wan || {});
+      var wanPayload = {
+        interface: curWan.interface || 'eth1',
+        mode: state.form.wanChoice === 'pppoe' ? 'pppoe' : 'dhcp',
+        vlan_enabled: state.form.wanChoice === 'pppoe' ? Boolean(state.form.vlanEnabled) : false,
+        vlan_id: state.form.wanChoice === 'pppoe' && state.form.vlanEnabled ? Number(state.form.vlanId || 35) : 0,
+        pppoe_user: state.form.wanChoice === 'pppoe' ? state.form.pppoeUser : (curWan.pppoe_user || ''),
+        pppoe_password: state.form.wanChoice === 'pppoe' ? state.form.pppoePass : '',
+        mtu: state.form.wanChoice === 'pppoe' ? 1492 : 1500,
+        ipv6_pd: curWan.ipv6_pd !== false
+      };
+      tasks.push({
+        id: 'wan',
+        label: state.form.wanChoice === 'pppoe'
+          ? ('Configure WAN PPPoE' + (wanPayload.vlan_enabled ? (' (VLAN ' + wanPayload.vlan_id + ')') : ''))
+          : 'Configure WAN DHCP (IPv4 + IPv6-PD)',
+        run: function () {
+          return Hive.api.request('/network/wan', {
+            method: 'PUT',
+            body: wanPayload
+          });
+        }
+      });
+    }
+
+    var $list = $('#q-wiz-apply-list');
+    if (!tasks.length) {
+      state.applying = false;
+      state.completed = true;
+      goToStep(3);
+      finishAndLeave(false);
+      return;
+    }
+
+    $list.html(
+      tasks.map(function (t) {
+        return (
+          '<div class="q-setup-apply-row" id="q-wiz-task-' + esc(t.id) + '">' +
+          '  <span>' + esc(t.label) + '</span>' +
+          '  <span class="q-wiz-task-badge"><span class="ui mini label">Queued</span></span>' +
+          '</div>'
+        );
+      }).join('')
+    ).removeAttr('hidden');
+
+    var $finishBtn = $('#q-wiz-finish-btn').addClass('loading disabled');
+    $('#q-wiz-back-btn').prop('disabled', true);
+    state.$root.find('.q-setup-step').prop('disabled', true);
+
+    var chain = Promise.resolve();
+    var hadError = false;
+    tasks.forEach(function (t) {
+      chain = chain.then(function () {
+        if (hadError) return;
+        setApplyTaskState(t.id, 'running');
+        return t.run()
+          .then(function () {
+            setApplyTaskState(t.id, 'done', 'Applied');
+          })
+          .catch(function (err) {
+            hadError = true;
+            setApplyTaskState(t.id, 'error', 'Error');
+            showStepError((err && err.message) || ('Failed step: ' + t.label));
+          });
+      });
+    });
+
+    chain.then(function () {
+      state.applying = false;
+      $finishBtn.removeClass('loading disabled');
+      $('#q-wiz-back-btn').prop('disabled', false);
+      if (hadError) {
+        goToStep(state.step);
+        return;
+      }
+      state.completed = true;
+      try {
+        window.sessionStorage.setItem('hive.firstBootDismissed', '1');
+      } catch (e) {}
+      goToStep(3);
+      Hive.ui.notify({
+        title: 'NetBee OS Setup Complete',
+        message: 'Your router is secured and ready to manage.',
+        type: 'success',
+        displayTime: 4500
+      });
+      if (Hive.services && (Hive.services.bootstrapCore || Hive.services.bootstrapAll)) {
+        (Hive.services.bootstrapCore || Hive.services.bootstrapAll)().catch(function () {});
+      }
+    });
+  }
+
+  function renderWizardHtml() {
+    var stepButtons = STEPS.map(function (s, idx) {
+      return (
+        '<button type="button" class="q-setup-step' + (idx === 0 ? ' is-active' : '') + '" data-step="' + s.id + '"' + (idx > 0 ? ' disabled' : '') + '>' +
+        '  <span class="q-setup-step-num">' + (idx + 1) + '</span>' +
+        '  <span class="q-setup-step-meta">' +
+        '    <span class="q-setup-step-kicker">' + esc(s.kicker) + '</span>' +
+        '    <span class="q-setup-step-label">' + esc(s.label) + '</span>' +
+        '  </span>' +
+        '</button>'
+      );
+    }).join('');
+
+    var pwHint = state.mustChangePassword
+      ? 'Set a strong administrator password to replace the factory default (<code>netbee</code>) before exposing your router to daily LAN traffic.'
+      : 'Your default password is already updated. You may optionally rotate it here, or click <strong>Next</strong> to continue.';
+
+    return (
+      '<div class="q-setup-shell">' +
+      '  <div class="q-setup-topbar">' +
+      '    <div class="q-setup-brand">' +
+      '      <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      '        <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="8.25" fill="var(--q-primary-soft)" stroke="var(--q-primary-border)" stroke-width="1.5"/>' +
+      '        <polygon points="18,7.2 23.4,10.3 23.4,16.5 18,19.6 12.6,16.5 12.6,10.3" fill="var(--q-sidebar)" stroke="var(--q-primary)" stroke-width="1.8" stroke-linejoin="round"/>' +
+      '        <polygon points="12.6,16.5 18,19.6 18,25.8 12.6,28.9 7.2,25.8 7.2,19.6" fill="var(--q-sidebar)" stroke="var(--q-accent)" stroke-width="1.6" stroke-linejoin="round" stroke-opacity="0.9"/>' +
+      '        <polygon points="23.4,16.5 28.8,19.6 28.8,25.8 23.4,28.9 18,25.8 18,19.6" fill="var(--q-sidebar)" stroke="var(--q-primary)" stroke-width="1.6" stroke-linejoin="round" stroke-opacity="0.9"/>' +
+      '        <circle cx="18" cy="13.4" r="2.1" fill="var(--q-primary)"/>' +
+      '        <circle cx="18" cy="19.6" r="1.7" fill="var(--q-accent)"/>' +
+      '      </svg>' +
+      '      <div>' +
+      '        <div class="q-setup-brand-title">NetBee OS Setup</div>' +
+      '        <div class="q-setup-brand-sub">Raspberry Pi 5 Home Firewall &amp; Router</div>' +
+      '      </div>' +
+      '    </div>' +
+      '    <div class="q-setup-topbar-actions">' +
+      '      <button type="button" class="ui small icon button q-btn-ghost q-theme-toggle" data-q-theme-toggle aria-label="Switch theme" title="Switch theme (Alt+T)">' +
+      '        <i data-lucide="sun" class="q-icon q-icon-md q-theme-icon-light"></i>' +
+      '        <i data-lucide="moon" class="q-icon q-icon-md q-theme-icon-dark"></i>' +
+      '      </button>' +
+      '      <button type="button" class="ui small secondary button" id="q-setup-skip-btn"><span>Skip to Dashboard</span><i data-lucide="arrow-right" class="q-icon q-icon-sm"></i></button>' +
+      '    </div>' +
+      '  </div>' +
+
+      '  <div class="q-setup-card">' +
+      '    <nav class="q-setup-stepper" aria-label="Setup steps">' + stepButtons + '</nav>' +
+
+      '    <div class="q-setup-body">' +
+      '      <div class="ui negative message" id="q-wiz-error" hidden style="margin-top:0;margin-bottom:16px;"></div>' +
+
+      // Step 1: Security & Password
+      '      <div class="q-setup-pane" data-pane="0">' +
+      '        <div class="q-setup-pane-head">' +
+      '          <h1 class="q-setup-pane-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Secure Administrator Access</span></h1>' +
+      '          <p class="q-setup-pane-desc">' + pwHint + '</p>' +
+      '        </div>' +
+      '        <div class="ui form">' +
+      '          <div class="field">' +
+      '            <label for="q-wiz-cur-pass">Current Password</label>' +
+      '            <input id="q-wiz-cur-pass" type="password" value="' + (state.mustChangePassword ? 'netbee' : '') + '" autocomplete="current-password" placeholder="Default: netbee">' +
+      '          </div>' +
+      '          <div class="two fields">' +
+      '            <div class="field">' +
+      '              <label for="q-wiz-new-pass">New Administrator Password</label>' +
+      '              <div class="ui action input">' +
+      '                <input id="q-wiz-new-pass" type="password" autocomplete="new-password" placeholder="Minimum 8 characters">' +
+      '                <button type="button" class="ui icon button q-btn-ghost" id="q-wiz-toggle-pw" aria-label="Toggle password visibility"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button>' +
+      '              </div>' +
+      '              <div class="q-pw-meter"><div class="q-pw-meter-track"><div class="q-pw-meter-fill" id="q-wiz-pw-fill"></div></div><span class="q-pw-meter-label" id="q-wiz-pw-label">Not set</span></div>' +
+      '            </div>' +
+      '            <div class="field">' +
+      '              <label for="q-wiz-cfm-pass">Confirm New Password</label>' +
+      '              <input id="q-wiz-cfm-pass" type="password" autocomplete="new-password" placeholder="Repeat new password">' +
+      '            </div>' +
+      '          </div>' +
+      '          <div class="q-setup-subpanel" style="margin-bottom:0;">' +
+      '            <div class="ui toggle checkbox" id="q-wiz-sync-root-chk">' +
+      '              <input type="checkbox" id="q-wiz-sync-root" checked>' +
+      '              <label for="q-wiz-sync-root">Also synchronize <code class="q-mono">root</code> SSH &amp; console password (recommended)</label>' +
+      '            </div>' +
+      '          </div>' +
+      '        </div>' +
+      '      </div>' +
+
+      // Step 2: Identity & Local Clock
+      '      <div class="q-setup-pane" data-pane="1" hidden>' +
+      '        <div class="q-setup-pane-head">' +
+      '          <h1 class="q-setup-pane-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span>Router Identity &amp; Local Clock</span></h1>' +
+      '          <p class="q-setup-pane-desc">Name your appliance on the local network and align its clock for accurate firewall schedules, logs, and TLS verification.</p>' +
+      '        </div>' +
+      '        <div class="ui form">' +
+      '          <div class="two fields">' +
+      '            <div class="field">' +
+      '              <label for="q-wiz-hostname">Router Hostname</label>' +
+      '              <input id="q-wiz-hostname" type="text" class="q-mono" value="' + esc(state.form.hostname) + '" placeholder="netbee">' +
+      '              <small class="q-text-muted">Accessible on LAN as <code class="q-mono" id="q-wiz-fqdn-preview">' + esc(state.form.hostname) + '.lan</code></small>' +
+      '            </div>' +
+      '            <div class="field">' +
+      '              <label>Local Timezone</label>' +
+      '              <div class="ui fluid search selection dropdown" id="q-wiz-tz-dd">' +
+      '                <input type="hidden" id="q-wiz-tz" value="' + esc(state.form.timezone) + '">' +
+      '                <i class="dropdown icon"></i>' +
+      '                <div class="text">' + esc(state.form.timezone) + '</div>' +
+      '                <div class="menu"><div class="item" data-value="UTC">UTC</div></div>' +
+      '              </div>' +
+      '              <small class="q-text-muted" id="q-wiz-tz-hint">Loading installed timezones...</small>' +
+      '            </div>' +
+      '          </div>' +
+      '          <div class="q-setup-info-box" style="margin-bottom:0;">' +
+      '            <div style="display:flex;align-items:center;gap:10px;">' +
+      '              <i data-lucide="network" class="q-icon q-icon-sm q-text-accent"></i>' +
+      '              <span style="font-size:12.5px;color:var(--q-text-secondary);">LAN Management Gateway: <strong class="q-mono" style="color:var(--q-text);">192.168.10.1/24</strong> · DHCP Pool: <span class="q-mono">192.168.10.100–200</span> (AdGuardHome)</span>' +
+      '            </div>' +
+      '          </div>' +
+      '        </div>' +
+      '      </div>' +
+
+      // Step 3: WAN Uplink & Protection
+      '      <div class="q-setup-pane" data-pane="2" hidden>' +
+      '        <div class="q-setup-pane-head">' +
+      '          <h1 class="q-setup-pane-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>WAN Uplink &amp; Home Protection</span></h1>' +
+      '          <p class="q-setup-pane-desc">Verify your physical WAN adapter and choose how NetBee OS connects to your ISP modem or Fiber ONT.</p>' +
+      '        </div>' +
+      '        <div class="q-setup-info-box" id="q-wiz-wan-status">Checking physical WAN link...</div>' +
+      '        <div class="q-setup-mode-grid">' +
+      '          <button type="button" class="q-setup-mode-card is-selected" data-wan-choice="keep" aria-pressed="true">' +
+      '            <div class="q-setup-mode-title"><span>Keep Current / DHCP Auto</span><span class="ui mini label q-status-success">Default</span></div>' +
+      '            <div class="q-setup-mode-desc">Best for cable modems, bridged ISP routers, or existing working WAN settings.</div>' +
+      '          </button>' +
+      '          <button type="button" class="q-setup-mode-card" data-wan-choice="pppoe" aria-pressed="false">' +
+      '            <div class="q-setup-mode-title"><span>PPPoE / Fiber ONT VLAN</span><span class="ui mini label">Fiber ISP</span></div>' +
+      '            <div class="q-setup-mode-desc">Direct Fiber ONT login with PPPoE credentials and optional 802.1Q VLAN tag (e.g. VLAN 35).</div>' +
+      '          </button>' +
+      '        </div>' +
+      '        <div class="q-setup-subpanel ui form" id="q-wiz-pppoe-panel" hidden>' +
+      '          <div class="two fields">' +
+      '            <div class="field"><label for="q-wiz-pppoe-user">ISP PPPoE Username</label><input id="q-wiz-pppoe-user" type="text" class="q-mono" placeholder="subscriber@isp.net"></div>' +
+      '            <div class="field"><label for="q-wiz-pppoe-pass">ISP PPPoE Password</label><input id="q-wiz-pppoe-pass" type="password" autocomplete="new-password" placeholder="ISP PPPoE password"></div>' +
+      '          </div>' +
+      '          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
+      '            <div class="ui toggle checkbox" id="q-wiz-vlan-en-chk"><input type="checkbox" id="q-wiz-vlan-en"><label for="q-wiz-vlan-en">Enable 802.1Q Fiber ONT VLAN Tagging</label></div>' +
+      '            <div class="field" id="q-wiz-vlan-id-wrap" style="margin:0;max-width:160px;" hidden><input id="q-wiz-vlan-id" type="number" class="q-mono" min="1" max="4094" value="35" placeholder="VLAN ID (e.g. 35)"></div>' +
+      '          </div>' +
+      '        </div>' +
+      '        <div class="q-setup-subpanel" style="margin-bottom:0;">' +
+      '          <div class="ui toggle checkbox" id="q-wiz-wanping-chk">' +
+      '            <input type="checkbox" id="q-wiz-wanping">' +
+      '            <label for="q-wiz-wanping"><strong>Stealth WAN</strong> — Drop unsolicited external ICMP/ICMPv6 ping requests on WAN</label>' +
+      '          </div>' +
+      '        </div>' +
+      '      </div>' +
+
+      // Step 4: Review & Finish
+      '      <div class="q-setup-pane" data-pane="3" hidden>' +
+      '        <div class="q-setup-pane-head">' +
+      '          <h1 class="q-setup-pane-title"><i data-lucide="sparkles" class="q-icon q-text-accent"></i><span>Review &amp; Apply Configuration</span></h1>' +
+      '          <p class="q-setup-pane-desc">Confirm your initial settings below. You can fine-tune Firewall, AdBlock, WireGuard VPN, DDNS, and SQM QoS anytime in Hive.</p>' +
+      '        </div>' +
+      '        <div class="q-setup-summary" id="q-wiz-summary"></div>' +
+      '        <div class="q-setup-apply-list" id="q-wiz-apply-list" hidden></div>' +
+      '      </div>' +
+      '    </div>' +
+
+      '    <div class="q-setup-footer">' +
+      '      <div>' +
+      '        <button type="button" class="ui secondary button" id="q-wiz-back-btn" hidden><i data-lucide="arrow-left" class="q-icon q-icon-sm"></i><span>Back</span></button>' +
+      '      </div>' +
+      '      <div style="display:flex;align-items:center;gap:10px;">' +
+      '        <button type="button" class="ui primary button" id="q-wiz-next-btn"><span>Next Step</span><i data-lucide="arrow-right" class="q-icon q-icon-sm"></i></button>' +
+      '        <button type="button" class="ui primary button" id="q-wiz-finish-btn" hidden><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Apply &amp; Complete Setup</span></button>' +
+      '        <button type="button" class="ui primary button" id="q-wiz-launch-btn" hidden><i data-lucide="layout-dashboard" class="q-icon q-icon-sm"></i><span>Open Hive Dashboard</span></button>' +
+      '      </div>' +
+      '    </div>' +
+      '  </div>' +
+
+      '  <div class="q-setup-footer-note">' +
+      '    <span class="q-mono">https://192.168.10.1 · Local LAN-Only Control Plane</span>' +
+      '    <span>Need advanced port swap or static WAN? Configure anytime in <strong>Network → Interfaces</strong>.</span>' +
+      '  </div>' +
+      '</div>'
+    );
+  }
+
+  function hydrateWizardData(token) {
+    var reqs = [
+      Hive.api.request('/system/timezones', { method: 'GET' }).catch(function () { return null; }),
+      Hive.api.request('/system/overview', { method: 'GET' }).catch(function () { return null; }),
+      Hive.api.request('/network/interfaces', { method: 'GET' }).catch(function () { return null; }),
+      Hive.api.request('/network/wan', { method: 'GET' }).catch(function () { return null; }),
+      Hive.api.request('/firewall/config', { method: 'GET' }).catch(function () { return null; })
+    ];
+
+    Promise.all(reqs).then(function (res) {
+      if (!state.$root || token !== state.mountToken) return;
+      var tzRes = res[0];
+      var ovRes = res[1];
+      var ifRes = res[2];
+      var wanRes = res[3];
+      var fwRes = res[4];
+
+      if (ovRes && ovRes.system && ovRes.system.hostname) {
+        state.initial.hostname = ovRes.system.hostname;
+        state.form.hostname = ovRes.system.hostname;
+        $('#q-wiz-hostname').val(state.form.hostname);
+        $('#q-wiz-fqdn-preview').text(state.form.hostname + '.lan');
+      }
+
+      if (tzRes) {
+        var list = Array.isArray(tzRes.timezones) && tzRes.timezones.length
+          ? tzRes.timezones
+          : ['UTC', 'Europe/Istanbul', 'Europe/Berlin', 'Europe/London', 'America/New_York'];
+        var current = tzRes.current || 'UTC';
+        state.initial.timezone = current;
+        var browserTz = '';
+        try {
+          browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+        } catch (e) {}
+        var preferred = (browserTz && list.indexOf(browserTz) !== -1) ? browserTz : current;
+        state.form.timezone = preferred;
+        state.form.browserTzDetected = Boolean(browserTz && preferred === browserTz && browserTz !== current);
+
+        var menuHtml = list.map(function (z) {
+          return '<div class="item" data-value="' + esc(z) + '">' + esc(z) + '</div>';
+        }).join('');
+        $('#q-wiz-tz-dd .menu').html(menuHtml);
+        $('#q-wiz-tz-dd').dropdown('refresh').dropdown('set selected', preferred);
+        $('#q-wiz-tz-hint').text(
+          state.form.browserTzDetected
+            ? ('Pre-selected from your browser (' + browserTz + ').')
+            : ('Current device timezone: ' + current)
+        );
+      }
+
+      if (ifRes && Array.isArray(ifRes.interfaces)) {
+        state.initial.ifaces = ifRes.interfaces;
+      }
+      if (wanRes) {
+        state.initial.wan = wanRes;
+        if (wanRes.pppoe_user) {
+          state.form.pppoeUser = wanRes.pppoe_user;
+          $('#q-wiz-pppoe-user').val(wanRes.pppoe_user);
+        }
+        if (wanRes.vlan_id > 0) {
+          state.form.vlanId = wanRes.vlan_id;
+          $('#q-wiz-vlan-id').val(wanRes.vlan_id);
+        }
+        if (wanRes.vlan_enabled || wanRes.mode === 'ont_vlan') {
+          state.form.vlanEnabled = true;
+          $('#q-wiz-vlan-en-chk').checkbox('set checked');
+        }
+      }
+      if (fwRes) {
+        var bwp = Boolean(fwRes.block_wan_ping);
+        state.initial.blockWanPing = bwp;
+        state.form.blockWanPing = bwp;
+        $('#q-wiz-wanping-chk').checkbox(bwp ? 'set checked' : 'set unchecked');
+      }
+
+      renderWanHardwareBanner();
+      if (state.step === 3) renderReviewSummary();
+    });
+  }
+
+  function mount($container) {
+    state.mountToken += 1;
+    var token = state.mountToken;
+    state.$root = $container;
+    state.step = 0;
+    state.maxVisited = 0;
+    state.applying = false;
+    state.completed = false;
+
+    var sess = Hive.auth ? Hive.auth.getSession() : {};
+    state.mustChangePassword = Boolean(sess.mustChangePassword);
+    state.form = {
+      curPass: state.mustChangePassword ? 'netbee' : '',
+      newPass: '',
+      cfmPass: '',
+      syncRootSsh: true,
+      hostname: (Hive.store && Hive.store.getState().system && Hive.store.getState().system.hostname) || 'netbee',
+      timezone: 'UTC',
+      browserTzDetected: false,
+      wanChoice: 'keep',
+      pppoeUser: '',
+      pppoePass: '',
+      vlanEnabled: false,
+      vlanId: 35,
+      blockWanPing: false
+    };
+
+    document.documentElement.classList.add('q-setup-mode');
+    $container.html(renderWizardHtml());
+    if (Hive.icons) Hive.icons.render($container[0]);
+    if (Hive.ui) Hive.ui.init($container);
+    $('#q-wiz-sync-root-chk').checkbox('set checked');
+    $('#q-wiz-tz-dd').dropdown({ fullTextSearch: true });
+    updatePasswordMeter();
+    goToStep(0);
+    hydrateWizardData(token);
+
+    window.setTimeout(function () {
+      if (state.$root && token === state.mountToken) {
+        $('#q-wiz-new-pass').trigger('focus');
+      }
+    }, 60);
+
+    // Event bindings
+    $container.on('click.qSetup', '#q-setup-skip-btn', function () {
+      finishAndLeave(true);
+    });
+
+    $container.on('click.qSetup', '#q-wiz-launch-btn', function () {
+      finishAndLeave(false);
+    });
+
+    $container.on('click.qSetup', '#q-wiz-toggle-pw', function () {
+      var $btn = $(this);
+      var $inp = $('#q-wiz-new-pass');
+      var reveal = $inp.attr('type') === 'password';
+      $inp.attr('type', reveal ? 'text' : 'password');
+      $('#q-wiz-cfm-pass').attr('type', reveal ? 'text' : 'password');
+      $btn.html('<i data-lucide="' + (reveal ? 'eye-off' : 'eye') + '" class="q-icon q-icon-sm"></i>');
+      if (Hive.icons) Hive.icons.render($btn[0]);
+    });
+
+    $container.on('input.qSetup', '#q-wiz-new-pass', updatePasswordMeter);
+
+    $container.on('input.qSetup', '#q-wiz-hostname', function () {
+      var h = $.trim($(this).val()) || 'netbee';
+      $('#q-wiz-fqdn-preview').text(h + '.lan');
+    });
+
+    $container.on('click.qSetup', '.q-setup-step', function () {
+      if (state.applying || state.completed) return;
+      var target = Number($(this).attr('data-step'));
+      if (target < state.step) {
+        captureCurrentStepInputs();
+        goToStep(target);
+      } else if (target <= state.maxVisited && validateStep(state.step)) {
+        goToStep(target);
+      }
+    });
+
+    $container.on('click.qSetup', '#q-wiz-back-btn', function () {
+      if (state.applying || state.step <= 0) return;
+      captureCurrentStepInputs();
+      goToStep(state.step - 1);
+    });
+
+    $container.on('click.qSetup', '#q-wiz-next-btn', function () {
+      if (state.applying) return;
+      if (!validateStep(state.step)) return;
+      goToStep(state.step + 1);
+    });
+
+    $container.on('click.qSetup', '.q-setup-mode-card', function () {
+      state.form.wanChoice = $(this).attr('data-wan-choice') || 'keep';
+      syncWanChoiceUI();
+    });
+
+    $container.on('change.qSetup', '#q-wiz-vlan-en', function () {
+      $('#q-wiz-vlan-id-wrap').prop('hidden', !this.checked);
+    });
+
+    $container.on('click.qSetup', '#q-wiz-finish-btn', function () {
+      if (!validateStep(state.step)) return;
+      runApplyPipeline();
+    });
+
+    $container.on('keydown.qSetup', 'input', function (e) {
+      if (e.key === 'Enter' && !state.applying && !state.completed) {
+        e.preventDefault();
+        if (state.step < STEPS.length - 1) {
+          if (validateStep(state.step)) goToStep(state.step + 1);
+        } else {
+          runApplyPipeline();
+        }
+      }
+    });
+  }
+
+  function unmount() {
+    state.mountToken += 1;
+    document.documentElement.classList.remove('q-setup-mode');
+    if (state.$root) {
+      state.$root.off('.qSetup');
+      state.$root = null;
+    }
+  }
+
+  Hive.router.register('/setup', {
+    title: 'First-Boot Setup',
+    group: 'Setup',
+    mount: mount,
+    unmount: unmount
+  });
+})(window, window.jQuery);
