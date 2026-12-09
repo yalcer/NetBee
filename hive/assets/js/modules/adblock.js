@@ -59,7 +59,7 @@
     serviceGroup: 'all',
     querySearch: '',
     queryAction: 'all',
-    queryLivePolling: false,
+    queryLivePolling: true,
     queryPollTimer: null,
     querySearchTimer: null,
     clientSearchResults: [],
@@ -1204,6 +1204,8 @@
     state.serviceGroup = 'all';
     state.querySearch = '';
     state.queryAction = 'all';
+    state.queryLivePolling = true;
+    stopQueryLivePolling();
     state.clientSearchResults = [];
     cleanupDetachedModals();
 
@@ -1405,7 +1407,7 @@
         '          <div class="ui selection dropdown" id="q-ab-qact-dd" data-q-manual-init style="min-width:154px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Queries</div><div class="menu"><div class="item" data-value="all">All Queries</div><div class="item" data-value="blocked">Blocked Only</div><div class="item" data-value="blocked_service">Blocked Apps</div><div class="item" data-value="allowed">Resolved Only</div><div class="item" data-value="allowlisted">Allowlisted</div><div class="item" data-value="rewritten">Rewritten</div></div></div>' +
         '        </div>' +
         '        <div class="q-toolbar-right">' +
-        '          <button type="button" class="ui mini basic button" id="q-ab-qlog-live-btn" aria-pressed="false"><i data-lucide="radio" class="q-icon q-icon-sm"></i><span>Live 5s: Off</span></button>' +
+        '          <button type="button" class="ui mini primary button" id="q-ab-qlog-live-btn" aria-pressed="true"><i data-lucide="radio" class="q-icon q-icon-sm"></i><span>Live 5s: On</span></button>' +
         '          <button type="button" class="ui mini basic button" id="q-ab-stats-reset"><i data-lucide="rotate-ccw" class="q-icon q-icon-sm"></i><span>Reset Stats</span></button>' +
         '          <button type="button" class="ui mini basic negative button" id="q-ab-qlog-clear"><i data-lucide="trash-2" class="q-icon q-icon-sm"></i><span>Clear Log</span></button>' +
         '          <button type="button" class="ui mini secondary button" id="q-ab-qlog-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Log</span></button>' +
@@ -1444,6 +1446,7 @@
         }
       });
       renderAllTabs();
+      startQueryLivePolling();
     }).catch(function (err) {
       if (token === state.mountToken) Hive.ui.notify({ title: 'AdBlock Load Failed', message: err.message || 'Could not load AdGuardHome settings.', type: 'error' });
     });
@@ -1790,8 +1793,9 @@
       } else if (state.queryAction === 'rewritten') {
         reasons = ['Rewrite', 'RewriteEtcHosts', 'RewriteRule'];
       }
+      var curLoaded = (state.adblock && Array.isArray(state.adblock.queryLog)) ? state.adblock.queryLog.length : 0;
       var filters = {
-        limit: 25,
+        limit: (!o.append && o.preserveLoaded && curLoaded > 25) ? Math.min(curLoaded, 250) : 25,
         search: state.$root ? $.trim(state.$root.find('#q-ab-qsearch').val()) : '',
         reason: reasons
       };
@@ -1829,6 +1833,26 @@
         });
     }
 
+    function startQueryLivePolling() {
+      stopQueryLivePolling();
+      if (!state.queryLivePolling) return;
+      state.queryPollTimer = window.setInterval(function () {
+        if (!state.$root || !state.queryLivePolling) {
+          stopQueryLivePolling();
+          return;
+        }
+        if (state.$root.find('.ui.tab[data-tab="queries"]').hasClass('active')) {
+          fetchQueryLog(true, { preserveLoaded: true });
+        }
+      }, 5000);
+    }
+
+    $container.on('click.qAdblock', '#q-ab-tabs-ctx .item[data-tab="queries"]', function () {
+      if (state.queryLivePolling) {
+        fetchQueryLog(true, { preserveLoaded: true });
+      }
+    });
+
     $container.on('click.qAdblock', '#q-ab-qlog-refresh', function () {
       if ($(this).hasClass('loading')) return;
       fetchQueryLog(false);
@@ -1842,16 +1866,8 @@
       $btn.find('span').text(state.queryLivePolling ? 'Live 5s: On' : 'Live 5s: Off');
       stopQueryLivePolling();
       if (state.queryLivePolling) {
-        fetchQueryLog(true);
-        state.queryPollTimer = window.setInterval(function () {
-          if (!state.$root || !state.queryLivePolling) {
-            stopQueryLivePolling();
-            return;
-          }
-          if (state.$root.find('.ui.tab[data-tab="queries"]').hasClass('active')) {
-            fetchQueryLog(true);
-          }
-        }, 5000);
+        fetchQueryLog(true, { preserveLoaded: true });
+        startQueryLivePolling();
       }
     });
 
