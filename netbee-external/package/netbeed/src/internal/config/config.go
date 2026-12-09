@@ -235,6 +235,23 @@ type DDNSState struct {
 	IntervalMin int    `json:"interval_min"`
 }
 
+type NotificationState struct {
+	Enabled          bool   `json:"enabled"`
+	Provider         string `json:"provider"` // "telegram", "ntfy", "discord", "webhook"
+	WebhookURL       string `json:"webhook_url,omitempty"`
+	TelegramBotToken string `json:"telegram_bot_token,omitempty"`
+	HasBotToken      bool   `json:"has_bot_token,omitempty"`
+	TelegramChatID   string `json:"telegram_chat_id,omitempty"`
+	NtfyTopicURL     string `json:"ntfy_topic_url,omitempty"`
+	NtfyToken        string `json:"ntfy_token,omitempty"`
+	HasNtfyToken     bool   `json:"has_ntfy_token,omitempty"`
+	NotifyWAN        bool   `json:"notify_wan"`
+	NotifyThermal    bool   `json:"notify_thermal"`
+	ThermalLimitC    int    `json:"thermal_limit_c"`
+	NotifyNewDevice  bool   `json:"notify_new_device"`
+	NotifySecurity   bool   `json:"notify_security"`
+}
+
 type State struct {
 	WAN              WANState                 `json:"wan"`
 	LAN              LANState                 `json:"lan"`
@@ -243,6 +260,7 @@ type State struct {
 	DHCPOptions      []string                 `json:"dhcp_options,omitempty"`
 	Watchdog         WatchdogState            `json:"watchdog"`
 	DDNS             DDNSState                `json:"ddns"`
+	Notifications    NotificationState        `json:"notifications"`
 	StaticRoutes     []StaticRoute            `json:"static_routes"`
 	Ethtool          map[string]EthtoolConfig `json:"ethtool"`
 	CronJobs         []CronJob                `json:"cron_jobs"`
@@ -281,6 +299,15 @@ func DefaultState() State {
 			Enabled:     false,
 			Provider:    "duckdns",
 			IntervalMin: 15,
+		},
+		Notifications: NotificationState{
+			Enabled:         false,
+			Provider:        "telegram",
+			NotifyWAN:       true,
+			NotifyThermal:   true,
+			ThermalLimitC:   80,
+			NotifyNewDevice: false,
+			NotifySecurity:  true,
 		},
 		StaticRoutes: []StaticRoute{},
 		Ethtool:      map[string]EthtoolConfig{},
@@ -374,6 +401,14 @@ func normalizeState(st *State) {
 		st.DDNS.IntervalMin = 15
 	}
 	st.DDNS.HasToken = false
+	if st.Notifications.Provider != "telegram" && st.Notifications.Provider != "ntfy" && st.Notifications.Provider != "discord" && st.Notifications.Provider != "webhook" {
+		st.Notifications.Provider = "telegram"
+	}
+	if st.Notifications.ThermalLimitC < 60 || st.Notifications.ThermalLimitC > 95 {
+		st.Notifications.ThermalLimitC = 80
+	}
+	st.Notifications.HasBotToken = false
+	st.Notifications.HasNtfyToken = false
 	if st.StaticRoutes == nil {
 		st.StaticRoutes = []StaticRoute{}
 	}
