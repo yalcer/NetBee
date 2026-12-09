@@ -12,6 +12,9 @@
   var sseReconnectTimer = null;
   var rollbackInterval = null;
   var rollbackExpiresMs = 0;
+  var activeRollbackExpiresAt = '';
+  var dismissedRollbackExpiresAt = '';
+  var dismissedRollbackAtMs = 0;
   var routerStarted = false;
 
   function safeEscape(str) {
@@ -212,6 +215,7 @@
       rollbackInterval = null;
     }
     rollbackExpiresMs = 0;
+    activeRollbackExpiresAt = '';
     $('#q-rollback-banner').removeClass('is-visible').attr('aria-hidden', 'true');
     syncStagedIndicator();
   }
@@ -222,6 +226,14 @@
       clearRollbackTimer();
       return;
     }
+    var expKey = status.expires_at ? String(status.expires_at) : '';
+    if ((expKey && expKey === dismissedRollbackExpiresAt) || (!expKey && Date.now() - dismissedRollbackAtMs < 4000)) {
+      return;
+    }
+    if (expKey && expKey === activeRollbackExpiresAt && $('#q-rollback-banner').hasClass('is-visible')) {
+      return;
+    }
+    activeRollbackExpiresAt = expKey;
     var rem = Math.max(1, Number(status.remaining_seconds || 60));
     rollbackExpiresMs = Date.now() + rem * 1000;
     $('#q-rollback-reason').text((status.reason || 'Configuration change') + ' — confirm or auto-reverts.');
@@ -765,9 +777,12 @@
       // 60s Server Rollback Confirm & Revert actions
       $(document).on('click', '#q-rollback-confirm-btn', function () {
         var $btn = $(this).addClass('loading disabled');
+        var confirmedKey = activeRollbackExpiresAt;
         Hive.services.system
           .confirmCommit()
           .then(function () {
+            dismissedRollbackExpiresAt = confirmedKey;
+            dismissedRollbackAtMs = Date.now();
             clearRollbackTimer();
             Hive.ui.notify({
               title: 'Configuration Confirmed',
@@ -785,9 +800,12 @@
 
       $(document).on('click', '#q-rollback-revert-btn', function () {
         var $btn = $(this).addClass('loading disabled');
+        var revertedKey = activeRollbackExpiresAt;
         Hive.services.system
           .rollbackNow()
           .then(function () {
+            dismissedRollbackExpiresAt = revertedKey;
+            dismissedRollbackAtMs = Date.now();
             clearRollbackTimer();
             Hive.ui.notify({
               title: 'Reverted Previous Configuration',

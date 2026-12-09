@@ -16,7 +16,7 @@
     proto: 'all',
     flowState: 'all',
     liveEnabled: true,
-    rdnsEnabled: false,
+    rdnsEnabled: true,
     rdnsLoading: false,
     rdnsCache: {},
     timerId: null
@@ -358,9 +358,9 @@
         '    <div class="ui selection dropdown" id="q-fl-state-dd" data-q-manual-init style="min-width:150px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All States</div><div class="menu"><div class="item" data-value="all">All States</div><div class="item" data-value="ESTABLISHED">ESTABLISHED</div><div class="item" data-value="TIME_WAIT">TIME_WAIT</div><div class="item" data-value="ASSURED">ASSURED</div></div></div>' +
         '  </div>' +
         '  <div class="q-toolbar-right">' +
-        '    <button type="button" class="ui small basic button" id="q-fl-rdns-toggle" aria-pressed="false">' +
+        '    <button type="button" class="ui small primary button" id="q-fl-rdns-toggle" aria-pressed="true">' +
         '      <i data-lucide="globe" class="q-icon q-icon-sm"></i>' +
-        '      <span id="q-fl-rdns-label">Resolve Hostnames</span>' +
+        '      <span id="q-fl-rdns-label">rDNS Active</span>' +
         '    </button>' +
         '    <button type="button" class="ui small secondary button" id="q-fl-live-toggle" aria-pressed="true">' +
         '      <span id="q-fl-live-icon"><i data-lucide="pause" class="q-icon q-icon-sm"></i></span>' +
