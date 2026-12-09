@@ -113,7 +113,7 @@ flowchart TB
 | **Security** | **NAT & Port Forward** | `#/security/nat` | Inbound WAN port & `1:1` port-range forwarding (`DNAT`) with TCP/UDP/Both matching, optional source CIDR allowlists, and WAN masquerade status. |
 | **Security** | **WireGuard VPN** | `#/security/vpn` | Kernel `wg0` remote-access VPN server (Curve25519/PSK + instant mobile QR code) AND outbound **WireGuard VPN Client (`wg1`)** with `.conf` import (Mullvad/ProtonVPN/Surfshark), per-device **Split Tunneling**, and **Kill Switch**. |
 | **Security** | **Ad/Tracker Block** | `#/security/adblock` | `AdGuardHome` blocklist subscriptions, custom allow/block rules, one-click service blocking (YouTube, TikTok, Discord, etc.), DNSSEC toggle, 64 MB optimistic cache control, and live RAM query log. |
-| **System** | **General & Services** | `#/system/settings` | Appliance hostname, global timezones (`tzdata`), `chronyd` NTP client & LAN time server, lifecycle control for all system daemons, visual `crond` task scheduler, connectivity watchdog, native **Dynamic DNS (DuckDNS / Cloudflare / No-IP / Custom)**, `sysctl` kernel tuning, reboot & clean shutdown. |
+| **System** | **General & Services** | `#/system/settings` | Appliance hostname, global timezones (`tzdata`), `chronyd` NTP client & LAN time server, lifecycle control for all system daemons, visual `crond` task scheduler, connectivity watchdog, native **Dynamic DNS (DuckDNS / Cloudflare / No-IP / Custom)**, real-time **Alert Notifications (Telegram / ntfy / Discord / Webhook)**, `sysctl` kernel tuning, reboot & clean shutdown. |
 | **System** | **Users & Access** | `#/system/access` | Web (`admin`) and OS (`root`) SHA-512/bcrypt password rotation, Dropbear SSH policy (`password_auth`, `allow_root_login`, idle timeout), `authorized_keys`, and custom X.509 PEM TLS certificate upload. |
 | **System** | **System & Backup** | `#/system/firmware` | NetBee OS build & kernel metadata, **RAUC A/B OTA firmware updates** (automatic fallback on failed boot), plaintext `.tar.gz` or **AES-256-GCM encrypted `.nbak`** configuration backup & restore, and factory reset. |
 | **System** | **System Logs** | `#/system/logs` | Unified RAM syslog (`/var/log/messages`) and Linux `dmesg` kernel ring buffer inspector with sortable columns, pagination, terminal view, immediate `logrotate`, and CSV export. |
@@ -311,7 +311,7 @@ make qemu
 | `netbee-sqm` | Apply, stop, or inspect CAKE ingress (`ifb4*`) & egress traffic shaping (`start` / `stop` / `status`) |
 | `netbee-packet-steering` | Configure multi-core RPS, RFS, and XPS queue masks across active network interfaces |
 | `netbee-backup` | Create or restore verified `.tar.gz` configuration archives from the command line |
-| `netbee-factory-reset` | Wipe mutable configurations and return the appliance cleanly to factory defaults |
+| `netbee-factory-reset` | Wipe mutable configurations and return the appliance cleanly to factory defaults *(or drop an empty `FACTORY_RESET` file onto the microSD card's FAT32 boot partition for headless physical recovery)* |
 
 ### `netbeed` HTTPS REST & SSE API
 
@@ -340,7 +340,7 @@ NetBee OS uses deterministic SysV init scripts (`/etc/init.d/S*`) for sub-10-sec
 
 | Order | Init Script / Service | Role on Boot |
 | :---: | :--- | :--- |
-| `S00` | `S00netbee-data` | Expands persistent `/data` partition offline on first boot and bind-mounts mutable config/state |
+| `S00` | `S00netbee-data` | Expands persistent `/data` partition offline on first boot, processes optional headless SD-card `FACTORY_RESET` trigger file, and bind-mounts mutable config/state |
 | `S15` | `S15watchdog` | Starts hardware watchdog daemon on `/dev/watchdog` |
 | `S18` | `S18packet-steering` | Enables multi-core RPS/RFS/XPS packet steering across Cortex-A76 cores |
 | `S35` / `S42` | `S35nftables` + `S42nft-offload` | Loads `/etc/nftables.conf` default-drop ruleset and enables `fastpath` flowtable |

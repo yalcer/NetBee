@@ -25,6 +25,7 @@
     mountToken: 0,
     data: null,
     ddns: null,
+    notif: null,
     editingCronId: null,
     pendingPowerAction: null,
     stateListener: null
@@ -251,6 +252,77 @@
     }
   }
 
+  function syncNotifProviderFields(provider) {
+    var p = String(provider || $('#q-notif-provider').val() || 'telegram').toLowerCase();
+    $('#q-notif-tg-wrap').prop('hidden', p !== 'telegram');
+    $('#q-notif-ntfy-wrap').prop('hidden', p !== 'ntfy');
+    $('#q-notif-webhook-wrap').prop('hidden', p !== 'discord' && p !== 'webhook');
+    $('#q-notif-webhook-label').text(p === 'discord' ? 'Discord Webhook URL' : 'HTTPS JSON Webhook URL');
+  }
+
+  function renderNotificationsSection() {
+    if (!state.$root) return;
+    var esc = Hive.format.escapeHtml;
+    var nd = state.notif || {};
+    var cfg = nd.config || {
+      enabled: false,
+      provider: 'telegram',
+      webhook_url: '',
+      telegram_chat_id: '',
+      ntfy_topic_url: '',
+      has_bot_token: false,
+      has_ntfy_token: false,
+      notify_wan: true,
+      notify_thermal: true,
+      thermal_limit_c: 80,
+      notify_new_device: false,
+      notify_security: true
+    };
+    var hist = Array.isArray(nd.history) ? nd.history : [];
+    var provLabels = { telegram: 'Telegram Bot', ntfy: 'ntfy Push', discord: 'Discord', webhook: 'JSON Webhook' };
+
+    state.$root.find('#q-notif-kpi-state').html(cfg.enabled ? '<span class="q-text-success">Active</span>' : '<span class="q-text-muted">Disabled</span>');
+    state.$root.find('#q-notif-kpi-prov').text(provLabels[cfg.provider] || cfg.provider || 'Telegram Bot');
+    var activeTriggers = [cfg.notify_wan && 'WAN', cfg.notify_thermal && 'Thermal', cfg.notify_new_device && 'New MAC', cfg.notify_security && 'Boot/Sec'].filter(Boolean);
+    state.$root.find('#q-notif-kpi-triggers').text(activeTriggers.length ? activeTriggers.join(' · ') : 'No triggers selected');
+    state.$root.find('#q-notif-kpi-count').text(hist.length);
+    state.$root.find('#q-notif-kpi-last').text(hist.length ? (hist[0].title + (hist[0].delivered ? ' (Sent)' : ' (Error)')) : 'No alerts sent yet');
+
+    var $nForm = state.$root.find('#q-notif-form');
+    var nEditing = $nForm.length && $nForm[0].contains(document.activeElement);
+    if (!nEditing) {
+      $('#q-notif-enabled-chk').checkbox(cfg.enabled ? 'set checked' : 'set unchecked');
+      $('#q-notif-provider-dd').dropdown('set selected', cfg.provider || 'telegram');
+      $('#q-notif-tg-token').val('').attr('placeholder', cfg.has_bot_token ? 'Saved bot token on router — leave blank to keep' : '123456:ABC-DEF...');
+      $('#q-notif-tg-chat').val(cfg.telegram_chat_id || '');
+      $('#q-notif-ntfy-url').val(cfg.ntfy_topic_url || '');
+      $('#q-notif-ntfy-token').val('').attr('placeholder', cfg.has_ntfy_token ? 'Saved bearer token — leave blank to keep' : 'Optional Bearer token (tk_...)');
+      $('#q-notif-webhook-url').val(cfg.webhook_url || '');
+      $('#q-notif-wan-chk').checkbox(cfg.notify_wan !== false ? 'set checked' : 'set unchecked');
+      $('#q-notif-thermal-chk').checkbox(cfg.notify_thermal !== false ? 'set checked' : 'set unchecked');
+      $('#q-notif-thermal-c').val(cfg.thermal_limit_c || 80);
+      $('#q-notif-newdev-chk').checkbox(cfg.notify_new_device ? 'set checked' : 'set unchecked');
+      $('#q-notif-sec-chk').checkbox(cfg.notify_security !== false ? 'set checked' : 'set unchecked');
+      syncNotifProviderFields(cfg.provider || 'telegram');
+    }
+
+    var rows = hist.map(function (ev) {
+      var ts = String(ev.timestamp || '').replace('T', ' ').replace('Z', '');
+      var stBadge = ev.delivered
+        ? '<span class="ui mini label q-status-success">Delivered</span>'
+        : '<span class="ui mini label q-status-danger" title="' + esc(ev.error || 'Delivery error') + '">Failed</span>';
+      return (
+        '<tr>' +
+        '  <td class="q-mono" style="font-size:12px;">' + esc(ts) + '</td>' +
+        '  <td><span class="ui mini label q-badge-square q-mono">' + esc(ev.event || 'info') + '</span></td>' +
+        '  <td><strong>' + esc(ev.title) + '</strong><span class="q-rule-desc">' + esc(ev.message) + (ev.error ? (' — ' + esc(ev.error)) : '') + '</span></td>' +
+        '  <td>' + stBadge + '</td>' +
+        '</tr>'
+      );
+    }).join('');
+    state.$root.find('#q-notif-history-tbody').html(rows || '<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--q-text-muted);">No notification deliveries recorded in this uptime session.</td></tr>');
+  }
+
   function renderAll() {
     if (!state.$root || !state.data) return;
     var d = state.data;
@@ -420,7 +492,10 @@
     // Tab 5: Dynamic DNS (DDNS)
     renderDdnsSection();
 
-    // Tab 6: Kernel Sysctl & Packet Steering
+    // Tab 6: Event Notifications
+    renderNotificationsSection();
+
+    // Tab 7: Kernel Sysctl & Packet Steering
     var sc = d.sysctl || {};
     state.$root.find('#q-sc-ctcur').text('Active sessions: ' + fmt.number(sc.conntrackCount || 0));
     var $scForm = state.$root.find('#q-sysctl-form');
@@ -689,10 +764,12 @@
   function loadAndRender() {
     var token = state.mountToken;
     var ddnsReq = Hive.services.ddns ? Hive.services.ddns.getConfig().catch(function () { return null; }) : Promise.resolve(null);
-    Promise.all([Hive.services.settings.getOverview(), ddnsReq]).then(function (arr) {
+    var notifReq = Hive.services.notifications ? Hive.services.notifications.getConfig().catch(function () { return null; }) : Promise.resolve(null);
+    Promise.all([Hive.services.settings.getOverview(), ddnsReq, notifReq]).then(function (arr) {
       if (!state.$root || token !== state.mountToken) return;
       state.data = arr[0];
       if (arr[1]) state.ddns = arr[1];
+      if (arr[2]) state.notif = arr[2];
       renderAll();
     });
   }
@@ -704,10 +781,12 @@
     cleanupDetachedModals();
 
     var ddnsInitReq = Hive.services.ddns ? Hive.services.ddns.getConfig().catch(function () { return null; }) : Promise.resolve(null);
-    Promise.all([Hive.services.settings.getOverview(), ddnsInitReq]).then(function (arr) {
+    var notifInitReq = Hive.services.notifications ? Hive.services.notifications.getConfig().catch(function () { return null; }) : Promise.resolve(null);
+    Promise.all([Hive.services.settings.getOverview(), ddnsInitReq, notifInitReq]).then(function (arr) {
       if (!state.$root || token !== state.mountToken) return;
       state.data = arr[0];
       state.ddns = arr[1] || null;
+      state.notif = arr[2] || null;
 
       var html =
         '<div class="q-page-header">' +
@@ -725,6 +804,7 @@
         '      <a class="item" data-tab="cron">Scheduled Tasks <span class="ui label q-mono" data-set-count="cron">0</span></a>' +
         '      <a class="item" data-tab="watchdog">Connectivity Watchdog</a>' +
         '      <a class="item" data-tab="ddns">Dynamic DNS (DDNS)</a>' +
+        '      <a class="item" data-tab="notifications">Alert Notifications</a>' +
         '      <a class="item" data-tab="sysctl">Kernel Tuning &amp; Power</a>' +
         '    </div>' +
         '  </div>' +
@@ -904,7 +984,70 @@
         '    </div>' +
         '  </div>' +
 
-        // Tab 6: Kernel Tuning & Power
+        // Tab 6: Event Alert Notifications
+        '  <div class="ui tab q-tab-plain" data-tab="notifications">' +
+        '    <div class="q-kpi-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));">' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Alert Engine</span><span class="q-kpi-icon"><i data-lucide="bell" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-notif-kpi-state">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-notif-kpi-prov"></span></div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Active Triggers</span><span class="q-kpi-icon"><i data-lucide="shield-alert" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" style="font-size:15px;" id="q-notif-kpi-triggers">—</div><div class="q-kpi-sub">Background hardware &amp; WAN watcher</div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Alerts Sent</span><span class="q-kpi-icon"><i data-lucide="send" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-mono" id="q-notif-kpi-count">0</div><div class="q-kpi-sub"><span id="q-notif-kpi-last"></span></div></div>' +
+        '    </div>' +
+        '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '      <div class="q-card-header">' +
+        '        <div><h2 class="q-card-title"><i data-lucide="bell-ring" class="q-icon q-text-accent"></i><span>Real-Time Router Event Notifications</span></h2><p class="q-card-subtitle">Receive instant push alerts on your phone or server for WAN outages, high Raspberry Pi 5 temperatures, undervoltage, or unknown devices joining LAN.</p></div>' +
+        '        <button type="button" class="ui secondary small button" id="q-notif-test-btn"><i data-lucide="send" class="q-icon q-icon-sm"></i><span>Send Test Alert</span></button>' +
+        '      </div>' +
+        '      <form class="ui form" id="q-notif-form" novalidate>' +
+        '        <div class="two fields">' +
+        '          <div class="field">' +
+        '            <label>Notification Channel</label>' +
+        '            <div class="ui fluid selection dropdown" id="q-notif-provider-dd" data-q-manual-init>' +
+        '              <input type="hidden" id="q-notif-provider" value="telegram"><i class="dropdown icon"></i><div class="text">Telegram Bot</div>' +
+        '              <div class="menu">' +
+        '                <div class="item" data-value="telegram">Telegram Bot API (Free Mobile Push)</div>' +
+        '                <div class="item" data-value="ntfy">ntfy.sh / Self-Hosted ntfy</div>' +
+        '                <div class="item" data-value="discord">Discord Webhook</div>' +
+        '                <div class="item" data-value="webhook">Generic HTTPS JSON Webhook</div>' +
+        '              </div>' +
+        '            </div>' +
+        '          </div>' +
+        '          <div class="field">' +
+        '            <label for="q-notif-thermal-c">High Temperature Threshold (60 – 95 °C)</label>' +
+        '            <input id="q-notif-thermal-c" type="number" class="q-mono" min="60" max="95" value="80">' +
+        '          </div>' +
+        '        </div>' +
+        '        <div class="two fields" id="q-notif-tg-wrap">' +
+        '          <div class="field"><label for="q-notif-tg-token">Telegram Bot Token</label><input id="q-notif-tg-token" type="password" class="q-mono" autocomplete="new-password" placeholder="123456:ABC-DEF..."></div>' +
+        '          <div class="field"><label for="q-notif-tg-chat">Telegram Chat ID</label><input id="q-notif-tg-chat" type="text" class="q-mono" placeholder="-1001234567890 or 123456789"></div>' +
+        '        </div>' +
+        '        <div class="two fields" id="q-notif-ntfy-wrap" hidden>' +
+        '          <div class="field"><label for="q-notif-ntfy-url">ntfy Topic URL</label><input id="q-notif-ntfy-url" type="url" class="q-mono" placeholder="https://ntfy.sh/my-private-netbee-topic"></div>' +
+        '          <div class="field"><label for="q-notif-ntfy-token">Access Token (Optional)</label><input id="q-notif-ntfy-token" type="password" class="q-mono" autocomplete="new-password" placeholder="Optional Bearer token"></div>' +
+        '        </div>' +
+        '        <div class="field" id="q-notif-webhook-wrap" hidden>' +
+        '          <label for="q-notif-webhook-url" id="q-notif-webhook-label">Webhook URL</label>' +
+        '          <input id="q-notif-webhook-url" type="url" class="q-mono" placeholder="https://discord.com/api/webhooks/..."> ' +
+        '        </div>' +
+        '        <div class="two fields">' +
+        '          <div class="field"><div class="ui toggle checkbox" id="q-notif-wan-chk"><input type="checkbox" id="q-notif-wan" checked><label for="q-notif-wan">WAN Link Outage, Recovery &amp; Watchdog Alerts</label></div></div>' +
+        '          <div class="field"><div class="ui toggle checkbox" id="q-notif-thermal-chk"><input type="checkbox" id="q-notif-thermal" checked><label for="q-notif-thermal">High SoC Temperature &amp; PSU Undervoltage Alerts</label></div></div>' +
+        '        </div>' +
+        '        <div class="two fields">' +
+        '          <div class="field"><div class="ui toggle checkbox" id="q-notif-newdev-chk"><input type="checkbox" id="q-notif-newdev"><label for="q-notif-newdev">New Unknown Device Joined Home LAN</label></div></div>' +
+        '          <div class="field"><div class="ui toggle checkbox" id="q-notif-sec-chk"><input type="checkbox" id="q-notif-sec" checked><label for="q-notif-sec">Appliance Boot &amp; Security Events</label></div></div>' +
+        '        </div>' +
+        '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
+        '          <div class="ui toggle checkbox" id="q-notif-enabled-chk"><input type="checkbox" id="q-notif-enabled"><label for="q-notif-enabled"><strong>Enable background event notifications</strong></label></div>' +
+        '          <button type="submit" class="ui primary small button" id="q-notif-save-btn">Save Notification Policy</button>' +
+        '        </div>' +
+        '      </form>' +
+        '    </div>' +
+        '    <div class="q-card">' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title">Recent Alert Delivery History</h2><p class="q-card-subtitle">Latest 25 dispatched notifications and provider delivery outcomes.</p></div></div>' +
+        '      <div class="q-table-wrap"><table class="ui compact striped table"><thead><tr><th style="width:168px;">Timestamp (UTC)</th><th style="width:110px;">Category</th><th>Event &amp; Message</th><th style="width:104px;">Status</th></tr></thead><tbody id="q-notif-history-tbody"></tbody></table></div>' +
+        '    </div>' +
+        '  </div>' +
+
+        // Tab 7: Kernel Tuning & Power
         '  <div class="ui tab q-tab-plain" data-tab="sysctl">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Router Kernel Parameters &amp; Multi-Core Packet Steering</span></h2><p class="q-card-subtitle">Connection tracking table capacity, anti-spoofing reverse-path validation, and multi-core RPS/XPS packet steering applied immediately and persisted across reboots.</p></div></div>' +
@@ -968,6 +1111,7 @@
       if (Hive.ui) Hive.ui.init($container);
       $('#q-wd-action-dd').dropdown({ onChange: syncWatchdogRebootField });
       $('#q-ddns-provider-dd').dropdown({ onChange: syncDdnsProviderFields });
+      $('#q-notif-provider-dd').dropdown({ onChange: syncNotifProviderFields });
       renderAll();
     });
 
@@ -1241,7 +1385,69 @@
         });
     });
 
-    // Tab 6 Sysctl, Packet Steering & Power
+    // Tab 6 Event Alert Notifications
+    $container.on('click.qSettings', '#q-notif-test-btn', function () {
+      var $btn = $(this);
+      if ($btn.hasClass('loading')) return;
+      $btn.addClass('loading disabled');
+      Hive.services.notifications
+        .sendTest()
+        .then(function (res) {
+          if (res && res.history && state.notif) state.notif.history = res.history;
+          Hive.ui.notify({ title: 'Test Alert Sent', message: 'Notification provider accepted the test alert cleanly.', type: 'success' });
+          loadAndRender();
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'Test Alert Failed', message: (err && err.message) || 'Could not dispatch test notification.', type: 'error', displayTime: 5000 });
+          loadAndRender();
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
+    });
+
+    $container.on('submit.qSettings', '#q-notif-form', function (e) {
+      e.preventDefault();
+      var limitC = Number($('#q-notif-thermal-c').val() || 80);
+      if (!Number.isInteger(limitC) || limitC < 60 || limitC > 95) {
+        Hive.ui.notify({ title: 'Invalid Temperature Limit', message: 'Thermal threshold must be between 60 and 95 °C.', type: 'error' });
+        return;
+      }
+      var payload = {
+        enabled: $('#q-notif-enabled').is(':checked'),
+        provider: $('#q-notif-provider').val() || 'telegram',
+        telegram_bot_token: $.trim($('#q-notif-tg-token').val()),
+        telegram_chat_id: $.trim($('#q-notif-tg-chat').val()),
+        ntfy_topic_url: $.trim($('#q-notif-ntfy-url').val()),
+        ntfy_token: $.trim($('#q-notif-ntfy-token').val()),
+        webhook_url: $.trim($('#q-notif-webhook-url').val()),
+        notify_wan: $('#q-notif-wan').is(':checked'),
+        notify_thermal: $('#q-notif-thermal').is(':checked'),
+        thermal_limit_c: limitC,
+        notify_new_device: $('#q-notif-newdev').is(':checked'),
+        notify_security: $('#q-notif-sec').is(':checked')
+      };
+      var $btn = $('#q-notif-save-btn').addClass('loading disabled');
+      Hive.services.notifications
+        .saveConfig(payload)
+        .then(function (res) {
+          if (res && res.config) state.notif = res;
+          Hive.ui.notify({
+            title: 'Notification Policy Saved',
+            message: payload.enabled ? ('Event alerts active via ' + payload.provider + '.') : 'Event notifications disabled.',
+            type: 'success'
+          });
+          loadAndRender();
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'Notification Error', message: (err && err.message) || 'Could not save notification settings.', type: 'error' });
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
+    });
+
+    // Tab 7 Sysctl, Packet Steering & Power
     $container.on('submit.qSettings', '#q-sysctl-form', function (e) {
       e.preventDefault();
       var ctMax = Number($('#q-sc-ctmax').val() || 131072);
