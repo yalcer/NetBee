@@ -122,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/system/ota/inspect", s.requireAuth(s.handleOTAInspect))
 	mux.HandleFunc("POST /api/v1/system/ota/install", s.requireAuth(s.handleOTAInstall))
 	mux.HandleFunc("POST /api/v1/system/ota/mark-good", s.requireAuth(s.handleOTAMarkGood))
+	mux.HandleFunc("POST /api/v1/system/ota/rollback", s.requireAuth(s.handleOTARollback))
 	mux.HandleFunc("POST /api/v1/system/ota/reboot", s.requireAuth(s.handleOTAReboot))
 	mux.HandleFunc("GET /api/v1/logs/system", s.requireAuth(s.handleSystemLogs))
 	mux.HandleFunc("GET /api/v1/logs/kernel", s.requireAuth(s.handleKernelLogs))
@@ -347,6 +348,7 @@ func isSameOrigin(r *http.Request, origin string) bool {
 }
 
 func (s *Server) RestoreRuntimeOnBoot() {
+	CleanupStaleOTAFiles()
 	if _, err := os.Stat(sysctlRouterConfPath); err == nil {
 		_, _ = sys.Run(5*time.Second, "/sbin/sysctl", "-p", sysctlRouterConfPath)
 	}
