@@ -763,3 +763,136 @@
   }
 }
 
+
+/* ---- AdBlock DNS Statistics Ranked Panels & Query Log Footer ---- */
+.q-ab-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--q-space-4);
+}
+@media (max-width: 900px) {
+  .q-ab-stats-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.q-ab-stat-panel {
+  border: 1px solid var(--q-border-subtle);
+  border-radius: var(--q-radius-md);
+  background: var(--q-elevated);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.q-ab-stat-panel.is-full {
+  grid-column: 1 / -1;
+}
+.q-ab-stat-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--q-border-subtle);
+}
+.q-ab-stat-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--q-text);
+  margin: 0;
+}
+.q-ab-stat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.q-ab-stat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.q-ab-stat-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.q-ab-stat-label-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.q-ab-stat-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--q-radius-sm);
+  background: var(--q-surface);
+  border: 1px solid var(--q-border-subtle);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--q-text-muted);
+  flex-shrink: 0;
+}
+.q-ab-stat-label {
+  font-size: 12.5px;
+  color: var(--q-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.q-ab-stat-val {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--q-text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.q-ab-stat-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--q-border-subtle);
+  overflow: hidden;
+}
+.q-ab-stat-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--q-accent);
+  transition: width 220ms ease;
+}
+.q-ab-stat-fill.is-danger {
+  background: var(--q-danger);
+}
+.q-ab-stat-fill.is-info {
+  background: var(--q-info);
+}
+.q-ab-stat-fill.is-warning {
+  background: var(--q-warning);
+}
+.q-ab-stat-empty {
+  padding: 18px 8px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--q-text-muted);
+}
+.q-ab-qlog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--q-border-subtle);
+}
