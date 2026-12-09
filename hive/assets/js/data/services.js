@@ -845,6 +845,7 @@
             blockWanPing: Boolean(fc.block_wan_ping),
             offloadActive: Boolean(fwRes.offload_active)
           };
+          st.firewallCounters = (fwRes.counters && typeof fwRes.counters === 'object') ? clone(fwRes.counters) : {};
           st.adblock.forceDns = Boolean(fc.transparent_dns);
           st.firewallRules = (fc.custom_rules || []).map(function (r) {
             return mapRuleFromBackend(r, lanIf, wanIf, wgIf, st.aliases);
@@ -3018,10 +3019,21 @@
           return {
             rules: clone(st.firewallRules),
             config: clone(st.firewallConfig),
+            counters: clone(st.firewallCounters || {}),
             aliases: clone(st.aliases),
             interfaces: clone(st.interfaces),
             zonePolicies: clone(st.zonePolicies)
           };
+        });
+      },
+
+      refreshCounters: function () {
+        return safeGet('/firewall/config').then(function (fwRes) {
+          var counters = (fwRes && fwRes.counters && typeof fwRes.counters === 'object') ? clone(fwRes.counters) : {};
+          Hive.store.updateRuntimeState(function (st) {
+            st.firewallCounters = counters;
+          }, 'firewall-counters');
+          return counters;
         });
       },
 
@@ -3288,6 +3300,21 @@
     },
 
     vpn: {
+      getClient: function () {
+        return Hive.api.request('/vpn/wireguard-client', { method: 'GET' });
+      },
+
+      saveClient: function (cfg) {
+        return Hive.api.request('/vpn/wireguard-client', { method: 'PUT', body: cfg });
+      },
+
+      importClientConf: function (configText) {
+        return Hive.api.request('/vpn/wireguard-client/import', {
+          method: 'POST',
+          body: { config_text: String(configText || '') }
+        });
+      },
+
       getOverview: function () {
         var alreadyHydrated = Boolean(domainHydrated.vpn);
         return ensureDomain('vpn').then(function () {
