@@ -2,6 +2,7 @@
 # NetBee OS - Persistent /data Partition Binder (A/B OTA Config Preservation)
 # Runs before network, firewall, AdGuardHome, SSH, and netbeed so all router
 # state lives on /data (LABEL=netbee-data / /dev/mmcblk0p6) and survives A <-> B RAUC upgrades.
+# Also safely expands /dev/mmcblk0p6 offline BEFORE mounting on first boot.
 
 DATA_MNT="/data"
 PERSIST_ROOT="${DATA_MNT}/persist"
@@ -15,14 +16,37 @@ PERSIST_DIRS="
 /etc/ppp
 /etc/cron/crontabs
 /root/.ssh
-/home/netbee/.ssh
 /var/lib/adguardhome
 /var/lib/vnstat
 /var/lib/netbee
 "
 
+expand_data_offline_if_needed() {
+	[ -b /dev/mmcblk0 ] && [ -b /dev/mmcblk0p6 ] || return 0
+	grep -qE "root=/dev/mmcblk0p[45]" /proc/cmdline 2>/dev/null || return 0
+	mountpoint -q "$DATA_MNT" 2>/dev/null && return 0
+	command -v sfdisk >/dev/null 2>&1 && command -v resize2fs >/dev/null 2>&1 || return 0
+
+	# Check whether unallocated space (> 2048 sectors = 1 MiB) remains after p6
+	free_sectors="$(sfdisk -F /dev/mmcblk0 2>/dev/null | awk '/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+[0-9]+/ {s=$3} END{print s+0}')"
+	if [ "${free_sectors:-0}" -le 2048 ]; then
+		return 0
+	fi
+
+	printf "First-boot offline expanding persistent /data (/dev/mmcblk0p6): "
+	if echo ", +" | sfdisk -N 6 --no-reread --force /dev/mmcblk0 >/dev/null 2>&1; then
+		command -v partx >/dev/null 2>&1 && partx -u /dev/mmcblk0 >/dev/null 2>&1 || true
+		command -v e2fsck >/dev/null 2>&1 && e2fsck -fy /dev/mmcblk0p6 >/dev/null 2>&1 || true
+		resize2fs /dev/mmcblk0p6 >/dev/null 2>&1 && echo "OK" || echo "WARN (resize2fs)"
+	else
+		echo "SKIP"
+	fi
+}
+
 start() {
 	mkdir -p "$DATA_MNT"
+	expand_data_offline_if_needed
+
 	if ! mountpoint -q "$DATA_MNT" 2>/dev/null; then
 		mount -t ext4 -o rw,noatime,commit=30 LABEL=netbee-data "$DATA_MNT" 2>/dev/null || \
 			{ [ -b /dev/mmcblk0p6 ] && mount -t ext4 -o rw,noatime,commit=30 /dev/mmcblk0p6 "$DATA_MNT" 2>/dev/null; } || true
@@ -39,8 +63,6 @@ start() {
 
 	for dir in $PERSIST_DIRS; do
 		target="${PERSIST_ROOT}${dir}"
-		# Buildroot packages (e.g. dropbear) may ship /etc/<dir> as a symlink to /var/run;
-		# replace symlink with a real directory so mount --bind succeeds and keys persist.
 		if [ -L "$dir" ]; then
 			rm -f "$dir"
 		fi
@@ -52,7 +74,6 @@ start() {
 			mkdir -p "$(dirname "$target")"
 			cp -a "$dir" "$target" 2>/dev/null || mkdir -p "$target"
 		fi
-		# Ensure essential runtime defaults exist inside persisted /etc/netbee
 		if [ "$dir" = "/etc/netbee" ] && [ -f /etc/netbee/netbeed.json ] && [ ! -f "${target}/netbeed.json" ]; then
 			cp -a /etc/netbee/netbeed.json "${target}/netbeed.json" 2>/dev/null || true
 		fi
@@ -61,7 +82,7 @@ start() {
 		fi
 	done
 
-	chmod 0700 /etc/dropbear /etc/wireguard /root/.ssh /home/netbee/.ssh /etc/netbee/tls 2>/dev/null || true
+	chmod 0700 /etc/dropbear /etc/wireguard /root/.ssh /etc/netbee/tls 2>/dev/null || true
 
 	echo "OK"
 }

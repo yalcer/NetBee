@@ -33,8 +33,15 @@ expand_part() {
 start() {
 	[ -f "$FLAG" ] && return 0
 
-	# A/B RAUC GPT layout: expand p6 (/data)
+	# A/B RAUC GPT layout: handled offline prior to mount in S00netbee-data;
+	# only run fallback if unallocated space still remains.
 	if [ -b /dev/mmcblk0p6 ] && grep -qE "root=/dev/mmcblk0p[45]" /proc/cmdline; then
+		free_sectors="$(sfdisk -F "$DISK" 2>/dev/null | awk '/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+[0-9]+/ {s=$3} END{print s+0}')"
+		if [ "${free_sectors:-0}" -le 2048 ]; then
+			mkdir -p /etc/netbee
+			touch "$FLAG"
+			return 0
+		fi
 		expand_part 6 "persistent /data"
 		return 0
 	fi

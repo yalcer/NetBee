@@ -6,12 +6,13 @@ set -eu
 PATHS="
 etc/hostname
 etc/hosts
+etc/timezone
 etc/rc.local
 etc/network/interfaces
-etc/nftables.conf
 etc/nftables.vars
 etc/nftables.d
 etc/sysctl.d/99-netbee-router.conf
+etc/udev/rules.d/11-netbee-custom-net.rules
 etc/dhcpcd.conf
 etc/chrony.conf
 etc/radvd.conf
@@ -24,7 +25,6 @@ etc/adguardhome/AdGuardHome.yaml
 etc/dropbear
 etc/default/dropbear
 root/.ssh/authorized_keys
-home/netbee/.ssh/authorized_keys
 "
 
 usage() {
@@ -64,8 +64,12 @@ case "$cmd" in
 			exit 1
 		fi
 		tar -xzf "$IN" --no-same-owner --no-same-permissions -C /
+		if [ -f /etc/timezone ]; then
+			tz="$(tr -d '\r\n' < /etc/timezone)"
+			[ -n "$tz" ] && [ -f "/usr/share/zoneinfo/$tz" ] && ln -snf "/usr/share/zoneinfo/$tz" /etc/localtime 2>/dev/null || true
+		fi
 		[ -f /etc/rc.local ] && chmod 0755 /etc/rc.local 2>/dev/null || true
-		chmod 0700 /etc/netbee/tls /etc/wireguard /root/.ssh /home/netbee/.ssh 2>/dev/null || true
+		chmod 0700 /etc/netbee/tls /etc/wireguard /root/.ssh 2>/dev/null || true
 		chmod 0600 \
 			/etc/ppp/pap-secrets \
 			/etc/ppp/chap-secrets \
@@ -74,12 +78,7 @@ case "$cmd" in
 			/etc/netbee/netbeed.json \
 			/etc/netbee/tls/server.key \
 			/etc/wireguard/wg0.conf \
-			/root/.ssh/authorized_keys \
-			/home/netbee/.ssh/authorized_keys 2>/dev/null || true
-		if grep -q '^netbee:' /etc/passwd 2>/dev/null && [ -d /home/netbee ]; then
-			nb_ug="$(awk -F: '$1=="netbee"{printf "%s:%s", $3, $4; exit}' /etc/passwd)"
-			[ -n "$nb_ug" ] && chown -R "$nb_ug" /home/netbee/.ssh 2>/dev/null || true
-		fi
+			/root/.ssh/authorized_keys 2>/dev/null || true
 		echo "Backup restored from: $IN"
 		echo "Reboot ('reboot') or restart affected services to apply all changes."
 		;;
