@@ -431,13 +431,18 @@
         '  <div class="q-card-header">' +
         '    <div>' +
         '      <h2 class="q-card-title"><i data-lucide="archive" class="q-icon q-text-accent"></i><span>Configuration Backup &amp; Restore</span></h2>' +
-        '      <p class="q-card-subtitle">Export or restore router, firewall, VPN, DNS, and access settings as a <code>.tar.gz</code> archive.</p>' +
+        '      <p class="q-card-subtitle">Export or restore router, firewall, VPN, DNS, and access settings as a <code>.tar.gz</code> or AES-256-GCM encrypted <code>.nbak</code> archive.</p>' +
         '    </div>' +
+        '  </div>' +
+        '  <div class="ui warning message q-fw-notice" style="margin-bottom:var(--q-space-3);">' +
+        '    <i data-lucide="shield-alert" class="q-icon q-message-icon"></i>' +
+        '    <div class="q-message-body"><p>Backups contain WireGuard private keys, PPPoE credentials, TLS keys, and admin hashes. Enter an encryption passphrase below before storing backups on shared drives or cloud storage.</p></div>' +
         '  </div>' +
         '  <div class="q-fw-subgrid">' +
         '    <div class="q-fw-subpanel">' +
         '      <div class="q-fw-subpanel-title">Export Backup</div>' +
-        '      <p class="q-text-muted q-fw-subpanel-desc">Download a snapshot of current appliance settings.</p>' +
+        '      <p class="q-text-muted q-fw-subpanel-desc">Leave passphrase blank for plain <code>.tar.gz</code>, or enter 8+ chars for AES-256-GCM <code>.nbak</code>.</p>' +
+        '      <div class="ui fluid input" style="margin-bottom:10px;"><input type="password" id="q-fw-backup-pass" autocomplete="new-password" placeholder="Optional encryption passphrase (min 8 chars)"></div>' +
         '      <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
         '        <button type="button" class="ui small primary button" id="q-fw-backup-dl-btn"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Download Backup</span></button>' +
         '        <button type="button" class="ui small basic button" id="q-fw-backup-inspect-btn"><i data-lucide="file-search" class="q-icon q-icon-sm"></i><span>View Files</span></button>' +
@@ -445,8 +450,8 @@
         '    </div>' +
         '    <div class="q-fw-subpanel">' +
         '      <div class="q-fw-subpanel-title">Restore Backup</div>' +
-        '      <p class="q-text-muted q-fw-subpanel-desc">Upload a saved <code>.tar.gz</code> archive to restore and reload services.</p>' +
-        '      <input type="file" id="q-fw-restore-input" accept=".tar.gz,.tgz,application/gzip,application/x-gzip" hidden>' +
+        '      <p class="q-text-muted q-fw-subpanel-desc">Upload a saved <code>.tar.gz</code> or encrypted <code>.nbak</code> archive to restore and reload services.</p>' +
+        '      <input type="file" id="q-fw-restore-input" accept=".tar.gz,.tgz,.nbak,application/gzip,application/x-gzip,application/octet-stream" hidden>' +
         '      <button type="button" class="ui small secondary button" id="q-fw-restore-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>Select Archive</span></button>' +
         '    </div>' +
         '  </div>' +
@@ -499,6 +504,9 @@
         '  </div>' +
         '  <div class="content">' +
         '    <p>Overwrite active router configuration with <strong class="q-mono" id="q-rest-filename"></strong> and reload firewall, network, and DNS/DHCP services?</p>' +
+        '    <div class="ui form" id="q-rest-pass-wrap" style="margin-top:10px;" hidden>' +
+        '      <div class="field" style="margin-bottom:0;"><label for="q-rest-pass">Decryption Passphrase</label><input id="q-rest-pass" type="password" autocomplete="current-password" placeholder="Enter passphrase used when exporting"></div>' +
+        '    </div>' +
         '  </div>' +
         '  <div class="actions">' +
         '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
@@ -721,12 +729,19 @@
     $container.on('click.qFirmware', '#q-fw-backup-dl-btn', function () {
       var $btn = $(this);
       if ($btn.hasClass('loading')) return;
+      var pass = String(state.$root.find('#q-fw-backup-pass').val() || '');
+      if (pass && pass.length < 8) {
+        Hive.ui.notify({ title: 'Passphrase Too Short', message: 'Use at least 8 characters for backup encryption, or leave blank for plain .tar.gz.', type: 'error' });
+        return;
+      }
       $btn.addClass('loading disabled');
       Hive.services.firmware
-        .downloadBackup()
+        .downloadBackup(pass)
         .then(function (res) {
-          Hive.ui.downloadBlob(res.filename || 'netbee-backup.tar.gz', res.blob);
-          Hive.ui.notify({ title: 'Backup Downloaded', message: 'Saved ' + (res.filename || 'netbee-backup.tar.gz') + '.', type: 'success' });
+          var fallbackName = pass ? 'netbee-backup.nbak' : 'netbee-backup.tar.gz';
+          Hive.ui.downloadBlob(res.filename || fallbackName, res.blob);
+          state.$root.find('#q-fw-backup-pass').val('');
+          Hive.ui.notify({ title: pass ? 'Encrypted Backup Downloaded' : 'Backup Downloaded', message: 'Saved ' + (res.filename || fallbackName) + '.', type: 'success' });
         })
         .catch(function (err) {
           Hive.ui.notify({ title: 'Backup Failed', message: err.message || 'Could not generate backup archive.', type: 'error' });
@@ -783,25 +798,31 @@
       file.arrayBuffer().then(function (buf) {
         state.pendingRestoreBuffer = buf;
         state.pendingRestoreName = file.name;
+        var head = new Uint8Array(buf.slice(0, 6));
+        var isEnc = String.fromCharCode.apply(null, head) === 'NBBAK1' || /\.nbak$/i.test(file.name);
         $('#q-rest-filename').text(file.name);
+        $('#q-rest-pass').val('');
+        $('#q-rest-pass-wrap').prop('hidden', !isEnc);
         Hive.ui.openModal('#q-restore-confirm-modal');
       });
     });
 
     $(document).on('click.qFirmwareModal', '#q-rest-confirm-btn', function () {
       if (!state.pendingRestoreBuffer) return;
+      var pass = String($('#q-rest-pass').val() || '');
       var $btn = $(this);
       $btn.addClass('loading disabled');
       Hive.services.firmware
-        .restoreBackup(state.pendingRestoreBuffer)
+        .restoreBackup(state.pendingRestoreBuffer, pass)
         .then(function () {
           state.pendingRestoreBuffer = null;
+          $('#q-rest-pass').val('');
           $('#q-restore-confirm-modal').modal('hide');
           Hive.ui.notify({ title: 'Configuration Restored', message: 'Archive restored and services reloaded.', type: 'success', displayTime: 4500 });
           loadAndRender();
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Restore Rejected', message: err.message || 'Invalid or corrupted .tar.gz backup archive.', type: 'error', displayTime: 5000 });
+          Hive.ui.notify({ title: 'Restore Rejected', message: err.message || 'Invalid backup archive or passphrase.', type: 'error', displayTime: 5000 });
         })
         .finally(function () {
           $btn.removeClass('loading disabled');

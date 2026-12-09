@@ -24,6 +24,7 @@
     $root: null,
     mountToken: 0,
     data: null,
+    ddns: null,
     editingCronId: null,
     pendingPowerAction: null,
     stateListener: null
@@ -198,6 +199,58 @@
     $('#q-wd-reboot-after').prop('disabled', val !== 'wan_and_reboot');
   }
 
+  function syncDdnsProviderFields(provider) {
+    var p = String(provider || $('#q-ddns-provider').val() || 'duckdns').toLowerCase();
+    var isCustom = p === 'custom';
+    $('#q-ddns-host-wrap').prop('hidden', isCustom);
+    $('#q-ddns-token-wrap').prop('hidden', isCustom);
+    $('#q-ddns-zone-wrap').prop('hidden', p !== 'cloudflare');
+    $('#q-ddns-user-wrap').prop('hidden', p !== 'noip');
+    $('#q-ddns-custom-wrap').prop('hidden', !isCustom);
+    var tokenLbl = p === 'noip' ? 'No-IP Password / Key' : (p === 'cloudflare' ? 'Cloudflare API Token (Zone.DNS:Edit)' : 'DuckDNS Account Token');
+    $('#q-ddns-token-label').text(tokenLbl);
+  }
+
+  function renderDdnsSection() {
+    if (!state.$root) return;
+    var dd = state.ddns || {};
+    var cfg = dd.config || { enabled: false, provider: 'duckdns', hostname: '', username: '', zone_id: '', custom_url: '', interval_min: 15, has_token: false };
+    var st = dd.status || { last_result: 'idle', last_ip: '', last_message: '', last_updated_at: '' };
+
+    var provMap = { duckdns: 'DuckDNS', cloudflare: 'Cloudflare', noip: 'No-IP', custom: 'Custom HTTPS' };
+    var provLabel = provMap[cfg.provider] || cfg.provider || 'DuckDNS';
+
+    state.$root.find('#q-ddns-kpi-state').html(cfg.enabled ? '<span class="q-text-success">Active</span>' : '<span class="q-text-muted">Disabled</span>');
+    state.$root.find('#q-ddns-kpi-prov').text(provLabel + ' · Every ' + (cfg.interval_min || 15) + ' min');
+    state.$root.find('#q-ddns-kpi-ip').text(st.last_ip || '—');
+    state.$root.find('#q-ddns-kpi-host').text(cfg.hostname || (cfg.provider === 'custom' ? 'Custom URL' : 'No hostname configured'));
+
+    var resCls = st.last_result === 'ok' || st.last_result === 'unchanged'
+      ? 'q-text-success'
+      : (st.last_result === 'error' ? 'q-text-danger' : 'q-text-muted');
+    var resTxt = st.last_result === 'ok'
+      ? 'Updated'
+      : (st.last_result === 'unchanged' ? 'In Sync' : (st.last_result === 'error' ? 'Error' : 'Idle'));
+    state.$root.find('#q-ddns-kpi-result').html('<span class="' + resCls + '">' + resTxt + '</span>');
+    state.$root.find('#q-ddns-kpi-msg').text(st.last_message || (st.last_updated_at ? ('Last updated ' + st.last_updated_at) : 'Waiting for first sync'));
+
+    var $ddForm = state.$root.find('#q-ddns-form');
+    var ddEditing = $ddForm.length && $ddForm[0].contains(document.activeElement);
+    if (!ddEditing) {
+      $('#q-ddns-enabled-chk').checkbox(cfg.enabled ? 'set checked' : 'set unchecked');
+      $('#q-ddns-provider-dd').dropdown('set selected', cfg.provider || 'duckdns');
+      $('#q-ddns-hostname').val(cfg.hostname || '');
+      $('#q-ddns-username').val(cfg.username || '');
+      $('#q-ddns-zone-id').val(cfg.zone_id || '');
+      $('#q-ddns-custom-url').val(cfg.custom_url || '');
+      $('#q-ddns-interval').val(cfg.interval_min || 15);
+      $('#q-ddns-token')
+        .val('')
+        .attr('placeholder', cfg.has_token ? 'Saved token on device — leave blank to keep' : 'Enter provider API token or password');
+      syncDdnsProviderFields(cfg.provider || 'duckdns');
+    }
+  }
+
   function renderAll() {
     if (!state.$root || !state.data) return;
     var d = state.data;
@@ -364,7 +417,10 @@
       syncWatchdogRebootField(wdc.action || 'wan_reconnect');
     }
 
-    // Tab 5: Kernel Sysctl & Packet Steering
+    // Tab 5: Dynamic DNS (DDNS)
+    renderDdnsSection();
+
+    // Tab 6: Kernel Sysctl & Packet Steering
     var sc = d.sysctl || {};
     state.$root.find('#q-sc-ctcur').text('Active sessions: ' + fmt.number(sc.conntrackCount || 0));
     var $scForm = state.$root.find('#q-sysctl-form');
@@ -632,9 +688,11 @@
 
   function loadAndRender() {
     var token = state.mountToken;
-    Hive.services.settings.getOverview().then(function (data) {
+    var ddnsReq = Hive.services.ddns ? Hive.services.ddns.getConfig().catch(function () { return null; }) : Promise.resolve(null);
+    Promise.all([Hive.services.settings.getOverview(), ddnsReq]).then(function (arr) {
       if (!state.$root || token !== state.mountToken) return;
-      state.data = data;
+      state.data = arr[0];
+      if (arr[1]) state.ddns = arr[1];
       renderAll();
     });
   }
@@ -645,9 +703,11 @@
     state.$root = $container;
     cleanupDetachedModals();
 
-    Hive.services.settings.getOverview().then(function (data) {
+    var ddnsInitReq = Hive.services.ddns ? Hive.services.ddns.getConfig().catch(function () { return null; }) : Promise.resolve(null);
+    Promise.all([Hive.services.settings.getOverview(), ddnsInitReq]).then(function (arr) {
       if (!state.$root || token !== state.mountToken) return;
-      state.data = data;
+      state.data = arr[0];
+      state.ddns = arr[1] || null;
 
       var html =
         '<div class="q-page-header">' +
@@ -664,6 +724,7 @@
         '      <a class="item" data-tab="daemons">System Daemons <span class="ui label q-mono" data-set-count="daemons">0</span></a>' +
         '      <a class="item" data-tab="cron">Scheduled Tasks <span class="ui label q-mono" data-set-count="cron">0</span></a>' +
         '      <a class="item" data-tab="watchdog">Connectivity Watchdog</a>' +
+        '      <a class="item" data-tab="ddns">Dynamic DNS (DDNS)</a>' +
         '      <a class="item" data-tab="sysctl">Kernel Tuning &amp; Power</a>' +
         '    </div>' +
         '  </div>' +
@@ -782,7 +843,68 @@
         '    </div>' +
         '  </div>' +
 
-        // Tab 5: Kernel Tuning & Power
+        // Tab 5: Dynamic DNS (DDNS)
+        '  <div class="ui tab q-tab-plain" data-tab="ddns">' +
+        '    <div class="q-kpi-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));">' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">DDNS Client</span><span class="q-kpi-icon"><i data-lucide="globe" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-ddns-kpi-state">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-ddns-kpi-prov"></span></div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Published WAN IP</span><span class="q-kpi-icon"><i data-lucide="network" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-mono" id="q-ddns-kpi-ip">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-ddns-kpi-host"></span></div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Last Sync Result</span><span class="q-kpi-icon"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-ddns-kpi-result">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-ddns-kpi-msg"></span></div></div>' +
+        '    </div>' +
+        '    <div class="q-card">' +
+        '      <div class="q-card-header">' +
+        '        <div><h2 class="q-card-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>Dynamic DNS (DDNS) Updater</span></h2><p class="q-card-subtitle">Automatically keep a public hostname pointed at your dynamic ISP WAN IP for reliable remote WireGuard VPN access.</p></div>' +
+        '        <button type="button" class="ui secondary small button" id="q-ddns-update-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Update Now</span></button>' +
+        '      </div>' +
+        '      <form class="ui form" id="q-ddns-form" novalidate>' +
+        '        <div class="two fields">' +
+        '          <div class="field">' +
+        '            <label>DDNS Provider</label>' +
+        '            <div class="ui fluid selection dropdown" id="q-ddns-provider-dd" data-q-manual-init>' +
+        '              <input type="hidden" id="q-ddns-provider" value="duckdns"><i class="dropdown icon"></i><div class="text">DuckDNS</div>' +
+        '              <div class="menu">' +
+        '                <div class="item" data-value="duckdns">DuckDNS (Free &amp; Simple)</div>' +
+        '                <div class="item" data-value="cloudflare">Cloudflare DNS API</div>' +
+        '                <div class="item" data-value="noip">No-IP Dynamic DNS</div>' +
+        '                <div class="item" data-value="custom">Custom HTTPS Webhook URL</div>' +
+        '              </div>' +
+        '            </div>' +
+        '          </div>' +
+        '          <div class="field">' +
+        '            <label for="q-ddns-interval">Check Interval (5 – 1440 min)</label>' +
+        '            <input id="q-ddns-interval" type="number" class="q-mono" min="5" max="1440" value="15">' +
+        '          </div>' +
+        '        </div>' +
+        '        <div class="two fields">' +
+        '          <div class="field" id="q-ddns-host-wrap">' +
+        '            <label for="q-ddns-hostname">DDNS Hostname / FQDN</label>' +
+        '            <input id="q-ddns-hostname" type="text" class="q-mono" placeholder="myhome.duckdns.org">' +
+        '          </div>' +
+        '          <div class="field" id="q-ddns-token-wrap">' +
+        '            <label for="q-ddns-token" id="q-ddns-token-label">API Token / Password</label>' +
+        '            <input id="q-ddns-token" type="password" class="q-mono" autocomplete="new-password" placeholder="Enter provider API token or password">' +
+        '          </div>' +
+        '        </div>' +
+        '        <div class="field" id="q-ddns-zone-wrap" hidden>' +
+        '          <label for="q-ddns-zone-id">Cloudflare Zone ID</label>' +
+        '          <input id="q-ddns-zone-id" type="text" class="q-mono" placeholder="32-character Cloudflare Zone ID">' +
+        '        </div>' +
+        '        <div class="field" id="q-ddns-user-wrap" hidden>' +
+        '          <label for="q-ddns-username">No-IP Username / Email</label>' +
+        '          <input id="q-ddns-username" type="text" class="q-mono" placeholder="user@example.com">' +
+        '        </div>' +
+        '        <div class="field" id="q-ddns-custom-wrap" hidden>' +
+        '          <label for="q-ddns-custom-url">Custom HTTPS Update URL (use <code>{ip}</code> placeholder)</label>' +
+        '          <input id="q-ddns-custom-url" type="url" class="q-mono" placeholder="https://example.com/nic/update?myip={ip}&amp;token=SECRET">' +
+        '        </div>' +
+        '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
+        '          <div class="ui toggle checkbox" id="q-ddns-enabled-chk"><input type="checkbox" id="q-ddns-enabled"><label for="q-ddns-enabled">Enable background Dynamic DNS updates</label></div>' +
+        '          <button type="submit" class="ui primary small button" id="q-ddns-save-btn">Save DDNS Policy</button>' +
+        '        </div>' +
+        '      </form>' +
+        '    </div>' +
+        '  </div>' +
+
+        // Tab 6: Kernel Tuning & Power
         '  <div class="ui tab q-tab-plain" data-tab="sysctl">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Router Kernel Parameters &amp; Multi-Core Packet Steering</span></h2><p class="q-card-subtitle">Connection tracking table capacity, anti-spoofing reverse-path validation, and multi-core RPS/XPS packet steering applied immediately and persisted across reboots.</p></div></div>' +
@@ -845,6 +967,7 @@
       if (Hive.icons) Hive.icons.render();
       if (Hive.ui) Hive.ui.init($container);
       $('#q-wd-action-dd').dropdown({ onChange: syncWatchdogRebootField });
+      $('#q-ddns-provider-dd').dropdown({ onChange: syncDdnsProviderFields });
       renderAll();
     });
 
@@ -1055,7 +1178,70 @@
         });
     });
 
-    // Tab 5 Sysctl, Packet Steering & Power
+    // Tab 5 Dynamic DNS (DDNS)
+    $container.on('click.qSettings', '#q-ddns-update-btn', function () {
+      var $btn = $(this);
+      if ($btn.hasClass('loading')) return;
+      $btn.addClass('loading disabled');
+      Hive.services.ddns
+        .triggerUpdate()
+        .then(function (res) {
+          var st = (res && res.status) || {};
+          Hive.ui.notify({
+            title: st.last_result === 'error' ? 'DDNS Update Failed' : 'DDNS Synced',
+            message: st.last_message || (st.last_ip ? ('Published IP: ' + st.last_ip) : 'DDNS check completed.'),
+            type: st.last_result === 'error' ? 'error' : 'success'
+          });
+          loadAndRender();
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'DDNS Update Failed', message: err.message || 'Could not trigger DDNS update.', type: 'error' });
+          loadAndRender();
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
+    });
+
+    $container.on('submit.qSettings', '#q-ddns-form', function (e) {
+      e.preventDefault();
+      var provider = $('#q-ddns-provider').val() || 'duckdns';
+      var intervalMin = Number($('#q-ddns-interval').val() || 15);
+      if (!Number.isInteger(intervalMin) || intervalMin < 5 || intervalMin > 1440) {
+        Hive.ui.notify({ title: 'Invalid Interval', message: 'Check interval must be between 5 and 1440 minutes.', type: 'error' });
+        return;
+      }
+      var payload = {
+        enabled: $('#q-ddns-enabled').is(':checked'),
+        provider: provider,
+        hostname: $.trim($('#q-ddns-hostname').val()),
+        username: $.trim($('#q-ddns-username').val()),
+        token: $.trim($('#q-ddns-token').val()),
+        zone_id: $.trim($('#q-ddns-zone-id').val()),
+        custom_url: $.trim($('#q-ddns-custom-url').val()),
+        interval_min: intervalMin
+      };
+      var $btn = $('#q-ddns-save-btn').addClass('loading disabled');
+      Hive.services.ddns
+        .saveConfig(payload)
+        .then(function (res) {
+          if (res && res.config) state.ddns = res;
+          Hive.ui.notify({
+            title: 'DDNS Policy Saved',
+            message: payload.enabled ? ('Dynamic DNS (' + provider + ') is active.') : 'Dynamic DNS disabled.',
+            type: 'success'
+          });
+          loadAndRender();
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'DDNS Error', message: err.message || 'Could not save DDNS settings.', type: 'error' });
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
+    });
+
+    // Tab 6 Sysctl, Packet Steering & Power
     $container.on('submit.qSettings', '#q-sysctl-form', function (e) {
       e.preventDefault();
       var ctMax = Number($('#q-sc-ctmax').val() || 131072);

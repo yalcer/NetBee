@@ -449,6 +449,7 @@
     var cfg = state.config || {};
     $('#q-fw-offload-chk').checkbox(cfg.flowOffload ? 'set checked' : 'set unchecked');
     $('#q-fw-tdns-chk').checkbox(cfg.transparentDns ? 'set checked' : 'set unchecked');
+    $('#q-fw-wanping-chk').checkbox(cfg.blockWanPing ? 'set checked' : 'set unchecked');
     $('#q-fw-wgexp-chk').checkbox(cfg.exposeWireguard ? 'set checked' : 'set unchecked');
     $('#q-fw-wgport').val(cfg.wireguardPort || 51820);
 
@@ -981,6 +982,7 @@
         '    <div style="display:flex;align-items:center;gap:24px;flex-wrap:wrap;">' +
         '      <div class="ui toggle checkbox" id="q-fw-offload-chk"><input type="checkbox" id="q-fw-offload"><label for="q-fw-offload">Gigabit Flowtable Offload</label></div>' +
         '      <div class="ui toggle checkbox" id="q-fw-tdns-chk"><input type="checkbox" id="q-fw-tdns"><label for="q-fw-tdns">Transparent LAN DNS (:53 Redirect)</label></div>' +
+        '      <div class="ui toggle checkbox" id="q-fw-wanping-chk"><input type="checkbox" id="q-fw-wanping"><label for="q-fw-wanping">Stealth WAN (Block WAN Ping)</label></div>' +
         '      <div class="ui toggle checkbox" id="q-fw-wgexp-chk"><input type="checkbox" id="q-fw-wgexp"><label for="q-fw-wgexp">Allow WireGuard on WAN</label></div>' +
         '      <div style="display:flex;align-items:center;gap:8px;">' +
         '        <label for="q-fw-wgport" class="q-text-secondary" style="font-size:12px;margin:0;">WG UDP Port</label>' +
@@ -1102,11 +1104,12 @@
     });
 
     // Global Toggles Auto-Stage + Port Submit
-    $container.on('change.qFirewall', '#q-fw-offload, #q-fw-tdns, #q-fw-wgexp', function () {
+    $container.on('change.qFirewall', '#q-fw-offload, #q-fw-tdns, #q-fw-wanping, #q-fw-wgexp', function () {
       var wgPort = Number($('#q-fw-wgport').val() || 51820);
       var patch = {
         flowOffload: $('#q-fw-offload').is(':checked'),
         transparentDns: $('#q-fw-tdns').is(':checked'),
+        blockWanPing: $('#q-fw-wanping').is(':checked'),
         exposeWireguard: $('#q-fw-wgexp').is(':checked'),
         wireguardPort: Hive.validators.isPortNumber(wgPort) ? wgPort : (state.config.wireguardPort || 51820)
       };
@@ -1127,6 +1130,7 @@
         .stageToggles({
           flowOffload: $('#q-fw-offload').is(':checked'),
           transparentDns: $('#q-fw-tdns').is(':checked'),
+          blockWanPing: $('#q-fw-wanping').is(':checked'),
           exposeWireguard: $('#q-fw-wgexp').is(':checked'),
           wireguardPort: wgPort
         })

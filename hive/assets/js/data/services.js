@@ -842,6 +842,7 @@
             exposeWireguard: Boolean(fc.expose_wireguard),
             wireguardPort: Number(fc.wireguard_port || 51820),
             flowOffload: Boolean(fc.flow_offload),
+            blockWanPing: Boolean(fc.block_wan_ping),
             offloadActive: Boolean(fwRes.offload_active)
           };
           st.adblock.forceDns = Boolean(fc.transparent_dns);
@@ -1701,7 +1702,8 @@
       base.firewallConfig.transparentDns !== wantTransparentDns ||
       base.firewallConfig.exposeWireguard !== next.firewallConfig.exposeWireguard ||
       base.firewallConfig.wireguardPort !== next.firewallConfig.wireguardPort ||
-      base.firewallConfig.flowOffload !== next.firewallConfig.flowOffload;
+      base.firewallConfig.flowOffload !== next.firewallConfig.flowOffload ||
+      Boolean(base.firewallConfig.blockWanPing) !== Boolean(next.firewallConfig.blockWanPing);
 
     if (fwDirty) {
       enqueue(function () {
@@ -1710,6 +1712,7 @@
           expose_wireguard: Boolean(next.firewallConfig.exposeWireguard),
           wireguard_port: Number(next.firewallConfig.wireguardPort || next.vpn.wireguard.listenPort || 51820),
           flow_offload: Boolean(next.firewallConfig.flowOffload),
+          block_wan_ping: Boolean(next.firewallConfig.blockWanPing),
           custom_rules: (next.firewallRules || []).map(function (r) {
             return mapRuleToBackend(r, next.aliases);
           }),
@@ -4305,7 +4308,14 @@
         return Hive.api.request('/system/ota/reboot', { method: 'POST' });
       },
 
-      downloadBackup: function () {
+      downloadBackup: function (passphrase) {
+        if (passphrase) {
+          return Hive.api.request('/system/backup', {
+            method: 'POST',
+            body: { passphrase: String(passphrase) },
+            responseType: 'blob'
+          });
+        }
         return Hive.api.request('/system/backup', {
           method: 'GET',
           responseType: 'blob'
@@ -4330,17 +4340,32 @@
           });
       },
 
-      restoreBackup: function (arrayBuffer) {
+      restoreBackup: function (arrayBuffer, passphrase) {
+        var hdrs = {};
+        if (passphrase) hdrs['X-Backup-Passphrase'] = String(passphrase);
         return Hive.api
           .request('/system/restore', {
             method: 'POST',
             rawBody: true,
-            contentType: 'application/gzip',
+            contentType: passphrase ? 'application/octet-stream' : 'application/gzip',
+            headers: hdrs,
             body: arrayBuffer
           })
           .then(function (res) {
             return bootstrapAll().then(function () { return res; });
           });
+      }
+    },
+
+    ddns: {
+      getConfig: function () {
+        return Hive.api.request('/services/ddns', { method: 'GET' });
+      },
+      saveConfig: function (cfg) {
+        return Hive.api.request('/services/ddns', { method: 'PUT', body: cfg });
+      },
+      triggerUpdate: function () {
+        return Hive.api.request('/services/ddns/update', { method: 'POST', body: {} });
       }
     },
 
