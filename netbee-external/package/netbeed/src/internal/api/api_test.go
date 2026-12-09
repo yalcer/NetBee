@@ -1991,3 +1991,45 @@ func TestLANOnlyGuardMiddleware(t *testing.T) {
 		})
 	}
 }
+
+func TestDevicePauseRuleBuilderAndRendering(t *testing.T) {
+	id, rule, err := buildDevicePauseRule("AA:BB:CC:DD:EE:FF", "192.168.10.120", "Kids Tablet", "22:00", "07:00", []string{"Monday", "Tuesday"})
+	if err != nil {
+		t.Fatalf("buildDevicePauseRule failed: %v", err)
+	}
+	if id != "dev_pause_aabbccddeeff" || rule.Chain != "forward" || rule.Action != "drop" || rule.SrcMAC != "aa:bb:cc:dd:ee:ff" {
+		t.Fatalf("unexpected pause rule: id=%s rule=%+v", id, rule)
+	}
+	lan := config.LANState{Interface: "eth0", IP: "192.168.10.1", Netmask: "255.255.255.0"}
+	rendered := RenderCustomNFTForLAN(config.FirewallState{CustomRules: []config.FirewallRule{rule}}, lan)
+	if !strings.Contains(rendered, "ether saddr aa:bb:cc:dd:ee:ff") || !strings.Contains(rendered, "custom_forward") || !strings.Contains(rendered, "drop") {
+		t.Fatalf("expected MAC forward drop rule in rendered nft:\n%s", rendered)
+	}
+
+	// Fallback to IP when MAC is empty
+	id2, rule2, err := buildDevicePauseRule("", "192.168.10.150", "Guest Phone", "", "", nil)
+	if err != nil || id2 != "dev_pause_ip_192_168_10_150" || rule2.SrcAddr != "192.168.10.150" {
+		t.Fatalf("unexpected IP fallback pause rule: id=%s rule=%+v err=%v", id2, rule2, err)
+	}
+
+	// Reject empty MAC + empty IP
+	if _, _, err := buildDevicePauseRule("", "", "Bad", "", "", nil); err == nil {
+		t.Fatal("expected error when both MAC and IP are empty")
+	}
+
+	// Reject pausing LAN gateway via HTTP endpoint
+	srv, _ := newTestServer(t, "")
+	h := srv.Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"netbee"}`)))
+	var lr struct{ Token string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &lr)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/network/devices/pause", bytes.NewBufferString(`{"ip":"192.168.10.1","paused":true}`))
+	req.Header.Set("Authorization", "Bearer "+lr.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when attempting to pause router LAN gateway IP, got %d", rec.Code)
+	}
+}
