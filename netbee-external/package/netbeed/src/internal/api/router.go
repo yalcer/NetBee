@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yalcer/netbee/netbeed/internal/auth"
@@ -35,6 +36,7 @@ type Server struct {
 	watchdog  *connectivityWatchdog
 	rdnsCache *reverseDNSCache
 	ota       *otaManager
+	aghMu     sync.Mutex
 }
 
 func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Manager, version string) *Server {
@@ -46,9 +48,11 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		Version:   version,
 		HTTPCli: &http.Client{
 			Transport: &http.Transport{
-				DialContext:     (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
-				MaxIdleConns:    8,
-				IdleConnTimeout: 60 * time.Second,
+				DialContext:         (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
+				MaxIdleConns:        32,
+				MaxIdleConnsPerHost: 24,
+				IdleConnTimeout:     60 * time.Second,
+				ForceAttemptHTTP2:   false,
 			},
 		},
 		diagSem:   make(chan struct{}, 2),
@@ -186,6 +190,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/dns/filters", s.requireAuth(s.handleDNSFilterDel))
 	mux.HandleFunc("POST /api/v1/dns/filters/refresh", s.requireAuth(s.handleDNSFiltersRefresh))
 	mux.HandleFunc("POST /api/v1/dns/filtering/config", s.requireAuth(s.handleDNSFilteringConfig))
+	mux.HandleFunc("PUT /api/v1/dns/filtering/config", s.requireAuth(s.handleDNSFilteringConfig))
 	mux.HandleFunc("GET /api/v1/dns/filtering/check-host", s.requireAuth(s.adguardEndpoint(http.MethodGet, "filtering/check_host", false)))
 	mux.HandleFunc("PUT /api/v1/dns/rules", s.requireAuth(s.handleDNSSetUserRules))
 	mux.HandleFunc("GET /api/v1/dns/blocked-services", s.requireAuth(s.handleDNSBlockedServicesGet))
