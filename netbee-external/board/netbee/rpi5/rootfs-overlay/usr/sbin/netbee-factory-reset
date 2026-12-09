@@ -117,6 +117,7 @@ option interface_mtu
 require dhcp_server_identifier
 slaac private
 nohook lookup-hostname
+nohook resolv.conf
 EOF
 
 cat > /etc/nftables.vars <<'EOF'

@@ -31,6 +31,7 @@ querylog:
 filtering:
   protection_enabled: true
   filtering_enabled: true
+  blocking_mode: nxdomain
   filters_update_interval: 24
   rewrites_enabled: true
   blocked_response_ttl: 10
