@@ -102,6 +102,7 @@ flowchart TB
 | Navigation Group | Module | Route | Capabilities |
 | :--- | :--- | :--- | :--- |
 | **Overview** | **System Overview** | `#/overview/system` | Live RPi 5 CPU load/MHz/governor, SoC thermal & Active Cooler PWM fan RPM, PSU undervoltage alarm, RAM/partition usage, WAN/LAN live throughput charts, and gateway health. |
+| **Overview** | **Connected Devices** | `#/overview/devices` | Unified home device center: live online status, traffic activity, 1-click internet pause & bedtime scheduling, static IP pinning, parental controls, and Wake-on-LAN. |
 | **Overview** | **Flow Summary** | `#/overview/flows` | Real-time `nf_conntrack` active NAT/session table, protocol distribution, state filtering, single-connection termination, and full table flush. |
 | **Network** | **Interfaces** | `#/network/interfaces` | Dynamic LAN/WAN port selection, atomic **Swap LAN ↔ WAN**, orthogonal **802.1Q VLAN** + `DHCP` / `Static IPv4` / `PPPoE`, custom WAN DNS (`peerdns`), MAC cloning & `udev` pinning, LAN Jumbo MTU (`9000`) / Baby Jumbo (`1508`), per-port `UP`/`DOWN`, custom labels, and `ethtool` speed/WoL/offloads. |
 | **Network** | **Routing & Gateways** | `#/network/routing` | Active IPv4/IPv6 kernel routing tables, persisted static routes, Longest-Prefix-Match (LPM) route lookup tester, and live ARP / IPv6 NDP neighbor cache. |
