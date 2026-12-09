@@ -362,65 +362,94 @@
     state.$root.find('#q-ab-kpi-forcedns').html(ab.forceDns ? '<span class="q-text-success">Force :53 On</span>' : '<span class="q-text-muted">Force :53 Off</span>');
   }
 
-  function statRows(entries, isSeconds) {
-    if (!Array.isArray(entries) || !entries.length) return '<tr><td colspan="2" style="text-align:center;color:var(--q-text-muted);">No statistics available.</td></tr>';
-    return entries.slice(0, 10).map(function (entry) {
+  function parseStatEntries(entries) {
+    if (!Array.isArray(entries) || !entries.length) return [];
+    var parsed = [];
+    entries.forEach(function (entry) {
       var label = '';
-      var count = '';
+      var num = NaN;
       if (entry && typeof entry === 'object') {
         label = entry.domain_or_ip || entry.domain || entry.client || entry.upstream || entry.name || '';
         ['count', 'value', 'hits', 'responses', 'avg_time'].some(function (key) {
           if (entry[key] !== undefined && entry[key] !== null) {
-            count = entry[key];
+            num = Number(entry[key]);
             return true;
           }
           return false;
         });
-        if (!label || count === '') {
-          // AdGuardHome returns single-key maps: [{"google.com": 42}] or [{"https://...": 0.023}]
+        if (!label || !Number.isFinite(num)) {
           var keys = Object.keys(entry);
           if (keys.length === 1) {
             if (!label) label = keys[0];
-            if (count === '') count = entry[keys[0]];
+            if (!Number.isFinite(num)) num = Number(entry[keys[0]]);
           } else {
             keys.some(function (key) {
               if (key === 'domain_or_ip' || key === 'name') return false;
               if (!label) label = key;
-              if (count === '' && Number.isFinite(Number(entry[key]))) count = entry[key];
-              return Boolean(label && count !== '');
+              if (!Number.isFinite(num) && Number.isFinite(Number(entry[key]))) num = Number(entry[key]);
+              return Boolean(label && Number.isFinite(num));
             });
           }
         }
-      } else {
-        label = String(entry || '');
+      } else if (entry) {
+        label = String(entry);
       }
-      var displayCount = '—';
-      if (count !== '' && count !== null && count !== undefined) {
-        if (isSeconds && Number.isFinite(Number(count))) {
-          displayCount = (Number(count) * 1000).toFixed(1) + ' ms';
-        } else {
-          displayCount = Number.isFinite(Number(count)) ? Hive.format.number(Number(count)) : String(count);
-        }
+      if (label) {
+        parsed.push({ label: String(label), value: Number.isFinite(num) ? num : 0 });
       }
-      return '<tr><td class="q-mono">' + Hive.format.escapeHtml(label || '—') + '</td><td class="q-mono">' + Hive.format.escapeHtml(displayCount) + '</td></tr>';
-    }).join('');
+    });
+    parsed.sort(function (a, b) { return b.value - a.value; });
+    return parsed.slice(0, 8);
+  }
+
+  function renderStatPanelList(entries, opts) {
+    var esc = Hive.format.escapeHtml;
+    var items = parseStatEntries(entries);
+    if (!items.length) {
+      return '<div class="q-ab-stat-empty">' + esc((opts && opts.emptyText) || 'No data recorded yet.') + '</div>';
+    }
+    var maxVal = items.reduce(function (m, it) { return it.value > m ? it.value : m; }, 0);
+    var fillCls = (opts && opts.fillClass) ? (' ' + opts.fillClass) : '';
+    var isSeconds = Boolean(opts && opts.isSeconds);
+    return (
+      '<div class="q-ab-stat-list">' +
+      items.map(function (it, idx) {
+        var pct = maxVal > 0 ? Math.max(4, Math.min(100, Math.round((it.value / maxVal) * 100))) : 0;
+        var formatted = isSeconds
+          ? ((it.value * 1000).toFixed(1) + ' ms')
+          : Hive.format.number(Math.round(it.value));
+        return (
+          '<div class="q-ab-stat-row">' +
+          '  <div class="q-ab-stat-row-top">' +
+          '    <span class="q-ab-stat-label-wrap">' +
+          '      <span class="q-ab-stat-rank q-mono">#' + (idx + 1) + '</span>' +
+          '      <span class="q-ab-stat-label q-mono" title="' + esc(it.label) + '">' + esc(it.label) + '</span>' +
+          '    </span>' +
+          '    <span class="q-ab-stat-val q-mono">' + esc(formatted) + '</span>' +
+          '  </div>' +
+          '  <div class="q-ab-stat-track"><div class="q-ab-stat-fill' + fillCls + '" style="width:' + pct + '%;"></div></div>' +
+          '</div>'
+        );
+      }).join('') +
+      '</div>'
+    );
   }
 
   function renderStatistics() {
     if (!state.$root || !state.adblock) return;
     var stats = state.adblock.statistics || {};
-    state.$root.find('#q-ab-stats-top-queried').html(statRows(stats.top_queried_domains, false));
-    state.$root.find('#q-ab-stats-top-clients').html(statRows(stats.top_clients, false));
-    state.$root.find('#q-ab-stats-top-blocked').html(statRows(stats.top_blocked_domains, false));
-    state.$root.find('#q-ab-stats-upstreams').html(statRows(stats.top_upstreams_responses, false));
-    state.$root.find('#q-ab-stats-upstream-time').html(statRows(stats.top_upstreams_avg_time, true));
-    var timeline = {
-      dns_queries: stats.dns_queries || [],
-      blocked_filtering: stats.blocked_filtering || [],
-      replaced_safebrowsing: stats.replaced_safebrowsing || [],
-      replaced_parental: stats.replaced_parental || []
-    };
-    state.$root.find('#q-ab-stats-timeline').text(JSON.stringify(timeline, null, 2));
+    var panels = [
+      { id: '#q-ab-stats-top-queried', badge: '#q-ab-stats-cnt-queried', data: stats.top_queried_domains, opts: { fillClass: 'is-info', emptyText: 'No DNS queries recorded.' } },
+      { id: '#q-ab-stats-top-blocked', badge: '#q-ab-stats-cnt-blocked', data: stats.top_blocked_domains, opts: { fillClass: 'is-danger', emptyText: 'No blocked domains recorded.' } },
+      { id: '#q-ab-stats-top-clients', badge: '#q-ab-stats-cnt-clients', data: stats.top_clients, opts: { fillClass: '', emptyText: 'No client query activity recorded.' } },
+      { id: '#q-ab-stats-upstreams', badge: '#q-ab-stats-cnt-upstreams', data: stats.top_upstreams_responses, opts: { fillClass: 'is-info', emptyText: 'No upstream resolver responses yet.' } },
+      { id: '#q-ab-stats-upstream-time', badge: '#q-ab-stats-cnt-latency', data: stats.top_upstreams_avg_time, opts: { fillClass: 'is-warning', isSeconds: true, emptyText: 'No upstream latency samples yet.' } }
+    ];
+    panels.forEach(function (p) {
+      var count = Array.isArray(p.data) ? Math.min(8, p.data.length) : 0;
+      state.$root.find(p.id).html(renderStatPanelList(p.data, p.opts));
+      state.$root.find(p.badge).text(count ? ('Top ' + count) : '0');
+    });
   }
 
   function formatServiceGroupBadge(grp) {
@@ -589,8 +618,16 @@
       return true;
     });
 
-    var oldestCursor = (state.adblock && state.adblock.queryLogOldest) || (rows.length ? rows[rows.length - 1].timeRaw : '');
-    state.$root.find('#q-ab-qlog-load-older').prop('disabled', !oldestCursor);
+    var totalLoaded = (state.adblock.queryLog || []).length;
+    var hasMore = Boolean(state.adblock && state.adblock.queryLogHasMore);
+    var $loadMoreBtn = state.$root.find('#q-ab-qlog-load-more');
+    $loadMoreBtn.prop('disabled', !hasMore);
+    $loadMoreBtn.find('span').text(hasMore ? 'Load More (+25)' : 'All Loaded');
+    state.$root.find('#q-ab-qlog-count').text(
+      rows.length === totalLoaded
+        ? ('Showing ' + rows.length + (rows.length === 1 ? ' query' : ' queries'))
+        : ('Showing ' + rows.length + ' of ' + totalLoaded + ' loaded queries')
+    );
 
     var $tbody = state.$root.find('#q-ab-qlog-tbody');
     if (!rows.length) {
@@ -1093,6 +1130,46 @@
       metaRows.push('<div><span class="q-text-muted">IP Addresses:</span> <span class="q-mono">' + esc(res.ip_addrs.join(', ')) + '</span></div>');
     }
 
+    // Cross-check if any resolved IP (from check_host or recent query log) is blocked by a Layer-3/4 Firewall rule
+    var fwBlockedNotes = [];
+    var fwRules = (Hive.store && Hive.store.getState().firewallRules) || [];
+    var candidateIps = Array.isArray(res.ip_addrs) ? res.ip_addrs.slice() : [];
+    if (!candidateIps.length && state.adblock && Array.isArray(state.adblock.queryLog)) {
+      var hostLow = String(host || '').toLowerCase();
+      state.adblock.queryLog.some(function (qRow) {
+        if (String(qRow.domain || '').toLowerCase() === hostLow && Array.isArray(qRow.answers) && qRow.answers.length) {
+          qRow.answers.forEach(function (a) {
+            if (a && a.value && (a.type === 'A' || a.type === 'AAAA') && candidateIps.indexOf(a.value) === -1) {
+              candidateIps.push(a.value);
+            }
+          });
+          return true;
+        }
+        return false;
+      });
+    }
+    if (candidateIps.length && fwRules.length && Hive.validators && Hive.validators.ipMatchesRuleTarget) {
+      var aliases = (Hive.store && Hive.store.getState().aliases) || {};
+      candidateIps.forEach(function (ip) {
+        fwRules.forEach(function (fr) {
+          if (!fr || !fr.enabled || (fr.action !== 'block' && fr.action !== 'reject')) return;
+          if (!fr.destination || String(fr.destination).toLowerCase() === 'any') return;
+          if (Hive.validators.ipMatchesRuleTarget(ip, fr.destination, aliases)) {
+            var note = ip + ' (Firewall rule: ' + (fr.description || fr.id) + ')';
+            if (fwBlockedNotes.indexOf(note) === -1) fwBlockedNotes.push(note);
+          }
+        });
+      });
+    }
+    if (fwBlockedNotes.length) {
+      metaRows.push(
+        '<div style="margin-top:4px;padding:6px 10px;border-radius:var(--q-radius-sm);background:var(--q-surface);border:1px solid var(--q-border-subtle);font-size:12px;">' +
+        '  <span class="ui mini label q-status-warning" style="margin-right:6px;">L3/L4 Firewall</span>' +
+        '  <span>Resolved IP blocked at packet layer: <strong class="q-mono">' + esc(fwBlockedNotes.join(', ')) + '</strong>. DNS lookup itself stays allowed unless blocked in AdBlock.</span>' +
+        '</div>'
+      );
+    }
+
     return (
       '<div style="padding:12px 14px;border-radius:var(--q-radius-sm);border:1px solid var(--q-border-subtle);background:var(--q-elevated);">' +
       '  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">' +
@@ -1300,16 +1377,23 @@
         '      </div></form>' +
         '    </div>' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title">DNS Statistics</h2><p class="q-card-subtitle">Top domains, clients, blocked hosts, upstreams and the underlying time-series counters.</p></div><div style="display:flex;gap:8px;align-items:center;"><div class="ui selection dropdown" id="q-ab-stats-recent-dd" style="min-width:170px;"><input type="hidden" id="q-ab-stats-recent" value=""><i class="dropdown icon"></i><div class="text">All retained history</div><div class="menu"><div class="item active selected" data-value="">All retained history</div><div class="item" data-value="86400000">Last 24 hours</div><div class="item" data-value="604800000">Last 7 days</div><div class="item" data-value="2592000000">Last 30 days</div></div></div><button type="button" class="ui mini secondary button" id="q-ab-stats-refresh">Refresh Statistics</button></div></div>' +
-        '      <div class="ui form" style="padding:0 14px;">' +
-        '        <div class="two fields"><div class="field"><h3 class="q-card-title">Top queried domains</h3><table class="ui very basic compact table"><thead><tr><th>Domain</th><th>Queries</th></tr></thead><tbody id="q-ab-stats-top-queried"></tbody></table></div><div class="field"><h3 class="q-card-title">Top clients</h3><table class="ui very basic compact table"><thead><tr><th>Client</th><th>Queries</th></tr></thead><tbody id="q-ab-stats-top-clients"></tbody></table></div></div>' +
-        '        <div class="two fields"><div class="field"><h3 class="q-card-title">Top blocked domains</h3><table class="ui very basic compact table"><thead><tr><th>Domain</th><th>Blocked</th></tr></thead><tbody id="q-ab-stats-top-blocked"></tbody></table></div><div class="field"><h3 class="q-card-title">Upstream responses</h3><table class="ui very basic compact table"><thead><tr><th>Upstream</th><th>Responses</th></tr></thead><tbody id="q-ab-stats-upstreams"></tbody></table></div></div>' +
-        '        <div class="field"><h3 class="q-card-title">Upstream average response time</h3><table class="ui very basic compact table"><thead><tr><th>Upstream</th><th>Average</th></tr></thead><tbody id="q-ab-stats-upstream-time"></tbody></table></div>' +
+        '      <div class="q-card-header">' +
+        '        <div><h2 class="q-card-title">DNS Statistics</h2><p class="q-card-subtitle">Top queried domains, blocked hosts, active clients, and upstream resolver performance.</p></div>' +
+        '        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
+        '          <div class="ui selection dropdown" id="q-ab-stats-recent-dd" style="min-width:170px;"><input type="hidden" id="q-ab-stats-recent" value=""><i class="dropdown icon"></i><div class="text">All retained history</div><div class="menu"><div class="item active selected" data-value="">All retained history</div><div class="item" data-value="86400000">Last 24 hours</div><div class="item" data-value="604800000">Last 7 days</div><div class="item" data-value="2592000000">Last 30 days</div></div></div>' +
+        '          <button type="button" class="ui mini secondary button" id="q-ab-stats-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
+        '        </div>' +
         '      </div>' +
-        '      <details style="padding:0 14px 14px;"><summary class="q-text-muted">Time-series counters (raw AdGuardHome data)</summary><pre id="q-ab-stats-timeline" class="q-mono" style="white-space:pre-wrap;overflow:auto;"></pre></details>' +
+        '      <div class="q-ab-stats-grid">' +
+        '        <div class="q-ab-stat-panel"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="globe" class="q-icon q-icon-sm q-text-accent"></i><span>Top Queried Domains</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-queried">0</span></div><div id="q-ab-stats-top-queried"></div></div>' +
+        '        <div class="q-ab-stat-panel"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="shield-ban" class="q-icon q-icon-sm q-text-danger"></i><span>Top Blocked Domains</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-blocked">0</span></div><div id="q-ab-stats-top-blocked"></div></div>' +
+        '        <div class="q-ab-stat-panel"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="users" class="q-icon q-icon-sm q-text-accent"></i><span>Top Clients</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-clients">0</span></div><div id="q-ab-stats-top-clients"></div></div>' +
+        '        <div class="q-ab-stat-panel"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="server" class="q-icon q-icon-sm q-text-accent"></i><span>Upstream Responses</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-upstreams">0</span></div><div id="q-ab-stats-upstreams"></div></div>' +
+        '        <div class="q-ab-stat-panel is-full"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="gauge" class="q-icon q-icon-sm q-text-warning"></i><span>Upstream Average Response Time</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-latency">0</span></div><div id="q-ab-stats-upstream-time"></div></div>' +
+        '      </div>' +
         '    </div>' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title">Filtering Check</h2><p class="q-card-subtitle">Check how a hostname will be handled by current DNS filtering policy.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title">Filtering Check</h2><p class="q-card-subtitle">Check how a hostname is evaluated by DNS filtering rules (AdGuardHome). Layer-3/4 Firewall IP blocks are noted when resolved IPs match.</p></div></div>' +
         '      <form class="ui form" id="q-ab-check-host-form"><div class="fields"><div class="six wide field"><label for="q-ab-check-host">Hostname</label><input id="q-ab-check-host" type="text" class="q-mono" placeholder="ads.example.com"></div><div class="four wide field"><label for="q-ab-check-client">Client identifier (optional)</label><input id="q-ab-check-client" type="text" class="q-mono" placeholder="192.168.10.20"></div><div class="three wide field"><label>Query type</label><div class="ui fluid selection dropdown" id="q-ab-check-qtype-dd"><input type="hidden" id="q-ab-check-qtype" value=""><i class="dropdown icon"></i><div class="text">Any</div><div class="menu"><div class="item active selected" data-value="">Any</div><div class="item" data-value="A">A</div><div class="item" data-value="AAAA">AAAA</div><div class="item" data-value="HTTPS">HTTPS</div><div class="item" data-value="CNAME">CNAME</div><div class="item" data-value="TXT">TXT</div><div class="item" data-value="MX">MX</div><div class="item" data-value="SRV">SRV</div><div class="item" data-value="PTR">PTR</div><div class="item" data-value="NS">NS</div><div class="item" data-value="CAA">CAA</div></div></div></div><div class="three wide field" style="display:flex;align-items:flex-end;"><button type="submit" class="ui mini secondary button" id="q-ab-check-host-btn">Check Host</button></div></div></form><div id="q-ab-check-host-result" style="margin:8px 14px 14px;" hidden></div>' +
         '    </div>' +
 
@@ -1327,8 +1411,11 @@
         '          <button type="button" class="ui mini secondary button" id="q-ab-qlog-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Log</span></button>' +
         '        </div>' +
         '      </div>' +
-        '      <div class="ui form" id="q-ab-query-options" style="padding:0 14px 12px;"><div class="three fields"><div class="field"><label>Results per page</label><div class="ui fluid selection dropdown" id="q-ab-qlog-limit-dd"><input type="hidden" id="q-ab-qlog-limit" value="100"><i class="dropdown icon"></i><div class="text">100</div><div class="menu"><div class="item" data-value="50">50</div><div class="item active selected" data-value="100">100</div><div class="item" data-value="250">250</div><div class="item" data-value="500">500</div></div></div></div><div class="field"><label for="q-ab-qlog-offset">Offset</label><input id="q-ab-qlog-offset" type="number" min="0" max="2147483647" value="0"></div><div class="field"><label for="q-ab-qlog-older-than">Older than (RFC3339 cursor)</label><div class="ui action input"><input id="q-ab-qlog-older-than" type="text" class="q-mono" placeholder="Auto-filled by Load Older"><button type="button" class="ui mini secondary button" id="q-ab-qlog-load-older" disabled>Load Older</button></div></div></div></div>' +
         '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th style="width:148px;">Time</th><th>Client</th><th>Queried Domain</th><th style="width:128px;">Status</th><th>Rule / Upstream</th><th style="width:94px;">Quick Rule</th></tr></thead><tbody id="q-ab-qlog-tbody"></tbody></table></div>' +
+        '      <div class="q-ab-qlog-footer">' +
+        '        <span class="q-text-muted q-mono" style="font-size:12px;" id="q-ab-qlog-count">Showing 0 queries</span>' +
+        '        <button type="button" class="ui mini secondary button" id="q-ab-qlog-load-more" disabled><i data-lucide="chevrons-down" class="q-icon q-icon-sm"></i><span>Load More (+25)</span></button>' +
+        '      </div>' +
         '    </div>' +
         '  </div>' +
         '</div>' +
@@ -1689,7 +1776,8 @@
       });
     });
 
-    function buildQueryLogFilters() {
+    function buildQueryLogFilters(opts) {
+      var o = opts || {};
       var reasons = [];
       if (state.queryAction === 'blocked') {
         reasons = ['FilteredBlackList', 'FilteredSafeBrowsing', 'FilteredParental', 'FilteredInvalid', 'FilteredSafeSearch', 'FilteredBlockedService'];
@@ -1702,31 +1790,33 @@
       } else if (state.queryAction === 'rewritten') {
         reasons = ['Rewrite', 'RewriteEtcHosts', 'RewriteRule'];
       }
-      var olderThan = state.$root ? $.trim(state.$root.find('#q-ab-qlog-older-than').val()) : '';
       var filters = {
-        limit: state.$root ? (Number(state.$root.find('#q-ab-qlog-limit').val()) || 100) : 100,
+        limit: 25,
         search: state.$root ? $.trim(state.$root.find('#q-ab-qsearch').val()) : '',
         reason: reasons
       };
-      if (olderThan) filters.older_than = olderThan;
-      else filters.offset = state.$root ? Math.max(0, Number(state.$root.find('#q-ab-qlog-offset').val()) || 0) : 0;
+      if (o.append && o.olderThan) {
+        filters.older_than = o.olderThan;
+        filters.append = true;
+      }
       return filters;
     }
 
-    function fetchQueryLog(silent) {
+    function fetchQueryLog(silent, opts) {
       if (!state.$root) return Promise.resolve();
-      var $btn = state.$root.find('#q-ab-qlog-refresh');
+      var o = opts || {};
+      var $btn = state.$root.find(o.append ? '#q-ab-qlog-load-more' : '#q-ab-qlog-refresh');
       if (!silent) $btn.addClass('loading disabled');
       return Hive.services.adblock
-        .refreshQueryLog(buildQueryLogFilters())
+        .refreshQueryLog(buildQueryLogFilters(o))
         .then(function (data) {
           if (!state.$root) return;
           state.adblock = data;
           updateKpis();
-          renderStatistics();
+          if (!o.append) renderStatistics();
           renderQueryLog();
-          if (!silent) {
-            Hive.ui.notify({ title: 'Query Log Refreshed', message: 'Fetched latest DNS queries and counters.', type: 'info', displayTime: 1600 });
+          if (!silent && !o.append) {
+            Hive.ui.notify({ title: 'Query Log Refreshed', message: 'Fetched latest 25 DNS queries and counters.', type: 'info', displayTime: 1600 });
           }
         })
         .catch(function (err) {
@@ -1765,18 +1855,12 @@
       }
     });
 
-    $container.on('click.qAdblock', '#q-ab-qlog-load-older', function () {
+    $container.on('click.qAdblock', '#q-ab-qlog-load-more', function () {
+      if ($(this).hasClass('loading') || $(this).prop('disabled')) return;
       var rows = (state.adblock && state.adblock.queryLog) || [];
       var cursor = (state.adblock && state.adblock.queryLogOldest) || (rows.length ? rows[rows.length - 1].timeRaw : '');
       if (!cursor) return;
-      state.$root.find('#q-ab-qlog-older-than').val(cursor);
-      state.$root.find('#q-ab-qlog-offset').val(0);
-      fetchQueryLog(false);
-    });
-
-    $container.on('change.qAdblock', '#q-ab-qlog-limit, #q-ab-qlog-offset', function () {
-      state.$root.find('#q-ab-qlog-older-than').val('');
-      fetchQueryLog(true);
+      fetchQueryLog(false, { append: true, olderThan: cursor });
     });
 
     $container.on('click.qAdblock', '#q-ab-open-feed-btn', function () {

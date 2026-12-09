@@ -1562,7 +1562,6 @@
     function capturePending(resp) {
       if (resp && resp.pending_commit && (resp.pending_commit.active || resp.pending_commit.pending)) {
         latestPendingCommit = resp.pending_commit;
-        window.dispatchEvent(new CustomEvent('hive:pendingcommit', { detail: resp.pending_commit }));
       }
       if (resp && resp.new_url) {
         newLanUrl = resp.new_url;
@@ -3534,20 +3533,30 @@
     adblock: {
       getOverview: function () {
         return ensureDomain('adblock').then(function () {
-          return safeGet('/dns/querylog?limit=100');
+          return safeGet('/dns/querylog?limit=25');
         }).then(function (qlRes) {
-          if (qlRes) updateRuntime(function (st) { st.adblock.queryLog = mapQueryLogRows(qlRes); }, 'querylog-refresh');
+          if (qlRes) {
+            updateRuntime(function (st) {
+              var rows = mapQueryLogRows(qlRes);
+              st.adblock.queryLog = rows;
+              st.adblock.queryLogOldest = (qlRes && qlRes.oldest) ? String(qlRes.oldest) : (rows.length ? rows[rows.length - 1].timeRaw : '');
+              st.adblock.queryLogHasMore = rows.length >= 25 && Boolean(st.adblock.queryLogOldest);
+            }, 'querylog-refresh');
+          }
           return clone(Hive.store.getState().adblock);
         });
       },
 
       refreshQueryLog: function (filters) {
-        var query = Object.assign({ limit: 100 }, filters || {});
-        var statsRecent = Number(query.recent || 0);
-        delete query.recent;
+        var opts = Object.assign({ limit: 25 }, filters || {});
+        var appendMode = Boolean(opts.append);
+        delete opts.append;
+        var reqLimit = Number(opts.limit || 25);
+        var statsRecent = Number(opts.recent || 0);
+        delete opts.recent;
         var queryParts = [];
-        Object.keys(query).forEach(function (key) {
-          var value = query[key];
+        Object.keys(opts).forEach(function (key) {
+          var value = opts[key];
           if (value === undefined || value === null || value === '') return;
           (Array.isArray(value) ? value : [value]).forEach(function (item) {
             if (item === undefined || item === null || item === '') return;
@@ -3560,15 +3569,37 @@
         var statsUrl = '/dns/stats' + (safeRecent > 0 ? '?recent=' + encodeURIComponent(safeRecent) : '');
         return Promise.all([
           Hive.api.request('/dns/querylog' + (queryString ? '?' + queryString : ''), { method: 'GET' }),
-          safeGet(statsUrl),
-          safeGet('/dns/status')
+          appendMode ? Promise.resolve(null) : safeGet(statsUrl),
+          appendMode ? Promise.resolve(null) : safeGet('/dns/status')
         ]).then(function (arr) {
           var qlRes = arr[0];
           var dnsMetrics = arr[1];
           var dnsStatRes = arr[2];
           Hive.store.updateRuntimeState(function (st) {
-            st.adblock.queryLog = mapQueryLogRows(qlRes);
-            st.adblock.queryLogOldest = (qlRes && qlRes.oldest) ? String(qlRes.oldest) : '';
+            var incoming = mapQueryLogRows(qlRes);
+            if (appendMode && Array.isArray(st.adblock.queryLog) && st.adblock.queryLog.length) {
+              var seen = {};
+              st.adblock.queryLog.forEach(function (r) {
+                seen[(r.timeRaw || r.time) + '|' + r.clientIp + '|' + r.domain + '|' + r.type] = true;
+              });
+              var merged = st.adblock.queryLog.slice();
+              var added = 0;
+              incoming.forEach(function (r) {
+                var k = (r.timeRaw || r.time) + '|' + r.clientIp + '|' + r.domain + '|' + r.type;
+                if (!seen[k]) {
+                  seen[k] = true;
+                  merged.push(r);
+                  added += 1;
+                }
+              });
+              st.adblock.queryLog = merged;
+              st.adblock.queryLogOldest = (qlRes && qlRes.oldest) ? String(qlRes.oldest) : (incoming.length ? incoming[incoming.length - 1].timeRaw : '');
+              st.adblock.queryLogHasMore = added > 0 && incoming.length >= reqLimit && Boolean(st.adblock.queryLogOldest);
+            } else {
+              st.adblock.queryLog = incoming;
+              st.adblock.queryLogOldest = (qlRes && qlRes.oldest) ? String(qlRes.oldest) : (incoming.length ? incoming[incoming.length - 1].timeRaw : '');
+              st.adblock.queryLogHasMore = incoming.length >= reqLimit && Boolean(st.adblock.queryLogOldest);
+            }
             if (dnsMetrics) {
               st.adblock.statistics = clone(dnsMetrics);
               var totalQ = Number(dnsMetrics.num_dns_queries || 0);
