@@ -761,7 +761,8 @@
     state.$root.find('#q-ab-alw-tbody').html(alwRows || '<tr><td colspan="3" style="text-align:center;padding:20px;color:var(--q-text-muted);">No allowlist exceptions configured.</td></tr>');
     var $advancedRules = state.$root.find('#q-ab-advanced-rules');
     if (!$advancedRules.length || !$advancedRules[0].contains(document.activeElement)) {
-      $advancedRules.val((ab.passthroughRules || []).join('\n'));
+      var combined = Hive.services.adblock.getCombinedUserRules(ab);
+      $advancedRules.val(combined.join('\n'));
     }
 
     renderBlockedServicesGrid();
@@ -1213,8 +1214,8 @@
         '      </div>' +
         '    </div>' +
         '    <div class="q-card" style="margin-top:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title">Advanced AdGuard Rules</h2><p class="q-card-subtitle">View and edit raw user rules that are not represented by the domain block/allow lists.</p></div><button type="submit" form="q-ab-advanced-rules-form" class="ui mini primary button">Stage Advanced Rules</button></div>' +
-        '      <form class="ui form" id="q-ab-advanced-rules-form" style="padding:0 14px 14px;"><div class="field"><label for="q-ab-advanced-rules">One AdGuard rule per line</label><textarea id="q-ab-advanced-rules" rows="6" class="q-mono" placeholder="||example.org^$important"></textarea><div class="q-text-muted" style="font-size:11px;">Rules are validated by AdGuardHome when applied. Domain block and allowlist entries remain managed above.</div></div></form>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title">Advanced &amp; Combined AdGuard Rules</h2><p class="q-card-subtitle">Live two-way view of all active AdGuardHome user rules — automatically synchronized with Custom Blocked Domains (<code>||domain^</code>), Allowlist Exceptions (<code>@@||domain^</code>), and raw modifiers.</p></div><button type="submit" form="q-ab-advanced-rules-form" class="ui mini primary button">Stage Rules</button></div>' +
+        '      <form class="ui form" id="q-ab-advanced-rules-form" style="padding:0 14px 14px;"><div class="field"><label for="q-ab-advanced-rules">One AdGuard rule per line</label><textarea id="q-ab-advanced-rules" rows="6" class="q-mono" placeholder="||ads.example.com^&#10;@@||safe.example.com^&#10;||example.org^$important"></textarea><div class="q-text-muted" style="font-size:11px;">Edits here automatically sync with the tables above. Click Apply in the pending changes bar to push to AdGuardHome.</div></div></form>' +
         '  </div>' +
         '  </div>' +
 
@@ -1367,10 +1368,10 @@
         Hive.ui.notify({ title: 'Advanced Rules Too Large', message: 'Use at most 1000 rules, with each line no longer than 4096 characters.', type: 'error' });
         return;
       }
-      Hive.services.adblock.savePassthroughRules(rules).then(function () {
-        Hive.ui.notify({ title: 'Advanced Rules Staged', message: 'Raw AdGuard rules queued for Apply.', type: 'success' });
+      Hive.services.adblock.saveCombinedUserRules(rules).then(function () {
+        Hive.ui.notify({ title: 'AdGuard Rules Staged', message: 'Combined custom rules synced and queued for Apply.', type: 'success' });
       }).catch(function (err) {
-        Hive.ui.notify({ title: 'Advanced Rules Failed', message: err.message || 'Could not stage raw rules.', type: 'error' });
+        Hive.ui.notify({ title: 'AdGuard Rules Failed', message: err.message || 'Could not stage rules.', type: 'error' });
       });
     });
 

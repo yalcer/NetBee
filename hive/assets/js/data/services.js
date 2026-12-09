@@ -397,11 +397,12 @@
     var actionMap = { pass: 'accept', accept: 'accept', block: 'drop', drop: 'drop', reject: 'reject' };
     var rawProto = String(r.protocol || 'any').toLowerCase();
     var proto = rawProto === 'tcp+udp' || rawProto === 'both' ? 'tcp_udp' : rawProto;
-    var chain = r.chain === 'forward' || r.direction === 'forward' ? 'forward' : 'input';
+    var rawChain = String(r.chain || r.direction || 'input').toLowerCase();
+    var chain = (rawChain === 'forward' || rawChain === 'output' || rawChain === 'outbound' || rawChain === 'input') ? rawChain : 'input';
     var hasPorts = proto === 'tcp' || proto === 'udp' || proto === 'tcp_udp';
     var dstPort = hasPorts ? resolveAliasSpec(r.port, aliases) : '';
     var srcPort = hasPorts ? resolveAliasSpec(r.srcPort, aliases) : '';
-    var srcMac = String(r.srcMac || '').trim();
+    var srcMac = (chain === 'input' || chain === 'forward') ? String(r.srcMac || '').trim() : '';
     if (srcMac.toLowerCase() === 'any') srcMac = '';
     var isIcmp = proto === 'icmp' || proto === 'icmpv6';
     var hasTime = Boolean(r.startTime && r.stopTime);
@@ -413,8 +414,8 @@
       chain: chain,
       action: actionMap[String(r.action || 'drop').toLowerCase()] || 'drop',
       protocol: proto,
-      in_iface: String(r.inIface || '').trim(),
-      out_iface: chain === 'forward' ? String(r.outIface || '').trim() : '',
+      in_iface: (chain === 'input' || chain === 'forward') ? String(r.inIface || '').trim() : '',
+      out_iface: (chain === 'forward' || chain === 'output' || chain === 'outbound') ? String(r.outIface || '').trim() : '',
       src_mac: srcMac,
       src_addr: resolveAliasSpec(r.source, aliases),
       src_port: srcPort,
@@ -3145,12 +3146,17 @@
         var inIface = String(packet.inIface || '').trim();
         var outIface = String(packet.outIface || '').trim();
 
-        var chainRules = st.firewallRules.filter(function (r) { return (r.chain || 'input') === chain; });
+        var chainRules = st.firewallRules.filter(function (r) {
+          var rc = r.chain || 'input';
+          if (rc === chain) return true;
+          if (rc === 'outbound' && (chain === 'forward' || chain === 'output')) return true;
+          return false;
+        });
         for (var i = 0; i < chainRules.length; i++) {
           var r = chainRules[i];
           if (!r.enabled) continue;
-          if (r.inIface && inIface && r.inIface !== inIface) continue;
-          if (chain === 'forward' && r.outIface && outIface && r.outIface !== outIface) continue;
+          if ((chain === 'input' || chain === 'forward') && r.inIface && inIface && r.inIface !== inIface) continue;
+          if ((chain === 'forward' || chain === 'output') && r.outIface && outIface && r.outIface !== outIface) continue;
           var rProto = String(r.protocol || 'ANY').toUpperCase();
           var protoMatch =
             rProto === 'ANY' ||
@@ -3176,6 +3182,14 @@
               setDscp: r.setDscp || ''
             });
           }
+        }
+        if (chain === 'output') {
+          return Promise.resolve({
+            matched: false,
+            rule: null,
+            action: 'pass',
+            defaultPolicy: 'allow (router output default)'
+          });
         }
         var wgIf = (st.vpn && st.vpn.wireguard && st.vpn.wireguard.iface) || 'wg0';
         var isTrustedIn = inIface === st.lanConfig.interface || (chain === 'forward' && inIface === wgIf);
@@ -3740,6 +3754,22 @@
           }
         });
         return Promise.resolve({ ok: true, id: id });
+      },
+
+      getCombinedUserRules: function (adblockState) {
+        var ab = adblockState || (Hive.store && Hive.store.getState().adblock) || {};
+        return buildAdGuardUserRules(ab.customBlocked || [], ab.allowlist || [], ab.passthroughRules || []);
+      },
+
+      saveCombinedUserRules: function (rules) {
+        var lines = Array.isArray(rules) ? rules.map(function (rule) { return String(rule).trim(); }).filter(Boolean) : [];
+        var parsed = parseAdGuardUserRules(lines);
+        Hive.store.stageMutation({ module: 'AdBlock' }, function (state) {
+          state.adblock.customBlocked = parsed.blocked;
+          state.adblock.allowlist = parsed.allowlist;
+          state.adblock.passthroughRules = parsed.passthrough;
+        });
+        return Promise.resolve({ ok: true, count: lines.length });
       },
 
       savePassthroughRules: function (rules) {

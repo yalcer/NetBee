@@ -253,12 +253,14 @@
       '  <div class="content">' +
       '    <form class="ui form" id="q-fw-rule-form" novalidate>' +
       '      <div class="three fields">' +
-      '        <div class="field"><label>nftables Chain</label>' +
+      '        <div class="field"><label>Traffic Scope (Chain)</label>' +
       '          <div class="ui fluid selection dropdown" id="q-fw-chain-dd" data-q-manual-init>' +
-      '            <input type="hidden" id="q-fw-chain" value="input"><i class="dropdown icon"></i><div class="text">Input (Router)</div>' +
+      '            <input type="hidden" id="q-fw-chain" value="outbound"><i class="dropdown icon"></i><div class="text">Outbound (LAN + Router)</div>' +
       '            <div class="menu">' +
-      '              <div class="item" data-value="input">Input (Router Self)</div>' +
+      '              <div class="item" data-value="outbound">Outbound (LAN + Router)</div>' +
       '              <div class="item" data-value="forward">Forward (LAN / WG ↔ WAN)</div>' +
+      '              <div class="item" data-value="output">Output (Router Self)</div>' +
+      '              <div class="item" data-value="input">Input (Inbound to Router)</div>' +
       '            </div>' +
       '          </div>' +
       '        </div>' +
@@ -274,26 +276,26 @@
       '        </div>' +
       '        <div class="field"><label>Protocol</label>' +
       '          <div class="ui fluid selection dropdown" id="q-fw-proto-dd" data-q-manual-init>' +
-      '            <input type="hidden" id="q-fw-proto" value="TCP"><i class="dropdown icon"></i><div class="text">TCP</div>' +
+      '            <input type="hidden" id="q-fw-proto" value="ANY"><i class="dropdown icon"></i><div class="text">ANY</div>' +
       '            <div class="menu">' +
+      '              <div class="item" data-value="ANY">ANY (TCP / UDP / ICMP)</div>' +
       '              <div class="item" data-value="TCP">TCP</div>' +
       '              <div class="item" data-value="UDP">UDP</div>' +
       '              <div class="item" data-value="TCP+UDP">TCP + UDP</div>' +
       '              <div class="item" data-value="ICMP">ICMP</div>' +
       '              <div class="item" data-value="ICMPV6">ICMPv6</div>' +
-      '              <div class="item" data-value="ANY">ANY</div>' +
       '            </div>' +
       '          </div>' +
       '        </div>' +
       '      </div>' +
       '      <div class="two fields">' +
-      '        <div class="field"><label>Inbound Interface (iifname)</label>' +
+      '        <div class="field"><label>Inbound Interface (Input / Forward)</label>' +
       '          <div class="ui fluid selection dropdown" id="q-fw-inif-dd">' +
-      '            <input type="hidden" id="q-fw-inif" value="eth1"><i class="dropdown icon"></i><div class="text">eth1</div>' +
+      '            <input type="hidden" id="q-fw-inif" value=""><i class="dropdown icon"></i><div class="text">Any Interface</div>' +
       '            <div class="menu">' + ifaceMenu + '</div>' +
       '          </div>' +
       '        </div>' +
-      '        <div class="field" id="q-fw-outif-wrap"><label>Outbound Interface (Forward only)</label>' +
+      '        <div class="field" id="q-fw-outif-wrap"><label>Outbound Interface (Forward / Output)</label>' +
       '          <div class="ui fluid selection dropdown" id="q-fw-outif-dd">' +
       '            <input type="hidden" id="q-fw-outif" value=""><i class="dropdown icon"></i><div class="text">Any Interface</div>' +
       '            <div class="menu">' + ifaceMenu + '</div>' +
@@ -466,16 +468,20 @@
 
     var $policy = state.$root.find('#q-fw-zone-policy');
     if (state.activeChain === 'all') {
-      $policy.html('Showing both chains · <strong class="q-mono">' + rows.length + ' custom rules</strong>');
+      $policy.html('Showing all chains · <strong class="q-mono">' + rows.length + ' custom rules</strong>');
     } else if (state.activeChain === 'input') {
       $policy.html('Router Input Policy · WAN Default: <span class="ui label q-status-danger q-badge-square q-mono">DROP</span> · LAN: <span class="ui label q-status-success q-badge-square q-mono">ALLOW</span>');
+    } else if (state.activeChain === 'output') {
+      $policy.html('Router Output Policy · Filters traffic originating from the router itself');
+    } else if (state.activeChain === 'outbound') {
+      $policy.html('Global Outbound Policy · Enforced on both LAN/VPN transit (Forward) and Router (Output)');
     } else {
       $policy.html('Transit Forward Policy · Evaluated prior to default LAN/VPN outbound allow');
     }
 
-    var counts = { all: state.rules.length, input: 0, forward: 0 };
+    var counts = { all: state.rules.length, outbound: 0, forward: 0, output: 0, input: 0 };
     state.rules.forEach(function (r) {
-      var ch = r.chain === 'forward' ? 'forward' : 'input';
+      var ch = (r.chain === 'forward' || r.chain === 'output' || r.chain === 'outbound') ? r.chain : 'input';
       counts[ch] += 1;
     });
     Object.keys(counts).forEach(function (k) {
@@ -513,8 +519,10 @@
           : 'tabindex="-1" aria-disabled="true"';
 
         var chLabel = (r.chain || 'input').toUpperCase();
-        var chCls = r.chain === 'forward' ? 'q-net-vpn' : 'q-net-wan';
-        var ifSummary = r.inIface ? esc(r.inIface) : 'any';
+        var chCls = r.chain === 'outbound' ? 'q-status-info' : (r.chain === 'forward' ? 'q-net-vpn' : (r.chain === 'output' ? 'q-net-lan' : 'q-net-wan'));
+        var ifSummary = (r.chain === 'output' || r.chain === 'outbound')
+          ? (r.outIface ? ('→ ' + esc(r.outIface)) : 'any')
+          : (r.inIface ? esc(r.inIface) : 'any');
         if (r.chain === 'forward' && r.outIface) {
           ifSummary += ' → ' + esc(r.outIface);
         }
@@ -598,8 +606,19 @@
       $icmpDd.dropdown('set exactly', '').addClass('disabled');
     }
 
+    var $inDd = $('#q-fw-inif-dd');
     var $outDd = $('#q-fw-outif-dd');
-    if (c === 'forward') {
+    var $macInput = $('#q-fw-mac');
+    var allowIn = c === 'input' || c === 'forward';
+    var allowOut = c === 'forward' || c === 'output' || c === 'outbound';
+    if (allowIn) {
+      $inDd.removeClass('disabled');
+      $macInput.prop('disabled', false);
+    } else {
+      $inDd.dropdown('set exactly', '').addClass('disabled');
+      $macInput.val('').prop('disabled', true);
+    }
+    if (allowOut) {
       $outDd.removeClass('disabled');
     } else {
       $outDd.dropdown('set exactly', '').addClass('disabled');
@@ -627,8 +646,11 @@
   function openRuleModal(id) {
     state.editingId = id || null;
     var r = id ? state.rules.find(function (x) { return x.id === id; }) : null;
-    var chain = r ? (r.chain || 'input') : (state.activeChain === 'forward' ? 'forward' : 'input');
-    var proto = r ? r.protocol : 'TCP';
+    var defaultChain = (state.activeChain === 'input' || state.activeChain === 'forward' || state.activeChain === 'output' || state.activeChain === 'outbound')
+      ? state.activeChain
+      : 'outbound';
+    var chain = r ? (r.chain || 'input') : defaultChain;
+    var proto = r ? r.protocol : 'ANY';
 
     $('#q-fw-modal-heading').text(r ? 'Edit Firewall Rule (' + r.id + ')' : 'Add Firewall Rule');
     $('#q-fw-chain-dd')
@@ -639,14 +661,14 @@
       .dropdown({ onChange: function (val) { syncRuleProtoAndChain(val, undefined); } })
       .dropdown('set selected', proto);
 
-    $('#q-fw-inif-dd').dropdown('set selected', r ? (r.inIface || '') : (chain === 'input' ? 'eth1' : 'eth0'));
-    $('#q-fw-outif-dd').dropdown('set selected', r && chain === 'forward' ? (r.outIface || '') : '');
+    $('#q-fw-inif-dd').dropdown('set selected', r ? (r.inIface || '') : (chain === 'input' ? 'eth1' : ''));
+    $('#q-fw-outif-dd').dropdown('set selected', r && (chain === 'forward' || chain === 'output' || chain === 'outbound') ? (r.outIface || '') : '');
 
     $('#q-fw-src').val(r ? r.source : 'any');
     $('#q-fw-dst').val(r ? r.destination : 'any');
     $('#q-fw-mac').val(r ? (r.srcMac || '') : '');
     $('#q-fw-sport').val(r ? (r.srcPort || 'any') : 'any');
-    $('#q-fw-port').val(r ? r.port : '443');
+    $('#q-fw-port').val(r ? r.port : 'any');
     $('#q-fw-icmptype-dd').dropdown('set exactly', r ? (r.icmpType || '') : '');
     $('#q-fw-dscp-dd').dropdown('set exactly', r ? (r.setDscp || '') : '');
     $('#q-fw-start').val(r ? (r.startTime || '') : '');
@@ -666,12 +688,12 @@
 
   function saveRuleModal() {
     var v = Hive.validators;
-    var chain = $('#q-fw-chain').val() || 'input';
+    var chain = $('#q-fw-chain').val() || 'outbound';
     var action = $('#q-fw-action').val() || 'block';
-    var protocol = ($('#q-fw-proto').val() || 'TCP').toUpperCase();
-    var inIface = $('#q-fw-inif').val() || '';
-    var outIface = chain === 'forward' ? ($('#q-fw-outif').val() || '') : '';
-    var srcMac = $.trim($('#q-fw-mac').val());
+    var protocol = ($('#q-fw-proto').val() || 'ANY').toUpperCase();
+    var inIface = (chain === 'input' || chain === 'forward') ? ($('#q-fw-inif').val() || '') : '';
+    var outIface = (chain === 'forward' || chain === 'output' || chain === 'outbound') ? ($('#q-fw-outif').val() || '') : '';
+    var srcMac = (chain === 'input' || chain === 'forward') ? $.trim($('#q-fw-mac').val()) : '';
     var source = $.trim($('#q-fw-src').val()) || 'any';
     var destination = $.trim($('#q-fw-dst').val()) || 'any';
     var hasPort = protocol === 'TCP' || protocol === 'UDP' || protocol === 'TCP+UDP';
@@ -798,9 +820,9 @@
 
   function runPacketSimulator() {
     var v = Hive.validators;
-    var chain = $('#q-sim-chain').val() || 'input';
+    var chain = $('#q-sim-chain').val() || 'forward';
     var inIface = $('#q-sim-inif').val() || 'eth1';
-    var outIface = chain === 'forward' ? ($('#q-sim-outif').val() || '') : '';
+    var outIface = (chain === 'forward' || chain === 'output') ? ($('#q-sim-outif').val() || '') : '';
     var protocol = $('#q-sim-proto').val() || 'TCP';
     var srcMac = $.trim($('#q-sim-mac').val());
     var source = $.trim($('#q-sim-src').val());
@@ -864,9 +886,10 @@
           $('#q-fw-search').val('');
           $('#q-fw-action-filter').dropdown('set selected', 'all');
         }
-        if (state.activeChain !== chain) {
-          state.activeChain = chain;
-          state.$root.find('#q-fw-chain-tabs .item').removeClass('active').filter('[data-chain="' + chain + '"]').addClass('active');
+        var targetTab = (res.matched && res.rule && res.rule.chain) ? res.rule.chain : chain;
+        if (state.activeChain !== 'all' && state.activeChain !== targetTab) {
+          state.activeChain = targetTab;
+          state.$root.find('#q-fw-chain-tabs .item').removeClass('active').filter('[data-chain="' + targetTab + '"]').addClass('active');
         }
         renderTable();
 
@@ -962,8 +985,8 @@
         '  </div>' +
         '  <form class="ui form q-sim-grid" id="q-sim-form" novalidate>' +
         '    <div class="field" style="margin:0;"><label>Chain</label>' +
-        '      <div class="ui fluid selection dropdown" id="q-sim-chain-dd"><input type="hidden" id="q-sim-chain" value="input"><i class="dropdown icon"></i><div class="text">input</div>' +
-        '        <div class="menu"><div class="item" data-value="input">input</div><div class="item" data-value="forward">forward</div></div>' +
+        '      <div class="ui fluid selection dropdown" id="q-sim-chain-dd"><input type="hidden" id="q-sim-chain" value="forward"><i class="dropdown icon"></i><div class="text">forward</div>' +
+        '        <div class="menu"><div class="item" data-value="forward">forward</div><div class="item" data-value="output">output</div><div class="item" data-value="input">input</div></div>' +
         '      </div>' +
         '    </div>' +
         '    <div class="field" style="margin:0;"><label>In Interface</label>' +
@@ -996,9 +1019,11 @@
         // Chain Tabs Bar
         '<div class="q-zone-tabs-bar">' +
         '  <div class="ui secondary pointing menu" id="q-fw-chain-tabs">' +
-        '    <a class="item active" data-chain="all">All Custom Rules <span class="ui label q-mono" data-chain-count="all" style="padding:1px 6px;">0</span></a>' +
-        '    <a class="item" data-chain="input">Input Chain (Router) <span class="ui label q-mono" data-chain-count="input" style="padding:1px 6px;">0</span></a>' +
-        '    <a class="item" data-chain="forward">Forward Chain (Transit) <span class="ui label q-mono" data-chain-count="forward" style="padding:1px 6px;">0</span></a>' +
+        '    <a class="item active" data-chain="all">All Rules <span class="ui label q-mono" data-chain-count="all" style="padding:1px 6px;">0</span></a>' +
+        '    <a class="item" data-chain="outbound">Outbound (LAN + Router) <span class="ui label q-mono" data-chain-count="outbound" style="padding:1px 6px;">0</span></a>' +
+        '    <a class="item" data-chain="forward">Forward (Transit) <span class="ui label q-mono" data-chain-count="forward" style="padding:1px 6px;">0</span></a>' +
+        '    <a class="item" data-chain="output">Output (Router) <span class="ui label q-mono" data-chain-count="output" style="padding:1px 6px;">0</span></a>' +
+        '    <a class="item" data-chain="input">Input (Router) <span class="ui label q-mono" data-chain-count="input" style="padding:1px 6px;">0</span></a>' +
         '  </div>' +
         '  <div class="q-zone-policy-pill" id="q-fw-zone-policy"></div>' +
         '</div>' +
