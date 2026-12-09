@@ -43,6 +43,55 @@ expand_data_offline_if_needed() {
 	fi
 }
 
+# Headless emergency recovery: placing an empty FACTORY_RESET (or FACTORY_RESET.txt) file
+# on the SD card's FAT32 autoboot/boot partition resets NetBee OS cleanly to factory defaults
+# on next boot without needing SSH, keyboard, or monitor.
+check_headless_factory_reset() {
+	triggered=0
+	tmp_mnt="/tmp/.netbee-boot-probe"
+
+	# Check already-mounted /boot first
+	for f in /boot/FACTORY_RESET /boot/FACTORY_RESET.txt; do
+		if [ -f "$f" ]; then
+			rm -f "$f" 2>/dev/null || true
+			triggered=1
+		fi
+	done
+
+	# Probe Raspberry Pi 5 FAT32 boot partitions (p1 autoboot, p2 boot-a, p3 boot-b)
+	for part in /dev/mmcblk0p1 /dev/mmcblk0p2 /dev/mmcblk0p3; do
+		[ -b "$part" ] || continue
+		mkdir -p "$tmp_mnt"
+		if mount -t vfat -o rw "$part" "$tmp_mnt" 2>/dev/null; then
+			for f in "${tmp_mnt}/FACTORY_RESET" "${tmp_mnt}/FACTORY_RESET.txt"; do
+				if [ -f "$f" ]; then
+					rm -f "$f" 2>/dev/null || true
+					triggered=1
+				fi
+			done
+			sync
+			umount "$tmp_mnt" 2>/dev/null || true
+		fi
+		rmdir "$tmp_mnt" 2>/dev/null || true
+	done
+
+	[ "$triggered" -eq 1 ] || return 0
+
+	echo "Headless FACTORY_RESET trigger detected — restoring factory defaults..."
+	if mountpoint -q "$DATA_MNT" 2>/dev/null; then
+		rm -rf "$PERSIST_ROOT"
+	fi
+	rm -f /etc/udev/rules.d/11-netbee-custom-net.rules 2>/dev/null || true
+	if command -v chpasswd >/dev/null 2>&1; then
+		printf 'root:netbee\n' | chpasswd -c SHA512 2>/dev/null || true
+	fi
+	if ! mountpoint -q "$DATA_MNT" 2>/dev/null && [ -x /usr/sbin/netbee-factory-reset ]; then
+		/usr/sbin/netbee-factory-reset --yes >/dev/null 2>&1 || true
+	fi
+	sync
+	echo "Headless FACTORY_RESET complete — continuing boot with factory defaults."
+}
+
 start() {
 	mkdir -p "$DATA_MNT"
 	expand_data_offline_if_needed
@@ -51,6 +100,8 @@ start() {
 		mount -t ext4 -o rw,noatime,commit=30 LABEL=netbee-data "$DATA_MNT" 2>/dev/null || \
 			{ [ -b /dev/mmcblk0p6 ] && mount -t ext4 -o rw,noatime,commit=30 /dev/mmcblk0p6 "$DATA_MNT" 2>/dev/null; } || true
 	fi
+
+	check_headless_factory_reset
 
 	# Skip cleanly when running in single-disk QEMU mode (no /data partition)
 	if ! mountpoint -q "$DATA_MNT" 2>/dev/null; then
