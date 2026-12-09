@@ -7,7 +7,6 @@ noaccomp
 nopcomp
 defaultroute
 replacedefaultroute
-usepeerdns
 persist
 maxfail 0
 holdoff 5

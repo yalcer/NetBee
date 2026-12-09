@@ -156,6 +156,12 @@ func syncNetIfConfigs(st config.State) error {
 }
 
 func syncCustomWANDNS(wan config.WANState) {
+	// Keep router-local /etc/resolv.conf pointing at local AdGuardHome (127.0.0.1)
+	// whenever AdGuardHome is installed so router CLI tools honor DNS filtering.
+	if _, err := os.Stat("/usr/bin/AdGuardHome"); err == nil {
+		_ = config.AtomicWriteFile("/run/resolv.conf", []byte("search lan\nnameserver 127.0.0.1\n"), 0644)
+		return
+	}
 	if !wanPeerDNS(wan) && len(wan.DNSServers) > 0 {
 		var b strings.Builder
 		b.WriteString("# Managed by NetBee OS (netbeed) - Custom WAN DNS\n")
@@ -615,9 +621,9 @@ func RenderDHCPCDConf(lan config.LANState, wan config.WANState) string {
 	b.WriteString("duid\npersistent\nvendorclassid\n")
 	if wanPeerDNS(wan) {
 		b.WriteString("option domain_name_servers, domain_name, domain_search\n")
-	} else {
-		b.WriteString("nohook resolv.conf\n")
 	}
+	// Always keep /etc/resolv.conf pointing to local AdGuardHome (127.0.0.1)
+	b.WriteString("nohook resolv.conf\n")
 	b.WriteString("option classless_static_routes\noption interface_mtu\noption host_name\n")
 	b.WriteString("require dhcp_server_identifier\nslaac private\n")
 	if wan.IPv6PD {
