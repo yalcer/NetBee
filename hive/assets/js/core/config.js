@@ -40,6 +40,15 @@
             description: 'Raspberry Pi 5 hardware health, WAN/LAN throughput, gateways, and storage telemetry.'
           },
           {
+            id: 'overview-devices',
+            label: 'Connected Devices',
+            icon: 'laptop',
+            route: '/overview/devices',
+            group: 'Overview',
+            status: 'active',
+            description: 'Unified home network devices: online status, traffic activity, 1-click internet pause, bedtime schedule, static IP, and parental controls.'
+          },
+          {
             id: 'overview-flows',
             label: 'Flow Summary',
             icon: 'waves',
@@ -189,6 +198,7 @@
     moduleScripts: {
       '/setup': 'assets/js/modules/setup.js',
       '/overview/system': 'assets/js/modules/overview.js',
+      '/overview/devices': 'assets/js/modules/devices.js',
       '/overview/flows': 'assets/js/modules/flows.js',
       '/network/interfaces': 'assets/js/modules/interfaces.js',
       '/network/routing': 'assets/js/modules/routing.js',

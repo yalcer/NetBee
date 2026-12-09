@@ -4369,6 +4369,265 @@
       }
     },
 
+    devices: {
+      getOverview: function () {
+        return Promise.all([
+          safeGet('/network/neighbors'),
+          safeGet('/dhcp/status'),
+          safeGet('/firewall/conntrack'),
+          safeGet('/firewall/config'),
+          safeGet('/dns/clients'),
+          safeGet('/vpn/wireguard')
+        ]).then(function (arr) {
+          var neighRes = arr[0] || {};
+          var dhcpRes = arr[1] || {};
+          var ctRes = arr[2] || {};
+          var fwRes = arr[3] || {};
+          var cliRes = arr[4] || {};
+          var wgRes = arr[5] || {};
+
+          var st = Hive.store ? Hive.store.getState() : {};
+          var lanIf = (st.lanConfig && st.lanConfig.interface) || dhcpRes.interface_name || 'eth0';
+          var lanIp = (st.lanConfig && st.lanConfig.ip) || '192.168.10.1';
+          var lanPrefix = lanIp.split('.').slice(0, 3).join('.') + '.';
+
+          var byKey = {};
+          var ipToKey = {};
+
+          function normMac(m) {
+            var s = String(m || '').trim().toUpperCase();
+            return /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(s) ? s : '';
+          }
+
+          function ensureDev(macRaw, ipRaw, kind) {
+            var mac = normMac(macRaw);
+            var ip = String(ipRaw || '').trim();
+            if (ip === lanIp) return null;
+            var key = mac || (ip ? (ipToKey[ip] || ('IP:' + ip)) : '');
+            if (!key) return null;
+            if (mac && ip && ipToKey[ip] && ipToKey[ip] !== mac && byKey[ipToKey[ip]]) {
+              var old = byKey[ipToKey[ip]];
+              delete byKey[ipToKey[ip]];
+              old.mac = mac;
+              old.key = mac;
+              byKey[mac] = old;
+            }
+            if (!byKey[key]) {
+              byKey[key] = {
+                key: key,
+                mac: mac,
+                ip: ip,
+                hostname: '',
+                profileName: '',
+                iface: kind === 'vpn' ? 'wg0' : lanIf,
+                kind: kind || 'lan',
+                online: false,
+                idle: false,
+                arpState: '',
+                staticLease: false,
+                dhcpLease: false,
+                leaseExpires: '',
+                flows: 0,
+                bytesRx: 0,
+                bytesTx: 0,
+                paused: false,
+                pauseRule: null,
+                profile: null
+              };
+            }
+            var d = byKey[key];
+            if (mac && !d.mac) d.mac = mac;
+            if (ip) {
+              if (!d.ip || d.ip.indexOf(':') !== -1) d.ip = ip;
+              ipToKey[ip] = d.key;
+            }
+            return d;
+          }
+
+          // 1. Static DHCP reservations
+          (dhcpRes.static_leases || []).forEach(function (sl) {
+            var d = ensureDev(sl.mac, sl.ip, 'lan');
+            if (!d) return;
+            d.staticLease = true;
+            if (sl.hostname && !d.hostname) d.hostname = sl.hostname;
+          });
+
+          // 2. Dynamic DHCP leases
+          (dhcpRes.leases || []).forEach(function (l) {
+            var d = ensureDev(l.mac, l.ip, 'lan');
+            if (!d) return;
+            d.dhcpLease = true;
+            d.idle = true;
+            if (l.expires) d.leaseExpires = l.expires;
+            if (l.hostname && !d.hostname) d.hostname = l.hostname;
+          });
+
+          // 3. Live ARP / NDP neighbors on LAN
+          (neighRes.neighbors || []).forEach(function (n) {
+            var devName = String(n.dev || n.device || '');
+            if (devName && devName !== lanIf) return;
+            var ip = String(n.ip || n.dst || '').trim();
+            if (!ip || ip.indexOf('fe80:') === 0 || ip.indexOf('ff') === 0 || ip === lanIp) return;
+            var stateUp = String(n.state || '').toUpperCase();
+            if (stateUp === 'FAILED' || stateUp === 'INCOMPLETE') return;
+            var d = ensureDev(n.mac || n.lladdr, ip, 'lan');
+            if (!d) return;
+            d.arpState = stateUp;
+            if (stateUp === 'REACHABLE' || stateUp === 'DELAY' || stateUp === 'PROBE' || stateUp === 'PERMANENT') {
+              d.online = true;
+            } else if (stateUp === 'STALE') {
+              d.idle = true;
+            }
+          });
+
+          // 4. WireGuard VPN peers
+          (wgRes.peers || []).forEach(function (p) {
+            var peerIp = String(p.allowed_ips || '').split(',')[0].split('/')[0].trim();
+            if (!peerIp) return;
+            var d = ensureDev('', peerIp, 'vpn');
+            if (!d) return;
+            d.kind = 'vpn';
+            d.iface = wgRes.interface || 'wg0';
+            if (p.name) d.hostname = p.name;
+            var hs = Number(p.latest_handshake || 0);
+            if (hs > 0 && (Date.now() / 1000 - hs) < 300) {
+              d.online = true;
+            }
+            d.bytesRx += Number(p.transfer_rx || 0);
+            d.bytesTx += Number(p.transfer_tx || 0);
+          });
+
+          // 5. Active conntrack flows (per-IP flow count & session bytes)
+          (ctRes.flows || []).forEach(function (f) {
+            var src = String(f.src || '').trim();
+            if (!src || src === lanIp) return;
+            var key = ipToKey[src];
+            var d = key ? byKey[key] : (src.indexOf(lanPrefix) === 0 ? ensureDev('', src, 'lan') : null);
+            if (!d) return;
+            d.flows += 1;
+            d.online = true;
+            d.bytesTx += Number(f.bytes_orig || f.bytes || 0);
+            d.bytesRx += Number(f.bytes_reply || 0);
+          });
+
+          // 6. AdGuardHome persistent client profiles (friendly names & parental controls)
+          var persistentClients = (cliRes && Array.isArray(cliRes.clients)) ? cliRes.clients : [];
+          persistentClients.forEach(function (c) {
+            var ids = Array.isArray(c.ids) ? c.ids : [];
+            var matched = null;
+            for (var i = 0; i < ids.length; i++) {
+              var idNormMac = normMac(ids[i]);
+              if (idNormMac && byKey[idNormMac]) {
+                matched = byKey[idNormMac];
+                break;
+              }
+              var ipKey = ipToKey[String(ids[i]).trim()];
+              if (ipKey && byKey[ipKey]) {
+                matched = byKey[ipKey];
+                break;
+              }
+            }
+            if (matched) {
+              matched.profile = c;
+              if (c.name) matched.profileName = c.name;
+            }
+          });
+
+          // 7. Active Firewall Device Pause rules (dev_pause_*)
+          var customRules = (fwRes && Array.isArray(fwRes.custom_rules)) ? fwRes.custom_rules : [];
+          customRules.forEach(function (r) {
+            if (!r || !r.enabled || r.action !== 'drop' || r.chain !== 'forward') return;
+            var rMac = normMac(r.src_mac);
+            var rIp = String(r.src_addr || '').trim();
+            var matched = null;
+            if (rMac && byKey[rMac]) matched = byKey[rMac];
+            else if (rIp && ipToKey[rIp] && byKey[ipToKey[rIp]]) matched = byKey[ipToKey[rIp]];
+            else if (String(r.id || '').indexOf('dev_pause_') === 0) {
+              matched = ensureDev(rMac, rIp, 'lan');
+            }
+            if (matched) {
+              matched.paused = true;
+              matched.pauseRule = r;
+            }
+          });
+
+          var list = Object.keys(byKey).map(function (k) {
+            var d = byKey[k];
+            d.displayName = d.profileName || d.hostname || (d.kind === 'vpn' ? 'WireGuard Peer' : 'LAN Device');
+            d.hasSchedule = Boolean(d.pauseRule && ((d.pauseRule.start_time && d.pauseRule.stop_time) || (Array.isArray(d.pauseRule.weekdays) && d.pauseRule.weekdays.length)));
+            return d;
+          });
+
+          list.sort(function (a, b) {
+            if (a.paused !== b.paused) return a.paused ? -1 : 1;
+            if (a.online !== b.online) return a.online ? -1 : 1;
+            if (a.flows !== b.flows) return b.flows - a.flows;
+            return String(a.displayName).localeCompare(String(b.displayName));
+          });
+
+          return {
+            devices: list,
+            lanIf: lanIf,
+            lanIp: lanIp
+          };
+        });
+      },
+
+      setPause: function (payload) {
+        return Hive.api.request('/network/devices/pause', {
+          method: 'POST',
+          body: payload
+        });
+      },
+
+      pinStaticIp: function (mac, ip, hostname) {
+        return Hive.api.request('/dhcp/leases/static', {
+          method: 'POST',
+          body: {
+            mac: String(mac || '').trim().toLowerCase(),
+            ip: String(ip || '').trim(),
+            hostname: String(hostname || '').trim()
+          }
+        });
+      },
+
+      unpinStaticIp: function (mac, ip, hostname) {
+        return Hive.api.request('/dhcp/leases/static', {
+          method: 'DELETE',
+          body: {
+            mac: String(mac || '').trim().toLowerCase(),
+            ip: String(ip || '').trim(),
+            hostname: String(hostname || '').trim()
+          }
+        });
+      },
+
+      saveDeviceProfile: function (existingName, clientObj) {
+        var mapped = mapAdGuardClientToBackend(clientObj);
+        if (existingName) {
+          return Hive.api.request('/dns/clients', {
+            method: 'PUT',
+            body: { name: existingName, data: mapped }
+          });
+        }
+        return Hive.api.request('/dns/clients', {
+          method: 'POST',
+          body: mapped
+        });
+      },
+
+      wakeOnLan: function (mac, iface) {
+        return Hive.api.request('/diag/wol', {
+          method: 'POST',
+          body: {
+            mac: String(mac || '').trim(),
+            interface: String(iface || '').trim(),
+            port: 9
+          }
+        });
+      }
+    },
+
     logs: {
       listService: function (lines, filter) {
         var q = '?lines=' + encodeURIComponent(lines || 300);

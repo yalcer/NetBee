@@ -1,0 +1,533 @@
+/* ==========================================================================
+   Hive — Overview Module: Connected Devices Hub (#/overview/devices)
+   Unified Home Router Device Center: Online Status, Traffic Activity,
+   1-Click Internet Pause & Bedtime Schedule, Static IP Pinning, Parental Controls & WoL
+   ========================================================================== */
+(function (window, $) {
+  'use strict';
+
+  var Hive = (window.Hive = window.Hive || {});
+
+  var state = {
+    $root: null,
+    mountToken: 0,
+    devices: [],
+    lanIf: 'eth0',
+    filter: 'all',
+    search: '',
+    editingDevice: null,
+    refreshTimer: null
+  };
+
+  function cleanupModals() {
+    $('#q-dev-modal').modal('hide').remove();
+  }
+
+  function esc(v) {
+    return Hive.format && Hive.format.escapeHtml ? Hive.format.escapeHtml(v) : String(v || '');
+  }
+
+  function fmtBytes(b) {
+    var n = Number(b || 0);
+    if (!n || n <= 0) return '0 B';
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+    return n + ' B';
+  }
+
+  function pickDeviceIcon(dev) {
+    if (dev.kind === 'vpn') return 'lock-keyhole';
+    var name = String(dev.displayName || '').toLowerCase();
+    if (/iphone|android|phone|pixel|galaxy|redmi|xiaomi/.test(name)) return 'smartphone';
+    if (/ipad|tablet|tab/.test(name)) return 'tablet';
+    if (/tv|roku|chromecast|appletv|firestick|playstation|ps5|xbox|nintendo/.test(name)) return 'tv';
+    if (/printer|epson|hp-|canon|brother/.test(name)) return 'printer';
+    if (/nas|server|pi|proxmox|synology|ubuntu|debian/.test(name)) return 'server';
+    return 'laptop';
+  }
+
+  function getFilteredDevices() {
+    var q = String(state.search || '').toLowerCase().trim();
+    return (state.devices || []).filter(function (d) {
+      if (state.filter === 'online' && !d.online) return false;
+      if (state.filter === 'paused' && !d.paused) return false;
+      if (state.filter === 'static' && !d.staticLease) return false;
+      if (state.filter === 'vpn' && d.kind !== 'vpn') return false;
+      if (q) {
+        var hay = (d.displayName + ' ' + d.hostname + ' ' + d.ip + ' ' + d.mac + ' ' + d.iface).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderKpis() {
+    if (!state.$root) return;
+    var all = state.devices || [];
+    var onlineCount = all.filter(function (d) { return d.online; }).length;
+    var pausedCount = all.filter(function (d) { return d.paused; }).length;
+    var staticCount = all.filter(function (d) { return d.staticLease; }).length;
+
+    state.$root.find('#q-dev-kpi-online').text(onlineCount);
+    state.$root.find('#q-dev-kpi-total').text(all.length);
+    state.$root.find('#q-dev-kpi-paused').text(pausedCount);
+    state.$root.find('#q-dev-kpi-static').text(staticCount);
+  }
+
+  function renderTable() {
+    if (!state.$root) return;
+    renderKpis();
+    var rows = getFilteredDevices();
+    var $tbody = state.$root.find('#q-dev-tbody');
+
+    if (!rows.length) {
+      $tbody.html(
+        '<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--q-text-muted);">' +
+        (state.devices.length ? 'No devices match your current search or filter.' : 'No LAN or VPN devices detected yet. Connected devices appear automatically as soon as they communicate.') +
+        '</td></tr>'
+      );
+      return;
+    }
+
+    var html = rows.map(function (d) {
+      var iconName = pickDeviceIcon(d);
+      var iconCls = d.paused ? 'is-paused' : (d.kind === 'vpn' ? 'is-vpn' : (d.online ? 'is-online' : ''));
+
+      var statusBadge = '';
+      if (d.paused) {
+        statusBadge = d.hasSchedule
+          ? '<span class="ui mini label q-status-warning"><span class="q-status-dot is-warning"></span>Bedtime Rule</span>'
+          : '<span class="ui mini label q-status-danger"><span class="q-status-dot is-danger"></span>Paused</span>';
+      } else if (d.online) {
+        statusBadge = '<span class="ui mini label q-status-success"><span class="q-status-dot is-success"></span>Online</span>';
+      } else if (d.idle) {
+        statusBadge = '<span class="ui mini label"><span class="q-status-dot"></span>Idle</span>';
+      } else {
+        statusBadge = '<span class="ui mini label"><span class="q-status-dot"></span>Offline</span>';
+      }
+
+      var tags = [];
+      if (d.kind === 'vpn') tags.push('<span class="ui mini label q-badge-square">WireGuard</span>');
+      if (d.profile) {
+        if (d.profile.parental_enabled) tags.push('<span class="ui mini label q-status-warning q-badge-square">Parental</span>');
+        if (d.profile.safe_search && d.profile.safe_search.enabled) tags.push('<span class="ui mini label q-status-info q-badge-square">SafeSearch</span>');
+        if (d.profile.use_global_settings === false && !d.profile.filtering_enabled) tags.push('<span class="ui mini label q-badge-square">AdBlock Off</span>');
+      }
+
+      var ipBadge = d.staticLease
+        ? '<span class="ui mini label q-status-info q-badge-square" title="Pinned Static DHCP Reservation">Static</span>'
+        : (d.dhcpLease ? '<span class="ui mini label q-badge-square">DHCP</span>' : '');
+
+      var totalBytes = (d.bytesRx || 0) + (d.bytesTx || 0);
+      var activityHtml = d.flows > 0 || totalBytes > 0
+        ? '<span class="q-mono" style="font-size:12.5px;">' + d.flows + ' flow' + (d.flows === 1 ? '' : 's') + '</span>' +
+          '<span class="q-rule-desc q-mono">' + esc(fmtBytes(totalBytes)) + '</span>'
+        : '<span class="q-text-muted" style="font-size:12px;">No active traffic</span>';
+
+      var pauseBtnCls = d.paused ? 'primary' : 'basic negative';
+      var pauseBtnIcon = d.paused ? 'play' : 'pause';
+      var pauseBtnLabel = d.paused ? 'Resume' : 'Pause';
+
+      return (
+        '<tr>' +
+        '  <td>' +
+        '    <div class="q-dev-cell">' +
+        '      <span class="q-dev-icon ' + iconCls + '"><i data-lucide="' + esc(iconName) + '" class="q-icon q-icon-sm"></i></span>' +
+        '      <div class="q-dev-meta">' +
+        '        <div class="q-dev-name-row">' +
+        '          <span class="q-dev-name">' + esc(d.displayName) + '</span>' +
+        '          ' + (tags.length ? '<span class="q-dev-tags">' + tags.join('') + '</span>' : '') +
+        '        </div>' +
+        '        <span class="q-rule-desc q-mono">' + esc(d.iface) + (d.hostname && d.hostname !== d.displayName ? (' · ' + esc(d.hostname)) : '') + '</span>' +
+        '      </div>' +
+        '    </div>' +
+        '  </td>' +
+        '  <td>' + statusBadge + '</td>' +
+        '  <td><span class="q-mono">' + esc(d.ip || '—') + '</span> ' + ipBadge + '</td>' +
+        '  <td>' +
+        (d.mac
+          ? '<button type="button" class="ui mini button q-btn-ghost q-mono" style="padding:2px 6px;" data-q-copy="' + esc(d.mac) + '" data-q-copy-label="MAC address">' + esc(d.mac) + '</button>'
+          : '<span class="q-text-muted q-mono">—</span>') +
+        '  </td>' +
+        '  <td>' + activityHtml + '</td>' +
+        '  <td>' +
+        '    <div class="q-row-actions">' +
+        '      <button type="button" class="ui mini ' + pauseBtnCls + ' button q-dev-pause-btn" data-key="' + esc(d.key) + '" title="' + (d.paused ? 'Restore internet access' : 'Pause internet access immediately') + '"><i data-lucide="' + pauseBtnIcon + '" class="q-icon q-icon-xs"></i><span>' + pauseBtnLabel + '</span></button>' +
+        '      <button type="button" class="ui mini secondary button q-dev-manage-btn" data-key="' + esc(d.key) + '"><i data-lucide="sliders-horizontal" class="q-icon q-icon-xs"></i><span>Manage</span></button>' +
+        '    </div>' +
+        '  </td>' +
+        '</tr>'
+      );
+    }).join('');
+
+    $tbody.html(html);
+    if (Hive.icons) Hive.icons.render($tbody[0]);
+  }
+
+  function renderModalHtml() {
+    return (
+      '<div class="ui small modal" id="q-dev-modal" role="dialog" aria-labelledby="q-dev-modal-title">' +
+      '  <div class="header">' +
+      '    <span class="q-modal-header-title" id="q-dev-modal-title"><i data-lucide="laptop" class="q-icon q-text-accent"></i><span id="q-dev-modal-heading">Manage Device</span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '  </div>' +
+      '  <div class="content">' +
+      '    <div class="q-setup-info-box" id="q-dev-modal-summary" style="margin-bottom:16px;"></div>' +
+      '    <form class="ui form" id="q-dev-form" novalidate>' +
+      '      <div class="two fields">' +
+      '        <div class="field">' +
+      '          <label for="q-dev-name-inp">Friendly Device Name</label>' +
+      '          <input id="q-dev-name-inp" type="text" placeholder="Living Room TV / Kids iPad">' +
+      '        </div>' +
+      '        <div class="field">' +
+      '          <label for="q-dev-ip-inp">Static IPv4 Address</label>' +
+      '          <input id="q-dev-ip-inp" type="text" class="q-mono" placeholder="192.168.10.120">' +
+      '        </div>' +
+      '      </div>' +
+      '      <div class="field" id="q-dev-static-wrap">' +
+      '        <div class="ui toggle checkbox" id="q-dev-static-chk">' +
+      '          <input type="checkbox" id="q-dev-static">' +
+      '          <label for="q-dev-static">Pin this IPv4 address permanently (Static DHCP Lease)</label>' +
+      '        </div>' +
+      '      </div>' +
+      '      <div class="q-setup-subpanel" style="margin-bottom:14px;">' +
+      '        <div style="font-weight:600;color:var(--q-text);margin-bottom:10px;display:flex;align-items:center;gap:8px;"><i data-lucide="shield-check" class="q-icon q-icon-sm q-text-accent"></i><span>Device Protection &amp; Parental Controls</span></div>' +
+      '        <div class="three fields" style="margin-bottom:0;">' +
+      '          <div class="field"><div class="ui toggle checkbox" id="q-dev-adblock-chk"><input type="checkbox" id="q-dev-adblock" checked><label for="q-dev-adblock">Ad &amp; Tracker Block</label></div></div>' +
+      '          <div class="field"><div class="ui toggle checkbox" id="q-dev-parental-chk"><input type="checkbox" id="q-dev-parental"><label for="q-dev-parental">Adult Content Filter</label></div></div>' +
+      '          <div class="field"><div class="ui toggle checkbox" id="q-dev-safesearch-chk"><input type="checkbox" id="q-dev-safesearch"><label for="q-dev-safesearch">Enforce SafeSearch</label></div></div>' +
+      '        </div>' +
+      '      </div>' +
+      '      <div class="q-setup-subpanel" style="margin-bottom:0;">' +
+      '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">' +
+      '          <div class="ui toggle checkbox" id="q-dev-pause-chk"><input type="checkbox" id="q-dev-pause"><label for="q-dev-pause" style="font-weight:600;">Pause Internet Access for This Device</label></div>' +
+      '          <button type="button" class="ui mini secondary button" id="q-dev-wol-btn" hidden><i data-lucide="zap" class="q-icon q-icon-xs"></i><span>Wake-on-LAN</span></button>' +
+      '        </div>' +
+      '        <div id="q-dev-sched-wrap" hidden>' +
+      '          <div class="ui toggle checkbox" id="q-dev-sched-chk" style="margin-bottom:10px;"><input type="checkbox" id="q-dev-sched"><label for="q-dev-sched">Limit pause to a recurring Bedtime / Quiet Hours window</label></div>' +
+      '          <div class="two fields" id="q-dev-sched-times" hidden style="margin-bottom:0;">' +
+      '            <div class="field"><label for="q-dev-sched-start">Pause From (24h HH:MM)</label><input id="q-dev-sched-start" type="time" class="q-mono" value="22:00"></div>' +
+      '            <div class="field"><label for="q-dev-sched-stop">Resume At (24h HH:MM)</label><input id="q-dev-sched-stop" type="time" class="q-mono" value="07:00"></div>' +
+      '          </div>' +
+      '        </div>' +
+      '      </div>' +
+      '    </form>' +
+      '  </div>' +
+      '  <div class="actions">' +
+      '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
+      '    <button type="button" class="ui primary button" id="q-dev-save-btn">Save Device Settings</button>' +
+      '  </div>' +
+      '</div>'
+    );
+  }
+
+  function openDeviceModal(key) {
+    var d = (state.devices || []).find(function (x) { return x.key === key; });
+    if (!d) return;
+    state.editingDevice = d;
+
+    $('#q-dev-modal-heading').text('Manage ' + d.displayName);
+    $('#q-dev-modal-summary').html(
+      '<span class="q-mono" style="font-size:12.5px;">IP: <strong>' + esc(d.ip || '—') + '</strong> · MAC: <strong>' + esc(d.mac || '—') + '</strong></span>' +
+      '<span class="ui mini label q-mono">' + esc(d.iface) + '</span>'
+    );
+    $('#q-dev-name-inp').val(d.displayName || '');
+    $('#q-dev-ip-inp').val(d.ip || '').prop('disabled', !d.mac || d.kind === 'vpn');
+    $('#q-dev-static-wrap').prop('hidden', !d.mac || d.kind === 'vpn');
+    $('#q-dev-static-chk').checkbox(d.staticLease ? 'set checked' : 'set unchecked');
+
+    var prof = d.profile;
+    var adblockOn = prof ? (prof.use_global_settings !== false || prof.filtering_enabled !== false) : true;
+    var parentalOn = prof ? Boolean(prof.parental_enabled) : false;
+    var safeSearchOn = prof ? Boolean(prof.safe_search && prof.safe_search.enabled) : false;
+
+    $('#q-dev-adblock-chk').checkbox(adblockOn ? 'set checked' : 'set unchecked');
+    $('#q-dev-parental-chk').checkbox(parentalOn ? 'set checked' : 'set unchecked');
+    $('#q-dev-safesearch-chk').checkbox(safeSearchOn ? 'set checked' : 'set unchecked');
+
+    $('#q-dev-pause-chk').checkbox(d.paused ? 'set checked' : 'set unchecked');
+    $('#q-dev-sched-wrap').prop('hidden', !d.paused);
+    var hasSched = Boolean(d.pauseRule && d.pauseRule.start_time && d.pauseRule.stop_time);
+    $('#q-dev-sched-chk').checkbox(hasSched ? 'set checked' : 'set unchecked');
+    $('#q-dev-sched-times').prop('hidden', !hasSched);
+    $('#q-dev-sched-start').val((d.pauseRule && d.pauseRule.start_time) || '22:00');
+    $('#q-dev-sched-stop').val((d.pauseRule && d.pauseRule.stop_time) || '07:00');
+    $('#q-dev-wol-btn').prop('hidden', !d.mac || d.kind === 'vpn');
+
+    Hive.ui.openModal('#q-dev-modal');
+    if (Hive.icons) Hive.icons.render($('#q-dev-modal')[0]);
+  }
+
+  function saveDeviceModal() {
+    var d = state.editingDevice;
+    if (!d) return;
+    var name = $.trim($('#q-dev-name-inp').val()) || d.displayName || 'LAN Device';
+    var ip = $.trim($('#q-dev-ip-inp').val()) || d.ip;
+    var wantStatic = $('#q-dev-static').is(':checked');
+    var adblockOn = $('#q-dev-adblock').is(':checked');
+    var parentalOn = $('#q-dev-parental').is(':checked');
+    var safeSearchOn = $('#q-dev-safesearch').is(':checked');
+    var wantPaused = $('#q-dev-pause').is(':checked');
+    var wantSched = wantPaused && $('#q-dev-sched').is(':checked');
+    var startTime = wantSched ? $.trim($('#q-dev-sched-start').val()) : '';
+    var stopTime = wantSched ? $.trim($('#q-dev-sched-stop').val()) : '';
+
+    if (wantStatic && d.mac && !Hive.validators.isIPv4(ip)) {
+      Hive.ui.notify({ title: 'Invalid Static IP', message: 'Enter a valid IPv4 address for the static DHCP lease.', type: 'error' });
+      return;
+    }
+
+    var $btn = $('#q-dev-save-btn').addClass('loading disabled');
+    var ops = [];
+
+    // 1. Static DHCP lease pin / unpin
+    if (d.mac && d.kind !== 'vpn') {
+      if (wantStatic && (!d.staticLease || ip !== d.ip || name !== d.hostname)) {
+        ops.push(function () {
+          var cleanHost = name.replace(/[^a-zA-Z0-9-]/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'device';
+          var delFirst = d.staticLease
+            ? Hive.services.devices.unpinStaticIp(d.mac, d.ip, d.hostname || cleanHost).catch(function () {})
+            : Promise.resolve();
+          return delFirst.then(function () {
+            return Hive.services.devices.pinStaticIp(d.mac, ip, cleanHost);
+          });
+        });
+      } else if (!wantStatic && d.staticLease) {
+        ops.push(function () {
+          return Hive.services.devices.unpinStaticIp(d.mac, d.ip, d.hostname || name);
+        });
+      }
+    }
+
+    // 2. Friendly name & per-device AdGuardHome protection profile
+    var needProfile = Boolean(d.profile) || name !== d.displayName || !adblockOn || parentalOn || safeSearchOn;
+    if (needProfile) {
+      ops.push(function () {
+        var ids = [];
+        if (d.mac) ids.push(d.mac.toLowerCase());
+        if (ip) ids.push(ip);
+        var existing = d.profile;
+        var customPolicy = !adblockOn || parentalOn || safeSearchOn;
+        return Hive.services.devices.saveDeviceProfile(existing ? existing.name : '', {
+          name: name,
+          ids: ids.length ? ids : (existing && existing.ids ? existing.ids : []),
+          useGlobalSettings: !customPolicy,
+          filteringEnabled: adblockOn,
+          safebrowsingEnabled: existing ? Boolean(existing.safebrowsing_enabled) : true,
+          parentalEnabled: parentalOn,
+          safesearchEnabled: safeSearchOn,
+          useGlobalBlockedServices: existing ? existing.use_global_blocked_services !== false : true,
+          blockedServices: existing && Array.isArray(existing.blocked_services) ? existing.blocked_services : []
+        });
+      });
+    }
+
+    // 3. Internet Pause / Bedtime Schedule
+    var prevStart = (d.pauseRule && d.pauseRule.start_time) || '';
+    var prevStop = (d.pauseRule && d.pauseRule.stop_time) || '';
+    if (wantPaused !== d.paused || startTime !== prevStart || stopTime !== prevStop) {
+      ops.push(function () {
+        return Hive.services.devices.setPause({
+          mac: d.mac || '',
+          ip: ip || d.ip || '',
+          name: name,
+          paused: wantPaused,
+          start_time: startTime,
+          stop_time: stopTime
+        });
+      });
+    }
+
+    var chain = Promise.resolve();
+    ops.forEach(function (fn) { chain = chain.then(fn); });
+
+    chain
+      .then(function () {
+        $('#q-dev-modal').modal('hide');
+        Hive.ui.notify({
+          title: 'Device Updated',
+          message: name + ' settings applied immediately.',
+          type: 'success'
+        });
+        loadAndRender();
+      })
+      .catch(function (err) {
+        Hive.ui.notify({ title: 'Update Failed', message: (err && err.message) || 'Could not update device.', type: 'error' });
+      })
+      .finally(function () {
+        $btn.removeClass('loading disabled');
+      });
+  }
+
+  function loadAndRender() {
+    var token = state.mountToken;
+    Hive.services.devices.getOverview().then(function (data) {
+      if (!state.$root || token !== state.mountToken) return;
+      state.devices = (data && data.devices) || [];
+      state.lanIf = (data && data.lanIf) || 'eth0';
+      renderTable();
+    });
+  }
+
+  function mount($container) {
+    state.mountToken += 1;
+    var token = state.mountToken;
+    state.$root = $container;
+    state.filter = 'all';
+    state.search = '';
+    cleanupModals();
+
+    Hive.services.devices.getOverview().then(function (data) {
+      if (!state.$root || token !== state.mountToken) return;
+      state.devices = (data && data.devices) || [];
+      state.lanIf = (data && data.lanIf) || 'eth0';
+
+      var html =
+        '<div class="q-page-header">' +
+        '  <div>' +
+        '    <h1 class="q-page-title">Connected Devices</h1>' +
+        '    <p class="q-page-subtitle">See every device on your home network in one place — pause internet access, schedule bedtime, pin static IPs, or toggle parental controls.</p>' +
+        '  </div>' +
+        '  <div class="q-page-actions">' +
+        '    <button type="button" class="ui secondary small button" id="q-dev-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
+        '  </div>' +
+        '</div>' +
+
+        '<div class="q-kpi-grid" style="margin-bottom:var(--q-space-4);">' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Online Now</span><span class="q-kpi-icon"><i data-lucide="wifi" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-text-success" id="q-dev-kpi-online">0</div><div class="q-kpi-sub">Active LAN &amp; VPN hosts</div></div>' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Known Devices</span><span class="q-kpi-icon"><i data-lucide="laptop" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-dev-kpi-total">0</div><div class="q-kpi-sub">DHCP, ARP, Static &amp; Peers</div></div>' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Internet Paused</span><span class="q-kpi-icon"><i data-lucide="pause-circle" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-text-danger" id="q-dev-kpi-paused">0</div><div class="q-kpi-sub">Blocked or bedtime scheduled</div></div>' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Static IPs</span><span class="q-kpi-icon"><i data-lucide="pin" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-dev-kpi-static">0</div><div class="q-kpi-sub">Pinned MAC reservations</div></div>' +
+        '</div>' +
+
+        '<div class="q-card">' +
+        '  <div class="q-toolbar">' +
+        '    <div class="q-toolbar-left">' +
+        '      <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-dev-search" placeholder="Search device name, IP, or MAC..."></div>' +
+        '      <div class="q-dev-filter-pills">' +
+        '        <button type="button" class="q-dev-pill is-active" data-dev-filter="all">All</button>' +
+        '        <button type="button" class="q-dev-pill" data-dev-filter="online">Online</button>' +
+        '        <button type="button" class="q-dev-pill" data-dev-filter="paused">Paused</button>' +
+        '        <button type="button" class="q-dev-pill" data-dev-filter="static">Static IP</button>' +
+        '        <button type="button" class="q-dev-pill" data-dev-filter="vpn">WireGuard</button>' +
+        '      </div>' +
+        '    </div>' +
+        '  </div>' +
+        '  <div class="q-table-wrap">' +
+        '    <table class="ui selectable striped table">' +
+        '      <thead><tr><th>Device</th><th style="width:128px;">Status</th><th style="width:185px;">IPv4 Address</th><th style="width:155px;">MAC Address</th><th style="width:135px;">Live Activity</th><th style="width:196px;">Controls</th></tr></thead>' +
+        '      <tbody id="q-dev-tbody"></tbody>' +
+        '    </table>' +
+        '  </div>' +
+        '</div>' +
+        renderModalHtml();
+
+      $container.html(html);
+      if (Hive.icons) Hive.icons.render($container[0]);
+      if (Hive.ui) Hive.ui.init($container);
+      renderTable();
+
+      state.refreshTimer = window.setInterval(function () {
+        if (!state.$root || token !== state.mountToken) return;
+        if ($('#q-dev-modal').hasClass('active')) return;
+        loadAndRender();
+      }, 15000);
+    });
+
+    $container.on('click.qDevices', '#q-dev-refresh-btn', loadAndRender);
+    $container.on('input.qDevices', '#q-dev-search', function () {
+      state.search = $(this).val() || '';
+      renderTable();
+    });
+    $container.on('click.qDevices', '.q-dev-pill', function () {
+      state.filter = $(this).attr('data-dev-filter') || 'all';
+      $container.find('.q-dev-pill').removeClass('is-active');
+      $(this).addClass('is-active');
+      renderTable();
+    });
+
+    $container.on('click.qDevices', '.q-dev-pause-btn', function () {
+      var $btn = $(this);
+      if ($btn.hasClass('loading')) return;
+      var key = $btn.attr('data-key');
+      var d = (state.devices || []).find(function (x) { return x.key === key; });
+      if (!d) return;
+      var nextPaused = !d.paused;
+      $btn.addClass('loading disabled');
+      Hive.services.devices
+        .setPause({
+          mac: d.mac || '',
+          ip: d.ip || '',
+          name: d.displayName || d.ip || d.mac,
+          paused: nextPaused
+        })
+        .then(function () {
+          Hive.ui.notify({
+            title: nextPaused ? 'Internet Paused' : 'Internet Resumed',
+            message: d.displayName + (nextPaused ? ' is now blocked from the internet.' : ' can access the internet again.'),
+            type: nextPaused ? 'warning' : 'success'
+          });
+          loadAndRender();
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'Action Failed', message: (err && err.message) || 'Could not toggle device pause.', type: 'error' });
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
+    });
+
+    $container.on('click.qDevices', '.q-dev-manage-btn', function () {
+      openDeviceModal($(this).attr('data-key'));
+    });
+
+    $(document).on('change.qDevicesModal', '#q-dev-pause', function () {
+      $('#q-dev-sched-wrap').prop('hidden', !this.checked);
+    });
+    $(document).on('change.qDevicesModal', '#q-dev-sched', function () {
+      $('#q-dev-sched-times').prop('hidden', !this.checked);
+    });
+    $(document).on('click.qDevicesModal', '#q-dev-wol-btn', function () {
+      var d = state.editingDevice;
+      if (!d || !d.mac) return;
+      var $btn = $(this).addClass('loading disabled');
+      Hive.services.devices.wakeOnLan(d.mac, state.lanIf)
+        .then(function () {
+          Hive.ui.notify({ title: 'Magic Packet Sent', message: 'Wake-on-LAN packet broadcast to ' + d.mac + '.', type: 'success' });
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'WoL Failed', message: (err && err.message) || 'Could not send Wake-on-LAN.', type: 'error' });
+        })
+        .finally(function () {
+          $btn.removeClass('loading disabled');
+        });
+    });
+    $(document).on('click.qDevicesModal', '#q-dev-save-btn', saveDeviceModal);
+    $(document).on('submit.qDevicesModal', '#q-dev-form', function (e) {
+      e.preventDefault();
+      saveDeviceModal();
+    });
+  }
+
+  function unmount() {
+    state.mountToken += 1;
+    if (state.refreshTimer) {
+      window.clearInterval(state.refreshTimer);
+      state.refreshTimer = null;
+    }
+    $(document).off('.qDevicesModal');
+    cleanupModals();
+    if (state.$root) {
+      state.$root.off('.qDevices');
+      state.$root = null;
+    }
+  }
+
+  Hive.router.register('/overview/devices', {
+    title: 'Connected Devices',
+    group: 'Overview',
+    mount: mount,
+    unmount: unmount
+  });
+})(window, window.jQuery);
