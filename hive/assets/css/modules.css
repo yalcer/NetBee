@@ -213,7 +213,7 @@
 .q-zone-tabs-bar .ui.secondary.pointing.menu .active.item > .ui.label {
   background-color: var(--q-primary-soft);
   border-color: var(--q-primary-border);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
 }
 
 .q-zone-policy-pill {
@@ -233,7 +233,7 @@
   border-radius: var(--q-radius-xs);
   background-color: var(--q-primary-soft);
   border: 1px solid var(--q-primary-border);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
   font-family: var(--q-font-mono);
   font-size: 11.5px;
   cursor: help;
@@ -305,7 +305,7 @@
 .q-sqm-preset-row .ui.button.active {
   background-color: var(--q-primary-soft);
   border-color: var(--q-primary-border);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
   font-weight: var(--q-weight-semibold);
 }
 
@@ -348,7 +348,7 @@
 .q-weekday-chip.is-active {
   background-color: var(--q-primary-soft);
   border-color: var(--q-primary-border);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
   font-weight: var(--q-weight-semibold);
 }
 
@@ -454,7 +454,7 @@
   border-radius: var(--q-radius-sm);
   background-color: var(--q-primary-soft);
   border: 1px solid var(--q-primary-border);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
 }
 
 .q-dns-section-title {
@@ -510,7 +510,7 @@
 
 .q-dns-advanced-details[open] > summary .q-dns-details-chevron {
   transform: rotate(180deg);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
 }
 
 .q-dns-advanced-body {
@@ -869,7 +869,7 @@
 .q-ab-stat-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--q-accent);
+  background: var(--q-primary);
   transition: width 220ms ease;
 }
 .q-ab-stat-fill.is-danger {
@@ -907,7 +907,7 @@
   color: var(--q-text) !important;
 }
 .q-th-sort.is-sorted {
-  color: var(--q-accent) !important;
+  color: var(--q-primary-text) !important;
 }
 .q-th-sort-inner {
   display: inline-flex;

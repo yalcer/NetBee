@@ -140,14 +140,14 @@
 }
 
 .ui.basic.primary.button {
-  color: var(--q-primary) !important;
+  color: var(--q-primary-text) !important;
   border-color: var(--q-primary-border) !important;
 }
 
 .ui.basic.primary.button:hover {
   background-color: var(--q-primary-soft) !important;
   border-color: var(--q-primary) !important;
-  color: var(--q-primary) !important;
+  color: var(--q-primary-text) !important;
 }
 
 .ui.basic.negative.button,
@@ -277,7 +277,11 @@
 }
 
 .ui.loading.button::before {
-  border-color: rgba(255, 255, 255, 0.25);
+  border-color: var(--q-border-strong);
+}
+
+.ui.primary.loading.button::before {
+  border-color: rgba(255, 255, 255, 0.28);
 }
 
 .ui.primary.loading.button::after {
@@ -323,7 +327,7 @@
   background: var(--q-input-bg);
   background-color: var(--q-input-bg);
   color: var(--q-text);
-  border: 1px solid var(--q-border);
+  border: 1px solid var(--q-input-border, var(--q-border));
   border-radius: var(--q-radius-md);
   box-shadow: none;
   transition:
@@ -765,6 +769,31 @@
   box-shadow: var(--q-focus-ring);
 }
 
+/* Light Honey Toggle Contrast Refinement */
+[data-theme="light-honey"] .ui.toggle.checkbox label::before {
+  background-color: #DCD3C0 !important;
+  border-color: #B5A68A !important;
+}
+
+[data-theme="light-honey"] .ui.toggle.checkbox:hover input:not(:checked) ~ label::before {
+  background-color: #CFC4AD !important;
+  border-color: var(--q-primary-border) !important;
+}
+
+[data-theme="light-honey"] .ui.toggle.checkbox label::after {
+  background-color: #FCFBF8 !important;
+  box-shadow: 0 1px 2px rgba(40, 30, 14, 0.28) !important;
+}
+
+[data-theme="light-honey"] .ui.toggle.checkbox input:checked ~ label::before {
+  background-color: var(--q-primary) !important;
+  border-color: var(--q-primary) !important;
+}
+
+[data-theme="light-honey"] .ui.toggle.checkbox input:checked ~ label::after {
+  background-color: #FFFFFF !important;
+}
+
 /* Slider Toggle (.ui.slider.checkbox) */
 .ui.slider.checkbox label::before {
   background-image: none !important;
@@ -821,7 +850,7 @@
   padding: 9px 32px 9px 12px;
   background-color: var(--q-input-bg);
   color: var(--q-text);
-  border: 1px solid var(--q-border);
+  border: 1px solid var(--q-input-border, var(--q-border));
   border-radius: var(--q-radius-md);
   line-height: 1.35;
   box-shadow: none;
@@ -959,7 +988,7 @@
 .ui.menu .ui.dropdown .menu > .active.item {
   background: var(--q-primary-soft) !important;
   background-color: var(--q-primary-soft) !important;
-  color: var(--q-primary) !important;
+  color: var(--q-primary-text) !important;
   font-weight: var(--q-weight-medium) !important;
 }
 
@@ -980,7 +1009,7 @@
   align-items: center;
   gap: 5px;
   background-color: var(--q-primary-soft);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
   border: 1px solid var(--q-primary-border);
   border-radius: var(--q-radius-sm);
   box-shadow: none;
@@ -1238,7 +1267,7 @@ a.ui.active.label:hover,
 .ui.primary.label,
 .ui.teal.label {
   background-color: var(--q-primary-soft) !important;
-  color: var(--q-primary) !important;
+  color: var(--q-primary-text) !important;
   border-color: var(--q-primary-border) !important;
 }
 
@@ -1611,7 +1640,7 @@ a.ui.active.label:hover,
 .ui.secondary.menu .active.item,
 .ui.secondary.menu .active.item:hover {
   background-color: var(--q-primary-soft);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
   font-weight: var(--q-weight-medium);
 }
 
@@ -1628,7 +1657,7 @@ a.ui.active.label:hover,
 
 .ui.secondary.vertical.menu .active.item {
   background-color: var(--q-primary-soft);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
 }
 
 /* --------------------------------------------------------------------------
@@ -1676,7 +1705,7 @@ a.ui.active.label:hover,
 .ui.secondary.pointing.menu .active.item,
 .ui.secondary.pointing.menu .active.item:hover {
   background: transparent;
-  color: var(--q-primary);
+  color: var(--q-primary-text);
   border-bottom-color: var(--q-primary);
   font-weight: var(--q-weight-semibold);
 }
@@ -1700,7 +1729,7 @@ a.ui.active.label:hover,
 
 .ui.tabular.menu .active.item {
   background-color: var(--q-surface);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
   border-color: var(--q-border);
   border-bottom-color: var(--q-surface);
   font-weight: var(--q-weight-semibold);
@@ -1803,6 +1832,11 @@ a.ui.active.label:hover,
   border-radius: var(--q-radius-full);
   margin: 0 0 var(--q-space-3);
   overflow: visible;
+}
+
+[data-theme="light-honey"] .ui.progress {
+  background-color: #E5DDD0;
+  border-color: #CFC3AB;
 }
 
 .ui.progress .bar {

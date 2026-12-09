@@ -35,7 +35,7 @@
 
 .q-ds-nav-link.is-active {
   background-color: var(--q-primary-soft);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
   border-color: var(--q-primary-border);
 }
 
