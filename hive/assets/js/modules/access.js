@@ -206,9 +206,9 @@
         '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Change Web Control Plane Password (<code>admin</code>)</span></h2><p class="q-card-subtitle">Protected with salted cryptographic hashing. Optionally synchronize credentials with local console and SSH accounts.</p></div></div>' +
         '      <form class="ui form" id="q-web-pw-form" novalidate>' +
         '        <div class="three fields">' +
-        '          <div class="field required"><label for="q-wpw-cur">Current Web Password</label><input id="q-wpw-cur" type="password" autocomplete="current-password" required></div>' +
-        '          <div class="field required"><label for="q-wpw-new">New Password (min 8 chars)</label><input id="q-wpw-new" type="password" autocomplete="new-password" required></div>' +
-        '          <div class="field required"><label for="q-wpw-cfm">Confirm New Password</label><input id="q-wpw-cfm" type="password" autocomplete="new-password" required></div>' +
+        '          <div class="field required"><label for="q-wpw-cur">Current Web Password</label><input id="q-wpw-cur" type="password" autocomplete="current-password" placeholder="Enter current password"></div>' +
+        '          <div class="field required"><label for="q-wpw-new">New Password (min 8 chars)</label><input id="q-wpw-new" type="password" autocomplete="new-password" placeholder="Minimum 8 characters"></div>' +
+        '          <div class="field required"><label for="q-wpw-cfm">Confirm New Password</label><input id="q-wpw-cfm" type="password" autocomplete="new-password" placeholder="Repeat new password"></div>' +
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
         '          <div style="display:flex;gap:24px;flex-wrap:wrap;">' +
@@ -234,15 +234,17 @@
         // Tab 2: Dropbear SSH Policy & Authorized Keys
         '  <div class="ui tab q-tab-plain" data-tab="ssh">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>SSH Access Policy (LAN :22)</span></h2><p class="q-card-subtitle">Bound strictly to the trusted LAN interface with anti-lockout public-key verification.</p></div><span class="ui label q-status-success">Server-Only Hardened</span></div>' +
+        '      <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>SSH Access Policy (LAN :22)</span></h2><p class="q-card-subtitle">Bound strictly to the trusted LAN interface with anti-lockout public-key verification.</p></div><span class="ui label q-status-success">Server-Only Hardened</span></div>' +
         '      <form class="ui form" id="q-ssh-pol-form" novalidate>' +
-        '        <div class="three fields" style="align-items:center;">' +
-        '          <div class="field"><div class="ui toggle checkbox" id="q-ssh-pwauth-chk"><input type="checkbox" id="q-ssh-pwauth"><label for="q-ssh-pwauth">Allow SSH Password Login</label></div></div>' +
-        '          <div class="field"><div class="ui toggle checkbox" id="q-ssh-root-chk"><input type="checkbox" id="q-ssh-root"><label for="q-ssh-root">Allow Direct <code>root</code> SSH Login</label></div></div>' +
-        '          <div class="field"><label for="q-ssh-timeout">Idle Session Timeout (seconds, 0 = none)</label><input id="q-ssh-timeout" type="number" class="q-mono" min="0" max="86400" value="300"></div>' +
-        '        </div>' +
-        '        <div style="display:flex;justify-content:flex-end;">' +
-        '          <button type="submit" class="ui primary small button">Stage SSH Policy</button>' +
+        '        <div style="display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:16px 24px;">' +
+        '          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:16px 24px;padding-bottom:8px;">' +
+        '            <div class="ui toggle checkbox" id="q-ssh-pwauth-chk"><input type="checkbox" id="q-ssh-pwauth"><label for="q-ssh-pwauth">Allow SSH Password Login</label></div>' +
+        '            <div class="ui toggle checkbox" id="q-ssh-root-chk"><input type="checkbox" id="q-ssh-root"><label for="q-ssh-root">Allow Direct <code>root</code> SSH Login</label></div>' +
+        '          </div>' +
+        '          <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">' +
+        '            <div class="field" style="margin:0;width:210px;"><label for="q-ssh-timeout">Idle Timeout (sec, 0 = none)</label><input id="q-ssh-timeout" type="number" class="q-mono" min="0" max="86400" value="300"></div>' +
+        '            <button type="submit" class="ui primary small button" style="height:38px;">Stage SSH Policy</button>' +
+        '          </div>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +

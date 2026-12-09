@@ -481,6 +481,16 @@
   min-height: 38px;
 }
 
+/* Prevent Fomantic's HTML5 :invalid pink (#fff6f6) override on untouched required inputs */
+.ui.form:not(.initial) .field input:invalid,
+.ui.form:not(.initial) .field textarea:invalid,
+.ui.form:not(.initial) .field select:invalid {
+  background-color: var(--q-input-bg) !important;
+  border-color: var(--q-border) !important;
+  color: var(--q-text) !important;
+  box-shadow: none;
+}
+
 /* Error & Disabled Input States */
 .ui.input.error > input,
 .ui.form .field.error input,
