@@ -1750,3 +1750,54 @@ func TestOTAManagerAndHelpers(t *testing.T) {
 		t.Fatalf("expected stale OTA temp file %q to be removed", stale)
 	}
 }
+
+func TestFirewallOutboundAndOutputChains(t *testing.T) {
+	// 1. outbound rule renders into BOTH custom_forward and custom_output
+	outboundRule := config.FirewallRule{
+		ID:       "r-blk-ip",
+		Name:     "Block target IP everywhere",
+		Enabled:  true,
+		Chain:    "outbound",
+		Action:   "drop",
+		Protocol: "any",
+		DstAddr:  "151.101.66.167",
+	}
+	if err := validateFirewallRule(&outboundRule); err != nil {
+		t.Fatalf("expected valid outbound rule, got %v", err)
+	}
+	rendered := RenderCustomNFT(config.FirewallState{CustomRules: []config.FirewallRule{outboundRule}}, "192.168.10.1")
+	if !strings.Contains(rendered, "add rule inet netbee_fw custom_forward ip daddr 151.101.66.167 drop") {
+		t.Fatalf("missing custom_forward rule in rendered nft:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "add rule inet netbee_fw custom_output ip daddr 151.101.66.167 drop") {
+		t.Fatalf("missing custom_output rule in rendered nft:\n%s", rendered)
+	}
+
+	// 2. output rule with out_iface renders into custom_output only, and rejects in_iface/src_mac
+	outRule := config.FirewallRule{
+		ID:       "r-out-wan",
+		Enabled:  true,
+		Chain:    "output",
+		OutIface: "eth1",
+		Action:   "drop",
+		Protocol: "icmp",
+		DstAddr:  "1.1.1.1",
+	}
+	if err := validateFirewallRule(&outRule); err != nil {
+		t.Fatalf("expected valid output rule, got %v", err)
+	}
+	outRendered := RenderCustomNFT(config.FirewallState{CustomRules: []config.FirewallRule{outRule}}, "192.168.10.1")
+	if !strings.Contains(outRendered, `add rule inet netbee_fw custom_output oifname "eth1" ip daddr 1.1.1.1 ip protocol icmp drop`) {
+		t.Fatalf("unexpected output rule rendering:\n%s", outRendered)
+	}
+	badOut := outRule
+	badOut.InIface = "eth0"
+	if err := validateFirewallRule(&badOut); err == nil {
+		t.Fatal("expected output rule with in_iface to be rejected")
+	}
+	badMac := outboundRule
+	badMac.SrcMAC = "AA:BB:CC:DD:EE:FF"
+	if err := validateFirewallRule(&badMac); err == nil {
+		t.Fatal("expected outbound rule with src_mac to be rejected")
+	}
+}

@@ -226,18 +226,25 @@ func RenderCustomNFTForLAN(fw config.FirewallState, lan config.LANState) string 
 		if !rule.Enabled {
 			continue
 		}
-		chain := "custom_input"
-		if rule.Chain == "forward" {
-			chain = "custom_forward"
+		var targetChains []string
+		switch rule.Chain {
+		case "forward":
+			targetChains = []string{"custom_forward"}
+		case "output":
+			targetChains = []string{"custom_output"}
+		case "outbound":
+			targetChains = []string{"custom_forward", "custom_output"}
+		default:
+			targetChains = []string{"custom_input"}
 		}
 		var parts []string
-		if rule.InIface != "" {
+		if rule.InIface != "" && (rule.Chain == "input" || rule.Chain == "forward") {
 			parts = append(parts, fmt.Sprintf("iifname %q", rule.InIface))
 		}
-		if rule.OutIface != "" && rule.Chain == "forward" {
+		if rule.OutIface != "" && (rule.Chain == "forward" || rule.Chain == "output" || rule.Chain == "outbound") {
 			parts = append(parts, fmt.Sprintf("oifname %q", rule.OutIface))
 		}
-		if rule.SrcMAC != "" {
+		if rule.SrcMAC != "" && (rule.Chain == "input" || rule.Chain == "forward") {
 			if macs, ok := sys.ValidMACSpec(rule.SrcMAC); ok {
 				parts = append(parts, fmt.Sprintf("ether saddr %s", formatNftSetOrSingle(macs)))
 			}
@@ -348,33 +355,38 @@ func RenderCustomNFTForLAN(fw config.FirewallState, lan config.LANState) string 
 
 		dscp := strings.ToLower(strings.TrimSpace(rule.SetDSCP))
 		if dscp != "" && allowedDSCPValues[dscp] {
-			if v6 {
-				line := append(append([]string{}, parts...), fmt.Sprintf("ip6 dscp set %s", dscp))
-				line = append(line, suffix...)
-				line = append(line, verdictFor(true))
-				fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line, " "))
-			} else if v4 {
-				line := append(append([]string{}, parts...), fmt.Sprintf("ip dscp set %s", dscp))
-				line = append(line, suffix...)
-				line = append(line, verdictFor(false))
-				fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line, " "))
-			} else {
-				line4 := append(append([]string{}, parts...), fmt.Sprintf("ip dscp set %s", dscp))
-				line4 = append(line4, suffix...)
-				line4 = append(line4, verdictFor(false))
-				fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line4, " "))
+			for _, chain := range targetChains {
+				if v6 {
+					line := append(append([]string{}, parts...), fmt.Sprintf("ip6 dscp set %s", dscp))
+					line = append(line, suffix...)
+					line = append(line, verdictFor(true))
+					fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line, " "))
+				} else if v4 {
+					line := append(append([]string{}, parts...), fmt.Sprintf("ip dscp set %s", dscp))
+					line = append(line, suffix...)
+					line = append(line, verdictFor(false))
+					fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line, " "))
+				} else {
+					line4 := append(append([]string{}, parts...), fmt.Sprintf("ip dscp set %s", dscp))
+					line4 = append(line4, suffix...)
+					line4 = append(line4, verdictFor(false))
+					fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line4, " "))
 
-				line6 := append(append([]string{}, parts...), fmt.Sprintf("ip6 dscp set %s", dscp))
-				line6 = append(line6, suffix...)
-				line6 = append(line6, verdictFor(true))
-				fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line6, " "))
+					line6 := append(append([]string{}, parts...), fmt.Sprintf("ip6 dscp set %s", dscp))
+					line6 = append(line6, suffix...)
+					line6 = append(line6, verdictFor(true))
+					fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(line6, " "))
+				}
 			}
 			continue
 		}
 
 		parts = append(parts, suffix...)
 		parts = append(parts, verdictFor(v6))
-		fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, strings.Join(parts, " "))
+		renderedLine := strings.Join(parts, " ")
+		for _, chain := range targetChains {
+			fmt.Fprintf(&b, "add rule inet netbee_fw %s %s\n", chain, renderedLine)
+		}
 	}
 
 	return b.String()
@@ -384,11 +396,19 @@ func validateFirewallRule(r *config.FirewallRule) error {
 	if r.ID == "" || !sys.ValidID(r.ID) {
 		return fmt.Errorf("invalid rule id")
 	}
-	if r.Chain != "input" && r.Chain != "forward" {
-		return fmt.Errorf("chain must be input or forward")
+	switch r.Chain {
+	case "input", "forward", "output", "outbound":
+	default:
+		return fmt.Errorf("chain must be input, forward, output, or outbound")
 	}
 	if r.Chain == "input" && r.OutIface != "" {
-		return fmt.Errorf("out_iface is only valid on forward chain")
+		return fmt.Errorf("out_iface is only valid on forward, output, or outbound chains")
+	}
+	if (r.Chain == "output" || r.Chain == "outbound") && r.InIface != "" {
+		return fmt.Errorf("in_iface is not valid on output/outbound chains; use forward for LAN ingress interface rules")
+	}
+	if (r.Chain == "output" || r.Chain == "outbound") && r.SrcMAC != "" {
+		return fmt.Errorf("src_mac is not valid on output/outbound chains; use forward for LAN client MAC rules")
 	}
 	if r.Action != "accept" && r.Action != "drop" && r.Action != "reject" {
 		return fmt.Errorf("action must be accept, drop, or reject")
@@ -584,7 +604,51 @@ func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.Firew
 		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 	}
 	s.iperfSrv.ReapplyFirewallRules()
+	flushBlockedConntrack(fw)
 	return nil
+}
+
+// flushBlockedConntrack terminates active conntrack flows matching newly active
+// drop/reject rules so established pings or TCP/UDP sessions stop immediately
+// instead of bypassing custom chains via ct state established.
+func flushBlockedConntrack(fw config.FirewallState) {
+	seenDst := map[string]bool{}
+	seenSrc := map[string]bool{}
+	for _, rule := range fw.CustomRules {
+		if !rule.Enabled || (rule.Action != "drop" && rule.Action != "reject") {
+			continue
+		}
+		if rule.DstAddr != "" {
+			if items, isV6, ok := parseFirewallAddrSpec(rule.DstAddr); ok {
+				for _, addr := range items {
+					if strings.Contains(addr, "/") || seenDst[addr] {
+						continue
+					}
+					seenDst[addr] = true
+					args := []string{"-D", "-d", addr}
+					if isV6 {
+						args = append([]string{"-f", "ipv6"}, args...)
+					}
+					_, _ = sys.Run(2*time.Second, "conntrack", args...)
+				}
+			}
+		}
+		if rule.SrcAddr != "" {
+			if items, isV6, ok := parseFirewallAddrSpec(rule.SrcAddr); ok {
+				for _, addr := range items {
+					if strings.Contains(addr, "/") || seenSrc[addr] {
+						continue
+					}
+					seenSrc[addr] = true
+					args := []string{"-D", "-s", addr}
+					if isV6 {
+						args = append([]string{"-f", "ipv6"}, args...)
+					}
+					_, _ = sys.Run(2*time.Second, "conntrack", args...)
+				}
+			}
+		}
+	}
 }
 
 func isFlowOffloadActive() bool {
