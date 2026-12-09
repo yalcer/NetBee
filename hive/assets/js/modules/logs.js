@@ -17,6 +17,9 @@
     serviceLoaded: false,
     serviceLogs: [],
     serviceLimit: 300,
+    serviceVisible: 25,
+    serviceSortKey: 'timestamp',
+    serviceSortDir: 'desc',
     serviceSearch: '',
     serviceModFilter: 'all',
     serviceSevFilter: 'all',
@@ -25,6 +28,9 @@
     kernelLoaded: false,
     kernelLogs: [],
     kernelLimit: 400,
+    kernelVisible: 25,
+    kernelSortKey: 'bootTime',
+    kernelSortDir: 'desc',
     kernelSearch: '',
     kernelSubFilter: 'all',
     kernelLvlFilter: 'all',
@@ -47,11 +53,95 @@
       .addClass('is-active');
   }
 
-  /* ---- Filtering Helpers ---- */
+  /* ---- Filtering & Sorting Helpers ---- */
+
+  var SERVICE_SEV_RANK = { error: 4, warning: 3, success: 2, info: 1 };
+  var KERNEL_LVL_RANK = { err: 4, warn: 3, notice: 2, info: 1 };
+
+  function compareStrings(a, b) {
+    return String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' });
+  }
+
+  function sortServiceRows(rows) {
+    var key = state.serviceSortKey || 'timestamp';
+    var dir = state.serviceSortDir === 'asc' ? 1 : -1;
+    return rows.slice().sort(function (a, b) {
+      var diff = 0;
+      if (key === 'timestamp') {
+        // serviceLogs arrives newest-first (index 0 = newest); fallback to string compare
+        var ia = Number(a._orderIdx);
+        var ib = Number(b._orderIdx);
+        if (Number.isFinite(ia) && Number.isFinite(ib)) {
+          // Higher chronological time = smaller _orderIdx
+          diff = ib - ia;
+        } else {
+          diff = compareStrings(a.timestamp, b.timestamp);
+        }
+      } else if (key === 'severity') {
+        diff = (SERVICE_SEV_RANK[a.severity] || 0) - (SERVICE_SEV_RANK[b.severity] || 0);
+      } else if (key === 'module') {
+        diff = compareStrings(a.module, b.module);
+      } else if (key === 'actor') {
+        var pa = parseInt(String(a.actor || '').replace(/[^0-9]/g, ''), 10);
+        var pb = parseInt(String(b.actor || '').replace(/[^0-9]/g, ''), 10);
+        if (Number.isFinite(pa) && Number.isFinite(pb) && pa !== pb) diff = pa - pb;
+        else diff = compareStrings(a.actor, b.actor);
+      } else if (key === 'summary') {
+        diff = compareStrings(a.summary, b.summary);
+      }
+      if (diff === 0) {
+        diff = (Number(b._orderIdx) || 0) - (Number(a._orderIdx) || 0);
+      }
+      return diff * dir;
+    });
+  }
+
+  function sortKernelRows(rows) {
+    var key = state.kernelSortKey || 'bootTime';
+    var dir = state.kernelSortDir === 'asc' ? 1 : -1;
+    return rows.slice().sort(function (a, b) {
+      var diff = 0;
+      if (key === 'bootTime') {
+        var ta = parseFloat(a.bootTime);
+        var tb = parseFloat(b.bootTime);
+        if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
+          diff = ta - tb;
+        } else {
+          diff = (Number(b._orderIdx) || 0) - (Number(a._orderIdx) || 0);
+        }
+      } else if (key === 'level') {
+        diff = (KERNEL_LVL_RANK[a.level] || 0) - (KERNEL_LVL_RANK[b.level] || 0);
+      } else if (key === 'subsystem') {
+        diff = compareStrings(a.subsystem, b.subsystem);
+      } else if (key === 'device') {
+        diff = compareStrings(a.device || '', b.device || '');
+      } else if (key === 'message') {
+        diff = compareStrings(a.message, b.message);
+      }
+      if (diff === 0) {
+        diff = (Number(b._orderIdx) || 0) - (Number(a._orderIdx) || 0);
+      }
+      return diff * dir;
+    });
+  }
+
+  function syncSortHeaders(tableSel, activeKey, activeDir) {
+    if (!state.$root) return;
+    state.$root.find(tableSel + ' th[data-sort]').each(function () {
+      var $th = $(this);
+      var k = $th.attr('data-sort');
+      var isActive = k === activeKey;
+      $th.toggleClass('is-sorted', isActive);
+      $th.attr('aria-sort', isActive ? (activeDir === 'asc' ? 'ascending' : 'descending') : 'none');
+      var iconName = isActive ? (activeDir === 'asc' ? 'arrow-up' : 'arrow-down') : 'chevrons-up-down';
+      $th.find('.q-sort-icon').html('<i data-lucide="' + iconName + '" class="q-icon" style="width:12px;height:12px;"></i>');
+    });
+    if (Hive.icons) Hive.icons.render(state.$root.find(tableSel + ' thead')[0]);
+  }
 
   function getFilteredService() {
     var q = state.serviceSearch.toLowerCase();
-    return state.serviceLogs.filter(function (row) {
+    var filtered = state.serviceLogs.filter(function (row) {
       if (state.serviceModFilter !== 'all' && row.module !== state.serviceModFilter) return false;
       if (state.serviceSevFilter !== 'all' && row.severity !== state.serviceSevFilter) return false;
       if (q) {
@@ -60,11 +150,12 @@
       }
       return true;
     });
+    return sortServiceRows(filtered);
   }
 
   function getFilteredKernel() {
     var q = state.kernelSearch.toLowerCase();
-    return state.kernelLogs.filter(function (row) {
+    var filtered = state.kernelLogs.filter(function (row) {
       if (state.kernelSubFilter !== 'all' && row.subsystem !== state.kernelSubFilter) return false;
       if (state.kernelLvlFilter !== 'all' && row.level !== state.kernelLvlFilter) return false;
       if (q) {
@@ -73,6 +164,7 @@
       }
       return true;
     });
+    return sortKernelRows(filtered);
   }
 
   function formatRawServiceLines(rows) {
@@ -192,9 +284,12 @@
   function renderServiceView(scrollTerminalBottom) {
     if (!state.$root) return;
     var rows = getFilteredService();
+    var shown = rows.slice(0, state.serviceVisible);
+    var remaining = Math.max(0, rows.length - shown.length);
 
     state.$root.find('[data-log-count="service"]').text(state.serviceLogs.length);
     state.$root.find('#q-slog-count').text(rows.length + ' of ' + state.serviceLogs.length + ' lines');
+    syncSortHeaders('#q-slog-table', state.serviceSortKey, state.serviceSortDir);
 
     // 1. Terminal-style raw output (same style as Live Chrony Synchronization Status)
     var $term = state.$root.find('#q-slog-terminal');
@@ -206,34 +301,33 @@
       }
     }
 
-    // 2. Structured parsed table (progressive lazy batched rendering)
+    // 2. Structured parsed table (25-row pagination with Load More +25)
     var $tbody = state.$root.find('#q-slog-tbody');
-    if (!rows.length) {
+    var $loadMore = state.$root.find('#q-slog-load-more');
+    state.$root.find('#q-slog-page-info').text('Showing ' + shown.length + ' of ' + rows.length + (rows.length === 1 ? ' entry' : ' entries'));
+    $loadMore.prop('disabled', remaining <= 0);
+    $loadMore.find('span').text(remaining > 0 ? ('Load More (+' + Math.min(25, remaining) + ')') : 'All Loaded');
+
+    if (!shown.length) {
       if (Hive.lazy) Hive.lazy.disconnect($tbody);
       $tbody.html('<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--q-text-muted);">No syslog entries match the active filters.</td></tr>');
       return;
     }
 
-    if (Hive.lazy && Hive.lazy.renderTableRows) {
-      Hive.lazy.renderTableRows($tbody, rows, renderServiceRowHtml, {
-        batchSize: 50,
-        colspan: 6,
-        onBatchRendered: function (el) {
-          if (Hive.icons) Hive.icons.render(el);
-        }
-      });
-    } else {
-      $tbody.html(rows.map(renderServiceRowHtml).join(''));
-      if (Hive.icons) Hive.icons.render($tbody[0]);
-    }
+    if (Hive.lazy) Hive.lazy.disconnect($tbody);
+    $tbody.html(shown.map(renderServiceRowHtml).join(''));
+    if (Hive.icons) Hive.icons.render($tbody[0]);
   }
 
   function renderKernelView(scrollTerminalBottom) {
     if (!state.$root) return;
     var rows = getFilteredKernel();
+    var shown = rows.slice(0, state.kernelVisible);
+    var remaining = Math.max(0, rows.length - shown.length);
 
     state.$root.find('[data-log-count="kernel"]').text(state.kernelLogs.length);
     state.$root.find('#q-klog-count').text(rows.length + ' of ' + state.kernelLogs.length + ' ring entries');
+    syncSortHeaders('#q-klog-table', state.kernelSortKey, state.kernelSortDir);
 
     // 1. Terminal-style raw output (same style as Live Chrony Synchronization Status)
     var $term = state.$root.find('#q-klog-terminal');
@@ -245,26 +339,22 @@
       }
     }
 
-    // 2. Structured parsed table (progressive lazy batched rendering)
+    // 2. Structured parsed table (25-row pagination with Load More +25)
     var $tbody = state.$root.find('#q-klog-tbody');
-    if (!rows.length) {
+    var $loadMore = state.$root.find('#q-klog-load-more');
+    state.$root.find('#q-klog-page-info').text('Showing ' + shown.length + ' of ' + rows.length + (rows.length === 1 ? ' entry' : ' entries'));
+    $loadMore.prop('disabled', remaining <= 0);
+    $loadMore.find('span').text(remaining > 0 ? ('Load More (+' + Math.min(25, remaining) + ')') : 'All Loaded');
+
+    if (!shown.length) {
       if (Hive.lazy) Hive.lazy.disconnect($tbody);
       $tbody.html('<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--q-text-muted);">No kernel ring-buffer messages match the active filters.</td></tr>');
       return;
     }
 
-    if (Hive.lazy && Hive.lazy.renderTableRows) {
-      Hive.lazy.renderTableRows($tbody, rows, renderKernelRowHtml, {
-        batchSize: 50,
-        colspan: 6,
-        onBatchRendered: function (el) {
-          if (Hive.icons) Hive.icons.render(el);
-        }
-      });
-    } else {
-      $tbody.html(rows.map(renderKernelRowHtml).join(''));
-      if (Hive.icons) Hive.icons.render($tbody[0]);
-    }
+    if (Hive.lazy) Hive.lazy.disconnect($tbody);
+    $tbody.html(shown.map(renderKernelRowHtml).join(''));
+    if (Hive.icons) Hive.icons.render($tbody[0]);
   }
 
   /* ---- Detail Modals ---- */
@@ -304,7 +394,11 @@
     return Hive.services.logs.listService(state.serviceLimit).then(function (list) {
       if (!state.$root || token !== state.mountToken) return;
       state.serviceLoaded = true;
-      state.serviceLogs = list || [];
+      state.serviceVisible = 25;
+      state.serviceLogs = (list || []).map(function (item, idx) {
+        item._orderIdx = idx;
+        return item;
+      });
       refreshProcessDropdown();
       renderServiceView(scrollBottom !== false);
     }).catch(function (err) {
@@ -321,7 +415,11 @@
     return Hive.services.logs.listKernel(state.kernelLimit).then(function (list) {
       if (!state.$root || token !== state.mountToken) return;
       state.kernelLoaded = true;
-      state.kernelLogs = list || [];
+      state.kernelVisible = 25;
+      state.kernelLogs = (list || []).map(function (item, idx) {
+        item._orderIdx = idx;
+        return item;
+      });
       refreshSubsystemDropdown();
       renderKernelView(scrollBottom !== false);
     }).catch(function (err) {
@@ -417,10 +515,21 @@
       '    </div>' +
 
       '    <div class="q-table-wrap">' +
-      '      <table class="ui selectable striped table">' +
-      '        <thead><tr><th style="width:142px;">Timestamp</th><th style="width:104px;">Severity</th><th style="width:132px;">Process</th><th style="width:94px;">PID</th><th>Syslog Message</th><th style="width:56px;">View</th></tr></thead>' +
+      '      <table class="ui selectable striped table" id="q-slog-table">' +
+      '        <thead><tr>' +
+      '          <th class="q-th-sort is-sorted" data-sort="timestamp" style="width:154px;" tabindex="0" role="button" aria-sort="descending"><span class="q-th-sort-inner">Timestamp <span class="q-sort-icon"><i data-lucide="arrow-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="severity" style="width:116px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Severity <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="module" style="width:138px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Process <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="actor" style="width:98px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">PID <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="summary" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Syslog Message <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th style="width:56px;">View</th>' +
+      '        </tr></thead>' +
       '        <tbody id="q-slog-tbody"><tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-text-muted);">Loading service log entries...</td></tr></tbody>' +
       '      </table>' +
+      '      <div class="q-ab-qlog-footer">' +
+      '        <span class="q-text-muted q-mono" style="font-size:12px;" id="q-slog-page-info">Showing 0 entries</span>' +
+      '        <button type="button" class="ui mini secondary button" id="q-slog-load-more" disabled><i data-lucide="chevrons-down" class="q-icon q-icon-sm"></i><span>Load More (+25)</span></button>' +
+      '      </div>' +
       '    </div>' +
       '  </div>' +
 
@@ -467,10 +576,21 @@
       '    </div>' +
 
       '    <div class="q-table-wrap">' +
-      '      <table class="ui selectable striped table">' +
-      '        <thead><tr><th style="width:136px;">Boot Offset</th><th style="width:94px;">Level</th><th style="width:128px;">Subsystem</th><th style="width:86px;">Device</th><th>Kernel Ring Message</th><th style="width:56px;">View</th></tr></thead>' +
+      '      <table class="ui selectable striped table" id="q-klog-table">' +
+      '        <thead><tr>' +
+      '          <th class="q-th-sort is-sorted" data-sort="bootTime" style="width:148px;" tabindex="0" role="button" aria-sort="descending"><span class="q-th-sort-inner">Boot Offset <span class="q-sort-icon"><i data-lucide="arrow-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="level" style="width:104px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Level <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="subsystem" style="width:136px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Subsystem <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="device" style="width:98px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Device <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="message" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Kernel Ring Message <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th style="width:56px;">View</th>' +
+      '        </tr></thead>' +
       '        <tbody id="q-klog-tbody"><tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-text-muted);">Loading dmesg entries...</td></tr></tbody>' +
       '      </table>' +
+      '      <div class="q-ab-qlog-footer">' +
+      '        <span class="q-text-muted q-mono" style="font-size:12px;" id="q-klog-page-info">Showing 0 entries</span>' +
+      '        <button type="button" class="ui mini secondary button" id="q-klog-load-more" disabled><i data-lucide="chevrons-down" class="q-icon q-icon-sm"></i><span>Load More (+25)</span></button>' +
+      '      </div>' +
       '    </div>' +
       '  </div>' +
       '</div>' +
@@ -522,12 +642,18 @@
 
     state.serviceLoaded = false;
     state.serviceLogs = [];
+    state.serviceVisible = 25;
+    state.serviceSortKey = 'timestamp';
+    state.serviceSortDir = 'desc';
     state.serviceSearch = '';
     state.serviceModFilter = 'all';
     state.serviceSevFilter = 'all';
 
     state.kernelLoaded = false;
     state.kernelLogs = [];
+    state.kernelVisible = 25;
+    state.kernelSortKey = 'bootTime';
+    state.kernelSortDir = 'desc';
     state.kernelSearch = '';
     state.kernelSubFilter = 'all';
     state.kernelLvlFilter = 'all';
@@ -559,16 +685,16 @@
     });
 
     $container.find('#q-slog-mod-dd').dropdown({
-      onChange: function (v) { state.serviceModFilter = v || 'all'; renderServiceView(false); }
+      onChange: function (v) { state.serviceModFilter = v || 'all'; state.serviceVisible = 25; renderServiceView(false); }
     });
     $container.find('#q-slog-sev-dd').dropdown({
-      onChange: function (v) { state.serviceSevFilter = v || 'all'; renderServiceView(false); }
+      onChange: function (v) { state.serviceSevFilter = v || 'all'; state.serviceVisible = 25; renderServiceView(false); }
     });
     $container.find('#q-klog-sub-dd').dropdown({
-      onChange: function (v) { state.kernelSubFilter = v || 'all'; renderKernelView(false); }
+      onChange: function (v) { state.kernelSubFilter = v || 'all'; state.kernelVisible = 25; renderKernelView(false); }
     });
     $container.find('#q-klog-lvl-dd').dropdown({
-      onChange: function (v) { state.kernelLvlFilter = v || 'all'; renderKernelView(false); }
+      onChange: function (v) { state.kernelLvlFilter = v || 'all'; state.kernelVisible = 25; renderKernelView(false); }
     });
 
     // Load active tab immediately; keep inactive tab lazy until opened (and update badge count from store if cached)
@@ -584,6 +710,34 @@
     // ---- Service Logs Events ----
     $container.on('input.qLogs', '#q-slog-search', function () {
       state.serviceSearch = $.trim($(this).val());
+      state.serviceVisible = 25;
+      renderServiceView(false);
+    });
+
+    function toggleServiceSort(key) {
+      if (!key) return;
+      if (state.serviceSortKey === key) {
+        state.serviceSortDir = state.serviceSortDir === 'desc' ? 'asc' : 'desc';
+      } else {
+        state.serviceSortKey = key;
+        state.serviceSortDir = (key === 'timestamp' || key === 'severity') ? 'desc' : 'asc';
+      }
+      state.serviceVisible = 25;
+      renderServiceView(false);
+    }
+
+    $container.on('click.qLogs', '#q-slog-table th[data-sort]', function () {
+      toggleServiceSort($(this).attr('data-sort'));
+    });
+    $container.on('keydown.qLogs', '#q-slog-table th[data-sort]', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleServiceSort($(this).attr('data-sort'));
+      }
+    });
+    $container.on('click.qLogs', '#q-slog-load-more', function () {
+      if ($(this).prop('disabled')) return;
+      state.serviceVisible += 25;
       renderServiceView(false);
     });
 
@@ -656,6 +810,34 @@
     // ---- Kernel Logs Events ----
     $container.on('input.qLogs', '#q-klog-search', function () {
       state.kernelSearch = $.trim($(this).val());
+      state.kernelVisible = 25;
+      renderKernelView(false);
+    });
+
+    function toggleKernelSort(key) {
+      if (!key) return;
+      if (state.kernelSortKey === key) {
+        state.kernelSortDir = state.kernelSortDir === 'desc' ? 'asc' : 'desc';
+      } else {
+        state.kernelSortKey = key;
+        state.kernelSortDir = (key === 'bootTime' || key === 'level') ? 'desc' : 'asc';
+      }
+      state.kernelVisible = 25;
+      renderKernelView(false);
+    }
+
+    $container.on('click.qLogs', '#q-klog-table th[data-sort]', function () {
+      toggleKernelSort($(this).attr('data-sort'));
+    });
+    $container.on('keydown.qLogs', '#q-klog-table th[data-sort]', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleKernelSort($(this).attr('data-sort'));
+      }
+    });
+    $container.on('click.qLogs', '#q-klog-load-more', function () {
+      if ($(this).prop('disabled')) return;
+      state.kernelVisible += 25;
       renderKernelView(false);
     });
 

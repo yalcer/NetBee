@@ -78,23 +78,79 @@
       '  </div>' +
       '  <div class="content">' +
       '    <form class="ui form" id="q-cron-form" novalidate>' +
-      '      <div class="two fields">' +
-      '        <div class="field required" id="q-cron-name-field">' +
-      '          <label for="q-cron-name">Task Name</label>' +
-      '          <input id="q-cron-name" type="text" placeholder="Nightly PPPoE Reconnect">' +
-      '          <span class="q-field-error" id="q-cron-name-err" hidden>Enter a safe task name (1–64 chars).</span>' +
+      '      <div class="field required" id="q-cron-name-field">' +
+      '        <label for="q-cron-name">Task Name</label>' +
+      '        <input id="q-cron-name" type="text" placeholder="Nightly PPPoE Reconnect">' +
+      '        <span class="q-field-error" id="q-cron-name-err" hidden>Enter a safe task name (1–64 chars).</span>' +
+      '      </div>' +
+      '      <div class="q-cron-builder">' +
+      '        <div class="q-cron-builder-head">' +
+      '          <strong style="font-size:13px;color:var(--q-text);">Schedule Builder</strong>' +
+      '          <div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 4 * * *">Daily 04:00</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 4 * * 0">Sun 04:00</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="*/30 * * * *">Every 30m</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 */6 * * *">Every 6h</button>' +
+      '          </div>' +
       '        </div>' +
-      '        <div class="field required" id="q-cron-sched-field">' +
-      '          <label for="q-cron-sched">5-Field Cron Schedule (min hour dom mon dow)</label>' +
+      '        <div class="two fields" style="margin-bottom:8px;">' +
+      '          <div class="field" style="margin-bottom:0;">' +
+      '            <label>Repeat Frequency</label>' +
+      '            <div class="ui fluid selection dropdown" id="q-cron-freq-dd" data-q-manual-init>' +
+      '              <input type="hidden" id="q-cron-freq" value="daily"><i class="dropdown icon"></i><div class="text">Daily</div>' +
+      '              <div class="menu">' +
+      '                <div class="item" data-value="every_minutes">Every N Minutes</div>' +
+      '                <div class="item" data-value="hourly">Hourly</div>' +
+      '                <div class="item" data-value="every_hours">Every N Hours</div>' +
+      '                <div class="item" data-value="daily">Daily</div>' +
+      '                <div class="item" data-value="weekly">Weekly (Select Days)</div>' +
+      '                <div class="item" data-value="monthly">Monthly (Day of Month)</div>' +
+      '                <div class="item" data-value="custom">Custom Cron Expression</div>' +
+      '              </div>' +
+      '            </div>' +
+      '          </div>' +
+      '          <div class="field" id="q-cron-time-wrap" style="margin-bottom:0;">' +
+      '            <label for="q-cron-time">Run Time (24h)</label>' +
+      '            <input id="q-cron-time" type="time" class="q-mono" value="04:00">' +
+      '          </div>' +
+      '          <div class="field" id="q-cron-min-int-wrap" style="margin-bottom:0;" hidden>' +
+      '            <label for="q-cron-min-int">Interval (Minutes, 1–59)</label>' +
+      '            <input id="q-cron-min-int" type="number" class="q-mono" min="1" max="59" value="30">' +
+      '          </div>' +
+      '          <div class="field" id="q-cron-hr-int-wrap" style="margin-bottom:0;" hidden>' +
+      '            <label for="q-cron-hr-int">Every N Hours (1–23)</label>' +
+      '            <input id="q-cron-hr-int" type="number" class="q-mono" min="1" max="23" value="6">' +
+      '          </div>' +
+      '          <div class="field" id="q-cron-at-min-wrap" style="margin-bottom:0;" hidden>' +
+      '            <label for="q-cron-at-min">At Minute (0–59)</label>' +
+      '            <input id="q-cron-at-min" type="number" class="q-mono" min="0" max="59" value="0">' +
+      '          </div>' +
+      '        </div>' +
+      '        <div class="field" id="q-cron-days-wrap" style="margin-bottom:8px;" hidden>' +
+      '          <label>Days of Week</label>' +
+      '          <div class="q-weekday-row" id="q-cron-weekdays">' +
+      '            <span class="q-weekday-chip" data-dow="1" tabindex="0" role="checkbox" aria-checked="false">Mon</span>' +
+      '            <span class="q-weekday-chip" data-dow="2" tabindex="0" role="checkbox" aria-checked="false">Tue</span>' +
+      '            <span class="q-weekday-chip" data-dow="3" tabindex="0" role="checkbox" aria-checked="false">Wed</span>' +
+      '            <span class="q-weekday-chip" data-dow="4" tabindex="0" role="checkbox" aria-checked="false">Thu</span>' +
+      '            <span class="q-weekday-chip" data-dow="5" tabindex="0" role="checkbox" aria-checked="false">Fri</span>' +
+      '            <span class="q-weekday-chip" data-dow="6" tabindex="0" role="checkbox" aria-checked="false">Sat</span>' +
+      '            <span class="q-weekday-chip is-active" data-dow="0" tabindex="0" role="checkbox" aria-checked="true">Sun</span>' +
+      '          </div>' +
+      '        </div>' +
+      '        <div class="field" id="q-cron-dom-wrap" style="margin-bottom:8px;" hidden>' +
+      '          <label for="q-cron-dom">Day of Month (1–28)</label>' +
+      '          <input id="q-cron-dom" type="number" class="q-mono" min="1" max="28" value="1" style="max-width:140px;">' +
+      '        </div>' +
+      '        <div class="field required" id="q-cron-sched-field" style="margin-bottom:0;" hidden>' +
+      '          <label for="q-cron-sched">Custom 5-Field Cron (min hour dom mon dow)</label>' +
       '          <input id="q-cron-sched" type="text" class="q-mono" value="0 4 * * *" placeholder="0 4 * * *">' +
       '          <span class="q-field-error" id="q-cron-sched-err" hidden>Enter a valid 5-field cron expression, e.g. 0 4 * * *.</span>' +
       '        </div>' +
-      '      </div>' +
-      '      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:var(--q-space-3);">' +
-      '        <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 4 * * *">Daily 04:00</button>' +
-      '        <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 4 * * 0">Weekly Sun 04:00</button>' +
-      '        <button type="button" class="ui mini basic button q-cron-preset" data-expr="*/30 * * * *">Every 30 min</button>' +
-      '        <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 */6 * * *">Every 6 hours</button>' +
+      '        <div class="q-cron-preview">' +
+      '          <span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="calendar-clock" class="q-icon q-icon-sm q-text-accent"></i><strong id="q-cron-preview-text">Every day at 04:00</strong></span>' +
+      '          <code class="q-mono q-text-muted" id="q-cron-preview-expr">0 4 * * *</code>' +
+      '        </div>' +
       '      </div>' +
       '      <div class="two fields">' +
       '        <div class="field">' +
@@ -259,10 +315,11 @@
     var cronRows = (cron.jobs || [])
       .map(function (j) {
         var actDesc = j.action + (j.target ? ' (' + j.target + ')' : '');
+        var humanSched = describeCronExpr(j.schedule);
         return (
           '<tr class="' + (j.enabled ? '' : 'q-rule-disabled') + '">' +
           '  <td><strong>' + esc(j.name) + '</strong><span class="q-rule-desc q-mono">' + esc(j.id) + '</span></td>' +
-          '  <td class="q-mono">' + esc(j.schedule) + '</td>' +
+          '  <td><strong>' + esc(humanSched) + '</strong><span class="q-rule-desc q-mono">' + esc(j.schedule) + '</span></td>' +
           '  <td><span class="ui label q-badge-square q-mono">' + esc(actDesc) + '</span></td>' +
           '  <td><span class="ui label ' + (j.enabled ? 'q-status-success' : '') + '">' + (j.enabled ? 'Enabled' : 'Disabled') + '</span></td>' +
           '  <td><div class="q-row-actions">' +
@@ -325,6 +382,152 @@
     if (Hive.icons) Hive.icons.render();
   }
 
+  var CRON_DOW_NAMES = { '0': 'Sun', '1': 'Mon', '2': 'Tue', '3': 'Wed', '4': 'Thu', '5': 'Fri', '6': 'Sat', '7': 'Sun' };
+
+  function pad2(n) {
+    var num = Math.max(0, Math.floor(Number(n) || 0));
+    return num < 10 ? ('0' + num) : String(num);
+  }
+
+  function describeCronExpr(expr) {
+    var parts = String(expr || '').trim().split(/\s+/);
+    if (parts.length !== 5) return 'Custom cron schedule';
+    var m = parts[0], h = parts[1], dom = parts[2], mon = parts[3], dow = parts[4];
+    var mInt = /^\d{1,2}$/.test(m) ? Number(m) : -1;
+    var hInt = /^\d{1,2}$/.test(h) ? Number(h) : -1;
+    if (/^\*\/\d+$/.test(m) && h === '*' && dom === '*' && mon === '*' && dow === '*') {
+      var stepM = Number(m.slice(2));
+      return stepM === 1 ? 'Every minute' : ('Every ' + stepM + ' minutes');
+    }
+    if (mInt >= 0 && h === '*' && dom === '*' && mon === '*' && dow === '*') {
+      return 'Hourly at :' + pad2(mInt);
+    }
+    if (mInt >= 0 && /^\*\/\d+$/.test(h) && dom === '*' && mon === '*' && dow === '*') {
+      var stepH = Number(h.slice(2));
+      return 'Every ' + stepH + (stepH === 1 ? ' hour' : ' hours') + ' at :' + pad2(mInt);
+    }
+    if (mInt >= 0 && hInt >= 0 && dom === '*' && mon === '*' && dow === '*') {
+      return 'Every day at ' + pad2(hInt) + ':' + pad2(mInt);
+    }
+    if (mInt >= 0 && hInt >= 0 && dom === '*' && mon === '*' && /^[0-7](,[0-7])*$/.test(dow)) {
+      var labels = dow.split(',').map(function (d) { return CRON_DOW_NAMES[d] || d; });
+      return 'Every ' + labels.join(', ') + ' at ' + pad2(hInt) + ':' + pad2(mInt);
+    }
+    if (mInt >= 0 && hInt >= 0 && /^\d{1,2}$/.test(dom) && mon === '*' && dow === '*') {
+      return 'Monthly on day ' + Number(dom) + ' at ' + pad2(hInt) + ':' + pad2(mInt);
+    }
+    return 'Custom cron schedule';
+  }
+
+  function setCronDowChips(dows) {
+    var set = {};
+    (dows || []).forEach(function (d) { set[String(d === '7' ? '0' : d)] = true; });
+    $('#q-cron-weekdays .q-weekday-chip').each(function () {
+      var $c = $(this);
+      var on = Boolean(set[$c.attr('data-dow')]);
+      $c.toggleClass('is-active', on).attr('aria-checked', String(on));
+    });
+  }
+
+  function readCronDowChips() {
+    var out = [];
+    $('#q-cron-weekdays .q-weekday-chip.is-active').each(function () {
+      out.push($(this).attr('data-dow'));
+    });
+    return out;
+  }
+
+  function syncCronBuilderVisibility(freq) {
+    var f = String(freq || $('#q-cron-freq').val() || 'daily');
+    $('#q-cron-time-wrap').prop('hidden', !(f === 'daily' || f === 'weekly' || f === 'monthly'));
+    $('#q-cron-min-int-wrap').prop('hidden', f !== 'every_minutes');
+    $('#q-cron-hr-int-wrap').prop('hidden', f !== 'every_hours');
+    $('#q-cron-at-min-wrap').prop('hidden', f !== 'hourly');
+    $('#q-cron-days-wrap').prop('hidden', f !== 'weekly');
+    $('#q-cron-dom-wrap').prop('hidden', f !== 'monthly');
+    $('#q-cron-sched-field').prop('hidden', f !== 'custom');
+  }
+
+  function updateCronFromBuilder() {
+    var f = String($('#q-cron-freq').val() || 'daily');
+    syncCronBuilderVisibility(f);
+    var expr = '';
+    if (f === 'custom') {
+      expr = $.trim($('#q-cron-sched').val()).replace(/\s+/g, ' ');
+    } else if (f === 'every_minutes') {
+      var stepM = Math.max(1, Math.min(59, Math.round(Number($('#q-cron-min-int').val()) || 30)));
+      expr = '*/' + stepM + ' * * * *';
+    } else if (f === 'hourly') {
+      var atM = Math.max(0, Math.min(59, Math.round(Number($('#q-cron-at-min').val()) || 0)));
+      expr = atM + ' * * * *';
+    } else if (f === 'every_hours') {
+      var stepH = Math.max(1, Math.min(23, Math.round(Number($('#q-cron-hr-int').val()) || 6)));
+      expr = '0 */' + stepH + ' * * *';
+    } else {
+      var tVal = String($('#q-cron-time').val() || '04:00');
+      var tp = tVal.split(':');
+      var hh = Math.max(0, Math.min(23, Number(tp[0]) || 0));
+      var mm = Math.max(0, Math.min(59, Number(tp[1]) || 0));
+      if (f === 'daily') {
+        expr = mm + ' ' + hh + ' * * *';
+      } else if (f === 'weekly') {
+        var dows = readCronDowChips();
+        if (!dows.length) {
+          dows = ['0'];
+          setCronDowChips(dows);
+        }
+        expr = mm + ' ' + hh + ' * * ' + dows.join(',');
+      } else if (f === 'monthly') {
+        var dom = Math.max(1, Math.min(28, Math.round(Number($('#q-cron-dom').val()) || 1)));
+        expr = mm + ' ' + hh + ' ' + dom + ' * *';
+      }
+    }
+    if (f !== 'custom') {
+      $('#q-cron-sched').val(expr);
+    }
+    $('#q-cron-preview-text').text(describeCronExpr(expr));
+    $('#q-cron-preview-expr').text(expr || '—');
+  }
+
+  function applyCronToBuilder(expr) {
+    var clean = String(expr || '0 4 * * *').trim().replace(/\s+/g, ' ');
+    var parts = clean.split(' ');
+    var mode = 'custom';
+    if (parts.length === 5) {
+      var m = parts[0], h = parts[1], dom = parts[2], mon = parts[3], dow = parts[4];
+      var mInt = /^\d{1,2}$/.test(m) ? Number(m) : -1;
+      var hInt = /^\d{1,2}$/.test(h) ? Number(h) : -1;
+      if (/^\*\/\d+$/.test(m) && h === '*' && dom === '*' && mon === '*' && dow === '*') {
+        mode = 'every_minutes';
+        $('#q-cron-min-int').val(Math.max(1, Math.min(59, Number(m.slice(2)) || 30)));
+      } else if (mInt >= 0 && h === '*' && dom === '*' && mon === '*' && dow === '*') {
+        mode = 'hourly';
+        $('#q-cron-at-min').val(mInt);
+      } else if (m === '0' && /^\*\/\d+$/.test(h) && dom === '*' && mon === '*' && dow === '*') {
+        mode = 'every_hours';
+        $('#q-cron-hr-int').val(Math.max(1, Math.min(23, Number(h.slice(2)) || 6)));
+      } else if (mInt >= 0 && hInt >= 0 && dom === '*' && mon === '*' && dow === '*') {
+        mode = 'daily';
+        $('#q-cron-time').val(pad2(hInt) + ':' + pad2(mInt));
+      } else if (mInt >= 0 && hInt >= 0 && dom === '*' && mon === '*' && /^[0-7](,[0-7])*$/.test(dow)) {
+        mode = 'weekly';
+        $('#q-cron-time').val(pad2(hInt) + ':' + pad2(mInt));
+        setCronDowChips(dow.split(','));
+      } else if (mInt >= 0 && hInt >= 0 && /^\d{1,2}$/.test(dom) && Number(dom) >= 1 && Number(dom) <= 28 && mon === '*' && dow === '*') {
+        mode = 'monthly';
+        $('#q-cron-time').val(pad2(hInt) + ':' + pad2(mInt));
+        $('#q-cron-dom').val(Number(dom));
+      }
+    }
+    $('#q-cron-sched').val(clean);
+    $('#q-cron-freq-dd')
+      .dropdown({ onChange: function () { updateCronFromBuilder(); } })
+      .dropdown('set selected', mode);
+    syncCronBuilderVisibility(mode);
+    $('#q-cron-preview-text').text(describeCronExpr(clean));
+    $('#q-cron-preview-expr').text(clean);
+  }
+
   function syncCronTargetField(act) {
     var needsTarget = String(act || $('#q-cron-action').val()) === 'service_restart';
     $('#q-cron-target-dd').toggleClass('disabled', !needsTarget);
@@ -337,7 +540,7 @@
 
     $('#q-cron-heading').text(j ? 'Edit Scheduled Task (' + j.name + ')' : 'Add Scheduled Task');
     $('#q-cron-name').val(j ? j.name : '');
-    $('#q-cron-sched').val(j ? j.schedule : '0 4 * * *');
+    applyCronToBuilder(j ? j.schedule : '0 4 * * *');
     var act = j ? j.action : 'wan_reconnect';
     $('#q-cron-action-dd')
       .dropdown({ onChange: syncCronTargetField })
@@ -349,9 +552,11 @@
     $('#q-cron-name-field, #q-cron-sched-field').removeClass('error');
     $('#q-cron-name-err, #q-cron-sched-err').attr('hidden', true);
     Hive.ui.openModal('#q-cron-modal');
+    if (Hive.icons) Hive.icons.render($('#q-cron-modal')[0]);
   }
 
   function saveCronModal() {
+    updateCronFromBuilder();
     var name = $.trim($('#q-cron-name').val());
     var schedule = $.trim($('#q-cron-sched').val()).replace(/\s+/g, ' ');
     var action = $('#q-cron-action').val() || 'wan_reconnect';
@@ -899,7 +1104,22 @@
     });
 
     $(document).on('click.qSettingsModal', '.q-cron-preset', function () {
-      $('#q-cron-sched').val($(this).attr('data-expr'));
+      applyCronToBuilder($(this).attr('data-expr'));
+    });
+    $(document).on('input.qSettingsModal change.qSettingsModal', '#q-cron-time, #q-cron-min-int, #q-cron-hr-int, #q-cron-at-min, #q-cron-dom, #q-cron-sched', function () {
+      updateCronFromBuilder();
+    });
+    $(document).on('click.qSettingsModal', '#q-cron-weekdays .q-weekday-chip', function () {
+      var $c = $(this);
+      var next = !$c.hasClass('is-active');
+      $c.toggleClass('is-active', next).attr('aria-checked', String(next));
+      updateCronFromBuilder();
+    });
+    $(document).on('keydown.qSettingsModal', '#q-cron-weekdays .q-weekday-chip', function (e) {
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        $(this).trigger('click');
+      }
     });
     $(document).on('click.qSettingsModal', '#q-cron-save-btn', saveCronModal);
     $(document).on('submit.qSettingsModal', '#q-cron-form', function (e) { e.preventDefault(); saveCronModal(); });
