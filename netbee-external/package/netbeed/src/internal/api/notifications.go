@@ -23,6 +23,10 @@ import (
 	"github.com/yalcer/netbee/netbeed/internal/sys"
 )
 
+// notificationsFeatureEnabled keeps the real-time alert notification engine dormant
+// while preserved in the codebase for future activation.
+const notificationsFeatureEnabled = false
+
 type NotificationEvent struct {
 	Timestamp string `json:"timestamp"`
 	Event     string `json:"event"`    // "wan", "thermal", "new_device", "security", "test"
@@ -223,7 +227,7 @@ func (s *Server) dispatchNotification(ctx context.Context, cfg config.Notificati
 
 // EmitNotification dispatches an asynchronous alert if enabled and not suppressed by cooldown.
 func (s *Server) EmitNotification(event, severity, title, message, cooldownKey string, cooldown time.Duration) {
-	if s.notifier == nil {
+	if !notificationsFeatureEnabled || s.notifier == nil {
 		return
 	}
 	cfg := s.Store.Get().Notifications
@@ -281,6 +285,9 @@ func (s *Server) EmitNotification(event, severity, title, message, cooldownKey s
 
 // StartNotificationMonitor periodically watches RPi 5 thermal/undervoltage and new LAN MACs.
 func (s *Server) StartNotificationMonitor(ctx context.Context) {
+	if !notificationsFeatureEnabled {
+		return
+	}
 	// Warm-seed known MACs on startup so existing devices never trigger false new-device alerts
 	s.pollNewLANDevices(false)
 

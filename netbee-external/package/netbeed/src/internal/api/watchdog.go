@@ -133,7 +133,6 @@ func (s *Server) runWatchdogCheck(triggerRecovery bool) WatchdogRuntimeStatus {
 		if fails > 0 && fails%cfg.FailThreshold == 0 {
 			log.Printf("watchdog: %d consecutive probe failures; triggering WAN reconnect", fails)
 			_ = s.reconnectWANInternal()
-			s.EmitNotification("wan", "warning", "Connectivity Watchdog Triggered", fmt.Sprintf("WAN unreachable after %d failed checks; triggered automatic WAN reconnect.", fails), "wd_reconnect", 5*time.Minute)
 			s.watchdog.mu.Lock()
 			s.watchdog.status.RecoveriesCount++
 			s.watchdog.status.LastAction = "wan_reconnect (" + nowStr + ")"

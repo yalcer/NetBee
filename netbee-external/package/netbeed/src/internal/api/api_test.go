@@ -2180,64 +2180,47 @@ func TestNotificationsValidationRedactionAndWebhookDispatch(t *testing.T) {
 	_ = json.Unmarshal(loginRec.Body.Bytes(), &lr)
 	authHdr := "Bearer " + lr.Token
 
-	// 3. Save Telegram config -> verify secret redaction and blank-token preservation
-	tgBody := `{"enabled":true,"provider":"telegram","telegram_bot_token":"123456:SECRET_TG_TOKEN","telegram_chat_id":"-1001234567890","notify_wan":true,"notify_thermal":true,"notify_security":true,"thermal_limit_c":78}`
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/services/notifications", bytes.NewBufferString(tgBody))
+	// 3. Verify feature is shelved/dormant at HTTP layer (unregistered -> 404)
+	if notificationsFeatureEnabled {
+		t.Fatal("expected notificationsFeatureEnabled == false while shelved")
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/services/notifications", nil)
 	req.Header.Set("Authorization", authHdr)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT /api/v1/services/notifications (telegram) failed: %d %s", rec.Code, rec.Body.String())
-	}
-	if strings.Contains(rec.Body.String(), "SECRET_TG_TOKEN") || !strings.Contains(rec.Body.String(), `"has_bot_token":true`) {
-		t.Fatalf("expected Telegram bot token to be redacted with has_bot_token=true, got: %s", rec.Body.String())
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for shelved /api/v1/services/notifications route, got %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Update chat_id with blank bot_token -> preserved in store
-	tgUpdate := `{"enabled":true,"provider":"telegram","telegram_bot_token":"","telegram_chat_id":"-1009999999999","notify_wan":true,"notify_thermal":true,"notify_security":true,"thermal_limit_c":78}`
-	req = httptest.NewRequest(http.MethodPut, "/api/v1/services/notifications", bytes.NewBufferString(tgUpdate))
-	req.Header.Set("Authorization", authHdr)
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || srv.Store.Get().Notifications.TelegramBotToken != "123456:SECRET_TG_TOKEN" {
-		t.Fatalf("expected existing telegram_bot_token to be preserved on blank update: code=%d token=%q", rec.Code, srv.Store.Get().Notifications.TelegramBotToken)
+	// 4. Directly verify preserved notification engine validation, redaction, and webhook dispatch
+	tgCfg := config.NotificationState{
+		Enabled:          true,
+		Provider:         "telegram",
+		TelegramBotToken: "123456:SECRET_TG_TOKEN",
+		TelegramChatID:   "-1001234567890",
+		ThermalLimitC:    78,
+	}
+	if err := validateNotificationConfig(&tgCfg); err != nil {
+		t.Fatalf("validateNotificationConfig(telegram) failed: %v", err)
+	}
+	redacted := redactNotificationState(tgCfg)
+	if redacted.TelegramBotToken != "" || !redacted.HasBotToken {
+		t.Fatalf("expected Telegram bot token to be redacted with HasBotToken=true, got %+v", redacted)
 	}
 
-	// 4. Switch to local Webhook & execute POST /api/v1/services/notifications/test
-	whBody, _ := json.Marshal(map[string]any{
-		"enabled":         true,
-		"provider":        "webhook",
-		"webhook_url":     webhookSrv.URL + "/netbee-alert",
-		"notify_wan":      true,
-		"notify_thermal":  true,
-		"notify_security": true,
-		"thermal_limit_c": 80,
-	})
-	req = httptest.NewRequest(http.MethodPut, "/api/v1/services/notifications", bytes.NewReader(whBody))
-	req.Header.Set("Authorization", authHdr)
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT /api/v1/services/notifications (webhook) failed: %d %s", rec.Code, rec.Body.String())
+	whCfg := config.NotificationState{
+		Enabled:       true,
+		Provider:      "webhook",
+		WebhookURL:    webhookSrv.URL + "/netbee-alert",
+		ThermalLimitC: 80,
 	}
-
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/services/notifications/test", bytes.NewBufferString(`{}`))
-	req.Header.Set("Authorization", authHdr)
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST /api/v1/services/notifications/test failed: %d %s", rec.Code, rec.Body.String())
+	if err := validateNotificationConfig(&whCfg); err != nil {
+		t.Fatalf("validateNotificationConfig(webhook) failed: %v", err)
+	}
+	if err := srv.dispatchNotification(context.Background(), whCfg, "test", "info", "Test Notification", "Dormant engine check."); err != nil {
+		t.Fatalf("dispatchNotification(webhook) failed: %v", err)
 	}
 	if gotPayload == nil || gotPayload["event"] != "test" || gotPayload["severity"] != "info" {
 		t.Fatalf("unexpected webhook test payload: %+v", gotPayload)
-	}
-
-	// 5. GET /api/v1/services/notifications returns delivery history entry
-	req = httptest.NewRequest(http.MethodGet, "/api/v1/services/notifications", nil)
-	req.Header.Set("Authorization", authHdr)
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"event":"test"`) || !strings.Contains(rec.Body.String(), `"delivered":true`) {
-		t.Fatalf("expected recorded test alert in GET /services/notifications history, got: %d %s", rec.Code, rec.Body.String())
 	}
 }
