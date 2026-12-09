@@ -289,65 +289,76 @@
       '        </div>' +
       '      </div>' +
       '      <div class="two fields">' +
-      '        <div class="field"><label>Inbound Interface (Input / Forward)</label>' +
-      '          <div class="ui fluid selection dropdown" id="q-fw-inif-dd">' +
-      '            <input type="hidden" id="q-fw-inif" value=""><i class="dropdown icon"></i><div class="text">Any Interface</div>' +
-      '            <div class="menu">' + ifaceMenu + '</div>' +
-      '          </div>' +
-      '        </div>' +
-      '        <div class="field" id="q-fw-outif-wrap"><label>Outbound Interface (Forward / Output)</label>' +
-      '          <div class="ui fluid selection dropdown" id="q-fw-outif-dd">' +
-      '            <input type="hidden" id="q-fw-outif" value=""><i class="dropdown icon"></i><div class="text">Any Interface</div>' +
-      '            <div class="menu">' + ifaceMenu + '</div>' +
-      '          </div>' +
-      '        </div>' +
-      '      </div>' +
-      '      <div class="two fields">' +
       '        <div class="field required" id="q-fw-src-field"><label for="q-fw-src">Source IP / CIDR / Alias</label><input id="q-fw-src" type="text" class="q-mono" value="any" placeholder="any, 192.168.10.50, LAN_NET"><span class="q-field-error" id="q-fw-src-err" hidden>Enter any, a valid IP/CIDR, or a defined alias.</span></div>' +
       '        <div class="field required" id="q-fw-dst-field"><label for="q-fw-dst">Destination IP / CIDR / Alias</label><input id="q-fw-dst" type="text" class="q-mono" value="any" placeholder="any, 1.1.1.1, 2001:db8::/32"><span class="q-field-error" id="q-fw-dst-err" hidden>Enter any, a valid IP/CIDR, or a defined alias.</span></div>' +
       '      </div>' +
-      '      <div class="three fields">' +
-      '        <div class="field" id="q-fw-mac-field"><label for="q-fw-mac">Source MAC (Optional)</label><input id="q-fw-mac" type="text" class="q-mono" placeholder="AA:BB:CC:DD:EE:FF"><span class="q-field-error" id="q-fw-mac-err" hidden>Enter 1–32 valid MAC addresses.</span></div>' +
-      '        <div class="field" id="q-fw-sport-field"><label for="q-fw-sport">Source Port / Range</label><input id="q-fw-sport" type="text" class="q-mono" value="any" placeholder="any, 1024-65535"><span class="q-field-error" id="q-fw-sport-err" hidden>Enter any, port, or range.</span></div>' +
+      '      <div class="two fields">' +
       '        <div class="field" id="q-fw-port-field"><label for="q-fw-port">Destination Port / Range</label><input id="q-fw-port" type="text" class="q-mono" value="443" placeholder="any, 443, 8000-8080"><span class="q-field-error" id="q-fw-port-err" hidden>Enter any, a port (1-65535), or a range (8000-8080).</span></div>' +
-      '      </div>' +
-      '      <div class="three fields">' +
-      '        <div class="field" id="q-fw-icmp-wrap">' +
-      '          <label>ICMP / ICMPv6 Type</label>' +
-      '          <div class="ui fluid selection dropdown" id="q-fw-icmptype-dd">' +
-      '            <input type="hidden" id="q-fw-icmptype" value=""><i class="dropdown icon"></i><div class="text">Any ICMP Type</div>' +
-      '            <div class="menu">' +
-      '              <div class="item" data-value="">Any ICMP Type</div>' +
-      '              <div class="item" data-value="echo-request">echo-request (Ping)</div>' +
-      '              <div class="item" data-value="echo-reply">echo-reply (Pong)</div>' +
-      '              <div class="item" data-value="destination-unreachable">destination-unreachable</div>' +
-      '              <div class="item" data-value="time-exceeded">time-exceeded (Traceroute)</div>' +
-      '              <div class="item" data-value="parameter-problem">parameter-problem</div>' +
-      '              <div class="item" data-value="packet-too-big" data-v6-only="1">packet-too-big (ICMPv6)</div>' +
-      '              <div class="item" data-value="nd-router-solicit" data-v6-only="1">nd-router-solicit (ICMPv6)</div>' +
-      '              <div class="item" data-value="nd-router-advert" data-v6-only="1">nd-router-advert (ICMPv6)</div>' +
-      '              <div class="item" data-value="nd-neighbor-solicit" data-v6-only="1">nd-neighbor-solicit (ICMPv6)</div>' +
-      '              <div class="item" data-value="nd-neighbor-advert" data-v6-only="1">nd-neighbor-advert (ICMPv6)</div>' +
-      '            </div>' +
-      '          </div>' +
-      '        </div>' +
-      '        <div class="field">' +
-      '          <label>QoS DSCP Remarking</label>' +
-      '          <div class="ui fluid selection dropdown" id="q-fw-dscp-dd">' +
-      '            <input type="hidden" id="q-fw-dscp" value=""><i class="dropdown icon"></i><div class="text">No DSCP Change</div>' +
-      '            <div class="menu">' +
-      '              <div class="item" data-value="">No DSCP Change</div>' +
-      '              <div class="item" data-value="ef">EF — Voice / Gaming (CAKE Voice Tin)</div>' +
-      '              <div class="item" data-value="cs4">CS4 — Real-Time Video</div>' +
-      '              <div class="item" data-value="af41">AF41 — Multimedia Streaming</div>' +
-      '              <div class="item" data-value="cs3">CS3 — Call Signaling</div>' +
-      '              <div class="item" data-value="af21">AF21 — Low-Latency Data</div>' +
-      '              <div class="item" data-value="cs0">CS0 — Best Effort Reset</div>' +
-      '              <div class="item" data-value="cs1">CS1 — Scavenger / Bulk (CAKE Bulk Tin)</div>' +
-      '            </div>' +
-      '          </div>' +
-      '        </div>' +
       '        <div class="field"><label for="q-fw-desc">Rule Name / Description</label><input id="q-fw-desc" type="text" placeholder="Block IoT camera WAN egress"></div>' +
+      '      </div>' +
+      '      <div class="field" style="padding:10px 12px;border-radius:var(--q-radius-sm);border:1px solid var(--q-border-subtle);background:var(--q-elevated);">' +
+      '        <div class="q-collapsible-toggle-bar">' +
+      '          <span style="font-size:12.5px;font-weight:600;color:var(--q-text);">Advanced Packet Matching (Interfaces, MAC, Source Port, ICMP, DSCP, Logging)</span>' +
+      '          <button type="button" class="ui mini secondary button" id="q-fw-adv-match-toggle" aria-expanded="false"><span>Show Advanced</span></button>' +
+      '        </div>' +
+      '        <div id="q-fw-adv-match-body" hidden style="margin-top:12px;padding-top:12px;border-top:1px solid var(--q-border-subtle);">' +
+      '          <div class="two fields">' +
+      '            <div class="field"><label>Inbound Interface (Input / Forward)</label>' +
+      '              <div class="ui fluid selection dropdown" id="q-fw-inif-dd">' +
+      '                <input type="hidden" id="q-fw-inif" value=""><i class="dropdown icon"></i><div class="text">Any Interface</div>' +
+      '                <div class="menu">' + ifaceMenu + '</div>' +
+      '              </div>' +
+      '            </div>' +
+      '            <div class="field" id="q-fw-outif-wrap"><label>Outbound Interface (Forward / Output)</label>' +
+      '              <div class="ui fluid selection dropdown" id="q-fw-outif-dd">' +
+      '                <input type="hidden" id="q-fw-outif" value=""><i class="dropdown icon"></i><div class="text">Any Interface</div>' +
+      '                <div class="menu">' + ifaceMenu + '</div>' +
+      '              </div>' +
+      '            </div>' +
+      '          </div>' +
+      '          <div class="two fields">' +
+      '            <div class="field" id="q-fw-mac-field"><label for="q-fw-mac">Source MAC (Optional)</label><input id="q-fw-mac" type="text" class="q-mono" placeholder="AA:BB:CC:DD:EE:FF"><span class="q-field-error" id="q-fw-mac-err" hidden>Enter 1–32 valid MAC addresses.</span></div>' +
+      '            <div class="field" id="q-fw-sport-field"><label for="q-fw-sport">Source Port / Range</label><input id="q-fw-sport" type="text" class="q-mono" value="any" placeholder="any, 1024-65535"><span class="q-field-error" id="q-fw-sport-err" hidden>Enter any, port, or range.</span></div>' +
+      '          </div>' +
+      '          <div class="two fields">' +
+      '            <div class="field" id="q-fw-icmp-wrap">' +
+      '              <label>ICMP / ICMPv6 Type</label>' +
+      '              <div class="ui fluid selection dropdown" id="q-fw-icmptype-dd">' +
+      '                <input type="hidden" id="q-fw-icmptype" value=""><i class="dropdown icon"></i><div class="text">Any ICMP Type</div>' +
+      '                <div class="menu">' +
+      '                  <div class="item" data-value="">Any ICMP Type</div>' +
+      '                  <div class="item" data-value="echo-request">echo-request (Ping)</div>' +
+      '                  <div class="item" data-value="echo-reply">echo-reply (Pong)</div>' +
+      '                  <div class="item" data-value="destination-unreachable">destination-unreachable</div>' +
+      '                  <div class="item" data-value="time-exceeded">time-exceeded (Traceroute)</div>' +
+      '                  <div class="item" data-value="parameter-problem">parameter-problem</div>' +
+      '                  <div class="item" data-value="packet-too-big" data-v6-only="1">packet-too-big (ICMPv6)</div>' +
+      '                  <div class="item" data-value="nd-router-solicit" data-v6-only="1">nd-router-solicit (ICMPv6)</div>' +
+      '                  <div class="item" data-value="nd-router-advert" data-v6-only="1">nd-router-advert (ICMPv6)</div>' +
+      '                  <div class="item" data-value="nd-neighbor-solicit" data-v6-only="1">nd-neighbor-solicit (ICMPv6)</div>' +
+      '                  <div class="item" data-value="nd-neighbor-advert" data-v6-only="1">nd-neighbor-advert (ICMPv6)</div>' +
+      '                </div>' +
+      '              </div>' +
+      '            </div>' +
+      '            <div class="field">' +
+      '              <label>QoS DSCP Remarking</label>' +
+      '              <div class="ui fluid selection dropdown" id="q-fw-dscp-dd">' +
+      '                <input type="hidden" id="q-fw-dscp" value=""><i class="dropdown icon"></i><div class="text">No DSCP Change</div>' +
+      '                <div class="menu">' +
+      '                  <div class="item" data-value="">No DSCP Change</div>' +
+      '                  <div class="item" data-value="ef">EF — Voice / Gaming (CAKE Voice Tin)</div>' +
+      '                  <div class="item" data-value="cs4">CS4 — Real-Time Video</div>' +
+      '                  <div class="item" data-value="af41">AF41 — Multimedia Streaming</div>' +
+      '                  <div class="item" data-value="cs3">CS3 — Call Signaling</div>' +
+      '                  <div class="item" data-value="af21">AF21 — Low-Latency Data</div>' +
+      '                  <div class="item" data-value="cs0">CS0 — Best Effort Reset</div>' +
+      '                  <div class="item" data-value="cs1">CS1 — Scavenger / Bulk (CAKE Bulk Tin)</div>' +
+      '                </div>' +
+      '              </div>' +
+      '            </div>' +
+      '          </div>' +
+      '          <div class="field" style="margin-bottom:0;"><div class="ui toggle checkbox" id="q-fw-log-chk"><input type="checkbox" id="q-fw-log"><label for="q-fw-log">Log matched packets (rate-limited)</label></div></div>' +
+      '        </div>' +
       '      </div>' +
       '      <div class="field" id="q-fw-sched-field" style="padding:10px 12px;border-radius:var(--q-radius-sm);border:1px solid var(--q-border-subtle);background:var(--q-elevated);">' +
       '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
@@ -377,9 +388,8 @@
       '          <span class="q-field-error" id="q-fw-sched-err" hidden>Provide both Start and Stop times as distinct 24-hour HH:MM values (e.g. 22:00 to 07:00).</span>' +
       '        </div>' +
       '      </div>' +
-      '      <div class="two fields" style="margin-bottom:0;">' +
-      '        <div class="field"><div class="ui toggle checkbox" id="q-fw-log-chk"><input type="checkbox" id="q-fw-log"><label for="q-fw-log">Log matched packets (rate-limited)</label></div></div>' +
-      '        <div class="field"><div class="ui toggle checkbox" id="q-fw-enabled-chk"><input type="checkbox" id="q-fw-enabled" checked><label for="q-fw-enabled">Rule enabled</label></div></div>' +
+      '      <div class="field" style="margin-bottom:0;">' +
+      '        <div class="ui toggle checkbox" id="q-fw-enabled-chk"><input type="checkbox" id="q-fw-enabled" checked><label for="q-fw-enabled">Rule enabled</label></div>' +
       '      </div>' +
       '    </form>' +
       '  </div>' +
@@ -695,6 +705,23 @@
     $('#q-fw-desc').val(r ? r.description : '');
     $('#q-fw-log-chk').checkbox(r && r.log ? 'set checked' : 'set unchecked');
     $('#q-fw-enabled-chk').checkbox(!r || r.enabled ? 'set checked' : 'set unchecked');
+
+    var hasAdvMatch = Boolean(
+      r && (
+        r.srcMac ||
+        (r.srcPort && r.srcPort !== 'any') ||
+        r.icmpType ||
+        r.setDscp ||
+        r.inIface ||
+        r.outIface ||
+        r.log
+      )
+    );
+    $('#q-fw-adv-match-body').prop('hidden', !hasAdvMatch);
+    $('#q-fw-adv-match-toggle')
+      .attr('aria-expanded', String(hasAdvMatch))
+      .find('span')
+      .text(hasAdvMatch ? 'Hide Advanced' : 'Show Advanced');
 
     $('#q-fw-src-field, #q-fw-dst-field, #q-fw-mac-field, #q-fw-sport-field, #q-fw-port-field, #q-fw-sched-field').removeClass('error');
     $('#q-fw-src-err, #q-fw-dst-err, #q-fw-mac-err, #q-fw-sport-err, #q-fw-port-err, #q-fw-sched-err').attr('hidden', true);
@@ -1340,6 +1367,13 @@
     $(document).on('click.qFirewallModal', '#q-fw-save-btn', saveRuleModal);
     $(document).on('submit.qFirewallModal', '#q-fw-rule-form', function (e) { e.preventDefault(); saveRuleModal(); });
     $(document).on('change.qFirewallModal', '#q-fw-sched-en', function () { syncScheduleToggle(this.checked); });
+    $(document).on('click.qFirewallModal', '#q-fw-adv-match-toggle', function () {
+      var $btn = $(this);
+      var $body = $('#q-fw-adv-match-body');
+      var willShow = $body.is('[hidden]');
+      $body.prop('hidden', !willShow);
+      $btn.attr('aria-expanded', String(willShow)).find('span').text(willShow ? 'Hide Advanced' : 'Show Advanced');
+    });
     $(document).on('click.qFirewallModal', '.q-weekday-chip', function () {
       var $c = $(this);
       var next = !$c.hasClass('is-active');

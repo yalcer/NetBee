@@ -815,35 +815,6 @@
         '  <div class="ui tab active q-tab-plain" data-tab="leases">' +
         '    <div style="margin-bottom:var(--q-space-4);" id="q-dhcp-scopes"></div>' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header">' +
-        '        <div>' +
-        '          <h2 class="q-card-title">DHCP Diagnostics &amp; Recovery</h2>' +
-        '          <p class="q-card-subtitle">Inspect AdGuardHome network interfaces, detect conflicting DHCP servers, or reset DHCP state.</p>' +
-        '        </div>' +
-        '        <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-        '          <button type="button" class="ui mini secondary button" id="q-dhcp-ifaces-btn"><i data-lucide="network" class="q-icon q-icon-sm"></i><span>List Interfaces</span></button>' +
-        '          <button type="button" class="ui mini secondary button" id="q-dhcp-find-btn"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>Find Active DHCP</span></button>' +
-        '          <button type="button" class="ui mini basic negative button" id="q-dhcp-reset-leases-btn">Reset Leases</button>' +
-        '          <button type="button" class="ui mini basic negative button" id="q-dhcp-reset-btn">Reset DHCP Config</button>' +
-        '        </div>' +
-        '      </div>' +
-        '      <div class="ui form">' +
-        '        <div class="field" style="max-width:420px;">' +
-        '          <label for="q-dhcp-iface">Network Interface</label>' +
-        '          <div class="ui fluid selection dropdown" id="q-dhcp-iface-dd" data-q-manual-init>' +
-        '            <input type="hidden" id="q-dhcp-iface" value="">' +
-        '            <i class="dropdown icon"></i>' +
-        '            <div class="default text">Select interface</div>' +
-        '            <div class="menu"></div>' +
-        '          </div>' +
-        '          <div class="q-field-hint">Select the interface to probe for active DHCPv4/DHCPv6 servers.</div>' +
-        '        </div>' +
-        '        <div id="q-dhcp-diagnostic-result" class="q-diag-result-box">' +
-        '          <span class="q-text-muted" style="font-size:13px;">No diagnostic run yet. Click List Interfaces or Find Active DHCP to inspect.</span>' +
-        '        </div>' +
-        '      </div>' +
-        '    </div>' +
-        '    <div class="q-card">' +
         '      <div class="q-toolbar">' +
         '        <div class="q-toolbar-left">' +
         '          <h2 class="q-card-title" style="margin-right:12px;">Active DHCP Leases</h2>' +
@@ -858,6 +829,40 @@
         '          <thead><tr><th>IPv4 Address</th><th>MAC Address</th><th>Hostname</th><th>Interface</th><th>Expires</th><th style="width:128px;">Static</th></tr></thead>' +
         '          <tbody id="q-dhcp-leases-tbody"></tbody>' +
         '        </table>' +
+        '      </div>' +
+        '    </div>' +
+        '    <div class="q-card">' +
+        '      <div class="q-collapsible-toggle-bar">' +
+        '        <div>' +
+        '          <h2 class="q-card-title"><i data-lucide="wrench" class="q-icon q-text-accent"></i><span>Advanced DHCP Diagnostics &amp; Recovery</span></h2>' +
+        '          <p class="q-card-subtitle">Probe interfaces for rogue DHCP servers, inspect raw interface capabilities, or reset DHCP leases.</p>' +
+        '        </div>' +
+        '        <button type="button" class="ui secondary small button q-adv-toggle-btn" id="q-dhcp-diag-toggle" data-target="#q-dhcp-diag-body" data-show-label="Show DHCP Diagnostics" data-hide-label="Hide DHCP Diagnostics" aria-expanded="false">' +
+        '          <i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>Show DHCP Diagnostics</span>' +
+        '        </button>' +
+        '      </div>' +
+        '      <div class="q-collapsible-body" id="q-dhcp-diag-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
+        '        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:var(--q-space-3);">' +
+        '          <button type="button" class="ui mini secondary button" id="q-dhcp-ifaces-btn"><i data-lucide="network" class="q-icon q-icon-sm"></i><span>List Interfaces</span></button>' +
+        '          <button type="button" class="ui mini secondary button" id="q-dhcp-find-btn"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>Find Active DHCP</span></button>' +
+        '          <button type="button" class="ui mini basic negative button" id="q-dhcp-reset-leases-btn">Reset Leases</button>' +
+        '          <button type="button" class="ui mini basic negative button" id="q-dhcp-reset-btn">Reset DHCP Config</button>' +
+        '        </div>' +
+        '        <div class="ui form">' +
+        '          <div class="field" style="max-width:420px;">' +
+        '            <label for="q-dhcp-iface">Network Interface</label>' +
+        '            <div class="ui fluid selection dropdown" id="q-dhcp-iface-dd" data-q-manual-init>' +
+        '              <input type="hidden" id="q-dhcp-iface" value="">' +
+        '              <i class="dropdown icon"></i>' +
+        '              <div class="default text">Select interface</div>' +
+        '              <div class="menu"></div>' +
+        '            </div>' +
+        '            <div class="q-field-hint">Select the interface to probe for active DHCPv4/DHCPv6 servers.</div>' +
+        '          </div>' +
+        '          <div id="q-dhcp-diagnostic-result" class="q-diag-result-box">' +
+        '            <span class="q-text-muted" style="font-size:13px;">No diagnostic run yet. Click List Interfaces or Find Active DHCP to inspect.</span>' +
+        '          </div>' +
+        '        </div>' +
         '      </div>' +
         '    </div>' +
         '  </div>' +
@@ -928,6 +933,18 @@
         '          </div>' +
         '          <div id="q-dns-upstream-test-result" class="q-upstream-test-list" hidden></div>' +
         '        </div>' +
+
+        '        <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '          <div class="q-collapsible-toggle-bar">' +
+        '            <div>' +
+        '              <h2 class="q-card-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>Advanced DNS Cache, Rate Limit &amp; Resolver Tuning</span></h2>' +
+        '              <p class="q-card-subtitle">Cache size/TTL bounds, DNSSEC, blocking response mode, per-client rate limiting, EDNS Client Subnet, and local PTR.</p>' +
+        '            </div>' +
+        '            <button type="button" class="ui secondary small button q-adv-toggle-btn" id="q-dns-tuning-toggle" data-target="#q-dns-tuning-body" data-show-label="Show Advanced DNS Settings" data-hide-label="Hide Advanced DNS Settings" aria-expanded="false">' +
+        '              <i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>Show Advanced DNS Settings</span>' +
+        '            </button>' +
+        '          </div>' +
+        '          <div class="q-collapsible-body" id="q-dns-tuning-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
 
         '        <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '          <div class="q-card-header">' +
@@ -1062,6 +1079,8 @@
         '            </div>' +
         '          </div>' +
         '        </details>' +
+        '          </div>' +
+        '        </div>' +
 
         '        <div class="q-dns-stage-bar">' +
         '          <span class="q-text-secondary" style="font-size:12.5px;">Changes to Resolvers, Cache, Blocking, and Advanced Tuning are staged together until you click Apply.</span>' +
@@ -1094,6 +1113,18 @@
         '        </div>' +
         '      </div>' +
         '    </section>' +
+
+        '    <div class="q-card" style="margin-top:var(--q-space-4);">' +
+        '      <div class="q-collapsible-toggle-bar">' +
+        '        <div>' +
+        '          <h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Advanced DNS Access Control &amp; Encrypted Listeners (DoH / DoT / DoQ)</span></h2>' +
+        '          <p class="q-card-subtitle">Configure per-client allow/deny DNS ACLs, router-hosted DoH/DoT/DoQ TLS certificates, and Apple mobileconfig profiles.</p>' +
+        '        </div>' +
+        '        <button type="button" class="ui secondary small button q-adv-toggle-btn" id="q-dns-adv-sec-toggle" data-target="#q-dns-adv-sec-body" data-show-label="Show Access &amp; Encryption" data-hide-label="Hide Access &amp; Encryption" aria-expanded="false">' +
+        '          <i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>Show Access &amp; Encryption</span>' +
+        '        </button>' +
+        '      </div>' +
+        '      <div class="q-collapsible-body" id="q-dns-adv-sec-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
 
         '    <section class="q-dns-section" id="q-dns-section-access">' +
         '      <div class="q-dns-section-head">' +
@@ -1216,6 +1247,8 @@
         '        </div>' +
         '      </div>' +
         '    </section>' +
+        '      </div>' +
+        '    </div>' +
 
         '  </div>' +
         '</div>' +
@@ -1243,6 +1276,17 @@
     $container.on('change.qDhcpDns', '#q-dns-blocking-mode', syncBlockingModeFields);
     $container.on('change.qDhcpDns', '#q-dns-edns-custom', syncCustomEcsField);
     $container.on('change.qDhcpDns', '#q-dns-en-enabled', syncEncryptionFields);
+
+    $container.on('click.qDhcpDns', '.q-adv-toggle-btn', function () {
+      var $btn = $(this);
+      var targetSel = $btn.attr('data-target');
+      var $body = state.$root.find(targetSel);
+      if (!$body.length) return;
+      var willShow = $body.is('[hidden]');
+      $body.prop('hidden', !willShow);
+      $btn.attr('aria-expanded', String(willShow));
+      $btn.find('span').text(willShow ? ($btn.attr('data-hide-label') || 'Hide Advanced Settings') : ($btn.attr('data-show-label') || 'Show Advanced Settings'));
+    });
 
     $container.on('input.qDhcpDns', '#q-lease-search', function () {
       state.leaseSearch = $.trim($(this).val());
