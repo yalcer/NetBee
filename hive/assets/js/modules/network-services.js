@@ -47,7 +47,7 @@
       var closeIdx = s.indexOf('/]');
       var domSpec = s.slice(1, closeIdx + 1);
       var rest = s.slice(closeIdx + 2).trim();
-      if (!/^\/[^/\s]+(\/[^/\s]+)*\/$/.test(domSpec)) return false;
+      if (domSpec !== '//' && !/^\/[^/\s]+(\/[^/\s]+)*\/$/.test(domSpec)) return false;
       if (rest === '#') return true;
       s = rest;
     }
@@ -62,7 +62,7 @@
     if (v6Port) {
       return Hive.validators.isIPv6(v6Port[1]) && Hive.validators.isPortNumber(Number(v6Port[2]));
     }
-    return /^(tcp|tls|https|h3|quic|sdns):\/\/\S+$/i.test(s);
+    return /^(udp|tcp|tls|https|h3|quic|sdns):\/\/\S+$/i.test(s);
   }
 
   function validBootstrapResolver(val) {
@@ -172,7 +172,6 @@
           '  <td class="q-mono">' + esc(v4) + '</td>' +
           '  <td class="q-mono q-text-secondary">' + esc(v6) + '</td>' +
           '  <td class="q-mono">' + esc(item.gateway || '—') + '</td>' +
-          '  <td class="q-mono">' + esc(item.mtu ? String(item.mtu) : '—') + '</td>' +
           '  <td>' + badge + flagsText + '</td>' +
           '</tr>'
         );
@@ -182,7 +181,7 @@
     return (
       '<div class="q-table-wrap">' +
       '  <table class="ui compact striped table" style="margin:0;">' +
-      '    <thead><tr><th>Name</th><th>MAC</th><th>IPv4</th><th>IPv6</th><th>Gateway</th><th>MTU</th><th>State / Flags</th></tr></thead>' +
+      '    <thead><tr><th>Name</th><th>MAC</th><th>IPv4</th><th>IPv6</th><th>Gateway</th><th>State / Flags</th></tr></thead>' +
       '    <tbody>' + rows + '</tbody>' +
       '  </table>' +
       '</div>'
@@ -225,7 +224,7 @@
       '  </div>' +
       '  <div class="q-diag-card">' +
       '    <div class="q-diag-card-head"><span class="q-diag-card-title">Static IPv4 Status</span>' + staticIpBadge(v4Static.static) + '</div>' +
-      '    <div class="q-mono" style="font-size:12px;">' + esc(v4Static.ip || 'No IPv4 reported') + '</div>' +
+      '    <div class="q-mono" style="font-size:12px;">' + esc(v4Static.ip || (String(v4Static.static || '').toLowerCase() === 'yes' ? 'Static IPv4 confirmed on interface' : 'No IPv4 reported')) + '</div>' +
       (v4Static.error ? '<div class="q-text-danger" style="font-size:12px;">' + esc(v4Static.error) + '</div>' : '') +
       '  </div>' +
       '  <div class="q-diag-card">' +
@@ -419,7 +418,7 @@
     var scopesHtml = scopes
       .map(function (sc) {
         var used = leases.length;
-        var pct = Math.max(2, Math.round((used / Math.max(1, sc.poolSize)) * 100));
+        var pct = Math.min(100, Math.max(2, Math.round((used / Math.max(1, sc.poolSize)) * 100)));
         var dhcpOpts = state.dhcp.options || [];
         var optsSummary = dhcpOpts.length ? dhcpOpts.join(' · ') : 'Default (Router DNS + Gateway)';
         var dhcpV6 = state.dhcp.v6 || {};
@@ -534,9 +533,9 @@
     if (!encryptionEditing) {
       state.$root.find('#q-dns-en-enabled-chk').checkbox(encryption.enabled ? 'set checked' : 'set unchecked');
       state.$root.find('#q-dns-en-server').val(encryption.server_name || encryption.serverName || '');
-      state.$root.find('#q-dns-en-https-port').val(encryption.port_https !== undefined ? encryption.port_https : (encryption.portHttps || 443));
-      state.$root.find('#q-dns-en-dot-port').val(encryption.port_dns_over_tls !== undefined ? encryption.port_dns_over_tls : (encryption.portDnsOverTls || 853));
-      state.$root.find('#q-dns-en-doq-port').val(encryption.port_dns_over_quic !== undefined ? encryption.port_dns_over_quic : (encryption.portDnsOverQuic || 853));
+      state.$root.find('#q-dns-en-https-port').val(encryption.port_https !== undefined ? encryption.port_https : (encryption.portHttps !== undefined ? encryption.portHttps : 0));
+      state.$root.find('#q-dns-en-dot-port').val(encryption.port_dns_over_tls !== undefined ? encryption.port_dns_over_tls : (encryption.portDnsOverTls !== undefined ? encryption.portDnsOverTls : 853));
+      state.$root.find('#q-dns-en-doq-port').val(encryption.port_dns_over_quic !== undefined ? encryption.port_dns_over_quic : (encryption.portDnsOverQuic !== undefined ? encryption.portDnsOverQuic : 853));
       state.$root.find('#q-dns-en-dnscrypt-port').val(encryption.port_dnscrypt || 0);
       state.$root.find('#q-dns-en-cert-path').val(encryption.certificate_path || encryption.certificatePath || '');
       state.$root.find('#q-dns-en-key-path').val(encryption.private_key_path || encryption.privateKeyPath || '');
@@ -545,7 +544,6 @@
       state.$root.find('#q-dns-en-private-key').val('');
       state.$root.find('#q-dns-mobile-host').val(encryption.server_name || encryption.serverName || '');
       state.$root.find('#q-dns-en-force-chk').checkbox(encryption.force_https ? 'set checked' : 'set unchecked');
-      state.$root.find('#q-dns-en-http3-chk').checkbox(encryption.serve_http3 ? 'set checked' : 'set unchecked');
       state.$root.find('#q-dns-en-plain-chk').checkbox(encryption.serve_plain_dns !== false ? 'set checked' : 'set unchecked');
       syncEncryptionFields();
     }
@@ -743,8 +741,20 @@
     if (!validRewriteHost) { $('#q-dns-host-field').addClass('error'); $('#q-dns-host-err').removeAttr('hidden'); ok = false; }
     if (!v.isIPv4(value) && !v.isIPv6(value) && !v.isHostname(value)) {
       $('#q-dns-val-field').addClass('error');
-      $('#q-dns-val-err').removeAttr('hidden');
+      $('#q-dns-val-err').text('Enter a valid IPv4, IPv6, or hostname target.').removeAttr('hidden');
       ok = false;
+    }
+    if (ok && state.dns && Array.isArray(state.dns.overrides)) {
+      var dupRewrite = state.dns.overrides.some(function (ov) {
+        return ov.id !== state.editingDnsId &&
+          String(ov.hostname || '').toLowerCase() === hostname &&
+          String(ov.value || '').toLowerCase() === value.toLowerCase();
+      });
+      if (dupRewrite) {
+        $('#q-dns-val-field').addClass('error');
+        $('#q-dns-val-err').text('An identical rewrite rule already exists.').removeAttr('hidden');
+        ok = false;
+      }
     }
     if (!ok) return;
 
@@ -838,6 +848,9 @@
         '        <div class="q-toolbar-left">' +
         '          <h2 class="q-card-title" style="margin-right:12px;">Active DHCP Leases</h2>' +
         '          <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-lease-search" placeholder="Filter IP, MAC, hostname..."></div>' +
+        '        </div>' +
+        '        <div class="q-toolbar-right">' +
+        '          <button type="button" class="ui mini secondary button" id="q-dhcp-leases-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Leases</span></button>' +
         '        </div>' +
         '      </div>' +
         '      <div class="q-table-wrap">' +
@@ -1146,14 +1159,13 @@
         '            </div>' +
         '          </div>' +
         '          <div class="four fields">' +
-        '            <div class="field"><label for="q-dns-en-https-port">HTTPS (DoH) Port</label><input id="q-dns-en-https-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">0 disables.</div></div>' +
+        '            <div class="field"><label for="q-dns-en-https-port">HTTPS (DoH) Port</label><input id="q-dns-en-https-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">0 disables; avoid 443 (used by Hive).</div></div>' +
         '            <div class="field"><label for="q-dns-en-dot-port">DoT Port</label><input id="q-dns-en-dot-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">Default 853.</div></div>' +
         '            <div class="field"><label for="q-dns-en-doq-port">DoQ Port</label><input id="q-dns-en-doq-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">Default 853.</div></div>' +
         '            <div class="field"><label for="q-dns-en-dnscrypt-port">DNSCrypt Port</label><input id="q-dns-en-dnscrypt-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">0 disables.</div></div>' +
         '          </div>' +
-        '          <div class="three fields">' +
+        '          <div class="two fields">' +
         '            <div class="field"><div class="ui toggle checkbox" id="q-dns-en-plain-chk"><input type="checkbox" id="q-dns-en-plain"><label for="q-dns-en-plain">Allow Plain DNS (Port 53)</label></div></div>' +
-        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-en-http3-chk"><input type="checkbox" id="q-dns-en-http3"><label for="q-dns-en-http3">Serve HTTP/3</label></div></div>' +
         '            <div class="field"><div class="ui toggle checkbox" id="q-dns-en-force-chk"><input type="checkbox" id="q-dns-en-force"><label for="q-dns-en-force">Force HTTPS Redirect</label></div></div>' +
         '          </div>' +
         '          <div id="q-dns-en-disabled-note" class="q-field-hint" style="margin-top:4px;">Enable Encrypted DNS above to configure TLS certificate paths, PEM chains, and private keys.</div>' +
@@ -1235,6 +1247,19 @@
     $container.on('input.qDhcpDns', '#q-lease-search', function () {
       state.leaseSearch = $.trim($(this).val());
       renderActiveTab();
+    });
+
+    $container.on('click.qDhcpDns', '#q-dhcp-leases-refresh', function () {
+      var $btn = $(this).addClass('loading disabled');
+      Hive.services.dhcpDns.refreshLeases().then(function (dhcp) {
+        if (!state.$root) return;
+        state.dhcp = dhcp;
+        renderActiveTab();
+      }).catch(function (err) {
+        notifyError('Lease Refresh Failed', err);
+      }).finally(function () {
+        if (state.$root) $btn.removeClass('loading disabled');
+      });
     });
 
     $container.on('click.qDhcpDns', '#q-dhcp-ifaces-btn', function () {
@@ -1342,6 +1367,9 @@
     $container.on('click.qDhcpDns', '#q-dns-encryption-validate, #q-dns-encryption-save', function () {
       var $btn = $(this);
       var validate = $btn.is('#q-dns-encryption-validate');
+      var certPem = String(state.$root.find('#q-dns-en-cert-chain').val() || '').trim();
+      var privateKeyPem = String(state.$root.find('#q-dns-en-private-key').val() || '').trim();
+      var privateKeyPath = $.trim(state.$root.find('#q-dns-en-key-path').val());
       var config = {
         enabled: state.$root.find('#q-dns-en-enabled').is(':checked'),
         server_name: $.trim(state.$root.find('#q-dns-en-server').val()),
@@ -1351,14 +1379,11 @@
         port_dnscrypt: Number(state.$root.find('#q-dns-en-dnscrypt-port').val()) || 0,
         dnscrypt_config_file: $.trim(state.$root.find('#q-dns-en-dnscrypt-file').val()),
         certificate_path: $.trim(state.$root.find('#q-dns-en-cert-path').val()),
-        private_key_path: $.trim(state.$root.find('#q-dns-en-key-path').val()),
-        private_key_saved: Boolean(state.dns.encryption && state.dns.encryption.private_key_saved),
+        private_key_path: privateKeyPath,
+        private_key_saved: Boolean(!privateKeyPem && !privateKeyPath && state.dns.encryption && state.dns.encryption.private_key_saved),
         force_https: state.$root.find('#q-dns-en-force').is(':checked'),
-        serve_http3: state.$root.find('#q-dns-en-http3').is(':checked'),
         serve_plain_dns: state.$root.find('#q-dns-en-plain').is(':checked')
       };
-      var certPem = String(state.$root.find('#q-dns-en-cert-chain').val() || '').trim();
-      var privateKeyPem = String(state.$root.find('#q-dns-en-private-key').val() || '').trim();
       try {
         if (certPem) config.certificate_chain = window.btoa(certPem);
         if (privateKeyPem) config.private_key = window.btoa(privateKeyPem);
@@ -1373,6 +1398,7 @@
         state.$root.find('#q-dns-encryption-result').html(renderEncryptionResult(validate, response)).prop('hidden', false);
         if (!validate) {
           var savedConfig = Object.assign({}, (response && response.config) || config);
+          if (privateKeyPem) savedConfig.private_key_saved = true;
           delete savedConfig.private_key;
           state.dns.encryption = savedConfig;
           state.$root.find('#q-dns-en-private-key').val('');
@@ -1499,8 +1525,9 @@
         .split('\n')
         .map(function (s) { return $.trim(s); })
         .filter(Boolean);
-      if (!lines.length || !lines.every(validUpstreamResolver)) {
-        Hive.ui.notify({ title: 'Invalid Upstream', message: 'Provide valid IPv4/IPv6 or tls:///https:// upstream resolvers.', type: 'error' });
+      var upstreamDnsFile = $.trim($('#q-dns-upstream-file').val());
+      if ((!lines.length && !upstreamDnsFile) || !lines.every(validUpstreamResolver)) {
+        Hive.ui.notify({ title: 'Invalid Upstream', message: 'Provide valid IPv4/IPv6 or tls:///https:// upstream resolvers (or specify an upstream file).', type: 'error' });
         return;
       }
       var bootServers = String($('#q-dns-bootstrap').val() || '')
@@ -1519,8 +1546,8 @@
       var blockingMode = $('#q-dns-blocking-mode').val() || 'default';
       var blockingIpv4 = $.trim($('#q-dns-blocking-ipv4').val());
       var blockingIpv6 = $.trim($('#q-dns-blocking-ipv6').val());
-      if (blockingMode === 'custom_ip' && ((!blockingIpv4 && !blockingIpv6) || (blockingIpv4 && !v.isIPv4(blockingIpv4)) || (blockingIpv6 && !v.isIPv6(blockingIpv6)))) {
-        Hive.ui.notify({ title: 'Invalid Custom Block Address', message: 'Custom IP mode needs at least one valid IPv4 or IPv6 address.', type: 'error' });
+      if (blockingMode === 'custom_ip' && (!v.isIPv4(blockingIpv4) || !v.isIPv6(blockingIpv6))) {
+        Hive.ui.notify({ title: 'Invalid Custom Block Address', message: 'Custom IP mode requires both a valid IPv4 and a valid IPv6 address.', type: 'error' });
         return;
       }
       var cacheRaw = $.trim($('#q-dns-cache').val());
@@ -1529,10 +1556,13 @@
       var cacheTtlMin = Math.max(0, Math.round(Number($('#q-dns-cache-ttl-min').val()) || 0));
       var cacheTtlMax = Math.max(0, Math.round(Number($('#q-dns-cache-ttl-max').val()) || 0));
       var blockedResponseTtl = Math.max(0, Math.round(Number($('#q-dns-blocked-ttl').val()) || 0));
-      var upstreamTimeout = Math.round(Number($('#q-dns-upstream-timeout').val()) || 10);
+      var upstreamTimeoutRaw = $.trim($('#q-dns-upstream-timeout').val());
+      var upstreamTimeout = upstreamTimeoutRaw === '' ? 10 : Math.round(Number(upstreamTimeoutRaw));
       var ratelimit = Math.max(0, Math.min(10000, Math.round(Number($('#q-dns-ratelimit').val()) || 0)));
-      var ratelimitSubnetLenIpv4 = Number($('#q-dns-ratelimit-v4-prefix').val());
-      var ratelimitSubnetLenIpv6 = Number($('#q-dns-ratelimit-v6-prefix').val());
+      var v4PrefixRaw = $.trim($('#q-dns-ratelimit-v4-prefix').val());
+      var v6PrefixRaw = $.trim($('#q-dns-ratelimit-v6-prefix').val());
+      var ratelimitSubnetLenIpv4 = v4PrefixRaw === '' ? 24 : Number(v4PrefixRaw);
+      var ratelimitSubnetLenIpv6 = v6PrefixRaw === '' ? 56 : Number(v6PrefixRaw);
       var ratelimitWhitelist = String($('#q-dns-ratelimit-whitelist').val() || '').split('\n').map(function (ip) { return $.trim(ip); }).filter(Boolean);
       var customEcs = $('#q-dns-edns-custom').is(':checked');
       var customEcsIp = $.trim($('#q-dns-edns-custom-ip').val());

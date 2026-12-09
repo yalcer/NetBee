@@ -456,7 +456,7 @@
         var scheduleIdle = window.requestIdleCallback || function (cb) { return window.setTimeout(cb, 1200); };
         scheduleIdle(function () {
           if (!Hive.router || typeof Hive.router.prefetch !== 'function') return;
-          ['/network/interfaces', '/network/dhcp-dns', '/security/firewall', '/security/adblock'].forEach(function (r) {
+          ['/network/interfaces', '/network/services', '/security/firewall', '/security/adblock'].forEach(function (r) {
             Hive.router.prefetch(r);
           });
         });
