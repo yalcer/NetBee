@@ -4236,6 +4236,10 @@
         return Hive.api.request('/system/ota/mark-good', { method: 'POST' });
       },
 
+      rollbackOta: function () {
+        return Hive.api.request('/system/ota/rollback', { method: 'POST' });
+      },
+
       rebootOta: function () {
         return Hive.api.request('/system/ota/reboot', { method: 'POST' });
       },
