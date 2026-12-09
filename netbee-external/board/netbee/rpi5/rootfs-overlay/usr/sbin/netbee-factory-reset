@@ -67,8 +67,7 @@ rm -f \
 	/etc/nftables.d/10-ui-rules.nft \
 	/etc/nftables.d/10-netbee-ui.nft \
 	/etc/radvd.conf \
-	/root/.ssh/authorized_keys \
-	/home/netbee/.ssh/authorized_keys
+	/root/.ssh/authorized_keys
 rm -rf /etc/wireguard/*
 rm -f /data/ota/*.raucb 2>/dev/null || true
 

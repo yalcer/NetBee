@@ -11,6 +11,10 @@ WAN_MODE="dhcp"
 
 start() {
 	printf "Enabling nftables flow offload: "
+	if [ "$WAN_MODE" = "pppoe" ] || [ "$WAN_MODE" = "ont_vlan" ]; then
+		echo "SKIP (PPPoE/ONT VLAN active)"
+		return 0
+	fi
 	if [ -r "$SQM_CONF" ]; then
 		ENABLED=0
 		. "$SQM_CONF"
@@ -29,7 +33,8 @@ start() {
 	fi
 	/usr/sbin/nft -f - <<EOF
 add flowtable inet netbee_fw fastpath { hook ingress priority 0; devices = { $LAN_IF, $WAN_IF }; }
-insert rule inet netbee_fw forward meta l4proto { tcp, udp } ct state established flow add @fastpath
+flush chain inet netbee_fw forward_fastpath
+add rule inet netbee_fw forward_fastpath meta l4proto { tcp, udp } ct state established flow add @fastpath
 EOF
 	status=$?
 	if [ "$status" -eq 0 ]; then
