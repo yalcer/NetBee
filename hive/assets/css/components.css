@@ -51,7 +51,7 @@
   border-radius: var(--q-radius-sm);
   background-color: var(--q-elevated);
   border: 1px solid var(--q-border-subtle);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -559,7 +559,7 @@
 .q-drag-handle:focus-visible {
   background-color: var(--q-primary-soft);
   border-color: var(--q-primary-border);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
   outline: none;
 }
 
@@ -833,7 +833,7 @@
 .q-cmd-item.is-selected {
   background-color: var(--q-primary-soft);
   border-color: var(--q-primary-border);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
 }
 
 .q-cmd-item-left {

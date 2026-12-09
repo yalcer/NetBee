@@ -84,6 +84,7 @@
 
   /* Borders */
   --q-border: var(--border);
+  --q-input-border: var(--border);
   --q-border-strong: var(--border-hover);
   --q-border-active: var(--border-active);
   --q-border-subtle: rgba(53, 58, 64, 0.65);
@@ -220,62 +221,62 @@
 [data-theme="light-honey"] {
   color-scheme: light;
 
-  /* Brand */
-  --primary: #D99B19;
-  --primary-hover: #C58A12;
-  --primary-active: #AC7510;
-  --primary-soft: #FFF0C9;
-  --accent: #F4C95D;
+  /* Brand (calibrated burnished honey tones — zero glare, WCAG-compliant contrast) */
+  --primary: #B5780A;
+  --primary-hover: #9E6707;
+  --primary-active: #875705;
+  --primary-soft: #F6E9C8;
+  --accent: #C78A14;
 
-  /* Backgrounds */
-  --background: #F5F1E7;
-  --sidebar: #FFFCF5;
-  --surface: #FFFFFF;
-  --surface-hover: #F8F3E8;
-  --surface-elevated: #FFFFFF;
+  /* Backgrounds (calm 4-tier warm stone-parchment hierarchy — zero pure-white glare) */
+  --background: #EBE4D6;
+  --sidebar: #F5F0E5;
+  --surface: #FCFBF8;
+  --surface-hover: #E6DEC9;
+  --surface-elevated: #F1EBDF;
   --input-background: #FFFFFF;
 
-  /* Typography */
-  --text-primary: #292929;
-  --text-secondary: #6F6A60;
-  --text-muted: #969084;
+  /* Typography (high legibility across canvas, cards, and headers) */
+  --text-primary: #1F1D1A;
+  --text-secondary: #514B41;
+  --text-muted: #676054;
   --text-inverse: #FFFFFF;
 
-  /* Borders */
-  --border: #E8DFCC;
-  --border-hover: #D7C8A9;
-  --border-active: #D99B19;
+  /* Borders (crisp component boundaries on warm light surfaces) */
+  --border: #D2C7B0;
+  --border-hover: #B5A68A;
+  --border-active: #B5780A;
 
-  /* Status */
-  --success: #16864A;
-  --success-soft: #E3F5E9;
-  --danger: #DC3636;
-  --danger-soft: #FCE8E8;
-  --warning: #D97706;
-  --warning-soft: #FFF1D6;
-  --info: #2563EB;
-  --info-soft: #E7EFFF;
+  /* Status (grounded saturation — clear without eye strain) */
+  --success: #157A42;
+  --success-soft: #E4F3EA;
+  --danger: #C92A2A;
+  --danger-soft: #FAE7E7;
+  --warning: #C06404;
+  --warning-soft: #F9EBD4;
+  --info: #1D58D8;
+  --info-soft: #E6EEFD;
 
   /* Components */
-  --button-primary-bg: #D99B19;
+  --button-primary-bg: #A86D07;
   --button-primary-text: #FFFFFF;
-  --button-secondary-bg: #F0E9D9;
-  --button-secondary-text: #292929;
+  --button-secondary-bg: #EFE9DC;
+  --button-secondary-text: #1F1D1A;
 
   /* Effects */
-  --card-shadow: 0 3px 12px rgba(92, 59, 30, 0.07);
-  --focus-ring: 0 0 0 3px rgba(217, 155, 25, 0.20);
+  --card-shadow: 0 1px 3px rgba(62, 45, 18, 0.08), 0 4px 12px rgba(62, 45, 18, 0.05);
+  --focus-ring: 0 0 0 3px rgba(181, 120, 10, 0.24);
 
   /* ---- Hive Component Token Bridge (Light Honey) ---- */
   --q-primary: var(--primary);
   --q-primary-hover: var(--primary-hover);
   --q-primary-active: var(--primary-active);
   --q-primary-soft: var(--primary-soft);
-  --q-primary-border: rgba(217, 155, 25, 0.36);
-  --q-primary-text: var(--primary-active);
+  --q-primary-border: rgba(168, 109, 7, 0.42);
+  --q-primary-text: #8A5804;
   --q-on-primary: var(--button-primary-text);
   --q-accent: var(--accent);
-  --q-code-text: var(--primary-active);
+  --q-code-text: #8A5804;
 
   --q-btn-primary-bg: var(--button-primary-bg);
   --q-btn-primary-text: var(--button-primary-text);
@@ -286,78 +287,79 @@
   --q-bg: var(--background);
   --q-sidebar: var(--sidebar);
   --q-surface: var(--surface);
-  --q-elevated: var(--surface-hover);
+  --q-elevated: var(--surface-elevated);
   --q-surface-hover: var(--surface-hover);
   --q-input-bg: var(--input-background);
-  --q-table-header: #F5EFE2;
-  --q-table-stripe: rgba(92, 59, 30, 0.024);
-  --q-overlay: rgba(41, 35, 24, 0.44);
+  --q-table-header: #EDE6D8;
+  --q-table-stripe: rgba(88, 66, 30, 0.036);
+  --q-overlay: rgba(31, 26, 18, 0.48);
 
   /* Borders */
   --q-border: var(--border);
+  --q-input-border: #C7BBA3;
   --q-border-strong: var(--border-hover);
   --q-border-active: var(--border-active);
-  --q-border-subtle: #EFE8D9;
+  --q-border-subtle: #DFD5C0;
 
   /* Text */
   --q-text: var(--text-primary);
   --q-text-secondary: var(--text-secondary);
   --q-text-muted: var(--text-muted);
-  --q-text-disabled: #B8B1A3;
+  --q-text-disabled: #918879;
   --q-text-inverse: var(--text-inverse);
 
   /* Semantic Status */
   --q-success: var(--success);
   --q-success-soft: var(--success-soft);
-  --q-success-border: #B7E4C7;
-  --q-success-text: #126A3A;
+  --q-success-border: #9FD4B4;
+  --q-success-text: #0F5E32;
   --q-on-success: #FFFFFF;
 
   --q-warning: var(--warning);
   --q-warning-soft: var(--warning-soft);
-  --q-warning-border: #F5D28E;
-  --q-warning-text: #A15805;
+  --q-warning-border: #E5BF82;
+  --q-warning-text: #8C4702;
   --q-on-warning: #FFFFFF;
 
   --q-danger: var(--danger);
   --q-danger-soft: var(--danger-soft);
-  --q-danger-border: #F5BDBD;
-  --q-danger-text: #B42323;
+  --q-danger-border: #E8ACAC;
+  --q-danger-text: #9E1C1C;
   --q-on-danger: #FFFFFF;
-  --q-danger-focus-ring: 0 0 0 3px rgba(220, 54, 54, 0.20);
+  --q-danger-focus-ring: 0 0 0 3px rgba(201, 42, 42, 0.22);
 
   --q-info: var(--info);
   --q-info-soft: var(--info-soft);
-  --q-info-border: #BFDBFE;
-  --q-info-text: #1D4ED8;
+  --q-info-border: #A8C6FA;
+  --q-info-text: #1644A8;
 
   /* Network Domain Categories (contrast-calibrated for Light Honey) */
-  --q-wan: #AC7510;
-  --q-wan-soft: #FFF0C9;
-  --q-wan-border: #EDD184;
-  --q-lan: #2563EB;
-  --q-lan-soft: #E7EFFF;
-  --q-lan-border: #BFDBFE;
-  --q-vlan: #9A640B;
-  --q-vlan-soft: #FDF3D7;
-  --q-vlan-border: #ECD490;
-  --q-vpn: #7C3AED;
-  --q-vpn-soft: #EDE9FE;
-  --q-vpn-border: #DDD6FE;
-  --q-wireless: #16864A;
-  --q-wireless-soft: #E3F5E9;
-  --q-wireless-border: #B7E4C7;
-  --q-firewall: #D97706;
-  --q-firewall-soft: #FFF1D6;
-  --q-firewall-border: #F5D28E;
-  --q-ipv6: #A21CAF;
-  --q-ipv6-soft: #FAE8FF;
-  --q-ipv6-border: #F5D0FE;
+  --q-wan: #8A5804;
+  --q-wan-soft: #F6E9C8;
+  --q-wan-border: #DFC079;
+  --q-lan: #1D4ED8;
+  --q-lan-soft: #E6EEFD;
+  --q-lan-border: #A8C6FA;
+  --q-vlan: #835306;
+  --q-vlan-soft: #F5EBD0;
+  --q-vlan-border: #DCC384;
+  --q-vpn: #6D28D9;
+  --q-vpn-soft: #ECE8FC;
+  --q-vpn-border: #C4B5FD;
+  --q-wireless: #116A39;
+  --q-wireless-soft: #E4F3EA;
+  --q-wireless-border: #9FD4B4;
+  --q-firewall: #9A4D03;
+  --q-firewall-soft: #F9EBD4;
+  --q-firewall-border: #E5BF82;
+  --q-ipv6: #86198F;
+  --q-ipv6-soft: #F6E4FB;
+  --q-ipv6-border: #E2B3EE;
 
   /* Shadows */
   --q-shadow-sm: var(--card-shadow);
-  --q-shadow-md: 0 5px 16px rgba(92, 59, 30, 0.10);
-  --q-shadow-lg: 0 12px 32px rgba(92, 59, 30, 0.15);
+  --q-shadow-md: 0 6px 18px rgba(62, 45, 18, 0.13);
+  --q-shadow-lg: 0 14px 32px rgba(62, 45, 18, 0.18);
   --q-focus-ring: var(--focus-ring);
 }
 

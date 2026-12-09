@@ -55,13 +55,13 @@ p {
 }
 
 a {
-  color: var(--q-primary);
+  color: var(--q-primary-text);
   text-decoration: none;
   transition: color var(--q-transition-fast);
 }
 
 a:hover {
-  color: var(--q-primary-hover);
+  color: var(--q-primary-active);
 }
 
 /* Technical Monospace Typography */
@@ -206,7 +206,7 @@ svg.lucide {
 .q-text-primary { color: var(--q-text); }
 .q-text-secondary { color: var(--q-text-secondary); }
 .q-text-muted { color: var(--q-text-muted); }
-.q-text-accent { color: var(--q-primary); }
+.q-text-accent { color: var(--q-primary-text); }
 .q-text-success { color: var(--q-success-text); }
 .q-text-warning { color: var(--q-warning-text); }
 .q-text-danger { color: var(--q-danger-text); }

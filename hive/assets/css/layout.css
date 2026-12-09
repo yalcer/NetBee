@@ -624,7 +624,7 @@
   border-radius: var(--q-radius-sm);
   background-color: var(--q-primary-soft);
   border: 1px solid var(--q-primary-border);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
   font-family: var(--q-font-mono);
   font-size: 11.6px;
   font-weight: var(--q-weight-semibold);
@@ -716,7 +716,7 @@
   border-radius: var(--q-radius-md);
   background-color: var(--q-primary-soft);
   border: 1px solid var(--q-primary-border);
-  color: var(--q-primary);
+  color: var(--q-primary-text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
