@@ -8,6 +8,9 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  // Event notifications UI is shelved/hidden while the engine remains dormant in codebase.
+  var NOTIFICATIONS_UI_ENABLED = false;
+
   var CRON_SERVICE_TARGETS = [
     'adguardhome',
     'chronyd',
@@ -261,7 +264,7 @@
   }
 
   function renderNotificationsSection() {
-    if (!state.$root) return;
+    if (!NOTIFICATIONS_UI_ENABLED || !state.$root) return;
     var esc = Hive.format.escapeHtml;
     var nd = state.notif || {};
     var cfg = nd.config || {
@@ -764,7 +767,7 @@
   function loadAndRender() {
     var token = state.mountToken;
     var ddnsReq = Hive.services.ddns ? Hive.services.ddns.getConfig().catch(function () { return null; }) : Promise.resolve(null);
-    var notifReq = Hive.services.notifications ? Hive.services.notifications.getConfig().catch(function () { return null; }) : Promise.resolve(null);
+    var notifReq = (NOTIFICATIONS_UI_ENABLED && Hive.services.notifications) ? Hive.services.notifications.getConfig().catch(function () { return null; }) : Promise.resolve(null);
     Promise.all([Hive.services.settings.getOverview(), ddnsReq, notifReq]).then(function (arr) {
       if (!state.$root || token !== state.mountToken) return;
       state.data = arr[0];
@@ -781,7 +784,7 @@
     cleanupDetachedModals();
 
     var ddnsInitReq = Hive.services.ddns ? Hive.services.ddns.getConfig().catch(function () { return null; }) : Promise.resolve(null);
-    var notifInitReq = Hive.services.notifications ? Hive.services.notifications.getConfig().catch(function () { return null; }) : Promise.resolve(null);
+    var notifInitReq = (NOTIFICATIONS_UI_ENABLED && Hive.services.notifications) ? Hive.services.notifications.getConfig().catch(function () { return null; }) : Promise.resolve(null);
     Promise.all([Hive.services.settings.getOverview(), ddnsInitReq, notifInitReq]).then(function (arr) {
       if (!state.$root || token !== state.mountToken) return;
       state.data = arr[0];
@@ -804,7 +807,7 @@
         '      <a class="item" data-tab="cron">Scheduled Tasks <span class="ui label q-mono" data-set-count="cron">0</span></a>' +
         '      <a class="item" data-tab="watchdog">Connectivity Watchdog</a>' +
         '      <a class="item" data-tab="ddns">Dynamic DNS (DDNS)</a>' +
-        '      <a class="item" data-tab="notifications">Alert Notifications</a>' +
+        (NOTIFICATIONS_UI_ENABLED ? '      <a class="item" data-tab="notifications">Alert Notifications</a>' : '') +
         '      <a class="item" data-tab="sysctl">Kernel Tuning &amp; Power</a>' +
         '    </div>' +
         '  </div>' +
@@ -984,7 +987,8 @@
         '    </div>' +
         '  </div>' +
 
-        // Tab 6: Event Alert Notifications
+        // Tab 6: Event Alert Notifications (hidden while shelved)
+        (NOTIFICATIONS_UI_ENABLED ? (
         '  <div class="ui tab q-tab-plain" data-tab="notifications">' +
         '    <div class="q-kpi-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));">' +
         '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Alert Engine</span><span class="q-kpi-icon"><i data-lucide="bell" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-notif-kpi-state">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-notif-kpi-prov"></span></div></div>' +
@@ -1045,7 +1049,8 @@
         '      <div class="q-card-header"><div><h2 class="q-card-title">Recent Alert Delivery History</h2><p class="q-card-subtitle">Latest 25 dispatched notifications and provider delivery outcomes.</p></div></div>' +
         '      <div class="q-table-wrap"><table class="ui compact striped table"><thead><tr><th style="width:168px;">Timestamp (UTC)</th><th style="width:110px;">Category</th><th>Event &amp; Message</th><th style="width:104px;">Status</th></tr></thead><tbody id="q-notif-history-tbody"></tbody></table></div>' +
         '    </div>' +
-        '  </div>' +
+        '  </div>'
+        ) : '') +
 
         // Tab 7: Kernel Tuning & Power
         '  <div class="ui tab q-tab-plain" data-tab="sysctl">' +
@@ -1111,7 +1116,7 @@
       if (Hive.ui) Hive.ui.init($container);
       $('#q-wd-action-dd').dropdown({ onChange: syncWatchdogRebootField });
       $('#q-ddns-provider-dd').dropdown({ onChange: syncDdnsProviderFields });
-      $('#q-notif-provider-dd').dropdown({ onChange: syncNotifProviderFields });
+      if (NOTIFICATIONS_UI_ENABLED) $('#q-notif-provider-dd').dropdown({ onChange: syncNotifProviderFields });
       renderAll();
     });
 
@@ -1385,7 +1390,8 @@
         });
     });
 
-    // Tab 6 Event Alert Notifications
+    // Tab 6 Event Alert Notifications (dormant while shelved)
+    if (NOTIFICATIONS_UI_ENABLED) {
     $container.on('click.qSettings', '#q-notif-test-btn', function () {
       var $btn = $(this);
       if ($btn.hasClass('loading')) return;
@@ -1446,6 +1452,7 @@
           if (state.$root) $btn.removeClass('loading disabled');
         });
     });
+    }
 
     // Tab 7 Sysctl, Packet Steering & Power
     $container.on('submit.qSettings', '#q-sysctl-form', function (e) {
