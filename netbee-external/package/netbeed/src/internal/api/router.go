@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -37,6 +38,7 @@ type Server struct {
 	rdnsCache *reverseDNSCache
 	ota       *otaManager
 	ddns      *ddnsManager
+	notifier  *notificationManager
 	aghMu     sync.Mutex
 }
 
@@ -62,6 +64,7 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		rdnsCache: newReverseDNSCache(),
 		ota:       newOTAManager(),
 		ddns:      newDDNSManager(),
+		notifier:  newNotificationManager(),
 	}
 }
 
@@ -268,6 +271,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/services/ddns", s.requireAuth(s.handleGetDDNS))
 	mux.HandleFunc("PUT /api/v1/services/ddns", s.requireAuth(s.handleSetDDNS))
 	mux.HandleFunc("POST /api/v1/services/ddns/update", s.requireAuth(s.handleTriggerDDNS))
+	mux.HandleFunc("GET /api/v1/services/notifications", s.requireAuth(s.handleGetNotifications))
+	mux.HandleFunc("PUT /api/v1/services/notifications", s.requireAuth(s.handleSetNotifications))
+	mux.HandleFunc("POST /api/v1/services/notifications/test", s.requireAuth(s.handleTestNotification))
 
 	// Diagnostics & Temporary Local iperf3 Benchmark Server
 	mux.HandleFunc("POST /api/v1/diag/ping", s.requireAuth(s.handleDiagPing))
@@ -489,8 +495,12 @@ func (s *Server) StartLinkMonitor(ctx context.Context) {
 			if cur, ok := readSysfsCarrier(wanIf); ok {
 				old, seen := prev[wanIf]
 				prev[wanIf] = cur
-				if seen && old == 0 && cur == 1 {
+				if seen && old == 1 && cur == 0 {
+					log.Printf("link monitor: WAN (%s) carrier lost", wanIf)
+					s.EmitNotification("wan", "warning", "WAN Link Down", fmt.Sprintf("Physical carrier lost on WAN interface %s.", wanIf), "wan_down", 2*time.Minute)
+				} else if seen && old == 0 && cur == 1 {
 					log.Printf("link monitor: WAN (%s) carrier restored", wanIf)
+					s.EmitNotification("wan", "info", "WAN Link Restored", fmt.Sprintf("Physical carrier recovered on WAN interface %s.", wanIf), "wan_up", 2*time.Minute)
 					if _, err := os.Stat("/usr/sbin/netbee-packet-steering"); err == nil {
 						_, _ = sys.Run(3*time.Second, "/usr/sbin/netbee-packet-steering", "start")
 					}
