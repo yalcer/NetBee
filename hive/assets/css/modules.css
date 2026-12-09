@@ -971,33 +971,60 @@
   margin-left: 0 !important;
   width: 100%;
   min-height: 100vh;
+  background: transparent;
+}
+
+.q-setup-mode .q-app-shell {
+  min-height: 100vh;
+  width: 100%;
+  background:
+    radial-gradient(ellipse 70% 55% at 15% 10%, rgba(234, 175, 36, 0.085) 0%, transparent 70%),
+    radial-gradient(ellipse 65% 55% at 85% 90%, rgba(59, 130, 246, 0.065) 0%, transparent 70%),
+    var(--q-bg);
+  background-attachment: fixed;
+}
+
+[data-theme="light-honey"].q-setup-mode .q-app-shell {
+  background:
+    radial-gradient(ellipse 70% 55% at 15% 10%, rgba(217, 155, 22, 0.075) 0%, transparent 72%),
+    radial-gradient(ellipse 65% 55% at 85% 90%, rgba(59, 130, 246, 0.05) 0%, transparent 72%),
+    var(--q-bg);
+  background-attachment: fixed;
 }
 
 .q-setup-mode .q-main-content {
+  max-width: none !important;
+  margin: 0 !important;
   padding: 0 !important;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background:
-    radial-gradient(circle at 18% 12%, var(--q-primary-soft) 0%, transparent 46%),
-    radial-gradient(circle at 86% 88%, var(--q-info-soft) 0%, transparent 44%),
-    var(--q-bg);
+  background: transparent !important;
 }
 
 .q-setup-mode #q-module-mount {
   flex: 1;
+  width: 100%;
   display: flex;
   flex-direction: column;
 }
 
 .q-setup-shell {
   flex: 1;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: 28px 20px 36px;
   position: relative;
+  transition: opacity 320ms var(--q-ease-out), transform 320ms var(--q-ease-out);
+}
+
+.q-setup-shell.is-exiting {
+  opacity: 0;
+  transform: translateY(-10px) scale(0.985);
+  pointer-events: none;
 }
 
 .q-setup-topbar {
@@ -1339,6 +1366,69 @@
   background-color: var(--q-elevated);
   font-size: 13px;
   color: var(--q-text);
+}
+
+/* Completion & Auto-Redirect Banner */
+@keyframes qSetupPop {
+  0% { opacity: 0; transform: scale(0.82); }
+  70% { transform: scale(1.06); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes qSetupRedirectBar {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+
+.q-setup-complete-banner {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border-radius: var(--q-radius-md);
+  border: 1px solid var(--q-success-border);
+  background-color: var(--q-success-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: qViewEnter 220ms var(--q-ease-out);
+}
+
+.q-setup-complete-banner[hidden] {
+  display: none !important;
+}
+
+.q-setup-complete-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.q-setup-complete-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background-color: var(--q-success);
+  color: var(--q-on-success);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  animation: qSetupPop 360ms var(--q-ease-out);
+}
+
+.q-setup-redirect-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background-color: rgba(34, 197, 94, 0.2);
+  overflow: hidden;
+}
+
+.q-setup-redirect-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background-color: var(--q-success);
+  animation: qSetupRedirectBar 1100ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* Wizard Footer */

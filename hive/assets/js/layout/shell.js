@@ -421,14 +421,6 @@
     }, 50);
   }
 
-  function shouldLaunchSetupWizard(session) {
-    if (!session || !session.mustChangePassword) return false;
-    try {
-      if (window.sessionStorage.getItem('hive.firstBootDismissed') === '1') return false;
-    } catch (e) {}
-    return true;
-  }
-
   function enterAuthenticatedShell(session) {
     $('#q-login-screen').attr('hidden', true);
     $('#q-login-error').attr('hidden', true);
@@ -438,21 +430,7 @@
     syncHostnameDisplay();
 
     if (session && session.mustChangePassword) {
-      $('#q-notif-dot').removeAttr('hidden');
-      if (!$('#q-notif-list .q-notif-default-pw').length) {
-        $('#q-notif-list').prepend(
-          '<div class="item q-notif-item q-notif-default-pw" style="cursor:pointer;" data-q-goto-setup>' +
-          '  <span class="q-status-dot is-warning" style="margin-top: 6px;"></span>' +
-          '  <div>' +
-          '    <div class="q-notif-item-title">Default Password Active</div>' +
-          '    <div class="q-notif-item-meta">Click to launch the <strong>First-Boot Setup Wizard</strong> and secure your router.</div>' +
-          '  </div>' +
-          '</div>'
-        );
-      }
-      if (shouldLaunchSetupWizard(session)) {
-        window.location.hash = '#/setup';
-      }
+      window.location.hash = '#/setup';
     }
 
     // Start router & live SSE stream immediately (0ms, renders structured shimmer skeleton right away)
@@ -641,6 +619,7 @@
 
   function openCommandPalette() {
     if (!Hive.auth || !Hive.auth.isAuthenticated()) return;
+    if (Hive.auth.getSession().mustChangePassword) return;
     var $modal = $('#q-cmd-modal');
     if (!$modal.length) return;
     $('#q-cmd-input').val('');
