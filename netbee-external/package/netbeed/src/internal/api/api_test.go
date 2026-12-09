@@ -1694,3 +1694,59 @@ func TestAdGuardYAMLHardeningAndNullSafety(t *testing.T) {
 		t.Fatalf("expected 400 for null blocked-services body, got %d: %s", recNull.Code, recNull.Body.String())
 	}
 }
+
+func TestOTAManagerAndHelpers(t *testing.T) {
+	// 1. otaManager snapshot always emits non-nil logs slice and tracks progress
+	mgr := newOTAManager()
+	snap := mgr.snapshot()
+	if snap.Logs == nil || len(snap.Logs) != 0 || snap.State != "idle" {
+		t.Fatalf("unexpected initial OTA snapshot: %+v", snap)
+	}
+	if !mgr.start("test.raucb") || !mgr.isInstalling() {
+		t.Fatal("expected OTA manager to enter installing state")
+	}
+	if mgr.start("duplicate.raucb") {
+		t.Fatal("expected concurrent OTA start to be rejected")
+	}
+	mgr.appendLog("45% Copying image to rootfs.1")
+	if s := mgr.snapshot(); s.Percent != 45 {
+		t.Fatalf("expected percent 45, got %d", s.Percent)
+	}
+	mgr.finish(nil, "B")
+	if s := mgr.snapshot(); s.State != "completed" || s.Percent != 100 || !s.RebootRequired || s.TargetSlot != "B" {
+		t.Fatalf("unexpected completed OTA snapshot: %+v", s)
+	}
+
+	// 2. ValidateOTAURL security checks
+	if _, err := ValidateOTAURL("https://releases.netbee.dev/netbee-0.2.0.raucb"); err != nil {
+		t.Fatalf("expected valid HTTPS OTA URL, got %v", err)
+	}
+	for _, bad := range []string{"", "file:///etc/passwd", "--help", "https://example.com/a b.raucb", "ftp://example.com/a.raucb"} {
+		if _, err := ValidateOTAURL(bad); err == nil {
+			t.Fatalf("expected invalid OTA URL %q to be rejected", bad)
+		}
+	}
+
+	// 3. readRAUCBootEnv & bootedRAUCSlotFromCmdline
+	envPath := filepath.Join(t.TempDir(), "rauc-boot.env")
+	_ = os.WriteFile(envPath, []byte("PRIMARY=\"A\"\nPENDING_TRYBOOT=\"B\"\nSTATE_A=\"good\"\nSTATE_B=\"good\"\n"), 0600)
+	env := readRAUCBootEnv(envPath)
+	if env.Primary != "A" || env.PendingTryboot != "B" || env.StateA != "good" || env.StateB != "good" {
+		t.Fatalf("unexpected parsed rauc-boot.env: %+v", env)
+	}
+	if got := bootedRAUCSlotFromCmdline("root=/dev/mmcblk0p5 rootwait rauc.slot=B"); got != "B" {
+		t.Fatalf("expected booted slot B, got %q", got)
+	}
+
+	// 4. otaTempDir selects writable temp directory and CleanupStaleOTAFiles cleans temp bundles
+	dir, err := otaTempDir(1024)
+	if err != nil || dir == "" {
+		t.Fatalf("otaTempDir failed: dir=%q err=%v", dir, err)
+	}
+	stale := filepath.Join(os.TempDir(), "install-stale-unit-test.raucb")
+	_ = os.WriteFile(stale, []byte("stale"), 0600)
+	CleanupStaleOTAFiles()
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("expected stale OTA temp file %q to be removed", stale)
+	}
+}

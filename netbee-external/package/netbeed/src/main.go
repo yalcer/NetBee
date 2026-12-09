@@ -197,10 +197,13 @@ func main() {
 		Addr:              cfg.HTTPSAddr,
 		Handler:           apiSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       60 * time.Second,
-		MaxHeaderBytes:    64 << 10,
+		// Leave ReadTimeout/WriteTimeout unbounded at the server level so HTTP/2
+		// SSE streams and large 64-350 MB OTA .raucb uploads are not terminated
+		// mid-transfer; individual handlers enforce explicit deadlines/contexts.
+		ReadTimeout:    0,
+		WriteTimeout:   0,
+		IdleTimeout:    60 * time.Second,
+		MaxHeaderBytes: 64 << 10,
 		BaseContext: func(_ net.Listener) context.Context {
 			return appCtx
 		},

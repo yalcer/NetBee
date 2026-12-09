@@ -2,7 +2,6 @@ package api
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -85,8 +84,16 @@ func (m *otaManager) snapshot() OTAJobStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cp := m.job
-	cp.Logs = append([]string(nil), m.job.Logs...)
+	logs := make([]string, len(m.job.Logs))
+	copy(logs, m.job.Logs)
+	cp.Logs = logs
 	return cp
+}
+
+func (m *otaManager) isInstalling() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.job.State == "installing"
 }
 
 func (m *otaManager) start(source string) bool {
@@ -296,16 +303,69 @@ func ValidateOTAURL(raw string) (string, error) {
 	return u.String(), nil
 }
 
-func otaTempDir() string {
+func availableDiskBytes(dir string) uint64 {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(dir, &st); err != nil {
+		return 0
+	}
+	return st.Bavail * uint64(st.Bsize)
+}
+
+// otaTempDir picks a staging directory for uploaded .raucb files with sufficient
+// free space. It prefers RAM tmpfs (/tmp) when ample RAM is available to avoid
+// microSD flash wear, falling back to persistent /data/ota when needed.
+func otaTempDir(requiredBytes int64) (string, error) {
+	tmpDir := os.TempDir()
+	tmpAvail := availableDiskBytes(tmpDir)
+
+	var dataDir string
+	var dataAvail uint64
 	if fi, err := os.Stat("/data"); err == nil && fi.IsDir() {
 		if b, err := os.ReadFile("/proc/mounts"); err == nil && strings.Contains(string(b), " /data ") {
-			dir := "/data/ota"
-			if mkErr := os.MkdirAll(dir, 0700); mkErr == nil {
-				return dir
+			cand := "/data/ota"
+			if mkErr := os.MkdirAll(cand, 0700); mkErr == nil {
+				dataDir = cand
+				dataAvail = availableDiskBytes(cand)
 			}
 		}
 	}
-	return os.TempDir()
+
+	var tmpNeed, dataNeed uint64
+	if requiredBytes > 0 {
+		tmpNeed = uint64(requiredBytes) + (96 << 20)  // keep >= 96 MiB RAM headroom
+		dataNeed = uint64(requiredBytes) + (32 << 20) // keep >= 32 MiB /data headroom
+	} else {
+		tmpNeed = 160 << 20
+		dataNeed = 96 << 20
+	}
+
+	if tmpAvail >= tmpNeed {
+		return tmpDir, nil
+	}
+	if dataDir != "" && dataAvail >= dataNeed {
+		return dataDir, nil
+	}
+	if dataDir != "" && dataAvail >= tmpAvail && dataAvail >= (64<<20) {
+		return dataDir, nil
+	}
+	if tmpAvail >= (64 << 20) {
+		return tmpDir, nil
+	}
+	return "", fmt.Errorf("insufficient free space for OTA bundle (/tmp: %d MB, /data: %d MB)", tmpAvail>>20, dataAvail>>20)
+}
+
+// CleanupStaleOTAFiles removes leftover temporary .raucb files from prior
+// interrupted uploads in /data/ota and /tmp.
+func CleanupStaleOTAFiles() {
+	dirs := []string{os.TempDir(), "/data/ota"}
+	for _, dir := range dirs {
+		for _, pattern := range []string{"install-*.raucb", "inspect-*.raucb"} {
+			matches, _ := filepath.Glob(filepath.Join(dir, pattern))
+			for _, p := range matches {
+				_ = os.Remove(p)
+			}
+		}
+	}
 }
 
 // TrybootReboot performs a Raspberry Pi 5 native one-shot tryboot reboot via
@@ -341,16 +401,17 @@ func (s *Server) handleOTAStatus(w http.ResponseWriter, r *http.Request) {
 	bootEnv := readRAUCBootEnv(raucBootEnvPath)
 
 	resp := map[string]any{
-		"available":       raucAvailable,
-		"ab_mode":         abMode,
-		"keyring_present": keyringErr == nil,
-		"compatible":      "netbee-rpi5",
-		"booted_slot":     bootedFromCmd,
-		"primary_slot":    bootEnv.Primary,
-		"pending_tryboot": bootEnv.PendingTryboot,
-		"os":              sys.ReadOSInfo(),
-		"slots":           []OTASlotInfo{},
-		"job":             s.ota.snapshot(),
+		"available":        raucAvailable,
+		"ab_mode":          abMode,
+		"keyring_present":  keyringErr == nil,
+		"compatible":       "netbee-rpi5",
+		"booted_slot":      bootedFromCmd,
+		"primary_slot":     bootEnv.Primary,
+		"primary_bootname": bootEnv.Primary,
+		"pending_tryboot":  bootEnv.PendingTryboot,
+		"os":               sys.ReadOSInfo(),
+		"slots":            []OTASlotInfo{},
+		"job":              s.ota.snapshot(),
 	}
 
 	if raucAvailable && confErr == nil {
@@ -369,6 +430,12 @@ func (s *Server) handleOTAStatus(w http.ResponseWriter, r *http.Request) {
 				}
 				if primary != "" {
 					resp["primary_slot"] = primary
+					for _, sl := range slots {
+						if sl.Name == primary && sl.Bootname != "" {
+							resp["primary_bootname"] = sl.Bootname
+							break
+						}
+					}
 				}
 				resp["slots"] = slots
 			} else {
@@ -392,7 +459,10 @@ func streamBodyToTempFile(r *http.Request, prefix string, maxBytes int64) (strin
 	}
 	defer r.Body.Close()
 
-	dir := otaTempDir()
+	dir, err := otaTempDir(r.ContentLength)
+	if err != nil {
+		return "", 0, err
+	}
 	f, err := os.CreateTemp(dir, prefix+"-*.raucb")
 	if err != nil {
 		return "", 0, err
@@ -484,6 +554,15 @@ func (s *Server) handleOTAInstall(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusPreconditionFailed, "RAUC verification keyring (/etc/rauc/keyring.pem) is missing; generate OTA keys before installing updates")
 		return
 	}
+	cmdlineBytes, _ := os.ReadFile("/proc/cmdline")
+	if bootedRAUCSlotFromCmdline(string(cmdlineBytes)) == "" {
+		writeErr(w, http.StatusPreconditionFailed, "A/B OTA installation requires booting from the dual-slot SD image (rauc.slot=A|B)")
+		return
+	}
+	if s.ota.isInstalling() {
+		writeErr(w, http.StatusConflict, "another OTA installation is already in progress")
+		return
+	}
 
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(10 * time.Minute))
@@ -549,7 +628,7 @@ func (s *Server) runRAUCInstall(sourceArg, cleanupPath string) {
 
 	// Standalone (non-D-Bus) RAUC does not support --progress; stream stdout/stderr directly.
 	cmd := exec.CommandContext(ctx, "rauc", "install", sourceArg)
-	var errTail bytes.Buffer
+	var tailLines []string
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		s.ota.finish(err, "")
@@ -569,18 +648,36 @@ func (s *Server) runRAUCInstall(sourceArg, cleanupPath string) {
 	scanner := bufio.NewScanner(pr)
 	scanner.Buffer(make([]byte, 0, 4096), 64*1024)
 	for scanner.Scan() {
-		line := scanner.Text()
+		line := strings.TrimSpace(scanner.Text())
 		s.ota.appendLog(line)
-		if errTail.Len() < 4096 {
-			errTail.WriteString(line)
-			errTail.WriteByte('\n')
+		if line != "" {
+			tailLines = append(tailLines, line)
+			if len(tailLines) > 12 {
+				tailLines = tailLines[len(tailLines)-12:]
+			}
 		}
 	}
 	_ = pr.Close()
 
 	waitErr := cmd.Wait()
 	if waitErr != nil {
-		s.ota.finish(waitErr, "")
+		detail := ""
+		for i := len(tailLines) - 1; i >= 0; i-- {
+			l := tailLines[i]
+			low := strings.ToLower(l)
+			if strings.Contains(low, "failed") || strings.Contains(low, "error") || strings.Contains(low, "invalid") || strings.Contains(low, "incompatible") {
+				detail = l
+				break
+			}
+		}
+		if detail == "" && len(tailLines) > 0 {
+			detail = tailLines[len(tailLines)-1]
+		}
+		if detail != "" {
+			s.ota.finish(fmt.Errorf("%s (%v)", detail, waitErr), "")
+		} else {
+			s.ota.finish(waitErr, "")
+		}
 		return
 	}
 
@@ -609,6 +706,73 @@ func (s *Server) handleOTAMarkGood(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"message": strings.TrimSpace(res.Stdout),
+	})
+}
+
+func (s *Server) handleOTARollback(w http.ResponseWriter, r *http.Request) {
+	if _, err := exec.LookPath("rauc"); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "rauc binary is not installed in this image")
+		return
+	}
+	if _, err := os.Stat(raucSystemConfPath); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "RAUC A/B system configuration is not present")
+		return
+	}
+	cmdlineBytes, _ := os.ReadFile("/proc/cmdline")
+	booted := bootedRAUCSlotFromCmdline(string(cmdlineBytes))
+	if booted == "" {
+		writeErr(w, http.StatusPreconditionFailed, "A/B slot rollback requires booting from the dual-slot SD image")
+		return
+	}
+	if s.ota.isInstalling() {
+		writeErr(w, http.StatusConflict, "cannot switch slots while an OTA installation is in progress")
+		return
+	}
+
+	stRes, err := sys.Run(10*time.Second, "rauc", "status", "--detailed", "--output-format=json")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to inspect RAUC slots: "+err.Error())
+		return
+	}
+	_, _, _, _, slots, pErr := parseRAUCStatusJSON([]byte(stRes.Stdout))
+	if pErr != nil {
+		writeErr(w, http.StatusBadGateway, "failed to parse RAUC slot status: "+pErr.Error())
+		return
+	}
+	var standby *OTASlotInfo
+	for i := range slots {
+		if slots[i].Class == "rootfs" && slots[i].State != "booted" {
+			standby = &slots[i]
+			break
+		}
+	}
+	if standby == nil {
+		writeErr(w, http.StatusPreconditionFailed, "no standby rootfs slot found")
+		return
+	}
+	if strings.EqualFold(standby.BootStatus, "bad") {
+		writeErr(w, http.StatusPreconditionFailed, fmt.Sprintf("standby Slot %s is marked bad/unbootable; flash a fresh bundle instead", standby.Bootname))
+		return
+	}
+
+	res, err := sys.Run(15*time.Second, "rauc", "status", "mark-active", "other")
+	if err != nil {
+		msg := strings.TrimSpace(res.Stderr)
+		if msg == "" {
+			msg = err.Error()
+		}
+		writeErr(w, http.StatusInternalServerError, "rauc mark-active other failed: "+msg)
+		return
+	}
+	target := standby.Bootname
+	if target == "" {
+		env := readRAUCBootEnv(raucBootEnvPath)
+		target = env.PendingTryboot
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          true,
+		"target_slot": target,
+		"message":     fmt.Sprintf("Standby Slot %s staged for tryboot rollback. Reboot to switch slots.", target),
 	})
 }
 
