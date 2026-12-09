@@ -112,11 +112,10 @@ flowchart TB
 | **Security** | **NAT & Port Forward** | `#/security/nat` | Inbound WAN port & `1:1` port-range forwarding (`DNAT`) with TCP/UDP/Both matching, optional source CIDR allowlists, and WAN masquerade status. |
 | **Security** | **WireGuard VPN** | `#/security/vpn` | Kernel `wg0` server setup, automatic firewall port sync, one-click Curve25519 + optional PresharedKey peer provisioning, live handshake/transfer stats, and instant `.conf` download. |
 | **Security** | **Ad/Tracker Block** | `#/security/adblock` | `AdGuardHome` blocklist subscriptions, custom allow/block rules, one-click service blocking (YouTube, TikTok, Discord, etc.), DNSSEC toggle, 64 MB optimistic cache control, and live RAM query log. |
-| **System** | **General & Services** | `#/system/settings` | Appliance hostname, timezone (`tzdata`), `chronyd` NTP client & LAN time server, lifecycle control for all 17 OS daemons, whitelisted `crond` task scheduler, `sysctl` kernel tuning, reboot & clean shutdown. |
-| **System** | **Users & Access** | `#/system/access` | Web (`admin`) and OS (`root`, `netbee`) SHA-512/bcrypt password rotation, Dropbear SSH policy (`password_auth`, `allow_root_login`, idle timeout), per-user `authorized_keys`, and custom X.509 PEM TLS certificate upload. |
-| **System** | **System & Backup** | `#/system/firmware` | NetBee OS build & kernel metadata, full `.tar.gz` configuration snapshot download (`netbee-backup`), and zip-bomb/symlink-verified archive restore. |
-| **System** | **Service Logs** | `#/system/service-logs` | Live `/var/log/messages` RAM syslog viewer with keyword filtering, immediate `logrotate`, safe in-place truncation, and CSV export. |
-| **System** | **Kernel Logs** | `#/system/kernel-logs` | Linux `dmesg` ring buffer inspector for NIC carrier transitions, `nftables`, WireGuard, USB/PCIe enumeration, and thermal events. |
+| **System** | **General & Services** | `#/system/settings` | Appliance hostname, global timezones (`tzdata`), `chronyd` NTP client & LAN time server, lifecycle control for all system daemons, visual `crond` task scheduler, connectivity watchdog, native **Dynamic DNS (DuckDNS / Cloudflare / No-IP / Custom)**, `sysctl` kernel tuning, reboot & clean shutdown. |
+| **System** | **Users & Access** | `#/system/access` | Web (`admin`) and OS (`root`) SHA-512/bcrypt password rotation, Dropbear SSH policy (`password_auth`, `allow_root_login`, idle timeout), `authorized_keys`, and custom X.509 PEM TLS certificate upload. |
+| **System** | **System & Backup** | `#/system/firmware` | NetBee OS build & kernel metadata, **RAUC A/B OTA firmware updates** (automatic fallback on failed boot), plaintext `.tar.gz` or **AES-256-GCM encrypted `.nbak`** configuration backup & restore, and factory reset. |
+| **System** | **System Logs** | `#/system/logs` | Unified RAM syslog (`/var/log/messages`) and Linux `dmesg` kernel ring buffer inspector with sortable columns, pagination, terminal view, immediate `logrotate`, and CSV export. |
 
 ---
 
@@ -124,11 +123,11 @@ flowchart TB
 
 | Subsystem | Implementation Highlights |
 | :--- | :--- |
-| **Firewall & Fastpath (`nftables`)** | Default-drop `input` & `forward` chains, invalid-state drop, SSH brute-force rate limiting, bidirectional TCP MSS clamping (`oifname` & `iifname`), WireGuard (`wg0`) zone, and dual-stack `fastpath` software `flowtable` (`tcp`/`udp`) supporting plain Ethernet, 802.1Q VLAN, and PPPoE (`ppp0`) when SQM is disabled. |
+| **Firewall & Fastpath (`nftables`)** | Default-drop `input` & `forward` chains, invalid-state drop, **Stealth WAN** (optional WAN ping drop), SSH brute-force rate limiting, kernel socket-UID isolation for AdGuardHome loopback API, bidirectional TCP MSS clamping (`oifname` & `iifname`), WireGuard (`wg0`) zone, and dual-stack `fastpath` software `flowtable` evaluated after custom rules. |
 | **Multi-Core Packet Steering** | `S18packet-steering` (`netbee-packet-steering`) distributes NIC RX/TX queues across Cortex-A76 cores (`RPS` mask `0xe` + `RFS` `32768` entries + `XPS`), automatically re-applied on hotplug, physical carrier recovery, and PPPoE `ip-up`. |
-| **DNS & DHCP (`AdGuardHome`)** | Single unified daemon handling encrypted upstream DNS (`parallel` DoH + `64 MB` cache + `DNSSEC` + bootstrap IP fallback to prevent 1970 RTC cold-boot deadlocks) and LAN DHCP (`192.168.10.100–200`); `dnsmasq` is intentionally omitted. |
-| **WAN Resilience & IPv6** | Fast-LCP PPPoE (`lcp-echo-interval 5`, `lcp-echo-failure 3`, `lcp-echo-adaptive`), orthogonal 802.1Q VLAN subinterfaces, `dhcpcd` DHCPv4 + DHCPv6 Prefix Delegation (`IPv6-PD`), `radvd` LAN SLAAC router advertisements, and `netbeed` physical link-carrier (`0 → 1`) auto-recovery. |
-| **Hardware & Security Hardening** | Headless `config_5.txt` (`arm_boost=1`, `pciex1`, `usb_max_current_enable=1`, Wi-Fi/BT/audio disabled), `udev` rule pinning RP1 `macb` to `eth0`, `bcm2835_wdt` hardware watchdog, server-only `dropbear`, `0700`/`0600` secret permissions via `device_table.txt`, and unprivileged service accounts (`netbee` UID `1000`, `iperf` UID `110`). |
+| **DNS & DHCP (`AdGuardHome`)** | Single unified daemon handling encrypted upstream DNS (`parallel` DoH + `64 MB` cache + `DNSSEC` + bootstrap IP fallback to prevent 1970 RTC cold-boot deadlocks), automatic WireGuard `wg0` DNS binding, and LAN DHCP (`192.168.10.100–200`); `dnsmasq` is intentionally omitted. |
+| **WAN Resilience & IPv6** | Fast-LCP PPPoE (`lcp-echo-interval 5`, `lcp-echo-failure 3`, `lcp-echo-adaptive`), orthogonal 802.1Q VLAN subinterfaces, `dhcpcd` DHCPv4 + DHCPv6 Prefix Delegation (`IPv6-PD`), `radvd` LAN SLAAC router advertisements, native **Dynamic DNS (DDNS)**, and `netbeed` physical link-carrier (`0 → 1`) auto-recovery. |
+| **Hardware, OTA & Hardening** | Headless `config_5.txt` (`arm_boost=1`, `pciex1`, `usb_max_current_enable=1`, Wi-Fi/BT/audio/DRM/unused filesystems stripped), **RAUC A/B dual-slot OTA** with persistent `/data` partition, `udev` rule pinning RP1 `macb` to `eth0`, `bcm2835_wdt` hardware watchdog, server-only `dropbear`, `lanOnlyGuard` HTTP defense-in-depth, and lean single-admin `root` rootfs (plus locked `iperf` UID `110`). |
 
 ---
 
@@ -139,12 +138,15 @@ flowchart TB
 | **LAN Interface (`eth0`)** | `192.168.10.1/24` | Built-in Raspberry Pi 5 RP1 Gigabit Ethernet (`udev`-pinned) |
 | **WAN Interface (`eth1`)** | `DHCP` + `IPv6-PD` (`dhcpcd`) | USB 3.0 or PCIe Ethernet NIC (`Static`, `PPPoE`, and `802.1Q VLAN` ready) |
 | **LAN DHCP Pool** | `192.168.10.100` – `192.168.10.200` | Served by `AdGuardHome` (`denyinterfaces eth0` enforced in `dhcpcd`) |
-| **Hive Web UI & `netbeed` API** | `https://192.168.10.1` | Unified control plane (DNS, DHCP, AdBlock, Firewall, VPN, QoS); login: **`admin`** / **`netbee`** |
-| **AdGuardHome Engine** | `127.0.0.1:3000` (Loopback-only) | Isolated internal control API; managed exclusively via **Hive** |
-| **Dropbear SSH** | `ssh netbee@192.168.10.1` / `root@192.168.10.1` | Bound to `192.168.10.1:22`; default password: **`netbee`** |
+| **Hive Web UI & `netbeed` API** | `https://192.168.10.1` | Unified LAN-only control plane (DNS, DHCP, AdBlock, Firewall, VPN, QoS, DDNS, OTA); login: **`admin`** / **`netbee`** |
+| **AdGuardHome Engine** | `127.0.0.1:3000` (Loopback-only) | Isolated internal control API (`skuid == 0` enforced); managed exclusively via **Hive** |
+| **Dropbear SSH** | `ssh root@192.168.10.1` | Bound strictly to `192.168.10.1:22`; default password: **`netbee`** |
 
 > [!IMPORTANT]
-> Change all default passwords immediately on first boot via **Hive → System → Users & Access** (which can rotate Web `admin`, `root`, and `netbee` credentials together) or by running `netbee-passwd` over SSH.
+> On your very first login to **Hive**, the **First-Boot Setup Wizard** prompts you to change the default `admin` and `root` SSH password, pick your local timezone, and verify your physical WAN adapter link. You can also rotate passwords over SSH via `netbee-passwd`.
+
+> [!NOTE]
+> **About the Browser HTTPS Certificate Warning**: NetBee OS generates a unique local ECDSA P-256 self-signed TLS certificate on your Raspberry Pi 5 during first boot because browsers cannot issue public CA certificates for private LAN IPs (`192.168.10.1`). Click *Advanced → Proceed* on your first LAN visit, or upload your own internal CA certificate under **System → Users & Access**.
 
 ---
 
@@ -227,7 +229,7 @@ sync
 
 Insert the microSD card into the Raspberry Pi 5, connect **LAN (`eth0`)** and **WAN (`eth1`)**, and apply power. On first boot, NetBee OS automatically performs:
 
-1. **Full Storage Expansion (`S12firstboot-resize`)**: Resizes partition 2 and runs online `resize2fs` so the `ext4` root filesystem utilizes 100% of your microSD card.
+1. **Full Storage Expansion (`S00netbee-data`)**: Expands the persistent `/data` partition (`mmcblk0p6`) offline before mounting so logs, backups, WireGuard keys, and config state safely utilize 100% of your microSD card while keeping A/B root slots clean for RAUC OTA updates.
 2. **Hardware Watchdog & Multi-Core Steering (`S15watchdog`, `S18packet-steering`)**: Arms `/dev/watchdog` and spreads network interrupt/packet processing across CPU cores.
 3. **Deterministic NIC Naming (`udev`)**: Pins the built-in RP1 Ethernet controller (`macb`) to `eth0` (`192.168.10.1/24`) so USB/PCIe adapters never steal the LAN role across reboots.
 4. **Cold-Boot Resilient DNS & DHCP (`S85adguardhome`)**: Assigns `192.168.10.100–200` to LAN devices and resolves DNS immediately (using IP bootstrap fallbacks until `chronyd` completes NTP clock sync).
@@ -237,12 +239,10 @@ Insert the microSD card into the Raspberry Pi 5, connect **LAN (`eth0`)** and **
 
 ### Stage 6 — Sign In to Hive & Lock Down Access
 
-1. From any device connected to `eth0` (or your LAN Wi-Fi AP), open **`https://192.168.10.1`** in your browser and proceed past the initial self-signed certificate prompt.
+1. From any device connected to `eth0` (or your LAN Wi-Fi AP), open **`https://192.168.10.1`** in your browser and proceed past the initial local self-signed certificate notice.
 2. Sign in with **`admin`** / **`netbee`**.
-3. Navigate to **System → Users & Access** (`#/system/access`):
-   - Set a strong new password and keep **Sync `root` & `netbee` OS/SSH passwords** checked so Web and SSH credentials rotate together.
-   - *(Recommended)* Paste your workstation's `ssh-ed25519` public key under **SSH Authorized Keys**, verify key-based login (`ssh netbee@192.168.10.1`), and disable SSH password authentication or direct `root` SSH login.
-   - *(Optional)* Upload your own internal CA or Let's Encrypt PEM certificate + private key under **HTTPS TLS Certificate**.
+3. Complete the **First-Boot Setup Wizard** modal (change `admin` + synchronized `root` SSH password, select your local timezone, and verify WAN adapter detection).
+4. *(Recommended)* Open **System → Users & Access** (`#/system/access`) to add your workstation's `ssh-ed25519` public key for `root`, test `ssh root@192.168.10.1`, and disable SSH password authentication. You can also upload a custom X.509 PEM TLS certificate there.
 
 ---
 
@@ -269,10 +269,12 @@ Navigate to **Network → Interfaces** (`#/network/interfaces`) to match your IS
    - Enable **CAKE** when you want ultra-low latency under heavy load (set Download/Upload to ~90–95% of measured line speed; choose overhead `44` for Fiber PPPoE+VLAN or `18`/`22` for Ethernet). Leave SQM disabled on symmetric multi-gigabit links if you prefer maximum zero-CPU `nftables` `flowtable` fastpath throughput.
 2. **Network-Wide Ad & Tracker Blocking (`Security → Ad/Tracker Block`)**:
    - Enable curated DNS blocklists, toggle one-click service blocks, or add custom domain rules. Optionally enable **Transparent DNS Redirect** in **Security → Firewall Rules** so hardcoded client DNS queries (`8.8.8.8`) are intercepted on LAN `:53`.
-3. **Remote Access VPN (`Security → WireGuard VPN`)**:
-   - Enable `wg0` (default `10.99.0.1/24` on UDP `:51820`), set your public WAN hostname/IP as the endpoint, click **Add Peer** to generate a client configuration with PresharedKey protection, and import the downloaded `.conf` into the official WireGuard app.
-4. **Save a Verified Backup (`System → System & Backup`)**:
-   - Click **Download Backup (`.tar.gz`)** to archive `/etc/netbee/`, `/etc/nftables*`, `/etc/AdGuardHome.yaml`, WireGuard keys, static routes, DHCP reservations, and SSH settings.
+3. **Remote Access VPN & Dynamic DNS (`Security → WireGuard VPN` & `System → General & Services → Dynamic DNS`)**:
+   - Configure **Dynamic DNS** (`DuckDNS`, `Cloudflare`, `No-IP`, or a custom HTTPS webhook) so your dynamic ISP IP stays mapped to a stable hostname.
+   - Enable `wg0` (default `10.99.0.1/24` on UDP `:51820` — `AdGuardHome` automatically binds DNS to the WireGuard gateway IP), click **Add Peer** to generate a PresharedKey-protected client config, and scan the **QR code** directly in the mobile WireGuard app or download `.conf`.
+4. **Encrypted Backup & RAUC A/B OTA Updates (`System → System & Backup`)**:
+   - Click **Download Backup** (optionally protected with an **AES-256-GCM** passphrase as `.nbak`) to archive `/etc/netbee/`, firewall rules, `AdGuardHome.yaml`, WireGuard keys, timezone, custom `udev` rules, and SSH keys.
+   - Upload signed `.raucb` firmware bundles directly in **Hive** to flash the inactive A/B root slot with automatic rollback if a boot fails.
 
 ---
 
@@ -289,7 +291,7 @@ make qemu
 | Virtual Endpoint | Host Access | Inside QEMU VM | Credentials / Notes |
 | :--- | :--- | :--- | :--- |
 | **Hive Web UI & `netbeed` API** | `https://127.0.0.1:8443` | `192.168.10.1:443` (`eth0`) | `admin` / `netbee` (manages Firewall, DNS, DHCP, AdBlock, VPN & QoS) |
-| **Dropbear SSH** | `ssh -p 2222 root@127.0.0.1` | `192.168.10.1:22` (`eth0`) | Password: `netbee` (or `netbee@127.0.0.1`) |
+| **Dropbear SSH** | `ssh -p 2222 root@127.0.0.1` | `192.168.10.1:22` (`eth0`) | Password: `netbee` |
 | **Serial Console (`ttyAMA0`)** | Attached to current terminal | PL011 UART `115200` | Press `Ctrl+A`, then `X` to exit QEMU |
 | **Simulated ISP WAN (`eth1`)** | QEMU user-mode NAT | `10.0.2.15/24` via `dhcpcd` | Full outbound internet & DNS reachability |
 
@@ -303,7 +305,7 @@ make qemu
 | :--- | :--- |
 | `netbee-cli` | Interactive console dashboard & menu for WAN, LAN, firewall, SQM, passwords, and backups |
 | `netbee-status` | One-shot system health summary (board temp/fan, uptime, interface IPs, gateways, active daemons) |
-| `netbee-passwd` | Synchronized password updater for OS (`root` / `netbee`) and service accounts |
+| `netbee-passwd` | Synchronized password updater for OS (`root`) and web administrator accounts |
 | `netbee-user` | Manage SSH `authorized_keys` and inspect local appliance user accounts |
 | `netbee-sqm` | Apply, stop, or inspect CAKE ingress (`ifb4*`) & egress traffic shaping (`start` / `stop` / `status`) |
 | `netbee-packet-steering` | Configure multi-core RPS, RFS, and XPS queue masks across active network interfaces |
@@ -337,7 +339,7 @@ NetBee OS uses deterministic SysV init scripts (`/etc/init.d/S*`) for sub-10-sec
 
 | Order | Init Script / Service | Role on Boot |
 | :---: | :--- | :--- |
-| `S12` | `S12firstboot-resize` | Expands microSD partition 2 + `ext4` rootfs on initial boot |
+| `S00` | `S00netbee-data` | Expands persistent `/data` partition offline on first boot and bind-mounts mutable config/state |
 | `S15` | `S15watchdog` | Starts hardware watchdog daemon on `/dev/watchdog` |
 | `S18` | `S18packet-steering` | Enables multi-core RPS/RFS/XPS packet steering across Cortex-A76 cores |
 | `S35` / `S42` | `S35nftables` + `S42nft-offload` | Loads `/etc/nftables.conf` default-drop ruleset and enables `fastpath` flowtable |
@@ -381,7 +383,7 @@ NetBee/
         ├── config_5.txt                  # Headless RPi 5 boot firmware config (arm_boost=1, pciex1)
         ├── linux-netbee.fragment         # Kernel config (nftables, flowtable, CAKE, WireGuard, NICs, VirtIO)
         ├── busybox-netbee.fragment       # Hardened BusyBox applets (SHA-512 chpasswd, tar-gz, stat)
-        ├── users.table                   # Pre-provisioned OS accounts ('netbee' UID 1000, 'iperf' UID 110)
+        ├── users.table                   # Pre-provisioned locked service account ('iperf' UID 110)
         ├── device_table.txt              # Fakeroot strict 0700/0600 ownership & secret permissions
         ├── post-build.sh                 # Build stamp (/etc/os-release) & executable script verification
         └── rootfs-overlay/               # /etc & /usr/sbin configs, nftables, PPPoE, SQM & CLI utilities
