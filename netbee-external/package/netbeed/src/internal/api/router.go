@@ -143,6 +143,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/network/routes", s.requireAuth(s.handleDelRoute))
 	mux.HandleFunc("DELETE /api/v1/network/routes/{id}", s.requireAuth(s.handleDelRouteByID))
 	mux.HandleFunc("GET /api/v1/network/neighbors", s.requireAuth(s.handleNeighbors))
+	mux.HandleFunc("POST /api/v1/network/devices/pause", s.requireAuth(s.handleSetDevicePause))
 	mux.HandleFunc("GET /api/v1/network/wan", s.requireAuth(s.handleGetWAN))
 	mux.HandleFunc("PUT /api/v1/network/wan", s.requireAuth(s.handleSetWAN))
 	mux.HandleFunc("POST /api/v1/network/wan/reconnect", s.requireAuth(s.handleWANReconnect))

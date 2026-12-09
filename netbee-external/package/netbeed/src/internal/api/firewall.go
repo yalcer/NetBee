@@ -1147,3 +1147,159 @@ func (s *Server) handleFlushConntrack(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mode": "flush_all"})
 }
+
+func devicePauseRuleID(mac, ip string) (string, error) {
+	mac = strings.ToLower(strings.TrimSpace(mac))
+	ip = strings.TrimSpace(ip)
+	if mac != "" {
+		if !sys.ValidMAC(mac) {
+			return "", fmt.Errorf("invalid mac address")
+		}
+		return "dev_pause_" + strings.ReplaceAll(mac, ":", ""), nil
+	}
+	if ip != "" {
+		parsed := net.ParseIP(ip)
+		if parsed == nil {
+			return "", fmt.Errorf("invalid ip address")
+		}
+		clean := strings.NewReplacer(".", "_", ":", "_").Replace(parsed.String())
+		return "dev_pause_ip_" + clean, nil
+	}
+	return "", fmt.Errorf("either mac or ip address is required")
+}
+
+func buildDevicePauseRule(mac, ip, name, startTime, stopTime string, weekdays []string) (string, config.FirewallRule, error) {
+	id, err := devicePauseRuleID(mac, ip)
+	if err != nil {
+		return "", config.FirewallRule{}, err
+	}
+	label := strings.TrimSpace(name)
+	if label == "" {
+		if mac != "" {
+			label = strings.ToUpper(strings.TrimSpace(mac))
+		} else {
+			label = strings.TrimSpace(ip)
+		}
+	}
+	if len(label) > 48 {
+		label = label[:48]
+	}
+	rule := config.FirewallRule{
+		ID:        id,
+		Name:      "Device Pause: " + label,
+		Enabled:   true,
+		Chain:     "forward",
+		Action:    "drop",
+		Protocol:  "any",
+		StartTime: strings.TrimSpace(startTime),
+		StopTime:  strings.TrimSpace(stopTime),
+		Weekdays:  weekdays,
+	}
+	if strings.TrimSpace(mac) != "" {
+		rule.SrcMAC = strings.ToLower(strings.TrimSpace(mac))
+	} else {
+		rule.SrcAddr = strings.TrimSpace(ip)
+	}
+	if err := validateFirewallRule(&rule); err != nil {
+		return "", config.FirewallRule{}, err
+	}
+	return id, rule, nil
+}
+
+// handleSetDevicePause toggles or schedules a per-device internet pause rule in custom_forward
+// without starting the 60s management rollback timer (forward rules cannot lock out router input).
+func (s *Server) handleSetDevicePause(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		MAC       string   `json:"mac"`
+		IP        string   `json:"ip"`
+		Name      string   `json:"name"`
+		Paused    bool     `json:"paused"`
+		StartTime string   `json:"start_time"`
+		StopTime  string   `json:"stop_time"`
+		Weekdays  []string `json:"weekdays"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	stCur := s.Store.Get()
+	if strings.TrimSpace(req.IP) != "" && strings.TrimSpace(req.IP) == stCur.LAN.IP {
+		writeErr(w, http.StatusBadRequest, "cannot pause the router LAN gateway address")
+		return
+	}
+
+	ruleID, rule, err := buildDevicePauseRule(req.MAC, req.IP, req.Name, req.StartTime, req.StopTime, req.Weekdays)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	prevStateData, prevStateErr := os.ReadFile(s.Cfg.StatePath)
+	prevNftData, prevNftErr := os.ReadFile(uiNftDropInPath)
+	revert := func() {
+		restoreFileSnapshot(uiNftDropInPath, prevNftData, prevNftErr, 0644)
+		restoreFileSnapshot(s.Cfg.StatePath, prevStateData, prevStateErr, 0600)
+		_ = s.Store.Reload()
+	}
+
+	var fw config.FirewallState
+	var lan config.LANState
+	if err := s.Store.Update(func(st *config.State) error {
+		next := make([]config.FirewallRule, 0, len(st.Firewall.CustomRules)+1)
+		for _, existing := range st.Firewall.CustomRules {
+			if existing.ID == ruleID {
+				continue
+			}
+			next = append(next, existing)
+		}
+		if req.Paused {
+			next = append([]config.FirewallRule{rule}, next...)
+		}
+		st.Firewall.CustomRules = next
+		fw = st.Firewall
+		lan = st.LAN
+		return nil
+	}); err != nil {
+		revert()
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	rendered := RenderCustomNFTForLAN(fw, lan)
+	if err := config.AtomicWriteFile(uiNftDropInPath, []byte(rendered), 0644); err != nil {
+		revert()
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if _, err := sys.Run(5*time.Second, "nft", "-c", "-f", "/etc/nftables.conf"); err != nil {
+		revert()
+		writeErr(w, http.StatusInternalServerError, fmt.Sprintf("nftables validation failed: %v", err))
+		return
+	}
+	if _, err := sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
+		revert()
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if fw.FlowOffload {
+		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+	}
+	s.iperfSrv.ReapplyFirewallRules()
+	if req.Paused {
+		flushBlockedConntrack(fw)
+		if ip := net.ParseIP(strings.TrimSpace(req.IP)); ip != nil {
+			args := []string{"-D", "-s", ip.String()}
+			if ip.To4() == nil {
+				args = append([]string{"-f", "ipv6"}, args...)
+			}
+			_, _ = sys.Run(2*time.Second, "conntrack", args...)
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"rule_id": ruleID,
+		"paused":  req.Paused,
+		"rule":    rule,
+	})
+}
