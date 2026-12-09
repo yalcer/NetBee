@@ -107,8 +107,25 @@ CONFIG_SQUASHFS=y
 CONFIG_SQUASHFS_XZ=y
 CONFIG_SQUASHFS_ZLIB=y
 
-# --- Disable Unnecessary Subsystems (Router/Firewall Hardening) ---
+# --- Disable Unnecessary Subsystems (Headless Router/Firewall Hardening & Lean Image) ---
 # CONFIG_SOUND is not set
+# CONFIG_BT is not set
+# CONFIG_WIRELESS is not set
+# CONFIG_CFG80211 is not set
+# CONFIG_MAC80211 is not set
+# CONFIG_WLAN is not set
+# CONFIG_MEDIA_SUPPORT is not set
+# CONFIG_DRM is not set
+# CONFIG_XFS_FS is not set
+# CONFIG_GFS2_FS is not set
+# CONFIG_OCFS2_FS is not set
+# CONFIG_BTRFS_FS is not set
+# CONFIG_BCACHEFS_FS is not set
+# CONFIG_NFS_FS is not set
+# CONFIG_NFSD is not set
+# CONFIG_CIFS is not set
+# CONFIG_SMB_SERVER is not set
+# CONFIG_I40E is not set
 
 # --- QEMU ARM64 virt machine support (for virtual testing of the exact RPi5 image) ---
 CONFIG_PCI_HOST_GENERIC=y

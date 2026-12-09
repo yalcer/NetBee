@@ -89,9 +89,7 @@ case "$cmd" in
 		done </etc/passwd
 		;;
 	key-list)
-		default_acct="$(id -un)"
-		[ "$default_acct" != "root" ] && default_acct="netbee"
-		acct="${2:-$default_acct}"
+		acct="${2:-root}"
 		check_acct "$acct"
 		require_write_perm "$acct"
 		ak="$(resolve_home "$acct")/.ssh/authorized_keys"

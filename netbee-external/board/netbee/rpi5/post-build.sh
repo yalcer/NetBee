@@ -53,7 +53,6 @@ for dir in \
 	"${TARGET_DIR}/etc/rauc" \
 	"${TARGET_DIR}/run/rauc" \
 	"${TARGET_DIR}/root/.ssh" \
-	"${TARGET_DIR}/home/netbee/.ssh" \
 	"${TARGET_DIR}/etc/netbee/tls" \
 	"${TARGET_DIR}/etc/nftables.d" \
 	"${TARGET_DIR}/etc/wireguard" \
@@ -61,7 +60,33 @@ for dir in \
 	"${TARGET_DIR}/var/lib/netbee"; do
 	[ -e "$dir" ] || mkdir -p "$dir"
 done
-chmod 0700 "${TARGET_DIR}/root/.ssh" "${TARGET_DIR}/home/netbee/.ssh" "${TARGET_DIR}/etc/netbee/tls" "${TARGET_DIR}/etc/wireguard"
+chmod 0700 "${TARGET_DIR}/root/.ssh" "${TARGET_DIR}/etc/netbee/tls" "${TARGET_DIR}/etc/wireguard"
+
+# Lean Appliance RootFS Pruning: remove unused FHS leftovers, host-only/dev tools & non-router binaries
+rm -rf \
+	"${TARGET_DIR}/home" \
+	"${TARGET_DIR}/media" \
+	"${TARGET_DIR}/mnt" \
+	"${TARGET_DIR}/opt" \
+	"${TARGET_DIR}/linuxrc" \
+	"${TARGET_DIR}/usr/share/dbus-1" \
+	"${TARGET_DIR}/usr/share/gettext" \
+	"${TARGET_DIR}/usr/share/locale" \
+	"${TARGET_DIR}/usr/share/metainfo"
+
+for bloat_bin in \
+	/usr/bin/mksquashfs \
+	/usr/bin/sqlite3 \
+	/usr/bin/pcre2test \
+	/usr/bin/gi-compile-repository \
+	/usr/bin/cal /usr/bin/col /usr/bin/colcrt /usr/bin/colrm /usr/bin/column \
+	/usr/bin/eject /usr/bin/isosize /usr/bin/last /usr/bin/look \
+	/usr/bin/lsipc /usr/bin/lsirq /usr/bin/lslocks /usr/bin/lsns \
+	/usr/bin/mcookie /usr/bin/mesg /usr/bin/namei /usr/bin/prlimit \
+	/usr/bin/rev /usr/bin/script /usr/bin/scriptlive /usr/bin/scriptreplay \
+	/usr/bin/setarch /usr/bin/linux32 /usr/bin/linux64 /usr/bin/uname26 /usr/bin/whereis; do
+	rm -f "${TARGET_DIR}${bloat_bin}"
+done
 
 # Embed RAUC OTA verification keyring (public certificate only; never embed private keys!)
 KEYRING_SRC="${RAUC_KEYRING:-${BOARD_DIR}/rauc/keyring.pem}"

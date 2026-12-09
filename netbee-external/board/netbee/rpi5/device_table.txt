@@ -5,9 +5,6 @@
 /root					d	700	0	0	-	-	-	-	-
 /root/.ssh				d	700	0	0	-	-	-	-	-
 /root/.profile				F	600	0	0	-	-	-	-	-
-/home/netbee				d	700	netbee	netbee	-	-	-	-	-
-/home/netbee/.ssh			d	700	netbee	netbee	-	-	-	-	-
-/home/netbee/.profile			F	640	netbee	netbee	-	-	-	-	-
 /etc/netbee				d	755	0	0	-	-	-	-	-
 /etc/netbee/tls				d	700	0	0	-	-	-	-	-
 /etc/netbee/netbeed.json		F	600	0	0	-	-	-	-	-
