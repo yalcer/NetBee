@@ -18,6 +18,7 @@
       flowOffload: true,
       offloadActive: false
     },
+    counters: {},
     aliases: {},
     interfaces: [],
     activeChain: 'all',
@@ -513,9 +514,17 @@
     $tbody.find('[data-q-popup]').popup('destroy');
 
     if (!rows.length) {
-      $tbody.html('<tr><td colspan="9" style="text-align:center;padding:28px;color:var(--q-text-muted);">No custom firewall rules configured in this view. Base hardened nftables policy remains active.</td></tr>');
+      $tbody.html('<tr><td colspan="10" style="text-align:center;padding:28px;color:var(--q-text-muted);">No custom firewall rules configured in this view. Base hardened nftables policy remains active.</td></tr>');
       if (Hive.icons) Hive.icons.render();
       return;
+    }
+
+    function fmtHitBytes(b) {
+      var n = Number(b || 0);
+      if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+      if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+      if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+      return n + ' B';
     }
 
     var canDrag = !isFiltered && rows.length > 1;
@@ -555,6 +564,13 @@
           extraBadges += ' <span class="ui mini label q-badge-square q-mono" title="Time-scheduled rule">' + esc((dayShort ? dayShort + ' ' : '') + timeLbl) + '</span>';
         }
 
+        var ctr = (state.counters && state.counters[r.id]) || null;
+        var pkts = ctr ? Number(ctr.packets || 0) : 0;
+        var hitHtml = pkts > 0
+          ? '<span class="q-mono ' + (r.action === 'pass' ? 'q-text-success' : 'q-text-warning') + '" style="font-weight:600;">' + fmt.number(pkts) + '</span>' +
+            '<span class="q-rule-desc q-mono">' + esc(fmtHitBytes(ctr.bytes)) + '</span>'
+          : '<span class="q-mono q-text-muted">0</span>';
+
         return (
           '<tr class="' + rowClasses.join(' ') + '" data-rule-id="' + esc(r.id) + '"' + (canDrag ? ' draggable="true"' : ' draggable="false"') + '>' +
           '  <td>' +
@@ -570,6 +586,7 @@
           '  <td class="q-mono">' + protoHtml + '</td>' +
           '  <td>' + srcHtml + '</td>' +
           '  <td>' + formatEndpoint(r.destination) + (r.port && r.port !== 'any' ? ' <span class="q-text-muted">:</span> ' + formatEndpoint(r.port) : '') + extraBadges + '<span class="q-rule-desc">' + esc(r.description) + '</span></td>' +
+          '  <td>' + hitHtml + '</td>' +
           '  <td class="q-mono q-text-secondary">' + (r.log ? '<span class="ui mini label q-badge-square q-status-warning">LOG</span>' : '<span class="q-text-muted">—</span>') + '</td>' +
           '  <td><div class="ui fitted toggle checkbox q-fw-toggle" data-id="' + esc(r.id) + '"><input type="checkbox"' + (r.enabled ? ' checked' : '') + ' aria-label="Toggle rule ' + esc(r.id) + '"><label></label></div></td>' +
           '  <td>' +
@@ -956,6 +973,7 @@
       if (!state.$root || token !== state.mountToken) return;
       state.rules = data.rules || [];
       state.config = data.config || state.config;
+      state.counters = data.counters || state.counters;
       state.aliases = data.aliases || {};
       state.interfaces = data.interfaces || [];
       renderTogglesCard();
@@ -981,6 +999,7 @@
       if (!state.$root || token !== state.mountToken) return;
       state.rules = data.rules || [];
       state.config = data.config || state.config;
+      state.counters = data.counters || {};
       state.aliases = data.aliases || {};
       state.interfaces = data.interfaces || [];
 
@@ -1089,6 +1108,7 @@
         '    <span class="q-dnd-hint" id="q-fw-dnd-hint"></span>' +
         '  </div>' +
         '  <div class="q-toolbar-right">' +
+        '    <button type="button" class="ui small basic button" id="q-fw-hits-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Hits</span></button>' +
         '    <button type="button" class="ui small basic button" id="q-fw-aliases-btn"><i data-lucide="tag" class="q-icon q-icon-sm"></i><span>Aliases</span></button>' +
         '    <button type="button" class="ui small secondary button" id="q-fw-sim-toggle"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>Simulator</span></button>' +
         '    <button type="button" class="ui small primary button" id="q-fw-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Rule</span></button>' +
@@ -1098,7 +1118,7 @@
         // Rules Table
         '<div class="q-table-wrap">' +
         '  <table class="ui selectable striped table">' +
-        '    <thead><tr><th style="width:86px;">Order</th><th style="width:92px;">Action</th><th style="width:128px;">Chain / Iface</th><th style="width:76px;">Proto</th><th>Source</th><th>Destination &amp; Description</th><th style="width:76px;">Log</th><th style="width:66px;">State</th><th style="width:82px;">Edit</th></tr></thead>' +
+        '    <thead><tr><th style="width:86px;">Order</th><th style="width:92px;">Action</th><th style="width:128px;">Chain / Iface</th><th style="width:76px;">Proto</th><th>Source</th><th>Destination &amp; Description</th><th style="width:96px;">Hits</th><th style="width:72px;">Log</th><th style="width:66px;">State</th><th style="width:82px;">Edit</th></tr></thead>' +
         '    <tbody id="q-fw-tbody"></tbody>' +
         '  </table>' +
         '</div>' +
@@ -1286,6 +1306,17 @@
     $container.on('input.qFirewall', '#q-fw-search', function () {
       state.search = $.trim($(this).val());
       renderTable();
+    });
+
+    $container.on('click.qFirewall', '#q-fw-hits-refresh', function () {
+      var $btn = $(this).addClass('loading disabled');
+      Hive.services.firewall.refreshCounters().then(function (ctrs) {
+        if (!state.$root) return;
+        state.counters = ctrs || {};
+        renderTable();
+      }).finally(function () {
+        if (state.$root) $btn.removeClass('loading disabled');
+      });
     });
 
     $container.on('click.qFirewall', '#q-fw-add-btn', function () {

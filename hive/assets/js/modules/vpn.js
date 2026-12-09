@@ -16,6 +16,8 @@
     $root: null,
     mountToken: 0,
     vpn: null,
+    client: null,
+    lanDevices: [],
     editingPeerId: null,
     exportPeerName: 'peer',
     exportBaseConfig: '',
@@ -528,12 +530,130 @@
     showConfigModal(p.name, Hive.services.vpn.buildWgClientConfig(id), false);
   }
 
+  function fmtTransferBytes(b) {
+    var n = Number(b || 0);
+    if (!n || n <= 0) return '0 B';
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+    return n + ' B';
+  }
+
+  function syncClientRouteModeUI(mode) {
+    var m = String(mode || $('#q-wgc-route-mode').val() || 'all_lan');
+    $('#q-wgc-devices-wrap').prop('hidden', m !== 'selected_devices');
+  }
+
+  function renderClientDeviceChips() {
+    var $wrap = $('#q-wgc-device-chips');
+    if (!$wrap.length) return;
+    var esc = Hive.format.escapeHtml;
+    var currentIps = String($('#q-wgc-routed-ips').val() || '')
+      .split(',')
+      .map(function (s) { return s.trim(); })
+      .filter(Boolean);
+    var selectedMap = {};
+    currentIps.forEach(function (ip) { selectedMap[ip] = true; });
+
+    var devs = (state.lanDevices || []).filter(function (d) { return d.ip && d.kind !== 'vpn'; });
+    if (!devs.length) {
+      $wrap.html('<span class="q-text-muted" style="font-size:12px;">Enter LAN IPv4 addresses or CIDRs below (e.g. 192.168.10.120).</span>');
+      return;
+    }
+    var html = devs.map(function (d) {
+      var active = Boolean(selectedMap[d.ip]);
+      return (
+        '<button type="button" class="q-dev-pill q-wgc-dev-chip' + (active ? ' is-active' : '') + '" data-ip="' + esc(d.ip) + '">' +
+        esc(d.displayName) + ' <span class="q-mono" style="opacity:0.8;">(' + esc(d.ip) + ')</span>' +
+        '</button>'
+      );
+    }).join('');
+    $wrap.html(html);
+  }
+
+  function renderClientSection() {
+    if (!state.$root) return;
+    var res = state.client || {};
+    var cfg = res.config || {
+      enabled: false,
+      interface: 'wg1',
+      name: '',
+      address: '',
+      dns: '',
+      mtu: 1420,
+      peer_public_key: '',
+      endpoint: '',
+      allowed_ips: '0.0.0.0/0, ::/0',
+      persistent_keepalive: 25,
+      route_mode: 'all_lan',
+      routed_devices: [],
+      kill_switch: false,
+      has_private_key: false,
+      has_psk: false
+    };
+    var live = res.live || null;
+    var active = Boolean(res.active);
+
+    state.$root.find('#q-wgc-kpi-state').html(
+      active
+        ? '<span class="q-text-success">Connected (wg1)</span>'
+        : (cfg.enabled ? '<span class="q-text-warning">Configured</span>' : '<span class="q-text-muted">Disabled</span>')
+    );
+    state.$root.find('#q-wgc-kpi-name').text(cfg.name || cfg.endpoint || 'No outbound tunnel configured');
+
+    var hsText = 'No handshake yet';
+    if (live && Number(live.latest_handshake) > 0) {
+      var ago = Math.max(0, Math.floor(Date.now() / 1000) - Number(live.latest_handshake));
+      hsText = ago < 60 ? (ago + 's ago') : ago < 3600 ? (Math.floor(ago / 60) + 'm ago') : (Math.floor(ago / 3600) + 'h ago');
+    }
+    state.$root.find('#q-wgc-kpi-hs').text(hsText);
+    state.$root.find('#q-wgc-kpi-ep').text((live && live.endpoint && live.endpoint !== '(none)') ? live.endpoint : (cfg.endpoint || '—'));
+
+    var rx = live ? Number(live.rx_bytes || 0) : 0;
+    var tx = live ? Number(live.tx_bytes || 0) : 0;
+    state.$root.find('#q-wgc-kpi-xfer').text(fmtTransferBytes(rx) + ' ↓ / ' + fmtTransferBytes(tx) + ' ↑');
+
+    var policyLbl = cfg.route_mode === 'selected_devices'
+      ? ('Split Tunnel (' + (cfg.routed_devices ? cfg.routed_devices.length : 0) + ' devices)')
+      : 'Entire Home LAN';
+    state.$root.find('#q-wgc-kpi-policy').text(policyLbl);
+    state.$root.find('#q-wgc-kpi-ks').html(
+      cfg.kill_switch
+        ? '<span class="q-text-success">Kill Switch Armed</span>'
+        : '<span class="q-text-muted">Kill Switch Off</span>'
+    );
+
+    var $form = state.$root.find('#q-wgc-form');
+    var editing = $form.length && $form[0].contains(document.activeElement);
+    if (!editing) {
+      $('#q-wgc-enabled-chk').checkbox(cfg.enabled ? 'set checked' : 'set unchecked');
+      $('#q-wgc-name').val(cfg.name || '');
+      $('#q-wgc-endpoint').val(cfg.endpoint || '');
+      $('#q-wgc-address').val(cfg.address || '');
+      $('#q-wgc-privkey').val('').attr('placeholder', cfg.has_private_key ? 'Saved private key on router — leave blank to keep' : '44-character Base64 PrivateKey');
+      $('#q-wgc-pubkey').val(cfg.peer_public_key || '');
+      $('#q-wgc-psk').val('').attr('placeholder', cfg.has_psk ? 'Saved PresharedKey on router — leave blank to keep' : 'Optional 44-character Base64 PresharedKey');
+      $('#q-wgc-mtu').val(cfg.mtu || 1420);
+      $('#q-wgc-keepalive').val(cfg.persistent_keepalive !== undefined ? cfg.persistent_keepalive : 25);
+      $('#q-wgc-route-mode-dd').dropdown('set selected', cfg.route_mode || 'all_lan');
+      $('#q-wgc-routed-ips').val((cfg.routed_devices || []).join(', '));
+      $('#q-wgc-killswitch-chk').checkbox(cfg.kill_switch ? 'set checked' : 'set unchecked');
+      syncClientRouteModeUI(cfg.route_mode || 'all_lan');
+      renderClientDeviceChips();
+    }
+  }
+
   function loadAndRender() {
     var token = state.mountToken;
-    Hive.services.vpn.getOverview().then(function (data) {
+    Promise.all([
+      Hive.services.vpn.getOverview(),
+      Hive.services.vpn.getClient().catch(function () { return null; })
+    ]).then(function (arr) {
       if (!state.$root || token !== state.mountToken) return;
-      state.vpn = data;
+      state.vpn = arr[0];
+      if (arr[1]) state.client = arr[1];
       renderContent();
+      renderClientSection();
     });
   }
 
@@ -544,47 +664,144 @@
     cleanupDetachedModals();
     ensureQrCode();
 
-    Hive.services.vpn.getOverview().then(function (data) {
+    var devReq = Hive.services.devices
+      ? Hive.services.devices.getOverview().then(function (r) { return (r && r.devices) || []; }).catch(function () { return []; })
+      : Promise.resolve([]);
+
+    Promise.all([
+      Hive.services.vpn.getOverview(),
+      Hive.services.vpn.getClient().catch(function () { return null; }),
+      devReq
+    ]).then(function (arr) {
       if (!state.$root || token !== state.mountToken) return;
-      state.vpn = data;
+      state.vpn = arr[0];
+      state.client = arr[1] || null;
+      state.lanDevices = arr[2] || [];
 
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">WireGuard VPN</h1>' +
-        '    <p class="q-page-subtitle">Encrypted remote-access VPN server, Curve25519 key generation, post-quantum preshared keys, and client profile export.</p>' +
+        '    <p class="q-page-subtitle">Remote-access VPN Server (<code>wg0</code>) and Outbound VPN Client (<code>wg1</code>) with split tunneling and kill switch protection.</p>' +
         '  </div>' +
         '</div>' +
 
-        '<div class="q-card" style="margin-bottom:var(--q-space-4);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
-        '  <div>' +
-        '    <h2 class="q-card-title" style="margin-bottom:4px;"><i data-lucide="lock-keyhole" class="q-icon q-text-accent"></i><span>WireGuard Server Listener (<code>wg0</code>)</span></h2>' +
-        '    <p class="q-card-subtitle">Configure tunnel subnet, UDP listen port, public DDNS/IP endpoint, and inbound WAN firewall access.</p>' +
-        '  </div>' +
-        '  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">' +
-        '    <div class="ui toggle checkbox" id="q-wg-top-enabled-chk"><input type="checkbox" id="q-wg-top-enabled"><label for="q-wg-top-enabled">Enable wg0</label></div>' +
-        '    <button type="button" class="ui small secondary button" id="q-wg-srv-btn"><i data-lucide="settings" class="q-icon q-icon-sm"></i><span>Server Settings</span></button>' +
-        '  </div>' +
-        '</div>' +
-
-        '<div class="q-wg-hero" id="q-wg-hero"></div>' +
-
-        '<div class="q-card">' +
-        '  <div class="q-card-header">' +
-        '    <div>' +
-        '      <h2 class="q-card-title">Authorized WireGuard Peers</h2>' +
-        '      <p class="q-card-subtitle">Real-time peer handshake timestamps and encrypted tunnel transfer counters.</p>' +
-        '    </div>' +
-        '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-        '      <button type="button" class="ui small basic button" id="q-wg-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Handshakes</span></button>' +
-        '      <button type="button" class="ui small primary button" id="q-add-wg-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add WireGuard Peer</span></button>' +
+        '<div id="q-vpn-tabs-ctx">' +
+        '  <div class="q-zone-tabs-bar">' +
+        '    <div class="ui secondary pointing menu" data-tab-context="#q-vpn-tabs-ctx">' +
+        '      <a class="item active" data-tab="server"><i data-lucide="lock-keyhole" class="q-icon q-icon-sm" style="margin-right:6px;"></i>VPN Server (wg0 — Remote Access)</a>' +
+        '      <a class="item" data-tab="client"><i data-lucide="globe-lock" class="q-icon q-icon-sm" style="margin-right:6px;"></i>VPN Client (wg1 — Outbound Tunnel)</a>' +
         '    </div>' +
         '  </div>' +
-        '  <div class="q-table-wrap">' +
-        '    <table class="ui selectable striped table">' +
-        '      <thead><tr><th>Peer &amp; Endpoint</th><th>Public Key</th><th>Allowed IPs</th><th>Handshake / Transfer</th><th>Status</th><th>State</th><th style="width:146px;">Actions</th></tr></thead>' +
-        '      <tbody id="q-wg-peers-tbody"></tbody>' +
-        '    </table>' +
+
+        // Tab 1: WireGuard Server (wg0)
+        '  <div class="ui tab active q-tab-plain" data-tab="server">' +
+        '    <div class="q-card" style="margin-bottom:var(--q-space-4);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
+        '      <div>' +
+        '        <h2 class="q-card-title" style="margin-bottom:4px;"><i data-lucide="lock-keyhole" class="q-icon q-text-accent"></i><span>WireGuard Server Listener (<code>wg0</code>)</span></h2>' +
+        '        <p class="q-card-subtitle">Configure tunnel subnet, UDP listen port, public DDNS/IP endpoint, and inbound WAN firewall access.</p>' +
+        '      </div>' +
+        '      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">' +
+        '        <div class="ui toggle checkbox" id="q-wg-top-enabled-chk"><input type="checkbox" id="q-wg-top-enabled"><label for="q-wg-top-enabled">Enable wg0</label></div>' +
+        '        <button type="button" class="ui small secondary button" id="q-wg-srv-btn"><i data-lucide="settings" class="q-icon q-icon-sm"></i><span>Server Settings</span></button>' +
+        '      </div>' +
+        '    </div>' +
+
+        '    <div class="q-wg-hero" id="q-wg-hero"></div>' +
+
+        '    <div class="q-card">' +
+        '      <div class="q-card-header">' +
+        '        <div>' +
+        '          <h2 class="q-card-title">Authorized WireGuard Peers</h2>' +
+        '          <p class="q-card-subtitle">Real-time peer handshake timestamps and encrypted tunnel transfer counters.</p>' +
+        '        </div>' +
+        '        <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '          <button type="button" class="ui small basic button" id="q-wg-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Handshakes</span></button>' +
+        '          <button type="button" class="ui small primary button" id="q-add-wg-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add WireGuard Peer</span></button>' +
+        '        </div>' +
+        '      </div>' +
+        '      <div class="q-table-wrap">' +
+        '        <table class="ui selectable striped table">' +
+        '          <thead><tr><th>Peer &amp; Endpoint</th><th>Public Key</th><th>Allowed IPs</th><th>Handshake / Transfer</th><th>Status</th><th>State</th><th style="width:146px;">Actions</th></tr></thead>' +
+        '          <tbody id="q-wg-peers-tbody"></tbody>' +
+        '        </table>' +
+        '      </div>' +
+        '    </div>' +
+        '  </div>' +
+
+        // Tab 2: WireGuard Outbound Client (wg1)
+        '  <div class="ui tab q-tab-plain" data-tab="client">' +
+        '    <div class="q-kpi-grid" style="margin-bottom:var(--q-space-4);">' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">VPN Client Tunnel</span><span class="q-kpi-icon"><i data-lucide="globe-lock" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wgc-kpi-state">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-wgc-kpi-name"></span></div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Latest Handshake</span><span class="q-kpi-icon"><i data-lucide="activity" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wgc-kpi-hs">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-wgc-kpi-ep"></span></div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Tunnel Transfer</span><span class="q-kpi-icon"><i data-lucide="arrow-up-down" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-mono" id="q-wgc-kpi-xfer">0 B ↓ / 0 B ↑</div><div class="q-kpi-sub">Encrypted outbound session</div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Routing Policy</span><span class="q-kpi-icon"><i data-lucide="shield" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wgc-kpi-policy">—</div><div class="q-kpi-sub" id="q-wgc-kpi-ks"></div></div>' +
+        '    </div>' +
+
+        '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '      <div class="q-card-header">' +
+        '        <div>' +
+        '          <h2 class="q-card-title"><i data-lucide="upload" class="q-icon q-text-accent"></i><span>Import Provider WireGuard Config (<code>.conf</code>)</span></h2>' +
+        '          <p class="q-card-subtitle">Upload or paste a standard WireGuard configuration file from Mullvad, ProtonVPN, Surfshark, IVPN, or a remote router.</p>' +
+        '        </div>' +
+        '        <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '          <input type="file" id="q-wgc-file-input" accept=".conf,.txt" hidden>' +
+        '          <button type="button" class="ui small secondary button" id="q-wgc-upload-btn"><i data-lucide="file-up" class="q-icon q-icon-sm"></i><span>Upload .conf File</span></button>' +
+        '          <button type="button" class="ui small basic button" id="q-wgc-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Status</span></button>' +
+        '        </div>' +
+        '      </div>' +
+        '      <form class="ui form" id="q-wgc-form" novalidate>' +
+        '        <div class="three fields">' +
+        '          <div class="field"><label for="q-wgc-name">Profile Label</label><input id="q-wgc-name" type="text" placeholder="Mullvad DE-Frankfurt"></div>' +
+        '          <div class="field"><label for="q-wgc-endpoint">VPN Server Endpoint (host:port)</label><input id="q-wgc-endpoint" type="text" class="q-mono" placeholder="185.213.154.66:51820"></div>' +
+        '          <div class="field"><label for="q-wgc-address">Client Tunnel IP / CIDR</label><input id="q-wgc-address" type="text" class="q-mono" placeholder="10.64.12.34/32"></div>' +
+        '        </div>' +
+        '        <div class="two fields">' +
+        '          <div class="field"><label for="q-wgc-privkey">Client Private Key</label><input id="q-wgc-privkey" type="password" class="q-mono" autocomplete="new-password" placeholder="44-character Base64 PrivateKey"></div>' +
+        '          <div class="field"><label for="q-wgc-pubkey">VPN Server Public Key</label><input id="q-wgc-pubkey" type="text" class="q-mono" placeholder="44-character Base64 PublicKey"></div>' +
+        '        </div>' +
+        '        <div class="three fields">' +
+        '          <div class="field"><label for="q-wgc-psk">Preshared Key (Optional)</label><input id="q-wgc-psk" type="password" class="q-mono" autocomplete="new-password" placeholder="Optional 44-char PSK"></div>' +
+        '          <div class="field"><label for="q-wgc-mtu">Tunnel MTU (1280–1500)</label><input id="q-wgc-mtu" type="number" class="q-mono" min="1280" max="1500" value="1420"></div>' +
+        '          <div class="field"><label for="q-wgc-keepalive">Persistent Keepalive (sec)</label><input id="q-wgc-keepalive" type="number" class="q-mono" min="0" max="65535" value="25"></div>' +
+        '        </div>' +
+
+        '        <div class="q-setup-subpanel" style="margin-top:4px;margin-bottom:var(--q-space-4);">' +
+        '          <div style="font-weight:600;color:var(--q-text);margin-bottom:10px;display:flex;align-items:center;gap:8px;"><i data-lucide="git-fork" class="q-icon q-icon-sm q-text-accent"></i><span>Split Tunneling &amp; Kill Switch Policy</span></div>' +
+        '          <div class="two fields">' +
+        '            <div class="field">' +
+        '              <label>Traffic Routing Scope</label>' +
+        '              <div class="ui fluid selection dropdown" id="q-wgc-route-mode-dd" data-q-manual-init>' +
+        '                <input type="hidden" id="q-wgc-route-mode" value="all_lan"><i class="dropdown icon"></i><div class="text">All Home Devices (Entire LAN)</div>' +
+        '                <div class="menu">' +
+        '                  <div class="item" data-value="all_lan">All Home Devices (Entire LAN through VPN)</div>' +
+        '                  <div class="item" data-value="selected_devices">Selected Devices Only (Split Tunneling)</div>' +
+        '                </div>' +
+        '              </div>' +
+        '            </div>' +
+        '            <div class="field" style="display:flex;align-items:flex-end;padding-bottom:6px;">' +
+        '              <div class="ui toggle checkbox" id="q-wgc-killswitch-chk"><input type="checkbox" id="q-wgc-killswitch"><label for="q-wgc-killswitch"><strong>Kill Switch</strong> — Block WAN egress if VPN drops</label></div>' +
+        '            </div>' +
+        '          </div>' +
+        '          <div id="q-wgc-devices-wrap" hidden>' +
+        '            <div class="field" style="margin-bottom:8px;">' +
+        '              <label>Quick Select Connected LAN Devices</label>' +
+        '              <div class="q-dev-filter-pills" id="q-wgc-device-chips"></div>' +
+        '            </div>' +
+        '            <div class="field" style="margin-bottom:0;">' +
+        '              <label for="q-wgc-routed-ips">VPN-Routed Device IPv4s / CIDRs (Comma-Separated)</label>' +
+        '              <input id="q-wgc-routed-ips" type="text" class="q-mono" placeholder="192.168.10.120, 192.168.10.135">' +
+        '              <div class="q-field-hint">Only these LAN devices will exit through <code>wg1</code>; all other home devices stay on direct ISP WAN.</div>' +
+        '            </div>' +
+        '          </div>' +
+        '        </div>' +
+
+        '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">' +
+        '          <div class="ui toggle checkbox" id="q-wgc-enabled-chk"><input type="checkbox" id="q-wgc-enabled"><label for="q-wgc-enabled"><strong>Enable Outbound WireGuard Client (<code>wg1</code>)</strong></label></div>' +
+        '          <button type="submit" class="ui primary button" id="q-wgc-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Save &amp; Apply VPN Client</span></button>' +
+        '        </div>' +
+        '      </form>' +
+        '    </div>' +
         '  </div>' +
         '</div>' +
         renderModalsHtml();
@@ -592,7 +809,9 @@
       $container.html(html);
       if (Hive.icons) Hive.icons.render();
       if (Hive.ui) Hive.ui.init($container);
+      $('#q-wgc-route-mode-dd').dropdown({ onChange: syncClientRouteModeUI });
       renderContent();
+      renderClientSection();
     });
 
     $container.on('change.qVpn', '#q-wg-top-enabled', function () {
@@ -652,6 +871,117 @@
       Hive.services.vpn.deleteWgPeer($(this).attr('data-id')).then(function () {
         Hive.ui.notify({ title: 'Peer Removal Staged', message: 'WireGuard peer queued for removal.', type: 'warning' });
       });
+    });
+
+    // Tab 2: Outbound WireGuard Client (wg1)
+    $container.on('click.qVpn', '#q-wgc-upload-btn', function () {
+      $('#q-wgc-file-input').val('').trigger('click');
+    });
+
+    $container.on('change.qVpn', '#q-wgc-file-input', function () {
+      var file = this.files && this.files[0];
+      if (!file) return;
+      var reader = new window.FileReader();
+      reader.onload = function () {
+        var text = String(reader.result || '');
+        Hive.services.vpn
+          .importClientConf(text)
+          .then(function (res) {
+            var p = (res && res.parsed) || {};
+            var cleanName = String(file.name || '').replace(/\.conf$/i, '');
+            if (cleanName && !$.trim($('#q-wgc-name').val())) $('#q-wgc-name').val(cleanName);
+            if (p.endpoint) $('#q-wgc-endpoint').val(p.endpoint);
+            if (p.address) $('#q-wgc-address').val(p.address);
+            if (p.private_key) $('#q-wgc-privkey').val(p.private_key);
+            if (p.peer_public_key) $('#q-wgc-pubkey').val(p.peer_public_key);
+            if (p.preshared_key) $('#q-wgc-psk').val(p.preshared_key);
+            if (p.mtu) $('#q-wgc-mtu').val(p.mtu);
+            if (p.persistent_keepalive !== undefined) $('#q-wgc-keepalive').val(p.persistent_keepalive);
+            Hive.ui.notify({
+              title: 'Config Imported',
+              message: 'Parsed ' + file.name + '. Review routing policy and click Save & Apply VPN Client.',
+              type: 'success'
+            });
+          })
+          .catch(function (err) {
+            Hive.ui.notify({ title: 'Import Failed', message: (err && err.message) || 'Invalid WireGuard .conf file.', type: 'error' });
+          });
+      };
+      reader.readAsText(file);
+    });
+
+    $container.on('click.qVpn', '#q-wgc-refresh-btn', function () {
+      var $btn = $(this).addClass('loading disabled');
+      Hive.services.vpn.getClient()
+        .then(function (res) {
+          if (!state.$root) return;
+          state.client = res;
+          renderClientSection();
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
+    });
+
+    $container.on('click.qVpn', '.q-wgc-dev-chip', function () {
+      var ip = $(this).attr('data-ip');
+      if (!ip) return;
+      var list = String($('#q-wgc-routed-ips').val() || '')
+        .split(',')
+        .map(function (s) { return s.trim(); })
+        .filter(Boolean);
+      var idx = list.indexOf(ip);
+      if (idx === -1) list.push(ip);
+      else list.splice(idx, 1);
+      $('#q-wgc-routed-ips').val(list.join(', '));
+      renderClientDeviceChips();
+    });
+
+    $container.on('input.qVpn', '#q-wgc-routed-ips', renderClientDeviceChips);
+
+    $container.on('submit.qVpn', '#q-wgc-form', function (e) {
+      e.preventDefault();
+      var routed = String($('#q-wgc-routed-ips').val() || '')
+        .split(',')
+        .map(function (s) { return s.trim(); })
+        .filter(Boolean);
+      var curCfg = (state.client && state.client.config) || {};
+      var payload = {
+        enabled: $('#q-wgc-enabled').is(':checked'),
+        interface: 'wg1',
+        name: $.trim($('#q-wgc-name').val()),
+        endpoint: $.trim($('#q-wgc-endpoint').val()),
+        address: $.trim($('#q-wgc-address').val()),
+        private_key: $.trim($('#q-wgc-privkey').val()),
+        peer_public_key: $.trim($('#q-wgc-pubkey').val()),
+        preshared_key: $.trim($('#q-wgc-psk').val()),
+        has_psk: Boolean(curCfg.has_psk && !$.trim($('#q-wgc-psk').val())),
+        mtu: Number($('#q-wgc-mtu').val() || 1420),
+        persistent_keepalive: Number($('#q-wgc-keepalive').val() || 25),
+        route_mode: $('#q-wgc-route-mode').val() || 'all_lan',
+        routed_devices: routed,
+        kill_switch: $('#q-wgc-killswitch').is(':checked')
+      };
+
+      var $btn = $('#q-wgc-save-btn').addClass('loading disabled');
+      Hive.services.vpn
+        .saveClient(payload)
+        .then(function () {
+          Hive.ui.notify({
+            title: payload.enabled ? 'VPN Client Active' : 'VPN Client Saved',
+            message: payload.enabled
+              ? ('Outbound WireGuard tunnel (wg1) applied' + (payload.kill_switch ? ' with Kill Switch armed.' : '.'))
+              : 'Outbound WireGuard tunnel disabled.',
+            type: 'success'
+          });
+          loadAndRender();
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'VPN Client Error', message: (err && err.message) || 'Failed to apply WireGuard client settings.', type: 'error', displayTime: 5000 });
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
     });
 
     $(document).on('click.qVpnModal', '#q-wgs-save-btn', saveServerModal);
