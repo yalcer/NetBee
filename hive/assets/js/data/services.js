@@ -4396,6 +4396,18 @@
       }
     },
 
+    notifications: {
+      getConfig: function () {
+        return Hive.api.request('/services/notifications', { method: 'GET' });
+      },
+      saveConfig: function (cfg) {
+        return Hive.api.request('/services/notifications', { method: 'PUT', body: cfg });
+      },
+      sendTest: function () {
+        return Hive.api.request('/services/notifications/test', { method: 'POST', body: {} });
+      }
+    },
+
     devices: {
       getOverview: function () {
         return Promise.all([
