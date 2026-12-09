@@ -162,9 +162,24 @@
           : isPending
           ? '<span class="ui mini label q-status-warning">Staged</span>'
           : '<span class="ui mini label q-badge-square">Standby</span>';
-        var healthCls = sl.boot_status === 'bad' ? 'q-status-danger' : sl.boot_status === 'good' ? 'q-status-success' : 'q-status-info';
-        var healthText = sl.boot_status === 'good' ? 'Good' : sl.boot_status === 'bad' ? 'Failed' : 'Unknown';
+        var healthCls = isPending
+          ? 'q-status-info'
+          : sl.boot_status === 'bad'
+          ? 'q-status-danger'
+          : sl.boot_status === 'good'
+          ? 'q-status-success'
+          : 'q-status-info';
+        var healthText = isPending
+          ? 'Pending Boot'
+          : sl.boot_status === 'good'
+          ? 'Good'
+          : sl.boot_status === 'bad'
+          ? 'Failed'
+          : 'Unknown';
         var verStr = sl.bundle_version || (isBooted && ota.os && ota.os.version ? ota.os.version : '—');
+        var updatedStr = sl.installed_timestamp && sl.installed_timestamp.indexOf('1970-01-01') !== 0
+          ? sl.installed_timestamp
+          : (sl.installed_timestamp ? 'Installed (pre-NTP)' : 'Factory Image');
         return (
           '<div class="q-ota-slot-card' + (isBooted ? ' is-booted' : '') + '">' +
           '  <div class="q-ota-slot-head">' +
@@ -173,7 +188,7 @@
           '  </div>' +
           '  <div class="q-kv-list">' +
           '    <div class="q-kv-row"><span class="q-kv-label">Version</span><span class="q-kv-value q-mono">' + esc(verStr) + '</span></div>' +
-          '    <div class="q-kv-row"><span class="q-kv-label">Updated</span><span class="q-kv-value q-mono">' + esc(sl.installed_timestamp || 'Factory Image') + '</span></div>' +
+          '    <div class="q-kv-row"><span class="q-kv-label">Updated</span><span class="q-kv-value q-mono">' + esc(updatedStr) + '</span></div>' +
           '  </div>' +
           '</div>'
         );
@@ -187,19 +202,22 @@
       var inspectHtml = '';
       if (state.otaInspectInfo && state.otaInspectInfo.info) {
         var inf = state.otaInspectInfo.info;
+        var compatMismatch = Boolean(inf.compatible && ota.compatible && inf.compatible !== ota.compatible);
         inspectHtml =
           '<div class="q-kv-list" style="margin-top:8px;">' +
-          '  <div class="q-kv-row"><span class="q-kv-label">Version</span><span class="q-kv-value q-mono">' + esc(inf.version || '—') + '</span></div>' +
+          '  <div class="q-kv-row"><span class="q-kv-label">Version</span><span class="q-kv-value q-mono">' + esc(inf.version || '—') + (inf.build ? ' <span class="q-text-muted">(' + esc(inf.build) + ')</span>' : '') + '</span></div>' +
+          '  <div class="q-kv-row"><span class="q-kv-label">Compatible</span><span class="q-kv-value q-mono">' + esc(inf.compatible || '—') + (compatMismatch ? ' <span class="ui mini label q-status-danger">Mismatch</span>' : '') + '</span></div>' +
           '  <div class="q-kv-row"><span class="q-kv-label">Signature</span><span class="q-kv-value">' + (state.otaInspectInfo.verified ? '<span class="ui mini label q-status-success">Verified</span>' : '<span class="ui mini label q-status-warning">Unverified</span>') + '</span></div>' +
           '</div>';
       }
+      var canInstallFile = !isInstalling && Boolean(ota.available && ota.ab_mode && ota.keyring_present);
       $fileInfo
         .html(
           '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
           '  <span class="q-mono" style="font-size:12px;"><strong>' + esc(f.name) + '</strong> (' + esc(formatBytesShort(f.size)) + ')</span>' +
           '  <div style="display:flex;gap:6px;flex-wrap:wrap;">' +
           '    <button type="button" class="ui mini secondary button" id="q-ota-inspect-btn"' + (isInstalling ? ' disabled' : '') + '><i data-lucide="shield-check" class="q-icon q-icon-sm"></i><span>Verify</span></button>' +
-          '    <button type="button" class="ui mini primary button" id="q-ota-install-file-btn"' + (isInstalling || !ota.available || !ota.keyring_present ? ' disabled' : '') + '><i data-lucide="rocket" class="q-icon q-icon-sm"></i><span>Install</span></button>' +
+          '    <button type="button" class="ui mini primary button" id="q-ota-install-file-btn"' + (!canInstallFile ? ' disabled title="Requires A/B SD image and verification keyring"' : '') + '><i data-lucide="rocket" class="q-icon q-icon-sm"></i><span>Install</span></button>' +
           '  </div>' +
           '</div>' +
           inspectHtml
@@ -214,8 +232,8 @@
       var pct = state.otaUploading ? state.otaUploadPct : Math.max(0, Math.min(100, Number(job.percent || 0)));
       var barCls = job.state === 'failed' ? 'error' : job.state === 'completed' ? 'success' : 'info';
       var statusText = state.otaUploading
-        ? ('Uploading bundle (' + pct + '%)...')
-        : (job.message || ('State: ' + job.state));
+        ? ('Phase 1/2: Uploading bundle (' + pct + '%)...')
+        : (job.state === 'installing' ? ('Phase 2/2: ' + (job.message || 'Flashing standby slot...')) : (job.message || ('State: ' + job.state)));
       var logLines = Array.isArray(job.logs) && job.logs.length ? job.logs.join('\n') : statusText;
       $progWrap
         .html(
@@ -234,8 +252,15 @@
       $progWrap.attr('hidden', true).empty();
     }
 
+    var standbySlot = rootfsSlots.find(function (s) { return s.state !== 'booted'; });
+    var canRollback = Boolean(ota.available && ota.ab_mode && !isInstalling && !hasPendingReboot && standbySlot && standbySlot.boot_status !== 'bad');
+    var $rbBtn = state.$root.find('#q-ota-rollback-btn');
+    $rbBtn.prop('disabled', !canRollback);
+    if (standbySlot && standbySlot.bootname) {
+      $rbBtn.find('span').text('Switch to Slot ' + standbySlot.bootname);
+    }
     state.$root.find('#q-ota-mark-good-btn').prop('disabled', !ota.available || !ota.ab_mode || isInstalling);
-    state.$root.find('#q-ota-install-url-btn').prop('disabled', isInstalling || !ota.available || !ota.keyring_present);
+    state.$root.find('#q-ota-install-url-btn').prop('disabled', isInstalling || !ota.available || !ota.ab_mode || !ota.keyring_present);
     if (Hive.icons) Hive.icons.render(state.$root[0]);
   }
 
@@ -373,6 +398,7 @@
         '    </div>' +
         '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
         '      <span id="q-ota-mode-badge"></span>' +
+        '      <button type="button" class="ui mini secondary button" id="q-ota-rollback-btn" title="Stage the standby slot for one-shot tryboot switch"><i data-lucide="arrow-left-right" class="q-icon q-icon-sm"></i><span>Switch Slot</span></button>' +
         '      <button type="button" class="ui mini secondary button" id="q-ota-mark-good-btn" title="Confirm active slot as healthy"><i data-lucide="check-circle" class="q-icon q-icon-sm"></i><span>Mark Good</span></button>' +
         '      <button type="button" class="ui mini basic button" id="q-ota-refresh-btn" aria-label="Refresh OTA status"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
         '    </div>' +
@@ -532,6 +558,37 @@
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
         });
+    });
+
+    $container.on('click.qFirmware', '#q-ota-rollback-btn', function () {
+      var slots = (state.ota && Array.isArray(state.ota.slots)) ? state.ota.slots : [];
+      var standby = slots.find(function (s) { return s.class === 'rootfs' && s.state !== 'booted'; });
+      var targetName = (standby && standby.bootname) || 'standby';
+      Hive.ui.confirm({
+        title: 'Switch to Slot ' + targetName + '?',
+        message: 'Stage standby Slot ' + targetName + ' via tryboot rollback? You can then reboot into Slot ' + targetName + ' while keeping the current slot safe as fallback.',
+        confirmText: 'Stage Slot ' + targetName,
+        danger: false,
+        onConfirm: function () {
+          var $btn = state.$root.find('#q-ota-rollback-btn').addClass('loading disabled');
+          Hive.services.firmware
+            .rollbackOta()
+            .then(function (res) {
+              Hive.ui.notify({
+                title: 'Standby Slot Staged',
+                message: (res && res.message) || ('Slot ' + targetName + ' staged for tryboot reboot.'),
+                type: 'success'
+              });
+              return refreshOtaStatus();
+            })
+            .catch(function (err) {
+              Hive.ui.notify({ title: 'Slot Switch Failed', message: (err && err.message) || 'Could not stage standby slot.', type: 'error' });
+            })
+            .finally(function () {
+              if (state.$root) $btn.removeClass('loading disabled');
+            });
+        }
+      });
     });
 
     $container.on('click.qFirmware', '#q-ota-select-file-btn', function () {
