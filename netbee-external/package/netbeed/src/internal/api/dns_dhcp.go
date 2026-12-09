@@ -44,7 +44,33 @@ func adguardTimeout(subPath string) time.Duration {
 	}
 }
 
-func (s *Server) proxyAdGuard(w http.ResponseWriter, method, subPath, rawQuery, contentType string, body io.Reader) {
+func adguardBodyLimit(subPath string) int64 {
+	clean := strings.TrimPrefix(path.Clean("/"+strings.TrimLeft(subPath, "/")), "/")
+	switch clean {
+	case "filtering/set_rules", "access/set":
+		return 4 << 20 // 4 MiB, matching AdGuardHome v1.0.0 limit
+	default:
+		return 262144 // 256 KB
+	}
+}
+
+func (s *Server) waitForAdGuardReady(maxWait time.Duration) {
+	baseURL, err := url.Parse(s.Cfg.AdGuardURL)
+	if err != nil || baseURL.Host == "" {
+		return
+	}
+	deadline := time.Now().Add(maxWait)
+	for time.Now().Before(deadline) {
+		conn, dErr := net.DialTimeout("tcp", baseURL.Host, 250*time.Millisecond)
+		if dErr == nil {
+			_ = conn.Close()
+			return
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+}
+
+func (s *Server) proxyAdGuard(w http.ResponseWriter, r *http.Request, method, subPath, rawQuery, contentType string, body io.Reader) {
 	baseURL, err := url.Parse(s.Cfg.AdGuardURL)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "invalid configured adguard_url")
@@ -68,7 +94,11 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, method, subPath, rawQuery, 
 		_ = rc.SetWriteDeadline(time.Now().Add(timeout + 10*time.Second))
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	parentCtx := context.Background()
+	if r != nil {
+		parentCtx = r.Context()
+	}
+	ctx, cancel := context.WithTimeout(parentCtx, timeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, method, baseURL.String(), body)
@@ -103,7 +133,11 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, method, subPath, rawQuery, 
 		}
 		var opErr *net.OpError
 		if errors.Is(err, syscall.ECONNREFUSED) || (errors.As(err, &opErr) && opErr.Op == "dial") {
-			writeErr(w, http.StatusServiceUnavailable, "AdGuardHome service is not running (127.0.0.1:3000); restart it from General & Services")
+			hostLabel := baseURL.Host
+			if hostLabel == "" {
+				hostLabel = "127.0.0.1:3000"
+			}
+			writeErr(w, http.StatusServiceUnavailable, fmt.Sprintf("AdGuardHome service is not running (%s); restart it from General & Services", hostLabel))
 			return
 		}
 		writeErr(w, http.StatusBadGateway, "AdGuardHome unreachable: "+err.Error())
@@ -111,24 +145,38 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, method, subPath, rawQuery, 
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	const maxUpstreamResp = 4 << 20
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamResp+1))
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			writeErr(w, http.StatusGatewayTimeout, "AdGuardHome timed out while streaming response")
+			return
+		}
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	if strings.HasPrefix(subPath, "tls/") {
+	if len(respBody) > maxUpstreamResp {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		writeErr(w, http.StatusBadGateway, "AdGuardHome response exceeded 4 MiB limit; narrow query limit or filter")
+		return
+	}
+	if strings.HasPrefix(cleanSub, "/tls/") {
 		respBody = redactAdGuardPrivateKey(respBody)
 	}
 	ct := resp.Header.Get("Content-Type")
-	if ct == "" {
+	if ct == "" && len(respBody) > 0 {
 		ct = "application/json; charset=utf-8"
 	}
-	w.Header().Set("Content-Type", ct)
+	if ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
 	if disposition := resp.Header.Get("Content-Disposition"); disposition != "" {
 		w.Header().Set("Content-Disposition", disposition)
 	}
 	w.WriteHeader(resp.StatusCode)
-	_, _ = w.Write(respBody)
+	if len(respBody) > 0 {
+		_, _ = w.Write(respBody)
+	}
 }
 
 func redactAdGuardPrivateKey(body []byte) []byte {
@@ -154,7 +202,7 @@ func redactAdGuardPrivateKey(body []byte) []byte {
 }
 
 func (s *Server) proxyAdGuardJSON(w http.ResponseWriter, r *http.Request, method, subPath string) {
-	b, err := readBoundedBody(r, 262144) // 256 KB max for custom filter rules / DNS lists
+	b, err := readBoundedBody(r, adguardBodyLimit(subPath))
 	if err != nil {
 		if errors.Is(err, errPayloadTooLarge) {
 			writeErr(w, http.StatusRequestEntityTooLarge, err.Error())
@@ -163,7 +211,7 @@ func (s *Server) proxyAdGuardJSON(w http.ResponseWriter, r *http.Request, method
 		writeErr(w, http.StatusBadRequest, "failed to read request body")
 		return
 	}
-	s.proxyAdGuard(w, method, subPath, "", "application/json", bytes.NewReader(b))
+	s.proxyAdGuard(w, r, method, subPath, r.URL.RawQuery, "application/json", bytes.NewReader(b))
 }
 
 func (s *Server) proxyAdGuardJSONPost(w http.ResponseWriter, r *http.Request, subPath string) {
@@ -176,7 +224,7 @@ func (s *Server) adguardEndpoint(method, subPath string, withBody bool) http.Han
 			s.proxyAdGuardJSON(w, r, method, subPath)
 			return
 		}
-		s.proxyAdGuard(w, method, subPath, r.URL.RawQuery, "", nil)
+		s.proxyAdGuard(w, r, method, subPath, r.URL.RawQuery, "", nil)
 	}
 }
 
@@ -257,7 +305,11 @@ func (s *Server) handleAdGuardProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	var body io.Reader
 	if r.Body != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
-		b, err := readBoundedBody(r, 1<<20)
+		limit := adguardBodyLimit(sub)
+		if limit < 1<<20 {
+			limit = 1 << 20
+		}
+		b, err := readBoundedBody(r, limit)
 		if err != nil {
 			if errors.Is(err, errPayloadTooLarge) {
 				writeErr(w, http.StatusRequestEntityTooLarge, err.Error())
@@ -268,15 +320,15 @@ func (s *Server) handleAdGuardProxy(w http.ResponseWriter, r *http.Request) {
 		}
 		body = bytes.NewReader(b)
 	}
-	s.proxyAdGuard(w, r.Method, sub, r.URL.RawQuery, r.Header.Get("Content-Type"), body)
+	s.proxyAdGuard(w, r, r.Method, sub, r.URL.RawQuery, r.Header.Get("Content-Type"), body)
 }
 
 func (s *Server) handleDNSStatus(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodGet, "status", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodGet, "status", "", "", nil)
 }
 
 func (s *Server) handleDNSGetConfig(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodGet, "dns_info", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodGet, "dns_info", "", "", nil)
 }
 
 func (s *Server) handleDNSSetConfig(w http.ResponseWriter, r *http.Request) {
@@ -284,23 +336,23 @@ func (s *Server) handleDNSSetConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDNSStats(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodGet, "stats", r.URL.RawQuery, "", nil)
+	s.proxyAdGuard(w, r, http.MethodGet, "stats", r.URL.RawQuery, "", nil)
 }
 
 func (s *Server) handleDNSStatsReset(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodPost, "stats_reset", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodPost, "stats_reset", "", "", nil)
 }
 
 func (s *Server) handleDNSQueryLog(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodGet, "querylog", r.URL.RawQuery, "", nil)
+	s.proxyAdGuard(w, r, http.MethodGet, "querylog", r.URL.RawQuery, "", nil)
 }
 
 func (s *Server) handleDNSQueryLogClear(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodPost, "querylog_clear", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodPost, "querylog_clear", "", "", nil)
 }
 
 func (s *Server) handleDNSFilters(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodGet, "filtering/status", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodGet, "filtering/status", "", "", nil)
 }
 
 func (s *Server) handleDNSFilterAdd(w http.ResponseWriter, r *http.Request) {
@@ -316,11 +368,19 @@ func (s *Server) handleDNSFilterDel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDNSFiltersRefresh(w http.ResponseWriter, r *http.Request) {
-	b, _ := readBoundedBody(r, 4096)
+	b, err := readBoundedBody(r, 4096)
+	if err != nil {
+		if errors.Is(err, errPayloadTooLarge) {
+			writeErr(w, http.StatusRequestEntityTooLarge, err.Error())
+			return
+		}
+		writeErr(w, http.StatusBadRequest, "failed to read request body")
+		return
+	}
 	if len(bytes.TrimSpace(b)) == 0 {
 		b = []byte(`{"whitelist":false}`)
 	}
-	s.proxyAdGuard(w, http.MethodPost, "filtering/refresh", "", "application/json", bytes.NewReader(b))
+	s.proxyAdGuard(w, r, http.MethodPost, "filtering/refresh", "", "application/json", bytes.NewReader(b))
 }
 
 func (s *Server) handleDNSFilteringConfig(w http.ResponseWriter, r *http.Request) {
@@ -332,11 +392,11 @@ func (s *Server) handleDNSSetUserRules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDNSBlockedServicesGet(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodGet, "blocked_services/get", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodGet, "blocked_services/get", "", "", nil)
 }
 
 func (s *Server) handleDNSBlockedServicesAll(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodGet, "blocked_services/all", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodGet, "blocked_services/all", "", "", nil)
 }
 
 func (s *Server) handleDNSBlockedServicesSet(w http.ResponseWriter, r *http.Request) {
@@ -373,7 +433,7 @@ func (s *Server) handleDNSBlockedServicesSet(w http.ResponseWriter, r *http.Requ
 		})
 	} else {
 		var obj map[string]any
-		if err := json.Unmarshal(trimmed, &obj); err != nil {
+		if err := json.Unmarshal(trimmed, &obj); err != nil || obj == nil {
 			writeErr(w, http.StatusBadRequest, "invalid json body")
 			return
 		}
@@ -386,11 +446,11 @@ func (s *Server) handleDNSBlockedServicesSet(w http.ResponseWriter, r *http.Requ
 		normalized, _ = json.Marshal(obj)
 	}
 
-	s.proxyAdGuard(w, http.MethodPut, "blocked_services/update", "", "application/json", bytes.NewReader(normalized))
+	s.proxyAdGuard(w, r, http.MethodPut, "blocked_services/update", "", "application/json", bytes.NewReader(normalized))
 }
 
 func (s *Server) handleDNSCacheClear(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodPost, "cache_clear", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodPost, "cache_clear", "", "", nil)
 }
 
 func (s *Server) handleDNSProtection(w http.ResponseWriter, r *http.Request) {
@@ -398,7 +458,7 @@ func (s *Server) handleDNSProtection(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDNSRewritesList(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodGet, "rewrite/list", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodGet, "rewrite/list", "", "", nil)
 }
 
 func (s *Server) handleDNSRewriteAdd(w http.ResponseWriter, r *http.Request) {
@@ -416,7 +476,7 @@ func (s *Server) handleDNSRewriteUpdate(w http.ResponseWriter, r *http.Request) 
 // --- AdGuardHome v1.0.0 SafeSearch, SafeBrowsing, Parental Control & Per-Client Profiles ---
 
 func (s *Server) handleDNSSafeSearchGet(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodGet, "safesearch/status", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodGet, "safesearch/status", "", "", nil)
 }
 
 func (s *Server) handleDNSSafeSearchSet(w http.ResponseWriter, r *http.Request) {
@@ -424,7 +484,7 @@ func (s *Server) handleDNSSafeSearchSet(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleDNSSafeBrowsingGet(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodGet, "safebrowsing/status", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodGet, "safebrowsing/status", "", "", nil)
 }
 
 func (s *Server) handleDNSSafeBrowsingSet(w http.ResponseWriter, r *http.Request) {
@@ -439,11 +499,11 @@ func (s *Server) handleDNSSafeBrowsingSet(w http.ResponseWriter, r *http.Request
 	if req.Enabled {
 		sub = "safebrowsing/enable"
 	}
-	s.proxyAdGuard(w, http.MethodPost, sub, "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodPost, sub, "", "", nil)
 }
 
 func (s *Server) handleDNSParentalGet(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodGet, "parental/status", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodGet, "parental/status", "", "", nil)
 }
 
 func (s *Server) handleDNSParentalSet(w http.ResponseWriter, r *http.Request) {
@@ -458,11 +518,11 @@ func (s *Server) handleDNSParentalSet(w http.ResponseWriter, r *http.Request) {
 	if req.Enabled {
 		sub = "parental/enable"
 	}
-	s.proxyAdGuard(w, http.MethodPost, sub, "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodPost, sub, "", "", nil)
 }
 
 func (s *Server) handleDNSClientsGet(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodGet, "clients", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodGet, "clients", "", "", nil)
 }
 
 func (s *Server) handleDNSClientsAdd(w http.ResponseWriter, r *http.Request) {
@@ -480,7 +540,7 @@ func (s *Server) handleDNSClientsDel(w http.ResponseWriter, r *http.Request) {
 // --- DHCP Pool, Static Leases & Custom DHCPv4 Options ---
 
 func (s *Server) handleDHCPStatus(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, http.MethodGet, "dhcp/status", "", "", nil)
+	s.proxyAdGuard(w, r, http.MethodGet, "dhcp/status", "", "", nil)
 }
 
 func (s *Server) handleDHCPSetConfig(w http.ResponseWriter, r *http.Request) {
@@ -500,22 +560,31 @@ func (s *Server) handleDHCPStaticDel(w http.ResponseWriter, r *http.Request) {
 }
 
 // ValidateDHCPOptionLine validates an AdGuardHome DHCPv4 option string:
-// "<code 1..254> <ip|ips|text|hex> <value>", e.g. "42 ip 192.168.10.1" or "66 text 192.168.10.50".
+// "<code 1..254> <ip|ips|text|hex|bool|dur|u8|u16> <value>" or "<code 1..254> del".
 func ValidateDHCPOptionLine(raw string) (string, error) {
 	line := strings.TrimSpace(raw)
 	if line == "" || len(line) > 256 || !sys.ValidSafeString(line) {
-		return "", fmt.Errorf("invalid DHCP option %q (expected '<code 1-254> <ip|ips|text|hex> <value>')", raw)
+		return "", fmt.Errorf("invalid DHCP option %q (expected '<code 1-254> <type> <value>')", raw)
 	}
-	parts := strings.SplitN(line, " ", 3)
-	if len(parts) != 3 {
-		return "", fmt.Errorf("invalid DHCP option %q (expected '<code 1-254> <ip|ips|text|hex> <value>')", raw)
+	fields := strings.Fields(line)
+	if len(fields) < 2 {
+		return "", fmt.Errorf("invalid DHCP option %q (expected '<code 1-254> <type> <value>')", raw)
 	}
-	code, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+	code, err := strconv.Atoi(fields[0])
 	if err != nil || code < 1 || code > 254 {
-		return "", fmt.Errorf("DHCP option code must be between 1 and 254 (got %q)", parts[0])
+		return "", fmt.Errorf("DHCP option code must be between 1 and 254 (got %q)", fields[0])
 	}
-	typ := strings.ToLower(strings.TrimSpace(parts[1]))
-	val := strings.TrimSpace(parts[2])
+	typ := strings.ToLower(fields[1])
+	if typ == "del" {
+		if len(fields) != 2 {
+			return "", fmt.Errorf("DHCP option %d del does not take a value", code)
+		}
+		return fmt.Sprintf("%d del", code), nil
+	}
+	if len(fields) < 3 {
+		return "", fmt.Errorf("invalid DHCP option %q (missing value for %s)", raw, typ)
+	}
+	val := strings.TrimSpace(strings.Join(fields[2:], " "))
 	if val == "" || !sys.ValidSafeString(val) {
 		return "", fmt.Errorf("invalid DHCP option value for code %d", code)
 	}
@@ -552,13 +621,36 @@ func ValidateDHCPOptionLine(raw string) (string, error) {
 		if len(val) > 128 || strings.ContainsAny(val, "\n\r\x00\"") {
 			return "", fmt.Errorf("DHCP option %d text value is invalid", code)
 		}
+	case "bool":
+		lv := strings.ToLower(val)
+		if lv != "true" && lv != "false" && lv != "1" && lv != "0" {
+			return "", fmt.Errorf("DHCP option %d bool value must be true or false", code)
+		}
+		val = lv
+	case "dur":
+		if _, err := time.ParseDuration(val); err != nil {
+			return "", fmt.Errorf("DHCP option %d dur value must be a valid duration (e.g. 12h)", code)
+		}
+	case "u8":
+		n, err := strconv.ParseUint(val, 10, 8)
+		if err != nil {
+			return "", fmt.Errorf("DHCP option %d u8 value must be 0..255", code)
+		}
+		val = strconv.FormatUint(n, 10)
+	case "u16":
+		n, err := strconv.ParseUint(val, 10, 16)
+		if err != nil {
+			return "", fmt.Errorf("DHCP option %d u16 value must be 0..65535", code)
+		}
+		val = strconv.FormatUint(n, 10)
 	default:
-		return "", fmt.Errorf("DHCP option %d type must be ip, ips, text, or hex", code)
+		return "", fmt.Errorf("DHCP option %d type must be ip, ips, text, hex, bool, dur, u8, u16, or del", code)
 	}
 	return fmt.Sprintf("%d %s %s", code, typ, val), nil
 }
 
 // UpdateAdGuardDHCPOptionsYAML updates or inserts dhcp.dhcpv4.options inside AdGuardHome.yaml.
+// Handles both indented ("      - ...") and yaml/v4 SetIndent(2) aligned ("    - ...") sequences.
 func UpdateAdGuardDHCPOptionsYAML(raw string, opts []string) string {
 	lines := strings.Split(raw, "\n")
 	var out []string
@@ -566,7 +658,7 @@ func UpdateAdGuardDHCPOptionsYAML(raw string, opts []string) string {
 	inDHCPv4 := false
 	skippingOptions := false
 	inserted := false
-	v4Indent := "    "
+	v4Indent := "  "
 
 	emitOptions := func(indent string) {
 		if inserted {
@@ -603,6 +695,8 @@ func UpdateAdGuardDHCPOptionsYAML(raw string, opts []string) string {
 				v4Indent = line[:leading]
 			}
 			skippingOptions = false
+		} else if skippingOptions && (trimmed == "" || leading > len(v4Indent)+2 || (leading == len(v4Indent)+2 && strings.HasPrefix(trimmed, "-"))) {
+			continue
 		} else if inDHCPv4 && trimmed != "" && !strings.HasPrefix(trimmed, "#") && leading == len(v4Indent)+2 {
 			if strings.HasPrefix(trimmed, "options:") {
 				skippingOptions = true
@@ -610,8 +704,6 @@ func UpdateAdGuardDHCPOptionsYAML(raw string, opts []string) string {
 				continue
 			}
 			skippingOptions = false
-		} else if skippingOptions && (trimmed == "" || leading > len(v4Indent)+2 || strings.HasPrefix(trimmed, "-")) {
-			continue
 		}
 
 		out = append(out, line)
@@ -667,19 +759,32 @@ func (s *Server) handleDHCPOptionsSet(w http.ResponseWriter, r *http.Request) {
 
 	// Sync into /etc/adguardhome/AdGuardHome.yaml on live NetBee OS when present
 	if os.Geteuid() == 0 {
+		s.aghMu.Lock()
+		defer s.aghMu.Unlock()
 		if rawYAML, err := os.ReadFile(adguardYAMLPath); err == nil {
 			aghScript, _, hasAGHInit := sys.ResolveServiceInitScript("/etc/init.d/S85adguardhome")
 			if hasAGHInit {
-				_, _ = sys.Run(5*time.Second, aghScript, "stop")
+				_, _ = sys.Run(10*time.Second, aghScript, "stop")
 				// Re-read after stop so AdGuardHome's shutdown flush is preserved
 				if freshYAML, rErr := os.ReadFile(adguardYAMLPath); rErr == nil {
 					rawYAML = freshYAML
 				}
 			}
 			updated := UpdateAdGuardDHCPOptionsYAML(string(rawYAML), cleaned)
-			_ = config.AtomicWriteFile(adguardYAMLPath, []byte(updated), 0600)
+			if wErr := config.AtomicWriteFile(adguardYAMLPath, []byte(updated), 0600); wErr != nil {
+				if hasAGHInit {
+					_, _ = sys.Run(10*time.Second, aghScript, "start")
+					s.waitForAdGuardReady(8 * time.Second)
+				}
+				writeErr(w, http.StatusInternalServerError, "failed to write AdGuardHome.yaml: "+wErr.Error())
+				return
+			}
 			if hasAGHInit {
-				_, _ = sys.Run(5*time.Second, aghScript, "start")
+				if _, sErr := sys.Run(10*time.Second, aghScript, "start"); sErr != nil {
+					writeErr(w, http.StatusInternalServerError, "failed to restart AdGuardHome after DHCP option update: "+sErr.Error())
+					return
+				}
+				s.waitForAdGuardReady(8 * time.Second)
 			}
 		}
 	}

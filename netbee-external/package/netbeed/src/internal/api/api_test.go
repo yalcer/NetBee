@@ -1607,3 +1607,90 @@ func TestRAUCOTAHelpersAndEndpoints(t *testing.T) {
 		t.Fatalf("GET /api/v1/system/ota/progress failed: %d %s", recPr.Code, recPr.Body.String())
 	}
 }
+
+func TestAdGuardYAMLHardeningAndNullSafety(t *testing.T) {
+	// 1. UpdateAdGuardDHCPOptionsYAML must cleanly replace yaml/v4 SetIndent(2) sequences
+	sampleYAML := strings.Join([]string{
+		"dhcp:",
+		"  enabled: true",
+		"  interface_name: eth0",
+		"  dhcpv4:",
+		"    gateway_ip: 192.168.10.1",
+		"    options:",
+		"    - 42 ip 192.168.10.1",
+		"    - 66 text old.lan",
+		"    lease_duration: 43200",
+		"  dhcpv6:",
+		"    range_start: \"\"",
+		"    lease_duration: 86400",
+	}, "\n")
+	cleared := UpdateAdGuardDHCPOptionsYAML(sampleYAML, nil)
+	if strings.Contains(cleared, "42 ip 192.168.10.1") || strings.Contains(cleared, "old.lan") {
+		t.Fatalf("stale yaml/v4 option items leaked after clear:\n%s", cleared)
+	}
+	if !strings.Contains(cleared, "    options: []\n    lease_duration: 43200") {
+		t.Fatalf("unexpected cleared options YAML:\n%s", cleared)
+	}
+
+	// 2. UpdateAdGuardLANConfig must NOT corrupt dhcp.dhcpv6.range_start or unrelated lists
+	lanYAML := strings.Join([]string{
+		"dns:",
+		"  bind_hosts:",
+		"  - 127.0.0.1",
+		"  - 192.168.10.1",
+		"  allowed_clients:",
+		"  - 192.168.10.1",
+		"dhcp:",
+		"  enabled: true",
+		"  interface_name: eth0",
+		"  dhcpv4:",
+		"    gateway_ip: 192.168.10.1",
+		"    subnet_mask: 255.255.255.0",
+		"    range_start: 192.168.10.100",
+		"    range_end: 192.168.10.200",
+		"  dhcpv6:",
+		"    range_start: \"\"",
+		"    lease_duration: 86400",
+	}, "\n")
+	updatedLAN := UpdateAdGuardLANConfig(
+		lanYAML,
+		config.LANState{Interface: "eth0", IP: "192.168.10.1", Netmask: "255.255.255.0"},
+		config.LANState{Interface: "eth1", IP: "10.20.0.1", Netmask: "255.255.255.0"},
+	)
+	if !strings.Contains(updatedLAN, "  bind_hosts:\n  - 127.0.0.1\n  - 10.20.0.1") {
+		t.Fatalf("bind_hosts not updated properly:\n%s", updatedLAN)
+	}
+	if !strings.Contains(updatedLAN, "  allowed_clients:\n  - 192.168.10.1") {
+		t.Fatalf("unrelated allowed_clients list was unexpectedly rewritten:\n%s", updatedLAN)
+	}
+	if !strings.Contains(updatedLAN, "  dhcpv6:\n    range_start: \"\"") {
+		t.Fatalf("dhcpv6.range_start was corrupted with IPv4:\n%s", updatedLAN)
+	}
+	if !strings.Contains(updatedLAN, "    range_start: 10.20.0.100") {
+		t.Fatalf("dhcpv4.range_start not updated:\n%s", updatedLAN)
+	}
+
+	// 3. ValidateDHCPOptionLine accepts extended AGH v1.0.0 types (u16, del, bool, dur)
+	for _, good := range []string{"26 u16 1500", "6 del", "42   ip   192.168.10.1", "51 dur 12h"} {
+		if _, err := ValidateDHCPOptionLine(good); err != nil {
+			t.Fatalf("expected valid DHCP option %q, got err=%v", good, err)
+		}
+	}
+
+	// 4. PUT /api/v1/dns/blocked-services with JSON null must return 400 (never panic)
+	srv, _ := newTestServer(t, "http://127.0.0.1:1")
+	defer srv.Close()
+	h := srv.Handler()
+	loginRec := httptest.NewRecorder()
+	h.ServeHTTP(loginRec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"netbee"}`)))
+	var lb struct{ Token string `json:"token"` }
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &lb)
+
+	reqNull := httptest.NewRequest(http.MethodPut, "/api/v1/dns/blocked-services", strings.NewReader("null"))
+	reqNull.Header.Set("Authorization", "Bearer "+lb.Token)
+	recNull := httptest.NewRecorder()
+	h.ServeHTTP(recNull, reqNull)
+	if recNull.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for null blocked-services body, got %d: %s", recNull.Code, recNull.Body.String())
+	}
+}

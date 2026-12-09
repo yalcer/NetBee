@@ -22,13 +22,18 @@ dns:
   cache_size: 67108864
   cache_optimistic: true
   enable_dnssec: true
-  protection_enabled: true
-  filtering_enabled: true
+  ratelimit: 0
 querylog:
   enabled: true
   file_enabled: false
   interval: 24h
-  size_memory: 1000
+  size_memory: 5000
+filtering:
+  protection_enabled: true
+  filtering_enabled: true
+  filters_update_interval: 24
+  rewrites_enabled: true
+  blocked_response_ttl: 10
 filters:
   - enabled: true
     url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt
@@ -44,4 +49,4 @@ dhcp:
     range_start: 192.168.10.100
     range_end: 192.168.10.200
     lease_duration: 43200
-schema_version: 29
+schema_version: 35
