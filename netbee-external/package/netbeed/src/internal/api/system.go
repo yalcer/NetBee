@@ -477,6 +477,13 @@ func (s *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if name == "nftables" && (action == "reload" || action == "restart" || action == "start") {
+		st := s.Store.Get()
+		if st.Firewall.FlowOffload && !st.WireGuardClient.Enabled {
+			_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+		}
+		s.iperfSrv.ReapplyFirewallRules()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": strings.TrimSpace(res.Stdout)})
 }
 
@@ -671,7 +678,13 @@ func RenderRouterSysctlConf(c RouterSysctlConfig) string {
 	return fmt.Sprintf(
 		"# Managed by NetBee OS (netbeed) - Router & Firewall Kernel Parameters\n"+
 			"kernel.panic = 3\n"+
+			"kernel.kptr_restrict = 2\n"+
+			"kernel.dmesg_restrict = 1\n"+
+			"fs.protected_hardlinks = 1\n"+
+			"fs.protected_symlinks = 1\n"+
+			"fs.suid_dumpable = 0\n"+
 			"net.core.bpf_jit_enable = 1\n"+
+			"net.core.bpf_jit_harden = 2\n"+
 			"net.core.default_qdisc = fq_codel\n"+
 			"net.core.netdev_max_backlog = 4096\n"+
 			"net.ipv4.ip_forward = %d\n"+
@@ -685,8 +698,13 @@ func RenderRouterSysctlConf(c RouterSysctlConfig) string {
 			"net.ipv4.conf.all.accept_redirects = 0\n"+
 			"net.ipv4.conf.default.accept_redirects = 0\n"+
 			"net.ipv4.conf.all.send_redirects = 0\n"+
+			"net.ipv4.conf.default.send_redirects = 0\n"+
 			"net.ipv4.conf.all.accept_source_route = 0\n"+
+			"net.ipv4.conf.default.accept_source_route = 0\n"+
 			"net.ipv6.conf.all.accept_redirects = 0\n"+
+			"net.ipv6.conf.default.accept_redirects = 0\n"+
+			"net.ipv6.conf.all.accept_source_route = 0\n"+
+			"net.ipv6.conf.default.accept_source_route = 0\n"+
 			"net.ipv4.icmp_echo_ignore_broadcasts = %d\n"+
 			"net.ipv4.icmp_ignore_bogus_error_responses = 1\n"+
 			"net.netfilter.nf_conntrack_max = %d\n"+

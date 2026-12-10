@@ -598,7 +598,14 @@ func (s *Store) Reload() error {
 }
 
 // AtomicWriteFile writes data to a unique temporary file in the same directory and renames it atomically.
+// If path is an existing symlink (e.g. /etc/resolv.conf -> ../run/resolv.conf), writes through to its target
+// so the symlink itself is preserved.
 func AtomicWriteFile(path string, data []byte, perm os.FileMode) error {
+	if fi, err := os.Lstat(path); err == nil && (fi.Mode()&os.ModeSymlink) != 0 {
+		if resolved, rErr := filepath.EvalSymlinks(path); rErr == nil && resolved != "" {
+			path = resolved
+		}
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err

@@ -76,7 +76,7 @@ func RenderChronyConf(servers []string, serveLAN bool, lan config.LANState) (str
 	}
 	b.WriteString("driftfile /var/lib/chrony/drift\nmakestep 1.0 -1\nrtcsync\n")
 	if serveLAN {
-		fmt.Fprintf(&b, "allow %s\nlocal stratum 10\n", lanCIDR(lan))
+		fmt.Fprintf(&b, "allow %s\nallow 10.66.66.0/24\nlocal stratum 10\n", lanCIDR(lan))
 	}
 	return b.String(), nil
 }
@@ -223,7 +223,7 @@ func ParseDropbearConfEx(raw string) (passwordAuth bool, allowRootLogin bool, id
 			flags := tok[1:]
 			onlyShort := true
 			for _, ch := range flags {
-				if ch != 's' && ch != 'w' && ch != 'g' && ch != 'R' && ch != 'E' && ch != 'F' && ch != 'm' {
+				if ch != 's' && ch != 'w' && ch != 'g' && ch != 'k' && ch != 'R' && ch != 'E' && ch != 'F' && ch != 'm' {
 					onlyShort = false
 					break
 				}
@@ -286,7 +286,7 @@ func resolveSSHAccount(rawUser string) (acct string, sshDir string, akPath strin
 		dir := strings.TrimRight(info.Home, "/") + "/.ssh"
 		return "netbee", dir, dir + "/authorized_keys", info.UID, info.GID, nil
 	}
-	return "netbee", "/home/netbee/.ssh", "/home/netbee/.ssh/authorized_keys", -1, -1, nil
+	return "", "", "", -1, -1, fmt.Errorf("SSH user %q does not exist on this system", u)
 }
 
 func readAuthorizedKeysFor(acct string) []string {

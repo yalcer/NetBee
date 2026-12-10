@@ -150,24 +150,31 @@ func RenderSQMConf(cfg SQMConfig) string {
 // EffectiveSQMInterface maps SQM shaping automatically to "ppp0" in PPPoE/ONT-VLAN WAN modes,
 // to "<wan>.<vid>" in VLAN DHCP/Static modes, and to the physical WAN NIC otherwise.
 func EffectiveSQMInterface(configured string, wan config.WANState) string {
+	return EffectiveSQMInterfaceForLAN(configured, wan, "")
+}
+
+// EffectiveSQMInterfaceForLAN resolves the effective WAN SQM interface while ensuring
+// swapped LAN interfaces or stale VLAN subinterfaces are automatically migrated to the active WAN device.
+func EffectiveSQMInterfaceForLAN(configured string, wan config.WANState, lanIface string) string {
 	phys := wan.Interface
 	if phys == "" || !sys.ValidIface(phys) {
 		phys = "eth1"
 	}
 	logDev := wanLogicalDev(wan)
+	isStaleOrAuto := configured == "" || configured == "auto" || (lanIface != "" && configured == lanIface)
 	if wanUsesPPPoE(wan) {
-		if configured == "" || configured == "auto" || configured == phys || configured == logDev {
+		if isStaleOrAuto || configured == phys || configured == logDev || strings.HasPrefix(configured, phys+".") {
 			return "ppp0"
 		}
 		return configured
 	}
 	if wanUsesVLAN(wan) {
-		if configured == "" || configured == "auto" || configured == phys || configured == "ppp0" {
+		if isStaleOrAuto || configured == phys || configured == "ppp0" || strings.HasPrefix(configured, phys+".") {
 			return logDev
 		}
 		return configured
 	}
-	if configured == "" || configured == "auto" || configured == "ppp0" || strings.HasPrefix(configured, phys+".") {
+	if isStaleOrAuto || configured == "ppp0" || strings.HasPrefix(configured, phys+".") {
 		return phys
 	}
 	return configured
@@ -176,7 +183,8 @@ func EffectiveSQMInterface(configured string, wan config.WANState) string {
 func (s *Server) handleGetSQM(w http.ResponseWriter, r *http.Request) {
 	data, _ := os.ReadFile(s.sqmConfPath())
 	cfg := ParseSQMConf(string(data))
-	cfg.WANInterface = EffectiveSQMInterface(cfg.WANInterface, s.Store.Get().WAN)
+	stCur := s.Store.Get()
+	cfg.WANInterface = EffectiveSQMInterfaceForLAN(cfg.WANInterface, stCur.WAN, stCur.LAN.Interface)
 	var statusOut string
 	if _, err := os.Stat("/usr/sbin/netbee-sqm"); err == nil {
 		statusRes, _ := sys.Run(3*time.Second, "/usr/sbin/netbee-sqm", "status")
@@ -209,7 +217,8 @@ func (s *Server) handleSetSQM(w http.ResponseWriter, r *http.Request) {
 	}
 	req := DefaultSQMConfig()
 	req.Enabled = raw.Enabled
-	req.WANInterface = EffectiveSQMInterface(raw.WANInterface, s.Store.Get().WAN)
+	stNet := s.Store.Get()
+	req.WANInterface = EffectiveSQMInterfaceForLAN(raw.WANInterface, stNet.WAN, stNet.LAN.Interface)
 	req.DownloadKbit = raw.DownloadKbit
 	req.UploadKbit = raw.UploadKbit
 	req.Overhead = raw.Overhead
@@ -287,9 +296,11 @@ func (s *Server) handleSetSQM(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		stdout = strings.TrimSpace(res.Stdout)
-		if !req.Enabled && s.Store.Get().Firewall.FlowOffload {
+		stCur := s.Store.Get()
+		if !req.Enabled && stCur.Firewall.FlowOffload && !stCur.WireGuardClient.Enabled {
 			_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
+		s.iperfSrv.ReapplyFirewallRules()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "config": req, "output": stdout})
 }

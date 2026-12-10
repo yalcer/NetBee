@@ -884,6 +884,9 @@ func applyWireGuardClient(wgc config.WireGuardClientState, lan config.LANState) 
 	// Policy-based routing in dedicated table 51821 while preserving direct LAN management reachability
 	lanSub := lanCIDR(lan)
 	if hasV4 {
+		// Ensure loose RPF so return traffic on wg1 policy routing table 51821 is never dropped
+		_, _ = sys.Run(2*time.Second, "sysctl", "-w", "net.ipv4.conf.all.rp_filter=2")
+		_, _ = sys.Run(2*time.Second, "sysctl", "-w", "net.ipv4.conf."+iface+".rp_filter=2")
 		if _, err := sys.Run(3*time.Second, "ip", "-4", "route", "replace", "default", "dev", iface, "table", wgClientTableID); err != nil {
 			return err
 		}
@@ -898,6 +901,9 @@ func applyWireGuardClient(wgc config.WireGuardClientState, lan config.LANState) 
 	}
 	if hasV6 {
 		_, _ = sys.Run(3*time.Second, "ip", "-6", "route", "replace", "default", "dev", iface, "table", wgClientTableID)
+		if wgc.RouteMode != "selected_devices" && lan.Interface != "" {
+			_, _ = sys.Run(2*time.Second, "ip", "-6", "rule", "add", "priority", "5100", "iif", lan.Interface, "lookup", wgClientTableID)
+		}
 	}
 
 	_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")

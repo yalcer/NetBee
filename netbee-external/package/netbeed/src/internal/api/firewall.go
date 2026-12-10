@@ -579,7 +579,8 @@ func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.Firew
 	s.Rollback.Begin(reason, time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
 		_ = s.Store.Reload()
 		_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
-		if s.Store.Get().Firewall.FlowOffload {
+		stRev := s.Store.Get()
+		if stRev.Firewall.FlowOffload && !stRev.WireGuardClient.Enabled {
 			_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
 	})
@@ -611,7 +612,7 @@ func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.Firew
 		abortAttempt()
 		return err
 	}
-	if fw.FlowOffload {
+	if fw.FlowOffload && !s.Store.Get().WireGuardClient.Enabled {
 		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 	}
 	s.iperfSrv.ReapplyFirewallRules()
@@ -785,6 +786,17 @@ func (s *Server) handleSetFirewallConfig(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if cur := s.Store.Get(); cur.WireGuard.ListenPort != req.WireGuardPort {
+		var updatedWG config.WireGuardState
+		_ = s.Store.Update(func(st *config.State) error {
+			st.WireGuard.ListenPort = req.WireGuardPort
+			updatedWG = st.WireGuard
+			return nil
+		})
+		if updatedWG.Enabled {
+			_ = applyWireGuard(updatedWG)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pending_commit": s.Rollback.Status()})
 }
 
@@ -824,6 +836,19 @@ func (s *Server) handlePatchFirewallToggles(w http.ResponseWriter, r *http.Reque
 	}); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if req.WireGuardPort != nil {
+		if cur := s.Store.Get(); cur.WireGuard.ListenPort != *req.WireGuardPort {
+			var updatedWG config.WireGuardState
+			_ = s.Store.Update(func(st *config.State) error {
+				st.WireGuard.ListenPort = *req.WireGuardPort
+				updatedWG = st.WireGuard
+				return nil
+			})
+			if updatedWG.Enabled {
+				_ = applyWireGuard(updatedWG)
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "config": s.Store.Get().Firewall, "pending_commit": s.Rollback.Status()})
 }
@@ -1062,7 +1087,8 @@ func (s *Server) handleSetFirewallRaw(w http.ResponseWriter, r *http.Request) {
 
 	s.Rollback.Begin("Custom raw nftables update", time.Duration(s.Cfg.RollbackSeconds)*time.Second, []string{customNftDropInPath}, func() {
 		_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
-		if s.Store.Get().Firewall.FlowOffload {
+		stRev := s.Store.Get()
+		if stRev.Firewall.FlowOffload && !stRev.WireGuardClient.Enabled {
 			_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
 	})
@@ -1081,7 +1107,8 @@ func (s *Server) handleSetFirewallRaw(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if s.Store.Get().Firewall.FlowOffload {
+	stNow := s.Store.Get()
+	if stNow.Firewall.FlowOffload && !stNow.WireGuardClient.Enabled {
 		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 	}
 	s.iperfSrv.ReapplyFirewallRules()
@@ -1124,7 +1151,8 @@ func (s *Server) handleReloadFirewall(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if s.Store.Get().Firewall.FlowOffload {
+	stCur := s.Store.Get()
+	if stCur.Firewall.FlowOffload && !stCur.WireGuardClient.Enabled {
 		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 	}
 	s.iperfSrv.ReapplyFirewallRules()
@@ -1389,7 +1417,7 @@ func (s *Server) handleSetDevicePause(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if fw.FlowOffload {
+	if fw.FlowOffload && !s.Store.Get().WireGuardClient.Enabled {
 		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 	}
 	s.iperfSrv.ReapplyFirewallRules()
