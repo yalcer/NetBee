@@ -3,14 +3,25 @@
 
 SQM_CONF="/etc/netbee/sqm.conf"
 NETIF_ENV="/etc/netbee/netif.env"
+STATE_JSON="/etc/netbee/state.json"
 
 LAN_IF="eth0"
 WAN_IF="eth1"
+WAN_LOGICAL_IF=""
 WAN_MODE="dhcp"
 [ -r "$NETIF_ENV" ] && . "$NETIF_ENV"
+EFF_WAN_IF="${WAN_LOGICAL_IF:-$WAN_IF}"
 
 start() {
 	printf "Enabling nftables flow offload: "
+	if [ -r "$STATE_JSON" ] && grep -Eq '"flow_offload"[[:space:]]*:[[:space:]]*false' "$STATE_JSON" 2>/dev/null; then
+		echo "SKIP (disabled in firewall config)"
+		return 0
+	fi
+	if [ -d /sys/class/net/wg1 ]; then
+		echo "SKIP (WireGuard client wg1 active)"
+		return 0
+	fi
 	if [ "$WAN_MODE" = "pppoe" ] || [ "$WAN_MODE" = "ont_vlan" ]; then
 		echo "SKIP (PPPoE/ONT VLAN active)"
 		return 0
@@ -23,8 +34,8 @@ start() {
 			return 0
 		fi
 	fi
-	if [ ! -d "/sys/class/net/$LAN_IF" ] || [ ! -d "/sys/class/net/$WAN_IF" ]; then
-		echo "SKIP (waiting for $LAN_IF+$WAN_IF)"
+	if [ ! -d "/sys/class/net/$LAN_IF" ] || [ ! -d "/sys/class/net/$EFF_WAN_IF" ]; then
+		echo "SKIP (waiting for $LAN_IF+$EFF_WAN_IF)"
 		return 0
 	fi
 	if /usr/sbin/nft list flowtable inet netbee_fw fastpath >/dev/null 2>&1; then
@@ -32,7 +43,7 @@ start() {
 		return 0
 	fi
 	/usr/sbin/nft -f - <<EOF
-add flowtable inet netbee_fw fastpath { hook ingress priority 0; devices = { $LAN_IF, $WAN_IF }; }
+add flowtable inet netbee_fw fastpath { hook ingress priority 0; devices = { $LAN_IF, $EFF_WAN_IF }; }
 flush chain inet netbee_fw forward_fastpath
 add rule inet netbee_fw forward_fastpath meta l4proto { tcp, udp } ct state established flow add @fastpath
 EOF

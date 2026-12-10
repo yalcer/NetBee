@@ -82,7 +82,7 @@ check_headless_factory_reset() {
 		rm -rf "$PERSIST_ROOT"
 	fi
 	if [ -x /usr/sbin/netbee-factory-reset ]; then
-		/usr/sbin/netbee-factory-reset --yes --no-reboot >/dev/null 2>&1 || true
+		/usr/sbin/netbee-factory-reset --yes --no-reboot --no-start >/dev/null 2>&1 || true
 	else
 		rm -f /etc/udev/rules.d/11-netbee-custom-net.rules 2>/dev/null || true
 		if command -v chpasswd >/dev/null 2>&1; then

@@ -3,7 +3,10 @@
 
 IFACE="${1:-eth1}"
 WAN_IF="eth1"
+WAN_LOGICAL_IF=""
+WAN_MODE="dhcp"
 [ -r /etc/netbee/netif.env ] && . /etc/netbee/netif.env
+EFF_WAN_IF="${WAN_LOGICAL_IF:-$WAN_IF}"
 
 [ "$IFACE" = "$WAN_IF" ] || exit 0
 
@@ -11,21 +14,26 @@ WAN_IF="eth1"
 	sleep 2
 	[ -d "/sys/class/net/$WAN_IF" ] || exit 0
 
+	# Recreate configured VLAN subinterface if physical WAN NIC was replugged
+	if [ "$EFF_WAN_IF" != "$WAN_IF" ] && [ ! -d "/sys/class/net/$EFF_WAN_IF" ]; then
+		/sbin/ifup --force "$EFF_WAN_IF" >/dev/null 2>&1 || true
+	fi
+
 	if [ -x /usr/sbin/netbee-packet-steering ]; then
 		/usr/sbin/netbee-packet-steering start >/dev/null 2>&1 || true
 	fi
 
 	if pidof vnstatd >/dev/null 2>&1; then
 		/usr/bin/vnstat --add -i "$WAN_IF" >/dev/null 2>&1 || true
+		[ "$EFF_WAN_IF" != "$WAN_IF" ] && /usr/bin/vnstat --add -i "$EFF_WAN_IF" >/dev/null 2>&1 || true
 	fi
 
 	if [ -r /etc/netbee/sqm.conf ]; then
 		ENABLED=0
-		SQM_WAN="eth1"
-		# Read WAN_IF from sqm.conf without clobbering netif WAN_IF check
+		SQM_WAN=""
 		. /etc/netbee/sqm.conf
-		SQM_WAN="${WAN_IF:-$IFACE}"
-		if [ "$ENABLED" = "1" ] && [ "$SQM_WAN" = "$IFACE" ]; then
+		SQM_WAN="${WAN_IF:-$EFF_WAN_IF}"
+		if [ "$ENABLED" = "1" ] && { [ "$SQM_WAN" = "$IFACE" ] || [ "$SQM_WAN" = "$EFF_WAN_IF" ] || [ "$SQM_WAN" = "ppp0" ] || [ "$SQM_WAN" = "auto" ]; }; then
 			/usr/sbin/netbee-sqm restart >/dev/null 2>&1 || true
 			exit 0
 		fi
