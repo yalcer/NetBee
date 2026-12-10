@@ -322,8 +322,8 @@
       var startTs = window.performance.now();
       var durationMs = 420;
 
-      // Apply first frame synchronously so DOM attributes are always valid immediately
-      applyGeometry($existingWrap, rxPts, txPts, baselineY);
+      // Keep starting geometry until requestAnimationFrame advances smoothly to target
+      applyGeometry($existingWrap, fromRx, fromTx, baselineY);
 
       nextState.rafId = window.requestAnimationFrame(function stepMorph(nowTs) {
         var t = Math.min(1, Math.max(0, (nowTs - startTs) / durationMs));

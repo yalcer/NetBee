@@ -174,13 +174,54 @@
     syncRouterHealthIndicators();
   }
 
+  function pickActiveWanEntry(st) {
+    var ifaces = (st && st.interfaces) || [];
+    var wanCfg = (st && st.wanConfig) || {};
+    var sys = (st && st.system) || {};
+    var wanList = ifaces.filter(function (i) { return i && i.zone === 'wan'; });
+    if (!wanList.length) return null;
+
+    var mode = String(wanCfg.mode || 'dhcp').toLowerCase();
+    var isPpp = mode === 'pppoe' || mode === 'ont_vlan';
+    var hasVlan = Boolean(wanCfg.vlanEnabled || mode === 'ont_vlan');
+    var baseDev = wanCfg.interface || 'eth1';
+    var gwDev = (sys.gateways && sys.gateways[0] && sys.gateways[0].iface) || '';
+
+    if (isPpp) {
+      var ppp = wanList.find(function (i) { return i.device === 'ppp0'; });
+      if (ppp) return ppp;
+    }
+    if (hasVlan && wanCfg.vlanId) {
+      var vDev = baseDev + '.' + wanCfg.vlanId;
+      var vlanIf = wanList.find(function (i) { return i.device === vDev; });
+      if (vlanIf) return vlanIf;
+    }
+    if (gwDev) {
+      var gwIf = wanList.find(function (i) { return i.device === gwDev; });
+      if (gwIf) return gwIf;
+    }
+    var withIp = wanList.find(function (i) { return i.status === 'up' && i.ipv4 && i.ipv4 !== '—'; });
+    return withIp || wanList[0];
+  }
+
+  function isWanOnline(st, wanEntry) {
+    if (!wanEntry || wanEntry.status !== 'up') return false;
+    var wanCfg = (st && st.wanConfig) || {};
+    var mode = String(wanCfg.mode || 'dhcp').toLowerCase();
+    var hasIp = Boolean(wanEntry.ipv4 && wanEntry.ipv4 !== '—');
+    var hasGw = Boolean(st && st.system && Array.isArray(st.system.gateways) && st.system.gateways.some(function (g) { return g && g.status === 'online'; }));
+    if (mode === 'pppoe' || mode === 'ont_vlan') {
+      return wanEntry.device === 'ppp0' && (hasIp || hasGw);
+    }
+    return hasIp || hasGw;
+  }
+
   function syncRouterHealthIndicators() {
     if (!Hive.store) return;
     var st = Hive.store.getState();
     var sys = st.system || {};
-    var ifaces = st.interfaces || [];
-    var wanEntry = ifaces.find(function (i) { return i.zone === 'wan'; });
-    var wanUp = Boolean(wanEntry && wanEntry.status === 'up');
+    var wanEntry = pickActiveWanEntry(st);
+    var wanUp = isWanOnline(st, wanEntry);
     var wanIp = (wanEntry && wanEntry.ipv4 && wanEntry.ipv4 !== '—') ? wanEntry.ipv4.split('/')[0] : '';
 
     var $wanDot = $('[data-q-wan-dot]');
@@ -190,7 +231,7 @@
       'data-tooltip',
       wanUp
         ? ('WAN ' + wanEntry.device + (wanIp ? (' · ' + wanIp) : ' · Online'))
-        : (wanEntry ? ('WAN link down on ' + wanEntry.device) : 'No WAN adapter detected')
+        : (wanEntry ? ('WAN offline on ' + wanEntry.device + ' (no IP / session)') : 'No WAN adapter detected')
     );
 
     // Build real live router health notices for the topbar bell
@@ -198,7 +239,7 @@
     if (!wanEntry) {
       notices.push({ sev: 'warning', title: 'WAN Adapter Not Detected', meta: 'Plug a USB-Ethernet or PCIe adapter into Raspberry Pi 5.', route: '/network/interfaces' });
     } else if (!wanUp) {
-      notices.push({ sev: 'warning', title: 'WAN Link Down (' + wanEntry.device + ')', meta: 'Check the Ethernet cable to your ISP modem or Fiber ONT.', route: '/network/interfaces' });
+      notices.push({ sev: 'warning', title: 'WAN Offline (' + wanEntry.device + ')', meta: 'Check the Ethernet cable or ISP PPPoE/DHCP settings.', route: '/network/interfaces' });
     }
     if (sys.undervoltage) {
       notices.push({ sev: 'danger', title: 'PSU Undervoltage Detected', meta: 'Use an official 27W USB-C power adapter for stable routing.', route: '/overview/system' });
@@ -291,6 +332,7 @@
     activeRollbackExpiresAt = '';
     $('#q-rollback-banner').removeClass('is-visible').attr('aria-hidden', 'true');
     syncStagedIndicator();
+    syncRouterHealthIndicators();
   }
 
   function syncRollbackBanner(status) {
@@ -313,6 +355,7 @@
     $('#q-rollback-countdown').text(rem + 's');
     $('#q-staged-banner').removeClass('is-visible').attr('aria-hidden', 'true');
     $('#q-rollback-banner').addClass('is-visible').attr('aria-hidden', 'false');
+    syncRouterHealthIndicators();
     if (Hive.icons) Hive.icons.render($('#q-rollback-banner')[0]);
 
     if (rollbackInterval) window.clearInterval(rollbackInterval);
@@ -320,16 +363,20 @@
       var left = Math.max(0, Math.ceil((rollbackExpiresMs - Date.now()) / 1000));
       $('#q-rollback-countdown').text(left + 's');
       if (left <= 0) {
+        dismissedRollbackExpiresAt = activeRollbackExpiresAt;
+        dismissedRollbackAtMs = Date.now();
         clearRollbackTimer();
         Hive.ui.notify({
           title: 'Auto-Rollback Triggered',
           message: 'Unconfirmed changes expired and reverted on the router.',
           type: 'warning',
-          displayTime: 5000
+          displayTime: 5500
         });
-        if (Hive.services && Hive.services.bootstrapAll) {
-          Hive.services.bootstrapAll();
-        }
+        window.setTimeout(function () {
+          if (Hive.services && Hive.services.bootstrapAll) {
+            Hive.services.bootstrapAll().catch(function () {});
+          }
+        }, 1200);
       }
     }, 1000);
   }
@@ -398,6 +445,7 @@
 
     sseSource.onopen = function () {
       $('[data-q-stream-dot]').removeClass('is-warning is-danger').addClass('is-success');
+      $('#q-ov-sim-badge').html('<span class="q-status-dot is-success"></span>Live Telemetry');
     };
 
     sseSource.onmessage = function (ev) {
@@ -459,6 +507,7 @@
 
     sseSource.onerror = function () {
       $('[data-q-stream-dot]').removeClass('is-success').addClass('is-warning');
+      $('#q-ov-sim-badge').html('<span class="q-status-dot is-warning"></span>Reconnecting...');
       stopTelemetryStream();
       if (Hive.auth && Hive.auth.isAuthenticated()) {
         sseReconnectTimer = window.setTimeout(function () {
@@ -468,7 +517,7 @@
               if (ok) {
                 startTelemetryStream();
               } else if (typeof Hive.auth.handleUnauthorized === 'function') {
-                Hive.auth.handleUnauthorized();
+                Hive.auth.handleUnauthorized(true);
               }
             }).catch(function () {
               sseReconnectTimer = window.setTimeout(startTelemetryStream, 6000);
@@ -1121,9 +1170,8 @@
     });
 
     window.addEventListener('beforeunload', function (e) {
-      if (Hive.store && typeof Hive.store.getPendingChanges === 'function') {
-        var pending = Hive.store.getPendingChanges();
-        if (pending && pending.length > 0) {
+      if (Hive.store && typeof Hive.store.getPendingCount === 'function') {
+        if (Hive.store.getPendingCount() > 0) {
           e.preventDefault();
           e.returnValue = '';
           return '';
@@ -1181,6 +1229,8 @@
       } else {
         showLoginScreen();
       }
+    }).catch(function () {
+      showLoginScreen('Unable to reach router API. Please check your connection and try again.');
     });
   }
 
@@ -1190,7 +1240,10 @@
     setDesktopCollapsed: setDesktopCollapsed,
     setMobileDrawer: setMobileDrawer,
     syncStagedIndicator: syncStagedIndicator,
-    syncRollbackBanner: syncRollbackBanner
+    syncRollbackBanner: syncRollbackBanner,
+    syncRouterHealthIndicators: syncRouterHealthIndicators,
+    pickActiveWanEntry: pickActiveWanEntry,
+    isWanOnline: isWanOnline
   };
 
   $(document).ready(function () {
