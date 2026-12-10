@@ -50,8 +50,9 @@
   function buildHardwareHtml(sys) {
     var esc = Hive.format.escapeHtml;
     var fmt = Hive.format;
-    var tempStr = sys.cpuTempC !== null && sys.cpuTempC !== undefined ? Number(sys.cpuTempC).toFixed(1) + ' °C' : 'N/A';
-    var tempCls = sys.cpuTempC >= 80 ? 'q-text-danger' : sys.cpuTempC >= 68 ? 'q-text-warning' : 'q-text-success';
+    var hasTemp = sys.cpuTempC !== null && sys.cpuTempC !== undefined;
+    var tempStr = hasTemp ? Number(sys.cpuTempC).toFixed(1) + ' °C' : 'N/A';
+    var tempCls = !hasTemp ? 'q-text-muted' : (sys.cpuTempC >= 80 ? 'q-text-danger' : sys.cpuTempC >= 68 ? 'q-text-warning' : 'q-text-success');
     var fanStr = sys.fanRpm !== null && sys.fanRpm !== undefined ? sys.fanRpm + ' RPM' : 'Passive / Idle';
     var freqStr = (sys.cpuFreqMhz ? sys.cpuFreqMhz + ' MHz' : 'Auto') + (sys.cpuGovernor ? ' (' + sys.cpuGovernor + ')' : '');
     var loadStr = Array.isArray(sys.loadAvg) && sys.loadAvg.length
@@ -130,7 +131,7 @@
       { keys: ['nftables'], label: 'Firewall', activeText: 'Active', offText: 'Stopped', optional: false },
       { keys: ['adguardhome'], label: 'DNS & DHCP', activeText: 'Running', offText: 'Stopped', optional: false },
       wanClientSpec,
-      { keys: ['chronyd', 'chrony'], label: 'NTP Sync', activeText: 'Synced', offText: 'Stopped', optional: false },
+      { keys: ['chronyd', 'chrony'], label: 'NTP Sync', activeText: 'Running', offText: 'Stopped', optional: false },
       { keys: ['dropbear'], label: 'SSH Server', activeText: 'Enabled', offText: 'Disabled', optional: true },
       { keys: ['watchdog'], label: 'Watchdog', activeText: 'Armed', offText: 'Disabled', optional: true }
     ];
@@ -227,6 +228,11 @@
       state.$root.find('#q-ov-ab-sub').text('DNS filtering engine offline');
       state.$root.find('#q-ov-ab-right').text('Manage →');
       $abBar.removeClass('success warning').addClass('error').find('.bar').css('width', '100%');
+    } else if (ab && ab.protectionEnabled === false) {
+      state.$root.find('#q-ov-ab-val').html('<span class="q-text-warning">Paused</span>');
+      state.$root.find('#q-ov-ab-sub').text('Ad & tracker filtering paused');
+      state.$root.find('#q-ov-ab-right').text('Resume →');
+      $abBar.removeClass('success error').addClass('warning').find('.bar').css('width', '100%');
     } else if (ab) {
       var totalQ = Number(ab.queriesToday || 0);
       var blkQ = Number(ab.blockedToday || 0);
@@ -402,8 +408,13 @@
     var cpuPct = Math.max(0, Math.min(100, Number(sys.cpuPercent || 0)));
 
     // Card 1: Internet (WAN)
-    var wanEntry = (ifaces || []).find(function (i) { return i.zone === 'wan'; });
-    var wanUp = Boolean(wanEntry && wanEntry.status === 'up');
+    var stFull = Hive.store ? Hive.store.getState() : { interfaces: ifaces, wanConfig: wanCfg, system: sys };
+    var wanEntry = (Hive.shell && Hive.shell.pickActiveWanEntry)
+      ? Hive.shell.pickActiveWanEntry(stFull)
+      : (ifaces || []).find(function (i) { return i.zone === 'wan'; });
+    var wanUp = (Hive.shell && Hive.shell.isWanOnline)
+      ? Hive.shell.isWanOnline(stFull, wanEntry)
+      : Boolean(wanEntry && wanEntry.status === 'up');
     var wanIp = wanEntry && wanEntry.ipv4 && wanEntry.ipv4 !== '—' ? String(wanEntry.ipv4).split('/')[0] : '';
     var $wanBar = state.$root.find('#q-ov-wan-bar');
     if (!wanEntry) {
@@ -416,7 +427,7 @@
       $wanBar.removeClass('warning error').addClass('success').find('.bar').css('width', '100%');
     } else {
       state.$root.find('#q-ov-wan-val').html('<span class="q-text-danger">Offline</span>');
-      state.$root.find('#q-ov-wan-ip').text((wanEntry.device || 'eth1') + ' link down');
+      state.$root.find('#q-ov-wan-ip').text((wanEntry.device || 'eth1') + (wanEntry.status === 'up' ? ' awaiting IP/session' : ' link down'));
       $wanBar.removeClass('success warning').addClass('error').find('.bar').css('width', '100%');
     }
     state.$root.find('#q-ov-wan-mode').text(formatWanModeLabel(wanCfg));
@@ -445,11 +456,18 @@
         : '<span class="ui mini label">Off</span>'
     );
 
-    state.$root.find('#q-ov-live-toggle')
+    var $liveToggle = state.$root.find('#q-ov-live-toggle');
+    $liveToggle
+      .prop('hidden', state.range !== '15m')
       .attr('aria-pressed', String(state.chartPaused))
       .toggleClass('active', state.chartPaused);
-    state.$root.find('#q-ov-live-label').text(state.chartPaused ? 'Resume Chart' : 'Pause Chart');
-    state.$root.find('#q-ov-live-icon').html('<i data-lucide="' + (state.chartPaused ? 'play' : 'pause') + '" class="q-icon q-icon-sm"></i>');
+    var desiredIcon = state.chartPaused ? 'play' : 'pause';
+    if ($liveToggle.attr('data-icon-state') !== desiredIcon) {
+      $liveToggle.attr('data-icon-state', desiredIcon);
+      state.$root.find('#q-ov-live-label').text(state.chartPaused ? 'Resume Chart' : 'Pause Chart');
+      state.$root.find('#q-ov-live-icon').html('<i data-lucide="' + desiredIcon + '" class="q-icon q-icon-sm"></i>');
+      if (Hive.icons) Hive.icons.render($liveToggle[0]);
+    }
 
     var series = (sys.throughput && sys.throughput[state.range]) || [{ label: 'Now', rx: 0, tx: 0 }];
     if (!series.length) series = [{ label: 'Now', rx: 0, tx: 0 }];
@@ -466,24 +484,31 @@
     }
 
     var $wanAlert = state.$root.find('#q-ov-wan-alert');
-    if (!wanEntry) {
-      $wanAlert.html(
-        '<div class="ui warning message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
-        '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="unplug" class="q-icon q-message-icon"></i>' +
-        '  <div class="q-message-body"><div class="header">WAN Physical Adapter Not Detected</div><p>Plug your USB-Ethernet or PCIe WAN adapter into Raspberry Pi 5 and connect your ISP modem, or assign an available port in Interfaces.</p></div></div>' +
-        '  <a href="#/network/interfaces" class="ui mini secondary button">Configure Interfaces →</a>' +
-        '</div>'
-      ).removeAttr('hidden');
-    } else if (wanEntry.status !== 'up') {
-      $wanAlert.html(
-        '<div class="ui warning message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
-        '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="unplug" class="q-icon q-message-icon"></i>' +
-        '  <div class="q-message-body"><div class="header">WAN Link Down (<code class="q-mono">' + esc(wanEntry.device) + '</code>)</div><p>No Ethernet carrier detected on the WAN uplink port. Check the cable to your ISP modem/ONT or swap LAN/WAN roles if wired in reverse.</p></div></div>' +
-        '  <a href="#/network/interfaces" class="ui mini secondary button">Inspect WAN Link →</a>' +
-        '</div>'
-      ).removeAttr('hidden');
-    } else {
-      $wanAlert.attr('hidden', true).empty();
+    var prevAlertMode = $wanAlert.attr('data-alert-mode') || '';
+    var nextAlertMode = !wanEntry ? 'missing' : (wanEntry.status !== 'up' ? ('down:' + wanEntry.device) : 'ok');
+    if (prevAlertMode !== nextAlertMode) {
+      $wanAlert.attr('data-alert-mode', nextAlertMode);
+      if (!wanEntry) {
+        $wanAlert.html(
+          '<div class="ui warning message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
+          '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="unplug" class="q-icon q-message-icon"></i>' +
+          '  <div class="q-message-body"><div class="header">WAN Physical Adapter Not Detected</div><p>Plug your USB-Ethernet or PCIe WAN adapter into Raspberry Pi 5 and connect your ISP modem, or assign an available port in Interfaces.</p></div></div>' +
+          '  <a href="#/network/interfaces" class="ui mini secondary button">Configure Interfaces →</a>' +
+          '</div>'
+        ).removeAttr('hidden');
+        if (Hive.icons) Hive.icons.render($wanAlert[0]);
+      } else if (wanEntry.status !== 'up') {
+        $wanAlert.html(
+          '<div class="ui warning message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
+          '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="unplug" class="q-icon q-message-icon"></i>' +
+          '  <div class="q-message-body"><div class="header">WAN Link Down (<code class="q-mono">' + esc(wanEntry.device) + '</code>)</div><p>No Ethernet carrier detected on the WAN uplink port. Check the cable to your ISP modem/ONT or swap LAN/WAN roles if wired in reverse.</p></div></div>' +
+          '  <a href="#/network/interfaces" class="ui mini secondary button">Inspect WAN Link →</a>' +
+          '</div>'
+        ).removeAttr('hidden');
+        if (Hive.icons) Hive.icons.render($wanAlert[0]);
+      } else {
+        $wanAlert.attr('hidden', true).empty();
+      }
     }
 
     state.$root.find('#q-ov-gateways').html(buildGatewaysHtml(sys.gateways));
@@ -496,8 +521,6 @@
       .addClass(svcView.requiredDown === 0 ? 'q-status-success' : 'q-status-warning')
       .text(svcView.requiredDown === 0 ? (svcView.runningCount + '/' + svcView.totalCount + ' active') : (svcView.requiredDown + ' core down'));
     state.$root.find('#q-ov-hw-health').html(buildHardwareHtml(sys));
-
-    if (Hive.icons) Hive.icons.render();
   }
 
   function snapshotFromStore() {
@@ -537,11 +560,18 @@
     }
 
     if (Hive.api && Hive.api.request) {
-      Hive.api.request('/dns/stats', { method: 'GET' }).then(function (stats) {
-        if (!state.$root || token !== state.mountToken || !stats) return;
+      Promise.all([
+        Hive.api.request('/dns/stats', { method: 'GET' }).catch(function () { return null; }),
+        Hive.api.request('/dns/status', { method: 'GET' }).catch(function () { return null; })
+      ]).then(function (arr) {
+        if (!state.$root || token !== state.mountToken) return;
+        var stats = arr[0];
+        var dnsStatus = arr[1];
+        if (!stats && !dnsStatus) return;
         state.adblockStats = {
-          queriesToday: Number(stats.num_dns_queries || 0),
-          blockedToday: Number(stats.num_blocked_filtering || 0)
+          queriesToday: Number((stats && stats.num_dns_queries) || 0),
+          blockedToday: Number((stats && stats.num_blocked_filtering) || 0),
+          protectionEnabled: dnsStatus ? Boolean(dnsStatus.protection_enabled) : true
         };
         patchAuxiliaryKpis(snapshotFromStore());
       }).catch(function () {});
@@ -586,6 +616,9 @@
         patchTelemetry(fullSnap, true);
       }
       hydrateAuxiliaryKpis(token);
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      state.$root.html('<div class="ui negative message"><div class="header">Unable to Load System Overview</div><p>' + Hive.format.escapeHtml((err && err.message) || 'Failed to fetch router telemetry.') + '</p></div>');
     });
   }
 

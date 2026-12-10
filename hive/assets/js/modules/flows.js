@@ -176,11 +176,10 @@
 
     var buckets = { tcp: 0, udp: 0, vpn: 0, icmp: 0 };
     state.flows.forEach(function (f) {
-      var w = Math.max(1, Number(f.packets || 1));
-      if (f.zone === 'vpn') buckets.vpn += w;
-      else if (f.protocol === 'TCP') buckets.tcp += w;
-      else if (f.protocol === 'UDP') buckets.udp += w;
-      else buckets.icmp += w;
+      if (f.zone === 'vpn') buckets.vpn += 1;
+      else if (f.protocol === 'TCP') buckets.tcp += 1;
+      else if (f.protocol === 'UDP') buckets.udp += 1;
+      else buckets.icmp += 1;
     });
     var sum = Math.max(1, buckets.tcp + buckets.udp + buckets.vpn + buckets.icmp);
     var pTcp = Math.round((buckets.tcp / sum) * 100);
@@ -209,12 +208,15 @@
     state.$root.find('#q-fl-rdns-label').text(state.rdnsEnabled ? 'rDNS Active' : 'Resolve Hostnames');
 
     var rows = getFiltered(localMap);
-    state.$root.find('#q-fl-count').text(rows.length + ' of ' + state.flows.length + ' flows');
+    var countText = rows.length > 250
+      ? ('Showing 250 of ' + rows.length + ' matching (' + state.flows.length + ' total)')
+      : (rows.length + ' of ' + state.flows.length + ' connections');
+    state.$root.find('#q-fl-count').text(countText);
 
     var $tbody = state.$root.find('#q-fl-tbody');
     if (!rows.length) {
       if (Hive.lazy) Hive.lazy.disconnect($tbody);
-      $tbody.html('<tr><td colspan="8" style="text-align:center;padding:28px;color:var(--q-text-muted);">No conntrack entries match the current filter.</td></tr>');
+      $tbody.html('<tr><td colspan="8" style="text-align:center;padding:28px;color:var(--q-text-muted);">No active connections match the current filter.</td></tr>');
       if (Hive.icons) Hive.icons.render();
       return;
     }
@@ -237,7 +239,7 @@
         '  <td><span class="ui label ' + fmt.zoneBadgeClass(f.zone) + ' q-badge-square q-mono">' + esc(fmt.zoneLabel(f.zone)) + '</span></td>' +
         '  <td><span class="ui label ' + stCls + '"><span class="q-status-dot ' + dotCls + '"></span>' + esc(f.state) + '</span></td>' +
         '  <td class="q-mono"><strong>' + formatTransferMb(f.bytesMb) + '</strong><span class="q-rule-desc">' + fmt.number(f.packets) + ' pkts</span></td>' +
-        '  <td class="q-mono q-text-secondary">TTL ' + formatDuration(f.timeoutSec) + '</td>' +
+        '  <td class="q-mono q-text-secondary">Idle ' + formatDuration(f.timeoutSec) + '</td>' +
         '  <td><div class="q-row-actions">' +
         '    <button type="button" class="ui mini icon button q-btn-ghost q-fl-inspect-btn" data-id="' + esc(f.id) + '" title="Inspect flow" aria-label="Inspect flow ' + esc(srcEndpoint + ' to ' + dstEndpoint) + '"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button>' +
         '    <button type="button" class="ui mini icon button q-btn-ghost q-fl-kill-btn" data-id="' + esc(f.id) + '" title="Terminate state" aria-label="Terminate flow ' + esc(srcEndpoint + ' to ' + dstEndpoint) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
@@ -290,7 +292,7 @@
         state.flows = list;
         updateSummaryAndTable();
         triggerRdnsLookupIfNeeded();
-      });
+      }).catch(function () {});
     }, 4000);
   }
 

@@ -308,8 +308,8 @@
     $('#q-wiz-complete-banner').removeAttr('hidden');
     if (Hive.icons) Hive.icons.render($('#q-wiz-complete-banner')[0]);
 
-    if (Hive.services && (Hive.services.bootstrapCore || Hive.services.bootstrapAll)) {
-      (Hive.services.bootstrapCore || Hive.services.bootstrapAll)().catch(function () {});
+    if (Hive.services && Hive.services.bootstrapAll) {
+      Hive.services.bootstrapAll().catch(function () {});
     }
 
     if (state.redirectTimer) window.clearTimeout(state.redirectTimer);
@@ -365,11 +365,21 @@
             newPassword: state.form.newPass,
             syncRootSsh: state.form.syncRootSsh,
             syncNetbeeSsh: false
-          }).then(function () {
+          }).then(function (res) {
             if (Hive.auth && typeof Hive.auth.clearMustChangePassword === 'function') {
               Hive.auth.clearMustChangePassword();
             }
-            $('#q-notif-dot').attr('hidden', true);
+            if (Hive.shell && typeof Hive.shell.syncRouterHealthIndicators === 'function') {
+              Hive.shell.syncRouterHealthIndicators();
+            }
+            if (res && res.ssh_warning) {
+              Hive.ui.notify({
+                title: 'SSH Sync Warning',
+                message: 'Web password updated, but root SSH password sync reported: ' + res.ssh_warning,
+                type: 'warning',
+                displayTime: 6500
+              });
+            }
           });
         }
       });
@@ -417,8 +427,16 @@
     }
 
     var currentWanMode = String((state.initial.wan && state.initial.wan.mode) || 'dhcp').toLowerCase();
-    var applyWanMode = state.form.wanChoice === 'pppoe' || (state.form.wanChoice === 'dhcp' && currentWanMode !== 'dhcp');
-    if (applyWanMode) {
+    var wanEdited = state.form.wanChoice === 'pppoe'
+      ? (
+        currentWanMode !== 'pppoe' && currentWanMode !== 'ont_vlan' ||
+        state.form.pppoeUser !== String((state.initial.wan && state.initial.wan.pppoe_user) || '') ||
+        Boolean(state.form.pppoePass) ||
+        Boolean(state.form.vlanEnabled) !== Boolean((state.initial.wan && (state.initial.wan.vlan_enabled || currentWanMode === 'ont_vlan'))) ||
+        Number(state.form.vlanId || 35) !== Number((state.initial.wan && state.initial.wan.vlan_id) || 35)
+      )
+      : (state.form.wanChoice === 'dhcp' && currentWanMode !== 'dhcp');
+    if (wanEdited) {
       armedRollback = true;
       var curWan = Object.assign({}, state.initial.wan || {});
       var wanPayload = {
@@ -428,14 +446,18 @@
         vlan_id: state.form.wanChoice === 'pppoe' && state.form.vlanEnabled ? Number(state.form.vlanId || 35) : 0,
         pppoe_user: state.form.wanChoice === 'pppoe' ? state.form.pppoeUser : (curWan.pppoe_user || ''),
         pppoe_password: state.form.wanChoice === 'pppoe' ? state.form.pppoePass : '',
-        mtu: state.form.wanChoice === 'pppoe' ? 1492 : 1500,
-        ipv6_pd: curWan.ipv6_pd !== false
+        mtu: state.form.wanChoice === 'pppoe' ? (Number(curWan.mtu) > 0 && Number(curWan.mtu) <= 1492 ? Number(curWan.mtu) : 1492) : (Number(curWan.mtu) || 1500),
+        ipv6_pd: Boolean(curWan.ipv6_pd),
+        peerdns: curWan.peerdns !== false,
+        dns_servers: Array.isArray(curWan.dns_servers) ? curWan.dns_servers : [],
+        mac_clone: curWan.mac_clone || '',
+        pin_mac: curWan.pin_mac || ''
       };
       tasks.push({
         id: 'wan',
         label: state.form.wanChoice === 'pppoe'
           ? ('Configure WAN PPPoE' + (wanPayload.vlan_enabled ? (' (VLAN ' + wanPayload.vlan_id + ')') : ''))
-          : 'Configure WAN DHCP (IPv4 + IPv6-PD)',
+          : 'Configure WAN Automatic DHCP',
         run: function () {
           return Hive.api.request('/network/wan', {
             method: 'PUT',
@@ -637,7 +659,7 @@
       '          <div class="q-setup-info-box" style="margin-bottom:0;">' +
       '            <div style="display:flex;align-items:center;gap:10px;">' +
       '              <i data-lucide="network" class="q-icon q-icon-sm q-text-accent"></i>' +
-      '              <span style="font-size:12.5px;color:var(--q-text-secondary);">LAN Management Gateway: <strong class="q-mono" style="color:var(--q-text);">192.168.10.1/24</strong> · DHCP Pool: <span class="q-mono">192.168.10.100–200</span> (AdGuardHome)</span>' +
+      '              <span style="font-size:12.5px;color:var(--q-text-secondary);">LAN Management Gateway: <strong class="q-mono" style="color:var(--q-text);">' + esc(((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1')) + '/24</strong> · DHCP &amp; DNS managed locally by AdGuardHome</span>' +
       '            </div>' +
       '          </div>' +
       '        </div>' +
@@ -651,6 +673,10 @@
       '        </div>' +
       '        <div class="q-setup-info-box" id="q-wiz-wan-status">Checking physical WAN link...</div>' +
       '        <div class="q-setup-mode-grid">' +
+      '          <button type="button" class="q-setup-mode-card" id="q-wiz-keep-wan-card" data-wan-choice="keep" aria-pressed="false" hidden>' +
+      '            <div class="q-setup-mode-title"><span>Keep Current WAN</span><span class="ui mini label q-status-info" id="q-wiz-keep-wan-badge">Static</span></div>' +
+      '            <div class="q-setup-mode-desc">Leave your existing Static / custom WAN configuration untouched.</div>' +
+      '          </button>' +
       '          <button type="button" class="q-setup-mode-card is-selected" data-wan-choice="dhcp" aria-pressed="true">' +
       '            <div class="q-setup-mode-title"><span>Automatic DHCP (Cable / Modem)</span><span class="ui mini label q-status-success">Default</span></div>' +
       '            <div class="q-setup-mode-desc">Best for cable modems, bridged ISP routers, or standard Ethernet WAN links.</div>' +
@@ -711,7 +737,7 @@
       '  </div>' +
 
       '  <div class="q-setup-footer-note">' +
-      '    <span class="q-mono">https://192.168.10.1 · Local LAN-Only Control Plane</span>' +
+      '    <span class="q-mono">https://' + esc((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1') + ' · Local LAN-Only Web Interface</span>' +
       '    <span>Need advanced port swap or static WAN? Configure anytime in <strong>Network → Interfaces</strong>.</span>' +
       '  </div>' +
       '</div>'
@@ -776,8 +802,14 @@
         state.initial.wan = wanCfg;
         if (wanCfg.mode === 'pppoe' || wanCfg.mode === 'ont_vlan') {
           state.form.wanChoice = 'pppoe';
+          $('#q-wiz-keep-wan-card').attr('hidden', true);
+        } else if (wanCfg.mode === 'static') {
+          state.form.wanChoice = 'keep';
+          $('#q-wiz-keep-wan-badge').text('Static IP');
+          $('#q-wiz-keep-wan-card').removeAttr('hidden');
         } else {
           state.form.wanChoice = 'dhcp';
+          $('#q-wiz-keep-wan-card').attr('hidden', true);
         }
         if (wanCfg.pppoe_user) {
           state.form.pppoeUser = wanCfg.pppoe_user;
@@ -911,6 +943,7 @@
 
     $container.on('keydown.qSetup', 'input', function (e) {
       if (e.key === 'Enter' && !state.applying && !state.completed) {
+        if ($(this).closest('.ui.dropdown').length) return;
         e.preventDefault();
         if (state.step < STEPS.length - 1) {
           if (validateStep(state.step)) goToStep(state.step + 1);

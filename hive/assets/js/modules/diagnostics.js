@@ -362,8 +362,15 @@
 
     $container.on('click.qDiag', '#q-dg-copy-btn', function () {
       var text = $('#q-dg-console').text();
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(function () {});
-      Hive.ui.notify({ title: 'Copied', message: 'Diagnostic output copied.', type: 'success', displayTime: 2000 });
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          Hive.ui.notify({ title: 'Copied', message: 'Diagnostic output copied.', type: 'success', displayTime: 2000 });
+        }).catch(function () {
+          Hive.ui.notify({ title: 'Copy Unavailable', message: 'Clipboard access denied. Select and copy the text manually.', type: 'warning' });
+        });
+      } else {
+        Hive.ui.notify({ title: 'Copy Unavailable', message: 'Clipboard API unavailable. Select and copy the text manually.', type: 'warning' });
+      }
     });
 
     $container.on('submit.qDiag', '#q-dg-dns-form', function (e) {

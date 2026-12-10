@@ -66,7 +66,7 @@
     var rttArg = rttVal !== 100 ? (' rtt ' + rttVal + 'ms') : '';
     var ackArg = cfg.ackFilter ? ' ack-filter' : ' no-ack-filter';
     var washArg = cfg.washDscp !== false ? ' wash' : ' nowash';
-    var ingArg = cfg.ingressEcn !== false ? ' ingress' : '';
+    var ecnArg = cfg.ingressEcn !== false ? ' ecn' : ' noecn';
 
     state.$root.find('#q-sqm-down-hint').text(formatKbpsHint(cfg.downloadKbps));
     state.$root.find('#q-sqm-up-hint').text(formatKbpsHint(cfg.uploadKbps));
@@ -91,7 +91,7 @@
       '# Active CAKE Traffic Shaping Policy',
       'STATE=' + (cfg.enabled ? 'ACTIVE' : 'STANDBY') + '  UPLINK="' + cfg.iface + '"  DIFFSERV="' + diffserv + '"  ISOLATION="' + (cfg.isolation || 'dual_host') + '"  RTT=' + rttVal + 'ms',
       'tc qdisc replace dev ' + cfg.iface + ' root cake bandwidth ' + cfg.uploadKbps + 'kbit ' + diffserv + ' ' + iso.eg + ' nat nowash' + ackArg + ' split-gso overhead ' + cfg.overheadBytes + mpuArg + rttArg,
-      'tc qdisc replace dev ifb0 root cake bandwidth ' + cfg.downloadKbps + 'kbit ' + diffserv + ' ' + iso.ig + ' nat' + washArg + ingArg + ' split-gso overhead ' + cfg.overheadBytes + mpuArg + rttArg
+      'tc qdisc replace dev ifb0 root cake bandwidth ' + cfg.downloadKbps + 'kbit ' + diffserv + ' ' + iso.ig + ' nat' + washArg + ' ingress' + ecnArg + ' split-gso overhead ' + cfg.overheadBytes + mpuArg + rttArg
     ];
     if (state.sqm && state.sqm.statusOutput) {
       preview.push('', '# Live kernel qdisc status:', state.sqm.statusOutput.trim());
@@ -256,13 +256,13 @@
         '    <div class="two fields">' +
         '      <div class="field required" id="q-sqm-down-field">' +
         '        <label for="q-sqm-down">Download Speed Limit (Mbps)</label>' +
-        '        <input id="q-sqm-down" type="number" class="q-mono" min="0.5" max="10000" step="0.5" placeholder="e.g. 95">' +
+        '        <input id="q-sqm-down" type="number" class="q-mono" min="0.5" max="10000" step="any" placeholder="e.g. 95">' +
         '        <span class="q-field-hint">Set to 85–90% of your speed-test download (<span class="q-mono" id="q-sqm-down-hint"></span>). Range: 0.5 – 10,000 Mbps.</span>' +
         '        <span class="q-field-error" id="q-sqm-down-err" hidden>Enter between 0.5 and 10,000 Mbps.</span>' +
         '      </div>' +
         '      <div class="field required" id="q-sqm-up-field">' +
         '        <label for="q-sqm-up">Upload Speed Limit (Mbps)</label>' +
-        '        <input id="q-sqm-up" type="number" class="q-mono" min="0.25" max="10000" step="0.5" placeholder="e.g. 19">' +
+        '        <input id="q-sqm-up" type="number" class="q-mono" min="0.25" max="10000" step="any" placeholder="e.g. 19">' +
         '        <span class="q-field-hint">Set to 85–90% of your speed-test upload (<span class="q-mono" id="q-sqm-up-hint"></span>). Range: 0.25 – 10,000 Mbps.</span>' +
         '        <span class="q-field-error" id="q-sqm-up-err" hidden>Enter between 0.25 and 10,000 Mbps.</span>' +
         '      </div>' +
@@ -331,7 +331,7 @@
         '    </div>' +
         '    <div style="display:flex;gap:24px;flex-wrap:wrap;margin-top:4px;">' +
         '      <div class="ui toggle checkbox" id="q-sqm-ack-chk"><input type="checkbox" id="q-sqm-ack"><label for="q-sqm-ack">Egress TCP ACK-Filter (<code>ack-filter</code>)</label></div>' +
-        '      <div class="ui toggle checkbox" id="q-sqm-ecn-chk"><input type="checkbox" id="q-sqm-ecn" checked><label for="q-sqm-ecn">Ingress Compensation Mode (<code>ingress</code>)</label></div>' +
+        '      <div class="ui toggle checkbox" id="q-sqm-ecn-chk"><input type="checkbox" id="q-sqm-ecn" checked><label for="q-sqm-ecn">Ingress ECN Marking (<code>ecn</code>)</label></div>' +
         '      <div class="ui toggle checkbox" id="q-sqm-wash-chk"><input type="checkbox" id="q-sqm-wash" checked><label for="q-sqm-wash">Wash Inbound ISP DSCP (<code>wash</code>)</label></div>' +
         '    </div>' +
         '    </div>' +

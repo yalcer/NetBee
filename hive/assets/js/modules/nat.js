@@ -50,10 +50,11 @@
     });
     var $dd = $('#q-pf-device-dd');
     if ($dd.length) {
+      var prevVal = $('#q-pf-device').val();
       $dd.find('.menu').html(items);
       if ($dd.data('moduleDropdown')) {
         $dd.dropdown('refresh');
-        $dd.dropdown('clear');
+        if (prevVal) $dd.dropdown('set selected', prevVal);
       }
     }
   }
@@ -398,7 +399,9 @@
       $('#q-pf-proto-dd').dropdown('set selected', preset.proto);
       $('#q-pf-ext').val(preset.port);
       $('#q-pf-tport').val('');
-      if (!$.trim($('#q-pf-desc').val())) {
+      var curDesc = $.trim($('#q-pf-desc').val());
+      var isPresetDesc = !curDesc || PORT_FORWARD_PRESETS.some(function (p) { return p.desc === curDesc; });
+      if (isPresetDesc) {
         $('#q-pf-desc').val(preset.desc);
       }
       syncTargetPortState();
