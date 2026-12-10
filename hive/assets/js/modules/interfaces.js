@@ -400,7 +400,7 @@
     state.interfaces = liveIfs.slice();
     var $host = state.$root.find('#q-if-view-host');
     liveIfs.forEach(function (it) {
-      var $row = $host.find('[data-dev="' + it.device + '"]');
+      var $row = $host.find('[data-dev]').filter(function () { return $(this).attr('data-dev') === it.device; });
       if (!$row.length) return;
       var $rate = $row.find('[data-if-rate]');
       if (!$rate.length) return;
@@ -522,7 +522,7 @@
 
     var $devDd = $('#q-wan-dev-dd');
     $devDd.find('.menu').html(buildPhysicalDropdownMenuHtml(lanIf, 'LAN'));
-    $devDd.dropdown({ allowAdditions: true, onChange: updateWanPinMacHint }).dropdown('refresh').dropdown('set selected', selectedDev);
+    $devDd.dropdown({ allowAdditions: true, preserveHTML: false, onChange: updateWanPinMacHint }).dropdown('refresh').dropdown('set selected', selectedDev);
 
     $('#q-wan-proto-dd').dropdown({ onChange: syncWanProtoAndVlanFields }).dropdown('set selected', proto);
     $('#q-wan-vlan-chk').checkbox(vlanEn ? 'set checked' : 'set unchecked');

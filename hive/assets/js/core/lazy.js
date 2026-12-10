@@ -17,6 +17,14 @@
     return obs;
   }
 
+  function untrackObserver(obs) {
+    if (!obs) return;
+    try { obs.disconnect(); } catch (err) {}
+    activeObservers = activeObservers.filter(function (entry) {
+      return entry.obs !== obs;
+    });
+  }
+
   function disconnect(scope) {
     var rootNode = scope ? (scope.jquery ? scope[0] : scope) : null;
     if (!rootNode) return;
@@ -24,7 +32,8 @@
     var remaining = [];
     for (var i = 0; i < activeObservers.length; i++) {
       var entry = activeObservers[i];
-      if (entry.root && (entry.root === rootNode || (rootNode.contains && rootNode.contains(entry.root)))) {
+      var detached = entry.root && entry.root.isConnected === false;
+      if (detached || (entry.root && (entry.root === rootNode || (rootNode.contains && rootNode.contains(entry.root))))) {
         try {
           entry.obs.disconnect();
         } catch (err) {}
@@ -137,9 +146,7 @@
       $sentinel.before(sliceHtml);
 
       if (cursor >= total) {
-        if (obs) {
-          try { obs.disconnect(); } catch (e) {}
-        }
+        if (obs) untrackObserver(obs);
         $sentinel.remove();
       } else {
         $sentinel.find('[data-q-lazy-progress]').text('Showing ' + cursor + ' of ' + total + ' entries — scroll for more...');
@@ -213,9 +220,7 @@
       $sentinel.before($chunk);
 
       if (cursor >= total) {
-        if (obs) {
-          try { obs.disconnect(); } catch (e) {}
-        }
+        if (obs) untrackObserver(obs);
         $sentinel.remove();
       } else {
         $sentinel.text('Showing ' + cursor + ' of ' + total + ' items — scroll for more...');
@@ -265,7 +270,7 @@
         function (entries) {
           for (var i = 0; i < entries.length; i++) {
             if (entries[i].isIntersecting) {
-              try { obs.disconnect(); } catch (e) {}
+              untrackObserver(obs);
               callback(node);
               break;
             }

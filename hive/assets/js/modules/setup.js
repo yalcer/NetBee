@@ -354,7 +354,6 @@
               Hive.auth.clearMustChangePassword();
             }
             $('#q-notif-dot').attr('hidden', true);
-            $('.q-notif-default-pw').remove();
           });
         }
       });
@@ -589,7 +588,7 @@
       '            </div>' +
       '            <div class="field">' +
       '              <label>Local Timezone</label>' +
-      '              <div class="ui fluid search selection dropdown" id="q-wiz-tz-dd">' +
+      '              <div class="ui fluid search selection dropdown" id="q-wiz-tz-dd" data-q-manual-init>' +
       '                <input type="hidden" id="q-wiz-tz" value="' + esc(state.form.timezone) + '">' +
       '                <i class="dropdown icon"></i>' +
       '                <div class="text">' + esc(state.form.timezone) + '</div>' +

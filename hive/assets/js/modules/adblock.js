@@ -123,19 +123,63 @@
     return map;
   }
 
+  var SVG_ALLOWED_TAGS = {
+    svg: true, g: true, path: true, circle: true, ellipse: true, rect: true,
+    polygon: true, polyline: true, line: true, defs: true, clippath: true, title: true
+  };
+  var SVG_ALLOWED_ATTRS = {
+    viewbox: true, width: true, height: true, fill: true, 'fill-rule': true,
+    'clip-rule': true, stroke: true, 'stroke-width': true, 'stroke-linecap': true,
+    'stroke-linejoin': true, d: true, cx: true, cy: true, r: true, rx: true, ry: true,
+    x: true, y: true, points: true, x1: true, y1: true, x2: true, y2: true,
+    transform: true, opacity: true, xmlns: true, id: true
+  };
+
+  function sanitizeSvgNodeTree(node) {
+    var i;
+    var attrs = node.attributes ? Array.prototype.slice.call(node.attributes) : [];
+    for (i = 0; i < attrs.length; i++) {
+      var aName = String(attrs[i].name || '').toLowerCase();
+      var aVal = String(attrs[i].value || '');
+      if (!SVG_ALLOWED_ATTRS[aName] || /javascript:|data:|expression\s*\(|url\s*\(/i.test(aVal)) {
+        node.removeAttribute(attrs[i].name);
+      }
+    }
+    var children = Array.prototype.slice.call(node.childNodes || []);
+    for (i = 0; i < children.length; i++) {
+      var child = children[i];
+      if (child.nodeType === 1) {
+        var tag = String(child.localName || child.tagName || '').toLowerCase();
+        if (!SVG_ALLOWED_TAGS[tag]) {
+          node.removeChild(child);
+        } else {
+          sanitizeSvgNodeTree(child);
+        }
+      } else if (child.nodeType !== 3) {
+        node.removeChild(child);
+      }
+    }
+  }
+
   function sanitizeInlineSvg(raw) {
     if (!raw || typeof raw !== 'string') return '';
     var trimmed = raw.trim();
-    if (trimmed.indexOf('<svg') !== 0 || trimmed.lastIndexOf('</svg>') === -1) return '';
-    var clean = trimmed
-      .replace(/<script[\s\S]*?<\/script>/gi, '')
-      .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
-      .replace(/\son[a-z]+\s*=\s*(['"]).*?\1/gi, '')
-      .replace(/javascript:/gi, '');
-    if (clean.indexOf('fill=') === -1) {
-      clean = clean.replace('<svg', '<svg fill="currentColor"');
+    if (trimmed.indexOf('<svg') !== 0 || trimmed.indexOf('</svg>') === -1) return '';
+    if (typeof window.DOMParser !== 'function' || typeof window.XMLSerializer !== 'function') return '';
+    try {
+      var doc = new window.DOMParser().parseFromString(trimmed, 'image/svg+xml');
+      if (!doc || !doc.documentElement) return '';
+      if (doc.getElementsByTagName('parsererror').length > 0) return '';
+      var root = doc.documentElement;
+      if (String(root.localName || root.tagName || '').toLowerCase() !== 'svg') return '';
+      sanitizeSvgNodeTree(root);
+      if (!root.getAttribute('fill')) {
+        root.setAttribute('fill', 'currentColor');
+      }
+      return new window.XMLSerializer().serializeToString(root);
+    } catch (e) {
+      return '';
     }
-    return clean;
   }
 
   function resolveServiceIconHtml(svc) {
@@ -1545,7 +1589,7 @@
         ignored: readIgnored('#q-ab-stats-ignored'),
         ignored_enabled: state.$root.find('#q-ab-stats-ignored-enabled').is(':checked')
       };
-      var $btn = state.$root.find('#q-ab-history-form').closest('.q-card').find('button[form="q-ab-history-form"]').addClass('loading disabled');
+      var $btn = state.$root.find('#q-ab-history-form button[type="submit"]').addClass('loading disabled');
       Promise.all([Hive.services.adblock.saveQueryLogConfig(queryConfig), Hive.services.adblock.saveStatsConfig(statsConfig)]).then(function () {
         Hive.ui.notify({ title: 'History Settings Saved', message: 'Query log and statistics configuration updated.', type: 'success' });
       }).catch(function (err) {

@@ -19,6 +19,7 @@
       var allowAdditions = $el.is('[data-allow-additions]');
       $el.dropdown({
         allowAdditions: allowAdditions,
+        preserveHTML: !allowAdditions,
         fullTextSearch: 'exact'
       });
     });
@@ -61,6 +62,7 @@
       var allowAdditions = $el.is('[data-allow-additions]');
       $el.dropdown({
         allowAdditions: allowAdditions,
+        preserveHTML: !allowAdditions,
         fullTextSearch: 'exact'
       });
     });

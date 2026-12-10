@@ -364,7 +364,6 @@ NetBee/
 │   └── run-qemu.sh                       # Non-destructive ARM64 QEMU virtual router launcher
 ├── hive/                                 # Offline-bundled Hive Web UI SPA
 │   ├── index.html                        # Login gate + main responsive control plane shell
-│   ├── design-system.html                # Honey & Obsidian UI token & component reference
 │   └── assets/
 │       ├── css/                          # Design tokens, Dark/Light Honey themes & layout CSS
 │       ├── img/                          # Vector honeycomb logo marks & favicon (SVG)

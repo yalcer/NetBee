@@ -388,7 +388,22 @@
       $('[data-q-stream-dot]').removeClass('is-success').addClass('is-warning');
       stopTelemetryStream();
       if (Hive.auth && Hive.auth.isAuthenticated()) {
-        sseReconnectTimer = window.setTimeout(startTelemetryStream, 4000);
+        sseReconnectTimer = window.setTimeout(function () {
+          if (!Hive.auth || !Hive.auth.isAuthenticated()) return;
+          if (typeof Hive.auth.checkSession === 'function') {
+            Hive.auth.checkSession().then(function (ok) {
+              if (ok) {
+                startTelemetryStream();
+              } else if (typeof Hive.auth.handleUnauthorized === 'function') {
+                Hive.auth.handleUnauthorized();
+              }
+            }).catch(function () {
+              sseReconnectTimer = window.setTimeout(startTelemetryStream, 6000);
+            });
+          } else {
+            startTelemetryStream();
+          }
+        }, 4000);
       }
     };
   }
@@ -817,10 +832,6 @@
           .then(function () {
             $btn.removeClass('loading disabled');
           });
-      });
-
-      $(document).on('click', '[data-q-goto-setup]', function () {
-        if (Hive.router) Hive.router.navigate('/setup');
       });
 
       window.addEventListener('hive:statechange', function (e) {
