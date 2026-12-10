@@ -444,10 +444,6 @@ func resolveDaemonPID(svc ManagedServiceDef, snap procSnapshot) (int, bool) {
 	return 0, false
 }
 
-func ListServices() []ServiceStatus {
-	return ListServicesWithDisabled(nil)
-}
-
 func ListServicesWithDisabled(disabled []string) []ServiceStatus {
 	disSet := make(map[string]bool, len(disabled))
 	for _, n := range disabled {

@@ -937,9 +937,9 @@ func TestApplianceHardeningRejectSyntaxVirtualEthtoolAndRollbackIsolation(t *tes
 		t.Fatalf("expected EffectiveSQMInterface to map ppp0 -> eth1 in dhcp mode, got %q", got)
 	}
 
-	// RenderPPPoEPeer includes fast LCP echo (5s x 3 + lcp-echo-adaptive) and header compression disables
+	// RenderPPPoEPeer includes pppd 2.5.5 pppoe.so, fast LCP echo (5s x 3 + lcp-echo-adaptive), and header compression disables
 	pppConf := RenderPPPoEPeer(config.WANState{Mode: "ont_vlan", Interface: "eth1", VLANID: 35, PPPoEUser: "u@isp", MTU: 1492})
-	for _, want := range []string{"plugin rp-pppoe.so eth1.35", "noaccomp", "nopcomp", "lcp-echo-interval 5", "lcp-echo-adaptive"} {
+	for _, want := range []string{"plugin pppoe.so eth1.35", "noaccomp", "nopcomp", "lcp-echo-interval 5", "lcp-echo-adaptive"} {
 		if !strings.Contains(pppConf, want) {
 			t.Fatalf("RenderPPPoEPeer missing %q in:\n%s", want, pppConf)
 		}
@@ -2135,11 +2135,10 @@ func TestWireGuardClientConfParseRenderAndKillSwitch(t *testing.T) {
 }
 
 func TestNotificationsValidationRedactionAndWebhookDispatch(t *testing.T) {
-	// 1. URL validation accepts https:// and local/LAN http://, rejects public plain http://
+	// 1. URL validation accepts https:// and private LAN http://, rejects loopback & public plain http://
 	for _, good := range []string{
 		"https://ntfy.sh",
 		"https://discord.com/api/webhooks/12345/abcdef",
-		"http://127.0.0.1:8080/hook",
 		"http://192.168.10.50:8123/api/webhook/netbee",
 	} {
 		if err := validNotificationURL(good); err != nil {
@@ -2148,6 +2147,7 @@ func TestNotificationsValidationRedactionAndWebhookDispatch(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"",
+		"http://127.0.0.1:3000/control/status",
 		"http://example.com/hook",
 		"ftp://192.168.10.50/hook",
 		"file:///etc/passwd",
@@ -2214,13 +2214,104 @@ func TestNotificationsValidationRedactionAndWebhookDispatch(t *testing.T) {
 		WebhookURL:    webhookSrv.URL + "/netbee-alert",
 		ThermalLimitC: 80,
 	}
-	if err := validateNotificationConfig(&whCfg); err != nil {
-		t.Fatalf("validateNotificationConfig(webhook) failed: %v", err)
-	}
 	if err := srv.dispatchNotification(context.Background(), whCfg, "test", "info", "Test Notification", "Dormant engine check."); err != nil {
 		t.Fatalf("dispatchNotification(webhook) failed: %v", err)
 	}
 	if gotPayload == nil || gotPayload["event"] != "test" || gotPayload["severity"] != "info" {
 		t.Fatalf("unexpected webhook test payload: %+v", gotPayload)
+	}
+}
+
+func TestAuditSecurityHardeningFixes(t *testing.T) {
+	srv, _ := newTestServer(t, "")
+	defer srv.Close()
+	h := srv.Handler()
+
+	loginRec := httptest.NewRecorder()
+	h.ServeHTTP(loginRec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"netbee"}`)))
+	var lr struct{ Token string }
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &lr)
+	authHdr := "Bearer " + lr.Token
+
+	// 1. WireGuard client AllowedIPs rejects newline / INI injection
+	badWG := config.WireGuardClientState{
+		Interface:  "wg1",
+		AllowedIPs: "0.0.0.0/0\n[Peer]\nPublicKey = evil",
+	}
+	if err := validateWireGuardClient(&badWG); err == nil {
+		t.Fatal("expected newline/INI injection in WireGuard client allowed_ips to be rejected")
+	}
+
+	// 2. DDNS rejects plain http:// custom_url even when disabled, and drops old token on provider switch
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/services/ddns", bytes.NewBufferString(`{"enabled":false,"provider":"custom","custom_url":"http://127.0.0.1:3000/control/status"}`))
+	req.Header.Set("Authorization", authHdr)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for plain http://127.0.0.1 custom_url even when disabled, got %d %s", rec.Code, rec.Body.String())
+	}
+	// Save Cloudflare token, then switch provider to custom with empty token -> must NOT leak old token
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/services/ddns", bytes.NewBufferString(`{"enabled":false,"provider":"cloudflare","hostname":"vpn.example.com","zone_id":"abc123zone","token":"CF_SECRET_TOKEN"}`))
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || srv.Store.Get().DDNS.Token != "CF_SECRET_TOKEN" {
+		t.Fatalf("failed to store cloudflare DDNS token: %d %s", rec.Code, rec.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/services/ddns", bytes.NewBufferString(`{"enabled":false,"provider":"custom","custom_url":"https://ddns.example.com/update?ip={ip}","token":""}`))
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || srv.Store.Get().DDNS.Token != "" {
+		t.Fatalf("expected old cloudflare token to be cleared on provider switch, got code=%d token=%q", rec.Code, srv.Store.Get().DDNS.Token)
+	}
+
+	// 3. handleDelRoute rejects invalid destination even when non-empty ID is supplied
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/network/routes", bytes.NewBufferString(`{"id":"rt_missing","destination":"default"}`))
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid destination with non-empty id, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 4. ValidateOTAURL rejects loopback and link-local SSRF targets
+	for _, bad := range []string{"http://127.0.0.1:3000/a.raucb", "http://localhost:3000/a.raucb", "http://[::1]:3000/a.raucb", "http://169.254.169.254/latest/meta-data"} {
+		if _, err := ValidateOTAURL(bad); err == nil {
+			t.Fatalf("expected ValidateOTAURL(%q) to reject loopback/link-local SSRF URL", bad)
+		}
+	}
+
+	// 5. validSSHPublicKey rejects non-base64 garbage
+	if validSSHPublicKey("ssh-ed25519 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! bad@host") {
+		t.Fatal("expected validSSHPublicKey to reject invalid base64 key material")
+	}
+
+	// 6. API responses include Cache-Control: no-store
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expected Cache-Control: no-store on /api/ responses, got %q", rec.Header().Get("Cache-Control"))
+	}
+
+	// 7. isSameOrigin rejects HTTP -> HTTPS scheme downgrade mismatch
+	httpsReq := httptest.NewRequest(http.MethodPost, "https://192.168.10.1/api/v1/system/reboot", nil)
+	httpsReq.Host = "192.168.10.1"
+	if isSameOrigin(httpsReq, "http://192.168.10.1") {
+		t.Fatal("expected isSameOrigin to reject http origin against https request")
+	}
+
+	// 8. lanOnlyGuard rejects IPv6 link-local connections arriving on WAN interface zone (eth1)
+	wanLLReq := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	wanLLReq = wanLLReq.WithContext(context.WithValue(wanLLReq.Context(), http.LocalAddrContextKey, &net.TCPAddr{
+		IP:   net.ParseIP("fe80::1"),
+		Port: 443,
+		Zone: "eth1",
+	}))
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, wanLLReq)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected lanOnlyGuard to reject WAN IPv6 link-local zone eth1 (403), got %d %s", rec.Code, rec.Body.String())
 	}
 }

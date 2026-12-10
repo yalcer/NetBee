@@ -35,8 +35,8 @@ func TestBuildHTTPSRedirectURL(t *testing.T) {
 		t.Fatalf("expected bracketed IPv6 redirect, got %q", got)
 	}
 
-	// Host-header open redirect poisoning (@evil.com, slash injection) falls back to safe LAN IP
-	for _, poisoned := range []string{"@evil.com", "evil.com/pwn", "..:..", "-badhost"} {
+	// Host-header open redirect poisoning (@evil.com, slash injection, external hosts) falls back to safe LAN IP
+	for _, poisoned := range []string{"@evil.com", "evil.com/pwn", "..:..", "-badhost", "evil.example.com", "phish.attacker.net:80"} {
 		r := httptest.NewRequest("GET", "http://192.168.10.1/app", nil)
 		r.Host = poisoned
 		if got := buildHTTPSRedirectURL(r, ":443", "192.168.50.1"); got != "https://192.168.50.1/app" {

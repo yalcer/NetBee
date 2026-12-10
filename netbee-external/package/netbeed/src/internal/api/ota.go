@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -67,8 +68,25 @@ type OTAJobStatus struct {
 }
 
 type otaManager struct {
-	mu  sync.Mutex
-	job OTAJobStatus
+	mu        sync.Mutex
+	uploading bool
+	job       OTAJobStatus
+}
+
+func (m *otaManager) beginUpload() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.uploading || m.job.State == "installing" {
+		return false
+	}
+	m.uploading = true
+	return true
+}
+
+func (m *otaManager) endUpload() {
+	m.mu.Lock()
+	m.uploading = false
+	m.mu.Unlock()
 }
 
 func newOTAManager() *otaManager {
@@ -299,6 +317,13 @@ func ValidateOTAURL(raw string) (string, error) {
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return "", fmt.Errorf("OTA bundle URL must start with http:// or https://")
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return "", fmt.Errorf("OTA bundle URL cannot target loopback host")
+	}
+	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast()) {
+		return "", fmt.Errorf("OTA bundle URL cannot target loopback or link-local addresses")
 	}
 	return u.String(), nil
 }
@@ -559,10 +584,11 @@ func (s *Server) handleOTAInstall(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusPreconditionFailed, "A/B OTA installation requires booting from the dual-slot SD image (rauc.slot=A|B)")
 		return
 	}
-	if s.ota.isInstalling() {
-		writeErr(w, http.StatusConflict, "another OTA installation is already in progress")
+	if !s.ota.beginUpload() {
+		writeErr(w, http.StatusConflict, "another OTA upload or installation is already in progress")
 		return
 	}
+	defer s.ota.endUpload()
 
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(10 * time.Minute))
@@ -777,6 +803,10 @@ func (s *Server) handleOTARollback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleOTAReboot(w http.ResponseWriter, r *http.Request) {
+	if s.ota.isInstalling() {
+		writeErr(w, http.StatusConflict, "cannot reboot while an OTA firmware flash is in progress")
+		return
+	}
 	env := readRAUCBootEnv(raucBootEnvPath)
 	useTryboot := env.PendingTryboot != ""
 	mode := "standard"

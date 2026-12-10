@@ -18,8 +18,36 @@ import (
 
 const iperfNftComment = "netbee-iperf3"
 
+type boundedBuffer struct {
+	mu  sync.Mutex
+	max int
+	buf []byte
+}
+
+func (b *boundedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	rem := b.max - len(b.buf)
+	if rem > 0 {
+		if len(p) > rem {
+			b.buf = append(b.buf, p[:rem]...)
+		} else {
+			b.buf = append(b.buf, p...)
+		}
+	}
+	return len(p), nil
+}
+
+func (b *boundedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return string(b.buf)
+}
+
 type iperfServerManager struct {
+	startMu   sync.Mutex
 	mu        sync.Mutex
+	gen       uint64
 	running   bool
 	pid       int
 	bindIP    string
@@ -80,8 +108,22 @@ func (m *iperfServerManager) ReapplyFirewallRules() {
 	}
 }
 
+func (m *iperfServerManager) stopIfGen(expectedGen uint64) bool {
+	m.mu.Lock()
+	if !m.running || m.gen != expectedGen {
+		m.mu.Unlock()
+		return false
+	}
+	return m.stopLocked()
+}
+
 func (m *iperfServerManager) Stop() bool {
 	m.mu.Lock()
+	return m.stopLocked()
+}
+
+func (m *iperfServerManager) stopLocked() bool {
+	m.gen++
 	wasRunning := m.running
 	cancel := m.cancel
 	if m.timer != nil {
@@ -135,6 +177,9 @@ func (m *iperfServerManager) Start(bindIP string, port, durationSec int, lanIf, 
 		return nil, fmt.Errorf("invalid bind_ip")
 	}
 
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
+
 	m.Stop()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -150,8 +195,8 @@ func (m *iperfServerManager) Start(bindIP string, port, durationSec int, lanIf, 
 			}
 		}
 	}
-	var errBuf strings.Builder
-	cmd.Stderr = &errBuf
+	errBuf := &boundedBuffer{max: 4096}
+	cmd.Stderr = errBuf
 	if err := cmd.Start(); err != nil {
 		cancel()
 		return nil, fmt.Errorf("failed to start iperf3 server: %w", err)
@@ -181,6 +226,8 @@ func (m *iperfServerManager) Start(bindIP string, port, durationSec int, lanIf, 
 	pid := cmd.Process.Pid
 
 	m.mu.Lock()
+	m.gen++
+	gen := m.gen
 	m.running = true
 	m.pid = pid
 	m.bindIP = bindIP
@@ -190,20 +237,15 @@ func (m *iperfServerManager) Start(bindIP string, port, durationSec int, lanIf, 
 	m.expiresAt = exp
 	m.cancel = cancel
 	m.timer = time.AfterFunc(ttl, func() {
-		m.Stop()
+		m.stopIfGen(gen)
 	})
 	m.mu.Unlock()
 
 	// Clean up state & firewall rules if the process terminates unexpectedly
-	go func(expectedPID int) {
+	go func(expectedGen uint64) {
 		<-exitCh
-		m.mu.Lock()
-		same := m.running && m.pid == expectedPID
-		m.mu.Unlock()
-		if same {
-			m.Stop()
-		}
-	}(pid)
+		m.stopIfGen(expectedGen)
+	}(gen)
 
 	return m.Status(), nil
 }
@@ -227,6 +269,24 @@ func (s *Server) handleStartIperf3Server(w http.ResponseWriter, r *http.Request)
 	st := s.Store.Get()
 	if req.BindIP == "" {
 		req.BindIP = st.LAN.IP
+	}
+	// Restrict iperf3 bind_ip strictly to LAN IP, WireGuard IP, or loopback (never 0.0.0.0/::/WAN)
+	bindIPParsed := net.ParseIP(strings.TrimSpace(req.BindIP))
+	allowedBind := false
+	if bindIPParsed != nil {
+		if bindIPParsed.IsLoopback() {
+			allowedBind = true
+		} else if lanIP := net.ParseIP(st.LAN.IP); lanIP != nil && bindIPParsed.Equal(lanIP) {
+			allowedBind = true
+		} else if st.WireGuard.Enabled {
+			if wgIP, _, err := net.ParseCIDR(st.WireGuard.Address); err == nil && wgIP != nil && bindIPParsed.Equal(wgIP) {
+				allowedBind = true
+			}
+		}
+	}
+	if !allowedBind {
+		writeErr(w, http.StatusBadRequest, "bind_ip must match LAN IP, active WireGuard IP, or loopback")
+		return
 	}
 	if req.Port == 0 {
 		req.Port = 5201

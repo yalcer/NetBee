@@ -534,6 +534,7 @@ func (s *Store) Get() State {
 	cp.Firewall.CustomRules = cloneRules(s.state.Firewall.CustomRules)
 	cp.Firewall.PortForwards = append([]PortForward{}, s.state.Firewall.PortForwards...)
 	cp.WireGuard.Peers = append([]WireGuardPeer{}, s.state.WireGuard.Peers...)
+	cp.WireGuardClient.RoutedDevices = append([]string{}, s.state.WireGuardClient.RoutedDevices...)
 	return cp
 }
 
@@ -556,6 +557,7 @@ func (s *Store) Update(fn func(*State) error) error {
 	next.Firewall.CustomRules = cloneRules(s.state.Firewall.CustomRules)
 	next.Firewall.PortForwards = append([]PortForward{}, s.state.Firewall.PortForwards...)
 	next.WireGuard.Peers = append([]WireGuardPeer{}, s.state.WireGuard.Peers...)
+	next.WireGuardClient.RoutedDevices = append([]string{}, s.state.WireGuardClient.RoutedDevices...)
 	if err := fn(&next); err != nil {
 		return err
 	}

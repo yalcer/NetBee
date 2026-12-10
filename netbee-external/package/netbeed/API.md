@@ -22,7 +22,7 @@ Default credentials on first boot: **`admin` / `netbee`** (`must_change_password
 | `POST` | `/api/v1/auth/login` | `{"username":"admin","password":"..."}` → returns `token`, `csrf_token`, `must_change_password` |
 | `POST` | `/api/v1/auth/logout` | Invalidate session & clear cookie |
 | `GET` | `/api/v1/auth/me` | Current session info |
-| `POST` | `/api/v1/auth/password` | `{"current_password":"...","new_password":"...","sync_root_ssh":true,"sync_netbee_ssh":true}` |
+| `POST` | `/api/v1/auth/password` | `{"current_password":"...","new_password":"...","sync_root_ssh":true}` |
 
 ---
 
@@ -32,10 +32,13 @@ Default credentials on first boot: **`admin` / `netbee`** (`must_change_password
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/system/overview` | OS release, board model, hostname, uptime, load, CPU cores/MHz/governor/temp, PWM fan RPM, cooling state, undervoltage alarm, RAM, conntrack count/max, `rootfs_expanded`, disks (`/`, `/var/log`, `/boot`), services, pending commit |
 | `GET` | `/api/v1/system/stream` | **SSE stream** (2s interval): live `cpu_pct`, `cpu_freq_mhz`, RAM, temp, `fan_rpm`, `undervoltage`, `conntrack_count`, per-interface `rx_bps` / `tx_bps` |
-| `GET` | `/api/v1/system/services` | Status, PID, description & supported `actions` of all 17 OS services (`netbeed`, `adguardhome`, `nftables`, `nft-offload`, `sqm`, `dropbear`, `chronyd`, `dhcpcd`, `pppd`, `radvd`, `vnstatd`, `watchdog`, `triggerhappy`, `crond`, `syslogd`, `klogd`, `udevd`) |
-| `POST` | `/api/v1/system/services/{name}/{action}` | `action`: `start`, `stop`, `restart`, `reload` (`netbeed` `stop` is blocked to prevent lockout) |
-| `GET` | `/api/v1/system/users` | List pre-created OS accounts (`root`, `netbee` admin UID 1000, `iperf`/`chrony`/`dhcpcd` service users), groups & SSH key counts |
-| `PUT` | `/api/v1/system/users/{username}/password` | Update OS console/SSH password (`{"password":"..."}`) for interactive accounts (`root` or `netbee`) |
+| `GET` | `/api/v1/system/services` | Status, PID, boot autostart, description & supported `actions` of all 19 OS services (`netbeed`, `adguardhome`, `nftables`, `nft-offload`, `sqm`, `packet-steering`, `dropbear`, `chronyd`, `dhcpcd`, `pppd`, `radvd`, `vnstatd`, `watchdog`, `triggerhappy`, `crond`, `syslogd`, `klogd`, `udevd`, `local`) |
+| `POST` | `/api/v1/system/services/{name}/{action}` | `action`: `start`, `stop`, `restart`, `reload`, `enable`, `disable` (`netbeed` `stop`/`disable` is blocked to prevent lockout) |
+| `GET` / `PUT` | `/api/v1/system/rclocal` | Read or syntax-validated (`sh -n`) update of `/etc/rc.local` startup script (with optional `run_now`) |
+| `GET` / `PUT` | `/api/v1/system/watchdog` | Read/configure background WAN connectivity watchdog (`targets`, `interval_sec`, `fail_threshold`, `action`) |
+| `POST` | `/api/v1/system/watchdog/probe` | Trigger on-demand WAN reachability probe |
+| `GET` | `/api/v1/system/users` | List pre-created OS accounts (`root` administrator + locked `iperf`/`chrony`/`dhcpcd` service users), groups & SSH key counts |
+| `PUT` | `/api/v1/system/users/{username}/password` | Update OS console/SSH password (`{"password":"..."}`) for `root` |
 | `PUT` | `/api/v1/system/hostname` | `{"hostname":"netbee"}` (updates `/etc/hostname`, kernel hostname & `/etc/hosts`) |
 | `GET` | `/api/v1/system/timezones` | Installed tzdata zones on device + `current` timezone |
 | `PUT` | `/api/v1/system/timezone` | `{"timezone":"Europe/Istanbul"}` |
@@ -46,14 +49,16 @@ Default credentials on first boot: **`admin` / `netbee`** (`must_change_password
 | `GET` | `/api/v1/system/pending-commit` | Check active 60s rollback timer after WAN/LAN/Firewall edits |
 | `POST` | `/api/v1/system/confirm` | Confirm risky changes and cancel auto-rollback |
 | `POST` | `/api/v1/system/rollback` | Immediately revert pending changes |
-| `GET` | `/api/v1/system/backup` | Download `.tar.gz` archive of all persistent configs (`netbee-backup`) |
+| `GET` / `POST` | `/api/v1/system/backup` | Download plaintext `.tar.gz` or AES-256-GCM passphrase-encrypted `.nbak` archive of persistent configs |
 | `GET` | `/api/v1/system/backup/files` | List whitelisted configuration files included in backups |
-| `POST` | `/api/v1/system/restore` | Upload `.tar.gz` archive in request body (verified against symlinks/zip-bombs) |
+| `POST` | `/api/v1/system/restore` | Upload `.tar.gz` or `.nbak` archive (verified against symlinks/zip-bombs; pass `X-Backup-Passphrase` for `.nbak`) |
+| `POST` | `/api/v1/system/factory-reset` | Restore router defaults (`{"confirm":"RESET","reboot":true}`) |
 | `GET` | `/api/v1/system/ota/status` | RAUC A/B slot status, booted/primary/pending-tryboot slot, keyring presence & active install job |
 | `GET` | `/api/v1/system/ota/progress` | Live RAUC bundle install state, percentage & log tail |
 | `POST` | `/api/v1/system/ota/inspect` | Upload `.raucb` bundle to verify signature and inspect manifest metadata |
 | `POST` | `/api/v1/system/ota/install` | Install `.raucb` OTA update into inactive A/B slot via raw upload or `{"url":"https://..."}` |
 | `POST` | `/api/v1/system/ota/mark-good` | Confirm active A/B slot as good (commits `tryboot` permanently to `autoboot.txt`) |
+| `POST` | `/api/v1/system/ota/rollback` | Stage standby A/B slot for `tryboot` rollback |
 | `POST` | `/api/v1/system/ota/reboot` | Reboot into newly staged `tryboot` slot (or standard reboot if no update pending) |
 | `GET` | `/api/v1/logs/system?lines=200&filter=` | Filtered `/var/log/messages` |
 | `GET` | `/api/v1/logs/kernel?lines=200` | Kernel `dmesg` ring buffer |
@@ -80,6 +85,7 @@ Default credentials on first boot: **`admin` / `netbee`** (`must_change_password
 | `GET` | `/api/v1/network/lan` | Current LAN interface/IP/netmask/MTU/MAC-pin |
 | `PUT` | `/api/v1/network/lan` | Dynamic LAN `interface`, `ip`, `netmask`, `mtu` (`576..9000`), `pin_mac` — syncs `AdGuardHome.yaml`, Dropbear, `nftables.vars`, `hosts` & applies live with **60s rollback guard** |
 | `POST` | `/api/v1/network/swap` | Atomically exchange or reassign LAN & WAN physical ports (`{}` or `{"lan":...,"wan":...}`) under **60s rollback guard** |
+| `POST` | `/api/v1/network/devices/pause` | Instantly pause/resume internet access or apply bedtime schedule for a LAN device MAC |
 
 ---
 
@@ -107,7 +113,7 @@ Default credentials on first boot: **`admin` / `netbee`** (`must_change_password
 
 ## DNS & DHCP (`AdGuardHome` Integration)
 
-The image is pinned to AdGuardHome v1.0.0 (the package checksum is verified against the official release). The read-only reference checkout is `v1.1.0-b.1-14-g9b0e2cc7`; its OpenAPI `info.version` still says `1.0.0`. The audited API delta adds replacement `PUT /safebrowsing` and `PUT /parental` operations and tightens query-log pagination documentation. NetBee retains the v1.0.0-compatible enable/disable operations and shared payloads; AGH’s native UI remains disabled.
+The image is pinned to AdGuardHome v1.0.0 (SHA-256 checksum verified against the official release). AdGuardHome's native web UI is restricted strictly to `127.0.0.1:3000` (`skuid == 0` isolated) and managed exclusively through Hive.
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
@@ -119,8 +125,13 @@ The image is pinned to AdGuardHome v1.0.0 (the package checksum is verified agai
 | `GET` / `PUT` | `/api/v1/dns/access` | Read/update allowed clients, disallowed clients, and blocked hosts |
 | `GET` | `/api/v1/dns/stats` | Query statistics & top clients/blocked domains; supports AGH `recent` interval in milliseconds |
 | `GET` / `PUT` | `/api/v1/dns/stats/config` | Read/update statistics enabled, retention interval in milliseconds, `ignored` domains, and `ignored_enabled` |
+| `POST` | `/api/v1/dns/stats/reset` | Reset AdGuardHome DNS statistics counters |
 | `GET` | `/api/v1/dns/querylog` | Search/paginate query log using AGH `limit`, `offset`, `older_than`, `search`, and repeated `reason` query parameters (no removed `response_status` parameter) |
 | `GET` / `PUT` | `/api/v1/dns/querylog/config` | Read/update query-log retention in milliseconds, ignored domains and enablement, anonymization, and query-log enabled state |
+| `POST` | `/api/v1/dns/querylog/clear` | Clear in-memory AdGuardHome DNS query log |
+| `GET` / `PUT` | `/api/v1/dns/safesearch` | Read/update global SafeSearch enforcement settings |
+| `GET` / `POST` / `PUT` | `/api/v1/dns/safebrowsing` | Read/toggle SafeBrowsing malware/phishing protection |
+| `GET` / `POST` / `PUT` | `/api/v1/dns/parental` | Read/toggle global Parental Control filtering |
 | `GET` / `POST` / `PUT` / `DELETE` | `/api/v1/dns/filters` | List, add, enable/disable/rename, or remove blocklist/allowlist URLs |
 | `POST` | `/api/v1/dns/filters/refresh` | Force refresh blocklists immediately |
 | `POST` | `/api/v1/dns/filtering/config` | Toggle AdGuardHome filtering engine & refresh interval (`{"enabled":true,"interval":24}`) |
@@ -138,6 +149,7 @@ The image is pinned to AdGuardHome v1.0.0 (the package checksum is verified agai
 | `GET` | `/api/v1/dhcp/interfaces` | Eligible DHCP interfaces and assigned addresses |
 | `POST` | `/api/v1/dhcp/find-active` | Find competing DHCP servers on an interface (`{"interface":"eth0"}`) |
 | `PUT` | `/api/v1/dhcp/config` | Update the single-LAN DHCPv4 pool/gateway/lease/options and optional DHCPv6 range/lease duration |
+| `GET` / `PUT` | `/api/v1/dhcp/options` | Read/update custom DHCPv4 options persisted into `AdGuardHome.yaml` |
 | `POST` / `PUT` / `DELETE` | `/api/v1/dhcp/leases/static` | Add, update, or remove static MAC → IP reservation |
 | `POST` | `/api/v1/dhcp/reset` | Reset AGH DHCP configuration (destructive; may disable DHCP) |
 | `POST` | `/api/v1/dhcp/leases/reset` | Clear DHCP lease state |
@@ -158,6 +170,8 @@ Upstream AdGuardHome requests use per-endpoint timeouts: `20s` by default and `1
 | `POST` | `/api/v1/vpn/wireguard/peers` | Add peer (`name`, `allowed_ips`, optional `public_key`, `use_psk`); returns ready-to-import `client_config` |
 | `PATCH` | `/api/v1/vpn/wireguard/peers/{id}` | Enable/disable, rename, or update `allowed_ips` of an existing peer |
 | `DELETE` | `/api/v1/vpn/wireguard/peers/{id}` | Remove peer |
+| `GET` / `PUT` | `/api/v1/vpn/wireguard-client` | Read/configure outbound WireGuard VPN Client (`wg1`), per-device Split Tunneling, and Kill Switch |
+| `POST` | `/api/v1/vpn/wireguard-client/import` | Parse and validate an uploaded provider `.conf` file for `wg1` |
 | `GET` / `PUT` | `/api/v1/qos/sqm` | Read/update `/etc/netbee/sqm.conf` (`enabled`, `wan_interface`, `download_kbit`, `upload_kbit`, `overhead`) & apply CAKE |
 | `GET` | `/api/v1/traffic/vnstat?iface=` | Native `vnstat --json` historical traffic stats |
 | `POST` | `/api/v1/traffic/vnstat/interface` | `{"interface":"eth1","action":"add\|remove"}` |
@@ -171,8 +185,10 @@ Upstream AdGuardHome requests use per-endpoint timeouts: `20s` by default and `1
 | :--- | :--- | :--- |
 | `GET` / `PUT` | `/api/v1/services/ntp` | Chrony tracking/sources & IPv4/IPv6 server list + `serve_lan` toggle |
 | `GET` / `PUT` | `/api/v1/services/ipv6` | Toggle `radvd` LAN SLAAC & `dhcpcd` IPv6-PD |
-| `GET` / `PUT` | `/api/v1/services/ssh` | Dropbear `password_auth` (`-s`), `allow_root_login` (`-w`), `idle_timeout` (`-I`), and per-user `authorized_keys` (`?user=root\|netbee` + `users_keys`) |
-| `POST` / `DELETE` | `/api/v1/services/ssh/keys` (`/{index}`) | Add/remove SSH public keys for `root` or `netbee` (`{"user":"netbee","public_key":"..."}` / `?user=netbee`) |
+| `GET` / `PUT` | `/api/v1/services/ssh` | Dropbear `password_auth` (`-s`), `allow_root_login` (`-w`), `idle_timeout` (`-I`), and `root` `authorized_keys` |
+| `POST` / `DELETE` | `/api/v1/services/ssh/keys` (`/{index}`) | Add/remove SSH public keys for `root` (`{"user":"root","public_key":"..."}`) |
+| `GET` / `PUT` | `/api/v1/services/ddns` | Read/configure native Dynamic DNS (`duckdns`, `cloudflare`, `noip`, `custom`) |
+| `POST` | `/api/v1/services/ddns/update` | Force an immediate Dynamic DNS IP sync |
 | `GET` | `/api/v1/services/cron` | List scheduled jobs, `crond_running` status, built-in `system_jobs` & whitelisted `supported_actions` |
 | `POST` | `/api/v1/services/cron` | Create scheduled task (`schedule`: 5-field cron, `action`: `reboot` \| `wan_reconnect` \| `firewall_reload` \| `sqm_start` \| `sqm_stop` \| `logs_rotate` \| `conntrack_flush` \| `service_restart`) |
 | `PUT` / `DELETE` | `/api/v1/services/cron/{id}` | Update/enable/disable or remove scheduled task |
@@ -182,3 +198,5 @@ Upstream AdGuardHome requests use per-endpoint timeouts: `20s` by default and `1
 | `GET` / `POST` / `DELETE` | `/api/v1/diag/iperf3/server` | Inspect, start (`{"port":5201,"duration_seconds":300}` — auto-opens LAN/WG firewall & auto-stops after TTL), or stop temporary local `iperf3 -s` benchmark server |
 | `POST` | `/api/v1/diag/dns` | `{"host":"example.com","server":"127.0.0.1"}` |
 | `POST` | `/api/v1/diag/capture` | Safe bounded `tcpdump`: `{"interface":"eth0","count":20,"proto":"tcp","port":443}` |
+| `POST` | `/api/v1/diag/wol` | Send Wake-on-LAN magic packet (`{"mac":"AA:BB:CC:DD:EE:FF"}`) |
+| `POST` | `/api/v1/diag/rdns` | Batch reverse-DNS PTR lookup for LAN/flow IP addresses |

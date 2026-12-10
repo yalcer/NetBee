@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -82,7 +83,9 @@ func NewManager(path string) (*Manager, error) {
 			return nil, err
 		}
 		m.creds = creds
-		_ = config.AtomicWriteJSON(path, creds, 0600)
+		if err := config.AtomicWriteJSON(path, creds, 0600); err != nil {
+			return nil, fmt.Errorf("persist bootstrap auth credentials: %w", err)
+		}
 		return m, nil
 	}
 	if err := json.Unmarshal(data, &m.creds); err != nil {

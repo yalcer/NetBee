@@ -77,6 +77,29 @@ func ensureSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
 	return api.GenerateSelfSignedTLS(tlsDir, lanIP)
 }
 
+func isAllowedRedirectHost(host, fallbackHost string) bool {
+	if host == "" || !sys.ValidHost(host) {
+		return false
+	}
+	if fallbackHost != "" && strings.EqualFold(host, fallbackHost) {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+	}
+	lower := strings.ToLower(host)
+	if lower == "localhost" || lower == "netbee" || lower == "netbee.lan" {
+		return true
+	}
+	if hn, err := os.Hostname(); err == nil && hn != "" {
+		hLower := strings.ToLower(strings.TrimSpace(hn))
+		if lower == hLower || lower == hLower+".lan" {
+			return true
+		}
+	}
+	return false
+}
+
 // buildHTTPSRedirectURL safely constructs an HTTPS redirect target, preventing Host-header open redirects,
 // preserving non-443 HTTPS ports, and properly bracketing IPv6 literals.
 func buildHTTPSRedirectURL(r *http.Request, httpsAddr, fallbackHost string) string {
@@ -86,7 +109,7 @@ func buildHTTPSRedirectURL(r *http.Request, httpsAddr, fallbackHost string) stri
 	} else if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
 		host = host[1 : len(host)-1]
 	}
-	if !sys.ValidHost(host) {
+	if !isAllowedRedirectHost(host, fallbackHost) {
 		if sys.ValidHost(fallbackHost) {
 			host = fallbackHost
 		} else {
@@ -180,9 +203,13 @@ func main() {
 			case <-appCtx.Done():
 				return
 			case <-hupCh:
-				_ = store.Reload()
-				_ = authMgr.Reload()
-				log.Printf("reloaded state and auth credentials via SIGHUP")
+				if err := store.Reload(); err != nil {
+					log.Printf("failed to reload state via SIGHUP: %v", err)
+				}
+				if err := authMgr.Reload(); err != nil {
+					log.Printf("failed to reload auth credentials via SIGHUP: %v", err)
+				}
+				log.Printf("processed SIGHUP state/auth reload")
 			}
 		}
 	}()
@@ -226,10 +253,10 @@ func main() {
 	if cfg.HTTPAddr != "" {
 		httpSrv = &http.Server{
 			Addr: cfg.HTTPAddr,
-			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			Handler: apiSrv.LANOnlyGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				target := buildHTTPSRedirectURL(r, cfg.HTTPSAddr, store.Get().LAN.IP)
 				http.Redirect(w, r, target, http.StatusTemporaryRedirect)
-			}),
+			})),
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       10 * time.Second,
 			WriteTimeout:      10 * time.Second,

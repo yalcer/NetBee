@@ -160,12 +160,12 @@ func setOSUserPassword(username, newPassword string) error {
 		return fmt.Errorf("OS account %q does not exist", username)
 	}
 
-	if _, err := sys.RunWithInput(5*time.Second, username+":"+newPassword+"\n", "chpasswd"); err == nil {
+	if _, err := sys.RunWithInput(5*time.Second, username+":"+newPassword+"\n", "chpasswd", "-c", "SHA512"); err == nil {
 		return nil
 	}
 
-	// Fallback if chpasswd is unavailable: hash with BusyBox mkpasswd -m sha-512 and rewrite /etc/shadow atomically
-	res, err := sys.Run(5*time.Second, "mkpasswd", "-m", "sha-512", newPassword)
+	// Fallback if chpasswd is unavailable: hash with BusyBox mkpasswd -m sha-512 via stdin (never pass password in argv)
+	res, err := sys.RunWithInput(5*time.Second, newPassword+"\n", "mkpasswd", "-m", "sha-512")
 	if err != nil || strings.TrimSpace(res.Stdout) == "" {
 		return fmt.Errorf("failed to update OS password via chpasswd or mkpasswd: %w", err)
 	}

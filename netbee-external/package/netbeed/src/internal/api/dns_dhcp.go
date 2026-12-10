@@ -156,7 +156,6 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, r *http.Request, method, su
 		return
 	}
 	if len(respBody) > maxUpstreamResp {
-		_, _ = io.Copy(io.Discard, resp.Body)
 		writeErr(w, http.StatusBadGateway, "AdGuardHome response exceeded 4 MiB limit; narrow query limit or filter")
 		return
 	}
