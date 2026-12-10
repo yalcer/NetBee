@@ -167,13 +167,30 @@
     return true;
   }
 
+  function extractIPv4FromIface(ifc) {
+    if (!ifc) return '';
+    if (Array.isArray(ifc.addr_info)) {
+      for (var i = 0; i < ifc.addr_info.length; i++) {
+        var a = ifc.addr_info[i];
+        if (a && a.family === 'inet' && a.local) {
+          return a.prefixlen ? (a.local + '/' + a.prefixlen) : a.local;
+        }
+      }
+    }
+    if (Array.isArray(ifc.ipv4) && ifc.ipv4.length) return ifc.ipv4[0];
+    return '';
+  }
+
   function renderWanHardwareBanner() {
     var $box = $('#q-wiz-wan-status');
     if (!$box.length) return;
     var wanCfg = state.initial.wan || {};
     var wanDev = wanCfg.interface || 'eth1';
     var ifaces = state.initial.ifaces || [];
-    var wanIf = ifaces.find(function (i) { return i.name === wanDev; });
+    var wanIf = ifaces.find(function (i) { return (i.ifname || i.name) === wanDev; });
+    var lanIfObj = ifaces.find(function (i) { return i.role === 'lan'; }) || ifaces.find(function (i) { return (i.ifname || i.name) === 'eth0'; });
+    var lanLabel = (lanIfObj && (lanIfObj.ifname || lanIfObj.name)) || 'eth0';
+    var lanIpTxt = (extractIPv4FromIface(lanIfObj) || '192.168.10.1').split('/')[0];
 
     if (!wanIf) {
       $box.html(
@@ -185,9 +202,8 @@
       return;
     }
 
-    var isUp = String(wanIf.operstate || '').toLowerCase() === 'up' || wanIf.carrier === true;
-    var ipList = Array.isArray(wanIf.ipv4) ? wanIf.ipv4 : [];
-    var ipTxt = ipList.length ? ipList[0] : 'Awaiting lease';
+    var isUp = String(wanIf.operstate || '').toLowerCase() === 'up' || wanIf.link_detected === true || wanIf.carrier === true;
+    var ipTxt = extractIPv4FromIface(wanIf) || 'Awaiting lease';
     var speedTxt = wanIf.speed && wanIf.speed !== 'Unknown!' ? wanIf.speed : '';
     var curMode = String(wanCfg.mode || 'dhcp').toUpperCase();
 
@@ -199,7 +215,7 @@
       '  </span>' +
       '  <span class="q-mono" style="font-size:12.5px;color:var(--q-text);">' + esc(curMode) + ' · ' + esc(ipTxt) + (speedTxt ? (' · ' + esc(speedTxt)) : '') + '</span>' +
       '</div>' +
-      '<span class="q-text-muted q-mono" style="font-size:11.5px;">LAN: eth0 (192.168.10.1)</span>'
+      '<span class="q-text-muted q-mono" style="font-size:11.5px;">LAN: ' + esc(lanLabel) + ' (' + esc(lanIpTxt) + ')</span>'
     );
   }
 
@@ -385,7 +401,9 @@
       });
     }
 
+    var armedRollback = false;
     if (state.form.blockWanPing !== state.initial.blockWanPing) {
+      armedRollback = true;
       tasks.push({
         id: 'stealth',
         label: state.form.blockWanPing ? 'Enable Stealth WAN (drop WAN ping)' : 'Allow WAN ICMP ping',
@@ -398,7 +416,10 @@
       });
     }
 
-    if (state.form.wanChoice === 'dhcp' || state.form.wanChoice === 'pppoe') {
+    var currentWanMode = String((state.initial.wan && state.initial.wan.mode) || 'dhcp').toLowerCase();
+    var applyWanMode = state.form.wanChoice === 'pppoe' || (state.form.wanChoice === 'dhcp' && currentWanMode !== 'dhcp');
+    if (applyWanMode) {
+      armedRollback = true;
       var curWan = Object.assign({}, state.initial.wan || {});
       var wanPayload = {
         interface: curWan.interface || 'eth1',
@@ -419,6 +440,22 @@
           return Hive.api.request('/network/wan', {
             method: 'PUT',
             body: wanPayload
+          });
+        }
+      });
+    }
+
+    if (armedRollback) {
+      tasks.push({
+        id: 'confirm',
+        label: 'Verify router connectivity & commit changes permanently',
+        run: function () {
+          return Hive.api.request('/health', { method: 'GET' }).then(function () {
+            return Hive.api.request('/system/confirm', { method: 'POST', body: {} });
+          }).then(function () {
+            if (window.dispatchEvent) {
+              window.dispatchEvent(new CustomEvent('hive:pendingcommit', { detail: { active: false } }));
+            }
           });
         }
       });
@@ -548,7 +585,7 @@
       '        <div class="ui form">' +
       '          <div class="field">' +
       '            <label for="q-wiz-cur-pass">Current Password</label>' +
-      '            <input id="q-wiz-cur-pass" type="password" value="' + (state.mustChangePassword ? 'netbee' : '') + '" autocomplete="current-password" placeholder="Default: netbee">' +
+      '            <input id="q-wiz-cur-pass" type="password" autocomplete="current-password" placeholder="Default: netbee">' +
       '          </div>' +
       '          <div class="two fields">' +
       '            <div class="field">' +
@@ -614,9 +651,9 @@
       '        </div>' +
       '        <div class="q-setup-info-box" id="q-wiz-wan-status">Checking physical WAN link...</div>' +
       '        <div class="q-setup-mode-grid">' +
-      '          <button type="button" class="q-setup-mode-card is-selected" data-wan-choice="keep" aria-pressed="true">' +
-      '            <div class="q-setup-mode-title"><span>Keep Current / DHCP Auto</span><span class="ui mini label q-status-success">Default</span></div>' +
-      '            <div class="q-setup-mode-desc">Best for cable modems, bridged ISP routers, or existing working WAN settings.</div>' +
+      '          <button type="button" class="q-setup-mode-card is-selected" data-wan-choice="dhcp" aria-pressed="true">' +
+      '            <div class="q-setup-mode-title"><span>Automatic DHCP (Cable / Modem)</span><span class="ui mini label q-status-success">Default</span></div>' +
+      '            <div class="q-setup-mode-desc">Best for cable modems, bridged ISP routers, or standard Ethernet WAN links.</div>' +
       '          </button>' +
       '          <button type="button" class="q-setup-mode-card" data-wan-choice="pppoe" aria-pressed="false">' +
       '            <div class="q-setup-mode-title"><span>PPPoE / Fiber ONT VLAN</span><span class="ui mini label">Fiber ISP</span></div>' +
@@ -735,22 +772,30 @@
         state.initial.ifaces = ifRes.interfaces;
       }
       if (wanRes) {
-        state.initial.wan = wanRes;
-        if (wanRes.pppoe_user) {
-          state.form.pppoeUser = wanRes.pppoe_user;
-          $('#q-wiz-pppoe-user').val(wanRes.pppoe_user);
+        var wanCfg = (wanRes.config && typeof wanRes.config === 'object') ? wanRes.config : wanRes;
+        state.initial.wan = wanCfg;
+        if (wanCfg.mode === 'pppoe' || wanCfg.mode === 'ont_vlan') {
+          state.form.wanChoice = 'pppoe';
+        } else {
+          state.form.wanChoice = 'dhcp';
         }
-        if (wanRes.vlan_id > 0) {
-          state.form.vlanId = wanRes.vlan_id;
-          $('#q-wiz-vlan-id').val(wanRes.vlan_id);
+        if (wanCfg.pppoe_user) {
+          state.form.pppoeUser = wanCfg.pppoe_user;
+          $('#q-wiz-pppoe-user').val(wanCfg.pppoe_user);
         }
-        if (wanRes.vlan_enabled || wanRes.mode === 'ont_vlan') {
+        if (wanCfg.vlan_id > 0) {
+          state.form.vlanId = wanCfg.vlan_id;
+          $('#q-wiz-vlan-id').val(wanCfg.vlan_id);
+        }
+        if (wanCfg.vlan_enabled || wanCfg.mode === 'ont_vlan') {
           state.form.vlanEnabled = true;
           $('#q-wiz-vlan-en-chk').checkbox('set checked');
         }
+        syncWanChoiceUI();
       }
       if (fwRes) {
-        var bwp = Boolean(fwRes.block_wan_ping);
+        var fwCfg = (fwRes.config && typeof fwRes.config === 'object') ? fwRes.config : fwRes;
+        var bwp = Boolean(fwCfg.block_wan_ping);
         state.initial.blockWanPing = bwp;
         state.form.blockWanPing = bwp;
         $('#q-wiz-wanping-chk').checkbox(bwp ? 'set checked' : 'set unchecked');
@@ -780,7 +825,7 @@
       hostname: (Hive.store && Hive.store.getState().system && Hive.store.getState().system.hostname) || 'netbee',
       timezone: 'UTC',
       browserTzDetected: false,
-      wanChoice: 'keep',
+      wanChoice: 'dhcp',
       pppoeUser: '',
       pppoePass: '',
       vlanEnabled: false,
@@ -790,6 +835,7 @@
 
     document.documentElement.classList.add('q-setup-mode');
     $container.html(renderWizardHtml());
+    if (state.mustChangePassword) $('#q-wiz-cur-pass').val('netbee');
     if (Hive.icons) Hive.icons.render($container[0]);
     if (Hive.ui) Hive.ui.init($container);
     $('#q-wiz-sync-root-chk').checkbox('set checked');
