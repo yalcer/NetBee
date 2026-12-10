@@ -12,8 +12,10 @@
     mountToken: 0,
     rendered: false,
     range: '15m',
-    liveEnabled: true,
+    chartPaused: false,
     chartHovering: false,
+    devicesSummary: null,
+    adblockStats: null,
     stateListener: null
   };
 
@@ -47,10 +49,17 @@
 
   function buildHardwareHtml(sys) {
     var esc = Hive.format.escapeHtml;
+    var fmt = Hive.format;
     var tempStr = sys.cpuTempC !== null && sys.cpuTempC !== undefined ? Number(sys.cpuTempC).toFixed(1) + ' °C' : 'N/A';
     var tempCls = sys.cpuTempC >= 80 ? 'q-text-danger' : sys.cpuTempC >= 68 ? 'q-text-warning' : 'q-text-success';
     var fanStr = sys.fanRpm !== null && sys.fanRpm !== undefined ? sys.fanRpm + ' RPM' : 'Passive / Idle';
     var freqStr = (sys.cpuFreqMhz ? sys.cpuFreqMhz + ' MHz' : 'Auto') + (sys.cpuGovernor ? ' (' + sys.cpuGovernor + ')' : '');
+    var loadStr = Array.isArray(sys.loadAvg) && sys.loadAvg.length
+      ? sys.loadAvg.slice(0, 3).map(function (v) { return Number(v || 0).toFixed(2); }).join(' · ')
+      : '0.00 · 0.00 · 0.00';
+    var statesActive = Number(sys.statesActive || 0);
+    var statesMax = Math.max(1, Number(sys.statesMax || 131072));
+    var statesPct = Math.round((statesActive / statesMax) * 100);
     var powerHtml = sys.undervoltage
       ? '<span class="ui label q-status-danger">Undervoltage!</span>'
       : '<span class="ui label q-status-success">5V Nominal</span>';
@@ -72,6 +81,8 @@
       '  <div class="q-kv-row"><span class="q-kv-label">SoC Thermal</span><span class="q-kv-value q-mono ' + tempCls + '">' + esc(tempStr) + '</span></div>' +
       '  <div class="q-kv-row"><span class="q-kv-label">Active Cooler</span><span class="q-kv-value q-mono">' + esc(fanStr) + '</span></div>' +
       '  <div class="q-kv-row"><span class="q-kv-label">CPU Clock</span><span class="q-kv-value q-mono">' + esc(freqStr) + '</span></div>' +
+      '  <div class="q-kv-row"><span class="q-kv-label">CPU Load (1/5/15m)</span><span class="q-kv-value q-mono">' + esc(loadStr) + '</span></div>' +
+      '  <div class="q-kv-row"><span class="q-kv-label">Tracked Sessions</span><span class="q-kv-value q-mono">' + esc(fmt.number(statesActive) + ' / ' + fmt.number(statesMax) + ' (' + statesPct + '%)') + '</span></div>' +
       '  <div class="q-kv-row"><span class="q-kv-label">Power Rail</span><span class="q-kv-value">' + powerHtml + '</span></div>' +
       disksHtml +
       '</div>'
@@ -97,7 +108,7 @@
       .join('');
   }
 
-  function buildServicesMiniHtml(daemons, fwCfg) {
+  function buildServicesMiniHtml(daemons, fwCfg, wanCfg) {
     var esc = Hive.format.escapeHtml;
     var list = Array.isArray(daemons) ? daemons : [];
     var byName = {};
@@ -105,23 +116,46 @@
       if (d && d.name) byName[String(d.name).toLowerCase()] = d;
     });
 
+    var wanMode = String((wanCfg && wanCfg.mode) || 'dhcp').toLowerCase();
+    var wanClientSpec;
+    if (wanMode === 'static') {
+      wanClientSpec = { staticMode: true, label: 'WAN Client', activeText: 'Static IP', offText: 'Static IP', optional: false };
+    } else if (wanMode === 'pppoe' || wanMode === 'ont_vlan') {
+      wanClientSpec = { keys: ['pppd'], label: 'WAN PPPoE', activeText: 'Connected', offText: 'Disconnected', optional: false };
+    } else {
+      wanClientSpec = { keys: ['dhcpcd'], label: 'WAN Client', activeText: 'Running', offText: 'Stopped', optional: false };
+    }
+
     var specs = [
-      { key: 'nftables', label: 'Firewall', fallbackOn: true, activeText: 'Active', offText: 'Stopped' },
-      { key: 'adguardhome', label: 'DNS & DHCP', fallbackOn: false, activeText: 'Running', offText: 'Stopped' },
-      { key: 'dhcpcd', label: 'WAN Client', fallbackOn: false, activeText: 'Running', offText: 'Stopped' },
-      { key: 'dropbear', label: 'SSH Server', fallbackOn: false, activeText: 'Running', offText: 'Stopped' },
-      { key: 'chrony', label: 'NTP Sync', fallbackOn: false, activeText: 'Synced', offText: 'Stopped' },
-      { key: 'watchdog', label: 'Watchdog', fallbackOn: false, activeText: 'Armed', offText: 'Off' }
+      { keys: ['nftables'], label: 'Firewall', activeText: 'Active', offText: 'Stopped', optional: false },
+      { keys: ['adguardhome'], label: 'DNS & DHCP', activeText: 'Running', offText: 'Stopped', optional: false },
+      wanClientSpec,
+      { keys: ['chronyd', 'chrony'], label: 'NTP Sync', activeText: 'Synced', offText: 'Stopped', optional: false },
+      { keys: ['dropbear'], label: 'SSH Server', activeText: 'Enabled', offText: 'Disabled', optional: true },
+      { keys: ['watchdog'], label: 'Watchdog', activeText: 'Armed', offText: 'Disabled', optional: true }
     ];
 
     var runningCount = 0;
+    var requiredDown = 0;
     var itemsHtml = specs
       .map(function (sp) {
-        var d = byName[sp.key];
-        var isUp = d ? Boolean(d.running) : sp.fallbackOn;
-        if (isUp) runningCount += 1;
-        var dotCls = isUp ? 'is-success' : 'is-danger';
-        var stateCls = isUp ? 'q-text-success' : 'q-text-muted';
+        var isUp = false;
+        if (sp.staticMode) {
+          isUp = true;
+        } else {
+          var found = null;
+          (sp.keys || []).forEach(function (k) {
+            if (!found && byName[k]) found = byName[k];
+          });
+          isUp = Boolean(found && found.running);
+        }
+        if (isUp) {
+          runningCount += 1;
+        } else if (!sp.optional) {
+          requiredDown += 1;
+        }
+        var dotCls = isUp ? 'is-success' : (sp.optional ? '' : 'is-danger');
+        var stateCls = isUp ? 'q-text-success' : (sp.optional ? 'q-text-muted' : 'q-text-danger');
         var stateLabel = isUp ? sp.activeText : sp.offText;
         return (
           '<div class="q-svc-mini-item">' +
@@ -136,6 +170,7 @@
       html: '<div class="q-svc-mini-grid">' + itemsHtml + '</div>',
       runningCount: runningCount,
       totalCount: specs.length,
+      requiredDown: requiredDown,
       offloadActive: Boolean(fwCfg && fwCfg.offloadActive)
     };
   }
@@ -147,6 +182,70 @@
     $bar.find('.bar').css('width', clamped + '%');
   }
 
+  function formatWanModeLabel(wanCfg) {
+    var mode = String((wanCfg && wanCfg.mode) || 'dhcp').toLowerCase();
+    var hasVlan = Boolean(wanCfg && (wanCfg.vlanEnabled || mode === 'ont_vlan'));
+    var vlanId = wanCfg && wanCfg.vlanId ? wanCfg.vlanId : 35;
+    if (mode === 'pppoe' || mode === 'ont_vlan') {
+      return hasVlan ? ('VLAN ' + vlanId + ' · PPPoE') : 'PPPoE';
+    }
+    if (mode === 'static') {
+      return hasVlan ? ('VLAN ' + vlanId + ' · Static') : 'Static IP';
+    }
+    return hasVlan ? ('VLAN ' + vlanId + ' · DHCP') : 'DHCP';
+  }
+
+  function patchAuxiliaryKpis(snapshot) {
+    if (!state.$root || !state.rendered) return;
+    var fmt = Hive.format;
+    var dev = state.devicesSummary;
+    if (dev) {
+      var online = Number(dev.online || 0);
+      var total = Number(dev.total || 0);
+      var paused = Number(dev.paused || 0);
+      var vpnCount = Number(dev.vpn || 0);
+      state.$root.find('#q-ov-dev-val').html(
+        online + ' <span style="font-size:13px;color:var(--q-text-muted);font-weight:500;">online</span>'
+      );
+      state.$root.find('#q-ov-dev-sub').text(total + ' known' + (vpnCount > 0 ? (' · ' + vpnCount + ' VPN') : ''));
+      state.$root.find('#q-ov-dev-right').text(paused > 0 ? (paused + ' paused') : 'View all →');
+      var devPct = total > 0 ? Math.round((online / total) * 100) : 0;
+      state.$root.find('#q-ov-dev-bar').removeClass('warning error').addClass('success').find('.bar').css('width', devPct + '%');
+    } else {
+      state.$root.find('#q-ov-dev-val').text('—');
+      state.$root.find('#q-ov-dev-sub').text('Scanning LAN & VPN...');
+      state.$root.find('#q-ov-dev-right').text('Devices →');
+    }
+
+    var ab = state.adblockStats;
+    var daemons = (snapshot && snapshot.daemons) || (Hive.store ? Hive.store.getState().daemons : []) || [];
+    var aghDaemon = daemons.find(function (d) { return d && String(d.name || '').toLowerCase() === 'adguardhome'; });
+    var aghUp = aghDaemon ? Boolean(aghDaemon.running) : true;
+    var $abBar = state.$root.find('#q-ov-ab-bar');
+    if (!aghUp) {
+      state.$root.find('#q-ov-ab-val').html('<span class="q-text-danger">Stopped</span>');
+      state.$root.find('#q-ov-ab-sub').text('DNS filtering engine offline');
+      state.$root.find('#q-ov-ab-right').text('Manage →');
+      $abBar.removeClass('success warning').addClass('error').find('.bar').css('width', '100%');
+    } else if (ab) {
+      var totalQ = Number(ab.queriesToday || 0);
+      var blkQ = Number(ab.blockedToday || 0);
+      var pct = totalQ > 0 ? Number(((blkQ / totalQ) * 100).toFixed(1)) : 0;
+      state.$root.find('#q-ov-ab-val').html(
+        (totalQ > 0 ? (pct + '%') : 'Active') +
+        (totalQ > 0 ? ' <span style="font-size:13px;color:var(--q-text-muted);font-weight:500;">blocked</span>' : '')
+      );
+      state.$root.find('#q-ov-ab-sub').text(fmt.number(blkQ) + ' blocked');
+      state.$root.find('#q-ov-ab-right').text(fmt.number(totalQ) + ' queries');
+      $abBar.removeClass('warning error').addClass('success').find('.bar').css('width', (totalQ > 0 ? Math.max(4, Math.min(100, pct)) : 100) + '%');
+    } else {
+      state.$root.find('#q-ov-ab-val').text('Active');
+      state.$root.find('#q-ov-ab-sub').text('Loading DNS stats...');
+      state.$root.find('#q-ov-ab-right').text('AdBlock →');
+      $abBar.removeClass('warning error').addClass('success').find('.bar').css('width', '100%');
+    }
+  }
+
   function renderInitial(snapshot) {
     if (!state.$root) return;
     var sys = snapshot.system;
@@ -156,38 +255,38 @@
       '<div class="q-page-header">' +
       '  <div>' +
       '    <h1 class="q-page-title">System Overview</h1>' +
-      '    <p class="q-page-subtitle">Real-time hardware telemetry, WAN reachability, and active link status for <span class="q-mono">' + esc(sys.hostname) + '</span>.</p>' +
+      '    <p class="q-page-subtitle">Internet connectivity, connected devices, ad protection, and live router health for <span class="q-mono">' + esc(sys.hostname) + '</span>.</p>' +
       '  </div>' +
       '</div>' +
       '<div id="q-ov-wan-alert" style="margin-bottom:var(--q-space-4);" hidden></div>' +
 
       '<div class="q-kpi-grid">' +
-      '  <div class="q-kpi-card">' +
-      '    <div class="q-kpi-head"><span class="q-kpi-label">CPU Load</span><span class="q-kpi-icon"><i data-lucide="cpu" class="q-icon q-icon-sm"></i></span></div>' +
-      '    <div class="q-kpi-value" id="q-ov-cpu-val">0%</div>' +
-      '    <div class="q-kpi-sub"><span id="q-ov-cpu-sub"></span><span class="q-mono" id="q-ov-temp-chip"></span></div>' +
-      '    <div class="ui tiny progress" id="q-ov-cpu-bar"><div class="bar"></div></div>' +
-      '  </div>' +
+      '  <a href="#/network/interfaces" class="q-kpi-card" style="text-decoration:none;color:inherit;">' +
+      '    <div class="q-kpi-head"><span class="q-kpi-label">Internet (WAN)</span><span class="q-kpi-icon"><i data-lucide="globe" class="q-icon q-icon-sm"></i></span></div>' +
+      '    <div class="q-kpi-value" id="q-ov-wan-val">Checking...</div>' +
+      '    <div class="q-kpi-sub"><span class="q-mono" id="q-ov-wan-ip">—</span><span class="q-mono" id="q-ov-wan-mode"></span></div>' +
+      '    <div class="ui tiny progress" id="q-ov-wan-bar"><div class="bar"></div></div>' +
+      '  </a>' +
+
+      '  <a href="#/overview/devices" class="q-kpi-card" style="text-decoration:none;color:inherit;">' +
+      '    <div class="q-kpi-head"><span class="q-kpi-label">Connected Devices</span><span class="q-kpi-icon"><i data-lucide="monitor-smartphone" class="q-icon q-icon-sm"></i></span></div>' +
+      '    <div class="q-kpi-value" id="q-ov-dev-val">—</div>' +
+      '    <div class="q-kpi-sub"><span id="q-ov-dev-sub">Scanning LAN &amp; VPN...</span><span class="q-mono" id="q-ov-dev-right">Devices →</span></div>' +
+      '    <div class="ui tiny success progress" id="q-ov-dev-bar"><div class="bar"></div></div>' +
+      '  </a>' +
+
+      '  <a href="#/security/adblock" class="q-kpi-card" style="text-decoration:none;color:inherit;">' +
+      '    <div class="q-kpi-head"><span class="q-kpi-label">Ad &amp; Tracker Shield</span><span class="q-kpi-icon"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i></span></div>' +
+      '    <div class="q-kpi-value" id="q-ov-ab-val">Active</div>' +
+      '    <div class="q-kpi-sub"><span id="q-ov-ab-sub">Loading DNS stats...</span><span class="q-mono" id="q-ov-ab-right">AdBlock →</span></div>' +
+      '    <div class="ui tiny success progress" id="q-ov-ab-bar"><div class="bar"></div></div>' +
+      '  </a>' +
 
       '  <div class="q-kpi-card">' +
-      '    <div class="q-kpi-head"><span class="q-kpi-label">Memory</span><span class="q-kpi-icon"><i data-lucide="memory-stick" class="q-icon q-icon-sm"></i></span></div>' +
-      '    <div class="q-kpi-value" id="q-ov-mem-val">0%</div>' +
-      '    <div class="q-kpi-sub"><span class="q-mono" id="q-ov-mem-sub"></span><span class="q-mono" id="q-ov-load-sub"></span></div>' +
-      '    <div class="ui tiny progress" id="q-ov-mem-bar"><div class="bar"></div></div>' +
-      '  </div>' +
-
-      '  <div class="q-kpi-card">' +
-      '    <div class="q-kpi-head"><span class="q-kpi-label">Conntrack Table</span><span class="q-kpi-icon"><i data-lucide="activity" class="q-icon q-icon-sm"></i></span></div>' +
-      '    <div class="q-kpi-value" id="q-ov-states-val">0</div>' +
-      '    <div class="q-kpi-sub"><span id="q-ov-states-limit"></span><span class="q-mono" id="q-ov-states-pct"></span></div>' +
-      '    <div class="ui tiny progress" id="q-ov-states-bar"><div class="bar"></div></div>' +
-      '  </div>' +
-
-      '  <div class="q-kpi-card">' +
-      '    <div class="q-kpi-head"><span class="q-kpi-label">Policy &amp; Uptime</span><span class="q-kpi-icon"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i></span></div>' +
-      '    <div class="q-kpi-value" id="q-ov-links-val"></div>' +
-      '    <div class="q-kpi-sub"><span id="q-ov-rules-sub"></span><span class="q-mono" id="q-ov-uptime"></span></div>' +
-      '    <div class="ui tiny success progress" id="q-ov-links-bar"><div class="bar"></div></div>' +
+      '    <div class="q-kpi-head"><span class="q-kpi-label">Router Health</span><span class="q-kpi-icon"><i data-lucide="cpu" class="q-icon q-icon-sm"></i></span></div>' +
+      '    <div class="q-kpi-value" id="q-ov-health-val">0%</div>' +
+      '    <div class="q-kpi-sub"><span class="q-mono" id="q-ov-health-mem"></span><span class="q-mono" id="q-ov-uptime"></span></div>' +
+      '    <div class="ui tiny progress" id="q-ov-health-bar"><div class="bar"></div></div>' +
       '  </div>' +
       '</div>' +
 
@@ -200,9 +299,9 @@
       '          <p class="q-card-subtitle">Live 60-second rolling stream (2s resolution) and historical bandwidth (1h / 24h).</p>' +
       '        </div>' +
       '        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-      '          <button type="button" class="ui mini secondary button" id="q-ov-live-toggle" aria-pressed="true">' +
+      '          <button type="button" class="ui mini secondary button" id="q-ov-live-toggle" aria-pressed="false" title="Pause or resume chart updates">' +
       '            <span id="q-ov-live-icon"><i data-lucide="pause" class="q-icon q-icon-sm"></i></span>' +
-      '            <span id="q-ov-live-label">Pause</span>' +
+      '            <span id="q-ov-live-label">Pause Chart</span>' +
       '          </button>' +
       '          <div class="ui small buttons" id="q-ov-range-group" role="group" aria-label="Throughput timeframe">' +
       '            <button type="button" class="ui button' + (state.range === '15m' ? ' active' : '') + '" data-range="15m">Live</button>' +
@@ -267,9 +366,9 @@
       '      <div class="q-card-header">' +
       '        <div>' +
       '          <h2 class="q-card-title"><i data-lucide="thermometer" class="q-icon q-text-accent"></i><span>Hardware &amp; Storage Health</span></h2>' +
-      '          <p class="q-card-subtitle">Thermal sensors, PWM cooling, power rail &amp; partitions</p>' +
+      '          <p class="q-card-subtitle">Thermal sensors, PWM cooling, CPU load, sessions &amp; partitions</p>' +
       '        </div>' +
-      '        <span class="ui label q-mono" id="q-ov-sim-badge"></span>' +
+      '        <span class="ui label q-mono" id="q-ov-sim-badge"><span class="q-status-dot is-success"></span>Live Telemetry</span>' +
       '      </div>' +
       '      <div id="q-ov-hw-health"></div>' +
       '    </div>' +
@@ -293,36 +392,50 @@
     var sys = snapshot.system;
     var ifaces = snapshot.interfaces || [];
     var fwCfg = snapshot.firewallConfig || {};
+    var wanCfg = snapshot.wanConfig || {};
     var fmt = Hive.format;
+    var esc = fmt.escapeHtml;
 
     var memTotal = Math.max(1, Number(sys.memTotalMb || 4096));
     var memUsed = Number(sys.memUsedMb || 0);
     var memPct = Math.round((memUsed / memTotal) * 100);
-    var statesMax = Math.max(1, Number(sys.statesMax || 131072));
-    var statePct = Math.round((Number(sys.statesActive || 0) / statesMax) * 100);
-    var upCount = ifaces.filter(function (i) { return i.status === 'up'; }).length;
+    var cpuPct = Math.max(0, Math.min(100, Number(sys.cpuPercent || 0)));
 
-    state.$root.find('#q-ov-cpu-val').text(sys.cpuPercent + '%');
-    state.$root.find('#q-ov-cpu-sub').text((sys.cpuCores || 4) + ' cores · idle ' + Math.max(0, 100 - sys.cpuPercent) + '%');
-    state.$root.find('#q-ov-temp-chip').text(sys.cpuTempC !== null && sys.cpuTempC !== undefined ? Number(sys.cpuTempC).toFixed(1) + '°C' : sys.arch || 'arm64');
-    updateProgressBar(state.$root.find('#q-ov-cpu-bar'), sys.cpuPercent);
+    // Card 1: Internet (WAN)
+    var wanEntry = (ifaces || []).find(function (i) { return i.zone === 'wan'; });
+    var wanUp = Boolean(wanEntry && wanEntry.status === 'up');
+    var wanIp = wanEntry && wanEntry.ipv4 && wanEntry.ipv4 !== '—' ? String(wanEntry.ipv4).split('/')[0] : '';
+    var $wanBar = state.$root.find('#q-ov-wan-bar');
+    if (!wanEntry) {
+      state.$root.find('#q-ov-wan-val').html('<span class="q-text-warning">No WAN</span>');
+      state.$root.find('#q-ov-wan-ip').text('No adapter detected');
+      $wanBar.removeClass('success error').addClass('warning').find('.bar').css('width', '0%');
+    } else if (wanUp) {
+      state.$root.find('#q-ov-wan-val').html('<span class="q-text-success">Online</span>');
+      state.$root.find('#q-ov-wan-ip').text(wanIp || wanEntry.device || 'Connected');
+      $wanBar.removeClass('warning error').addClass('success').find('.bar').css('width', '100%');
+    } else {
+      state.$root.find('#q-ov-wan-val').html('<span class="q-text-danger">Offline</span>');
+      state.$root.find('#q-ov-wan-ip').text((wanEntry.device || 'eth1') + ' link down');
+      $wanBar.removeClass('success warning').addClass('error').find('.bar').css('width', '100%');
+    }
+    state.$root.find('#q-ov-wan-mode').text(formatWanModeLabel(wanCfg));
 
-    state.$root.find('#q-ov-mem-val').text(memPct + '%');
-    state.$root.find('#q-ov-mem-sub').text(memUsed + ' / ' + memTotal + ' MB');
-    state.$root.find('#q-ov-load-sub').text('Load ' + (sys.loadAvg ? Number(sys.loadAvg[0] || 0).toFixed(2) : '0.00'));
-    updateProgressBar(state.$root.find('#q-ov-mem-bar'), memPct);
+    // Cards 2 & 3: Connected Devices & Ad/Tracker Shield
+    patchAuxiliaryKpis(snapshot);
 
-    state.$root.find('#q-ov-states-val').text(fmt.number(sys.statesActive));
-    state.$root.find('#q-ov-states-limit').text('Max ' + fmt.number(statesMax));
-    state.$root.find('#q-ov-states-pct').text(statePct + '%');
-    updateProgressBar(state.$root.find('#q-ov-states-bar'), statePct);
+    // Card 4: Router Health (CPU + Temp + RAM + Uptime)
+    var hasTemp = sys.cpuTempC !== null && sys.cpuTempC !== undefined;
+    var tempText = hasTemp ? (Number(sys.cpuTempC).toFixed(1) + '°C') : '';
+    state.$root.find('#q-ov-health-val').html(
+      cpuPct + '% <span style="font-size:13px;color:var(--q-text-muted);font-weight:500;">CPU' +
+      (tempText ? (' · ' + esc(tempText)) : '') + '</span>'
+    );
+    state.$root.find('#q-ov-health-mem').text('RAM ' + memPct + '% (' + memUsed + '/' + memTotal + ' MB)');
+    state.$root.find('#q-ov-uptime').text('Up ' + fmt.uptime(sys.uptimeSeconds));
+    updateProgressBar(state.$root.find('#q-ov-health-bar'), Math.max(cpuPct, memPct));
 
-    state.$root.find('#q-ov-links-val').html(upCount + '/' + ifaces.length + ' <span style="font-size:13px;color:var(--q-text-muted);font-weight:500;">links up</span>');
-    state.$root.find('#q-ov-rules-sub').text((snapshot.firewallEnabledCount || 0) + ' custom rules');
-    state.$root.find('#q-ov-uptime').text(fmt.uptime(sys.uptimeSeconds));
-    state.$root.find('#q-ov-links-bar .bar').css('width', Math.round((upCount / Math.max(1, ifaces.length)) * 100) + '%');
-
-    var wanDev = (sys.gateways && sys.gateways[0] && sys.gateways[0].iface) || 'eth1';
+    var wanDev = (sys.gateways && sys.gateways[0] && sys.gateways[0].iface) || (wanEntry && wanEntry.device) || 'eth1';
     state.$root.find('#q-ov-wan-chart-title').text('WAN Throughput (' + wanDev + ')');
     state.$root.find('#q-ov-fw-ver').text(sys.firmware || 'NetBee OS');
     state.$root.find('#q-ov-kern-ver').text(sys.kernel || 'Linux aarch64');
@@ -332,32 +445,27 @@
         : '<span class="ui mini label">Off</span>'
     );
 
-    state.$root.find('#q-ov-live-toggle').attr('aria-pressed', String(state.liveEnabled));
-    state.$root.find('#q-ov-live-label').text(state.liveEnabled ? 'Pause' : 'Resume');
-    state.$root.find('#q-ov-live-icon').html('<i data-lucide="' + (state.liveEnabled ? 'pause' : 'play') + '" class="q-icon q-icon-sm"></i>');
-    state.$root.find('#q-ov-sim-badge').html(
-      state.liveEnabled
-        ? '<span class="q-status-dot is-success"></span>Live Telemetry'
-        : '<span class="q-status-dot"></span>Paused'
-    );
+    state.$root.find('#q-ov-live-toggle')
+      .attr('aria-pressed', String(state.chartPaused))
+      .toggleClass('active', state.chartPaused);
+    state.$root.find('#q-ov-live-label').text(state.chartPaused ? 'Resume Chart' : 'Pause Chart');
+    state.$root.find('#q-ov-live-icon').html('<i data-lucide="' + (state.chartPaused ? 'play' : 'pause') + '" class="q-icon q-icon-sm"></i>');
 
     var series = (sys.throughput && sys.throughput[state.range]) || [{ label: 'Now', rx: 0, tx: 0 }];
     if (!series.length) series = [{ label: 'Now', rx: 0, tx: 0 }];
-    var latestPt = series[series.length - 1] || { rx: 0, tx: 0 };
-    var peakRx = series.reduce(function (m, p) { return Math.max(m, Number(p.rx || 0)); }, 0);
-    var peakTx = series.reduce(function (m, p) { return Math.max(m, Number(p.tx || 0)); }, 0);
+    if (forceChart || (!state.chartPaused && !state.chartHovering)) {
+      var latestPt = series[series.length - 1] || { rx: 0, tx: 0 };
+      var peakRx = series.reduce(function (m, p) { return Math.max(m, Number(p.rx || 0)); }, 0);
+      var peakTx = series.reduce(function (m, p) { return Math.max(m, Number(p.tx || 0)); }, 0);
 
-    state.$root.find('#q-ov-rx-now').text(fmt.mbps(latestPt.rx));
-    state.$root.find('#q-ov-rx-peak').text('(peak ' + fmt.mbps(peakRx) + ')');
-    state.$root.find('#q-ov-tx-now').text(fmt.mbps(latestPt.tx));
-    state.$root.find('#q-ov-tx-peak').text('(peak ' + fmt.mbps(peakTx) + ')');
-
-    if (forceChart || !state.chartHovering) {
+      state.$root.find('#q-ov-rx-now').text(fmt.mbps(latestPt.rx));
+      state.$root.find('#q-ov-rx-peak').text('(peak ' + fmt.mbps(peakRx) + ')');
+      state.$root.find('#q-ov-tx-now').text(fmt.mbps(latestPt.tx));
+      state.$root.find('#q-ov-tx-peak').text('(peak ' + fmt.mbps(peakTx) + ')');
       Hive.charts.renderThroughput(state.$root.find('#q-ov-throughput-chart'), series);
     }
 
     var $wanAlert = state.$root.find('#q-ov-wan-alert');
-    var wanEntry = (ifaces || []).find(function (i) { return i.zone === 'wan'; });
     if (!wanEntry) {
       $wanAlert.html(
         '<div class="ui warning message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
@@ -369,7 +477,7 @@
     } else if (wanEntry.status !== 'up') {
       $wanAlert.html(
         '<div class="ui warning message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
-        '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="wifi-off" class="q-icon q-message-icon"></i>' +
+        '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="unplug" class="q-icon q-message-icon"></i>' +
         '  <div class="q-message-body"><div class="header">WAN Link Down (<code class="q-mono">' + esc(wanEntry.device) + '</code>)</div><p>No Ethernet carrier detected on the WAN uplink port. Check the cable to your ISP modem/ONT or swap LAN/WAN roles if wired in reverse.</p></div></div>' +
         '  <a href="#/network/interfaces" class="ui mini secondary button">Inspect WAN Link →</a>' +
         '</div>'
@@ -380,13 +488,13 @@
 
     state.$root.find('#q-ov-gateways').html(buildGatewaysHtml(sys.gateways));
     state.$root.find('#q-ov-ifaces-mini').html(buildIfacesMiniHtml(ifaces));
-    var svcView = buildServicesMiniHtml(snapshot.daemons, fwCfg);
+    var svcView = buildServicesMiniHtml(snapshot.daemons, fwCfg, wanCfg);
     state.$root.find('#q-ov-services-mini').html(svcView.html);
     state.$root
       .find('#q-ov-svc-summary')
       .removeClass('q-status-success q-status-warning')
-      .addClass(svcView.runningCount === svcView.totalCount ? 'q-status-success' : 'q-status-warning')
-      .text(svcView.runningCount + '/' + svcView.totalCount + ' active');
+      .addClass(svcView.requiredDown === 0 ? 'q-status-success' : 'q-status-warning')
+      .text(svcView.requiredDown === 0 ? (svcView.runningCount + '/' + svcView.totalCount + ' active') : (svcView.requiredDown + ' core down'));
     state.$root.find('#q-ov-hw-health').html(buildHardwareHtml(sys));
 
     if (Hive.icons) Hive.icons.render();
@@ -398,10 +506,46 @@
       system: st.system,
       interfaces: st.interfaces,
       daemons: st.daemons || [],
+      wanConfig: st.wanConfig || {},
       firewallConfig: st.firewallConfig,
       firewallCount: (st.firewallRules || []).length,
       firewallEnabledCount: (st.firewallRules || []).filter(function (r) { return r.enabled; }).length
     };
+  }
+
+  function hydrateAuxiliaryKpis(token) {
+    var cachedAb = Hive.store ? Hive.store.getState().adblock : null;
+    if (cachedAb && (cachedAb.queriesToday > 0 || cachedAb.blockedToday > 0)) {
+      state.adblockStats = {
+        queriesToday: Number(cachedAb.queriesToday || 0),
+        blockedToday: Number(cachedAb.blockedToday || 0)
+      };
+    }
+
+    if (Hive.services && Hive.services.devices && Hive.services.devices.getOverview) {
+      Hive.services.devices.getOverview().then(function (res) {
+        if (!state.$root || token !== state.mountToken) return;
+        var list = (res && Array.isArray(res.devices)) ? res.devices : [];
+        state.devicesSummary = {
+          total: list.length,
+          online: list.filter(function (d) { return d.online; }).length,
+          paused: list.filter(function (d) { return d.paused; }).length,
+          vpn: list.filter(function (d) { return d.kind === 'vpn'; }).length
+        };
+        patchAuxiliaryKpis(snapshotFromStore());
+      }).catch(function () {});
+    }
+
+    if (Hive.api && Hive.api.request) {
+      Hive.api.request('/dns/stats', { method: 'GET' }).then(function (stats) {
+        if (!state.$root || token !== state.mountToken || !stats) return;
+        state.adblockStats = {
+          queriesToday: Number(stats.num_dns_queries || 0),
+          blockedToday: Number(stats.num_blocked_filtering || 0)
+        };
+        patchAuxiliaryKpis(snapshotFromStore());
+      }).catch(function () {});
+    }
   }
 
   function mount($container) {
@@ -421,26 +565,27 @@
     });
 
     $container.on('click.qOverview', '#q-ov-live-toggle', function () {
-      state.liveEnabled = !state.liveEnabled;
-      patchTelemetry(snapshotFromStore(), false);
+      state.chartPaused = !state.chartPaused;
+      patchTelemetry(snapshotFromStore(), !state.chartPaused);
     });
 
     state.stateListener = function (e) {
       var reason = e && e.detail ? e.detail.reason : '';
-      if (reason === 'telemetry' && !state.liveEnabled) return;
       if (state.rendered) {
-        patchTelemetry(snapshotFromStore(), reason !== 'telemetry');
+        patchTelemetry(snapshotFromStore(), reason !== 'telemetry' && !state.chartPaused);
       }
     };
     window.addEventListener('hive:statechange', state.stateListener);
 
     Hive.services.system.getSnapshot().then(function (snap) {
       if (!state.$root || token !== state.mountToken) return;
+      var fullSnap = Object.assign({ wanConfig: (Hive.store ? Hive.store.getState().wanConfig : {}) }, snap);
       if (!state.rendered) {
-        renderInitial(snap);
+        renderInitial(fullSnap);
       } else {
-        patchTelemetry(snap, true);
+        patchTelemetry(fullSnap, true);
       }
+      hydrateAuxiliaryKpis(token);
     });
   }
 

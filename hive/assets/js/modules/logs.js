@@ -23,6 +23,7 @@
     serviceSearch: '',
     serviceModFilter: 'all',
     serviceSevFilter: 'all',
+    serviceViewMode: 'table',
     serviceWrap: false,
 
     kernelLoaded: false,
@@ -34,6 +35,7 @@
     kernelSearch: '',
     kernelSubFilter: 'all',
     kernelLvlFilter: 'all',
+    kernelViewMode: 'table',
     kernelWrap: false,
 
     stateListener: null
@@ -139,9 +141,9 @@
     if (Hive.icons) Hive.icons.render(state.$root.find(tableSel + ' thead')[0]);
   }
 
-  function getFilteredService() {
+  function getFilteredServiceBase() {
     var q = state.serviceSearch.toLowerCase();
-    var filtered = state.serviceLogs.filter(function (row) {
+    return state.serviceLogs.filter(function (row) {
       if (state.serviceModFilter !== 'all' && row.module !== state.serviceModFilter) return false;
       if (state.serviceSevFilter !== 'all' && row.severity !== state.serviceSevFilter) return false;
       if (q) {
@@ -150,12 +152,15 @@
       }
       return true;
     });
-    return sortServiceRows(filtered);
   }
 
-  function getFilteredKernel() {
+  function getFilteredService() {
+    return sortServiceRows(getFilteredServiceBase());
+  }
+
+  function getFilteredKernelBase() {
     var q = state.kernelSearch.toLowerCase();
-    var filtered = state.kernelLogs.filter(function (row) {
+    return state.kernelLogs.filter(function (row) {
       if (state.kernelSubFilter !== 'all' && row.subsystem !== state.kernelSubFilter) return false;
       if (state.kernelLvlFilter !== 'all' && row.level !== state.kernelLvlFilter) return false;
       if (q) {
@@ -164,7 +169,10 @@
       }
       return true;
     });
-    return sortKernelRows(filtered);
+  }
+
+  function getFilteredKernel() {
+    return sortKernelRows(getFilteredKernelBase());
   }
 
   function formatRawServiceLines(rows) {
@@ -281,22 +289,36 @@
     );
   }
 
+  function syncViewVisibility(kind) {
+    if (!state.$root) return;
+    var isRaw = kind === 'kernel' ? state.kernelViewMode === 'raw' : state.serviceViewMode === 'raw';
+    var prefix = kind === 'kernel' ? '#q-klog' : '#q-slog';
+    state.$root.find(prefix + '-terminal-card').prop('hidden', !isRaw);
+    state.$root.find(prefix + '-table-wrap').prop('hidden', isRaw);
+    state.$root.find(prefix + '-view-group .button').each(function () {
+      var mode = $(this).attr('data-view');
+      $(this).toggleClass('active', mode === (isRaw ? 'raw' : 'table'));
+    });
+  }
+
   function renderServiceView(scrollTerminalBottom) {
     if (!state.$root) return;
-    var rows = getFilteredService();
+    var chronoRows = getFilteredServiceBase();
+    var rows = sortServiceRows(chronoRows);
     var shown = rows.slice(0, state.serviceVisible);
     var remaining = Math.max(0, rows.length - shown.length);
 
     state.$root.find('[data-log-count="service"]').text(state.serviceLogs.length);
     state.$root.find('#q-slog-count').text(rows.length + ' of ' + state.serviceLogs.length + ' lines');
+    syncViewVisibility('service');
     syncSortHeaders('#q-slog-table', state.serviceSortKey, state.serviceSortDir);
 
-    // 1. Terminal-style raw output (same style as Live Chrony Synchronization Status)
+    // 1. Chronological raw terminal output (unaffected by table column sort)
     var $term = state.$root.find('#q-slog-terminal');
     if ($term.length) {
       $term.toggleClass('is-wrapped', state.serviceWrap);
-      $term.text(formatRawServiceLines(rows));
-      if (scrollTerminalBottom && $term[0]) {
+      $term.text(formatRawServiceLines(chronoRows));
+      if (scrollTerminalBottom && state.serviceViewMode === 'raw' && $term[0]) {
         $term[0].scrollTop = $term[0].scrollHeight;
       }
     }
@@ -321,20 +343,22 @@
 
   function renderKernelView(scrollTerminalBottom) {
     if (!state.$root) return;
-    var rows = getFilteredKernel();
+    var chronoRows = getFilteredKernelBase();
+    var rows = sortKernelRows(chronoRows);
     var shown = rows.slice(0, state.kernelVisible);
     var remaining = Math.max(0, rows.length - shown.length);
 
     state.$root.find('[data-log-count="kernel"]').text(state.kernelLogs.length);
     state.$root.find('#q-klog-count').text(rows.length + ' of ' + state.kernelLogs.length + ' ring entries');
+    syncViewVisibility('kernel');
     syncSortHeaders('#q-klog-table', state.kernelSortKey, state.kernelSortDir);
 
-    // 1. Terminal-style raw output (same style as Live Chrony Synchronization Status)
+    // 1. Chronological raw terminal output (unaffected by table column sort)
     var $term = state.$root.find('#q-klog-terminal');
     if ($term.length) {
       $term.toggleClass('is-wrapped', state.kernelWrap);
-      $term.text(formatRawKernelLines(rows));
-      if (scrollTerminalBottom && $term[0]) {
+      $term.text(formatRawKernelLines(chronoRows));
+      if (scrollTerminalBottom && state.kernelViewMode === 'raw' && $term[0]) {
         $term[0].scrollTop = $term[0].scrollHeight;
       }
     }
@@ -450,7 +474,7 @@
       '<div class="q-page-header">' +
       '  <div>' +
       '    <h1 class="q-page-title">System Logs</h1>' +
-      '    <p class="q-page-subtitle">Unified system service event stream and Linux kernel ring buffer diagnostics (<span class="q-mono">' + esc(kernelName) + '</span>) with live terminal and structured views.</p>' +
+      '    <p class="q-page-subtitle">System service event logs and Linux kernel ring buffer diagnostics (<span class="q-mono">' + esc(kernelName) + '</span>) with structured table and raw terminal views.</p>' +
       '  </div>' +
       '</div>' +
 
@@ -492,6 +516,10 @@
       '        <span class="ui label q-mono" id="q-slog-count">Loading...</span>' +
       '      </div>' +
       '      <div class="q-toolbar-right">' +
+      '        <div class="ui mini buttons" id="q-slog-view-group" role="group" aria-label="Service log display mode">' +
+      '          <button type="button" class="ui button' + (state.serviceViewMode !== 'raw' ? ' active' : '') + '" data-view="table"><i data-lucide="table-2" class="q-icon q-icon-sm"></i><span>Table</span></button>' +
+      '          <button type="button" class="ui button' + (state.serviceViewMode === 'raw' ? ' active' : '') + '" data-view="raw"><i data-lucide="terminal" class="q-icon q-icon-sm"></i><span>Raw</span></button>' +
+      '        </div>' +
       '        <button type="button" class="ui mini basic button" id="q-slog-rotate-btn"><i data-lucide="archive" class="q-icon q-icon-sm"></i><span>Rotate</span></button>' +
       '        <button type="button" class="ui mini basic negative button" id="q-slog-clear-btn"><i data-lucide="trash-2" class="q-icon q-icon-sm"></i><span>Clear</span></button>' +
       '        <button type="button" class="ui mini secondary button" id="q-slog-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
@@ -499,11 +527,11 @@
       '      </div>' +
       '    </div>' +
 
-      '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+      '    <div class="q-card" id="q-slog-terminal-card" style="margin-bottom:var(--q-space-4);"' + (state.serviceViewMode !== 'raw' ? ' hidden' : '') + '>' +
       '      <div class="q-card-header">' +
       '        <div>' +
-      '          <h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Live Service Event Terminal</span></h2>' +
-      '          <p class="q-card-subtitle">Real-time output stream across control plane, SSH, DNS/DHCP, WAN clients, and scheduled services.</p>' +
+      '          <h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Service Event Terminal</span></h2>' +
+      '          <p class="q-card-subtitle">Chronological raw syslog snapshot across control plane, SSH, DNS/DHCP, WAN clients, and scheduled services.</p>' +
       '        </div>' +
       '        <div class="q-log-term-actions">' +
       '          <button type="button" class="ui mini basic button" id="q-slog-wrap-btn" aria-pressed="false"><i data-lucide="wrap-text" class="q-icon q-icon-sm"></i><span>Wrap</span></button>' +
@@ -511,10 +539,10 @@
       '          <button type="button" class="ui mini basic button" id="q-slog-copy-btn"><i data-lucide="copy" class="q-icon q-icon-sm"></i><span>Copy</span></button>' +
       '        </div>' +
       '      </div>' +
-      '      <pre class="q-code-block q-log-terminal" id="q-slog-terminal">Loading service event stream...</pre>' +
+      '      <pre class="q-code-block q-log-terminal" id="q-slog-terminal">Loading service event log...</pre>' +
       '    </div>' +
 
-      '    <div class="q-table-wrap">' +
+      '    <div class="q-table-wrap" id="q-slog-table-wrap"' + (state.serviceViewMode === 'raw' ? ' hidden' : '') + '>' +
       '      <table class="ui selectable striped table" id="q-slog-table">' +
       '        <thead><tr>' +
       '          <th class="q-th-sort is-sorted" data-sort="timestamp" style="width:154px;" tabindex="0" role="button" aria-sort="descending"><span class="q-th-sort-inner">Timestamp <span class="q-sort-icon"><i data-lucide="arrow-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
@@ -555,16 +583,20 @@
       '        <span class="ui label q-mono" id="q-klog-count">Loading...</span>' +
       '      </div>' +
       '      <div class="q-toolbar-right">' +
+      '        <div class="ui mini buttons" id="q-klog-view-group" role="group" aria-label="Kernel log display mode">' +
+      '          <button type="button" class="ui button' + (state.kernelViewMode !== 'raw' ? ' active' : '') + '" data-view="table"><i data-lucide="table-2" class="q-icon q-icon-sm"></i><span>Table</span></button>' +
+      '          <button type="button" class="ui button' + (state.kernelViewMode === 'raw' ? ' active' : '') + '" data-view="raw"><i data-lucide="terminal" class="q-icon q-icon-sm"></i><span>Raw</span></button>' +
+      '        </div>' +
       '        <button type="button" class="ui mini secondary button" id="q-klog-poll-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Kernel Log</span></button>' +
       '        <button type="button" class="ui mini basic primary button" id="q-klog-export-dmesg"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Export .log</span></button>' +
       '      </div>' +
       '    </div>' +
 
-      '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+      '    <div class="q-card" id="q-klog-terminal-card" style="margin-bottom:var(--q-space-4);"' + (state.kernelViewMode !== 'raw' ? ' hidden' : '') + '>' +
       '      <div class="q-card-header">' +
       '        <div>' +
-      '          <h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Live Kernel Ring Terminal</span></h2>' +
-      '          <p class="q-card-subtitle">Monotonic hardware, Ethernet PHY, packet filter, WireGuard, and traffic shaper events.</p>' +
+      '          <h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Kernel Ring Buffer (dmesg)</span></h2>' +
+      '          <p class="q-card-subtitle">Chronological hardware, Ethernet PHY, packet filter, WireGuard, and traffic shaper events.</p>' +
       '        </div>' +
       '        <div class="q-log-term-actions">' +
       '          <button type="button" class="ui mini basic button" id="q-klog-wrap-btn" aria-pressed="false"><i data-lucide="wrap-text" class="q-icon q-icon-sm"></i><span>Wrap</span></button>' +
@@ -575,7 +607,7 @@
       '      <pre class="q-code-block q-log-terminal" id="q-klog-terminal">Loading kernel ring buffer...</pre>' +
       '    </div>' +
 
-      '    <div class="q-table-wrap">' +
+      '    <div class="q-table-wrap" id="q-klog-table-wrap"' + (state.kernelViewMode === 'raw' ? ' hidden' : '') + '>' +
       '      <table class="ui selectable striped table" id="q-klog-table">' +
       '        <thead><tr>' +
       '          <th class="q-th-sort is-sorted" data-sort="bootTime" style="width:148px;" tabindex="0" role="button" aria-sort="descending"><span class="q-th-sort-inner">Boot Offset <span class="q-sort-icon"><i data-lucide="arrow-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
@@ -626,14 +658,29 @@
 
   function copyRawText(text, label) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).catch(function () {});
+      navigator.clipboard.writeText(text).then(function () {
+        Hive.ui.notify({
+          title: 'Copied Terminal Output',
+          message: label + ' copied to clipboard.',
+          type: 'success',
+          displayTime: 2000
+        });
+      }).catch(function () {
+        Hive.ui.notify({
+          title: 'Clipboard Unavailable',
+          message: 'Copy failed in this browser context. Use Export or select the text manually.',
+          type: 'warning',
+          displayTime: 3200
+        });
+      });
+    } else {
+      Hive.ui.notify({
+        title: 'Clipboard Unavailable',
+        message: 'Clipboard API is unavailable in this browser context. Use Export or copy manually.',
+        type: 'warning',
+        displayTime: 3200
+      });
     }
-    Hive.ui.notify({
-      title: 'Copied Terminal Output',
-      message: label + ' copied to clipboard.',
-      type: 'success',
-      displayTime: 2000
-    });
   }
 
   function mountWithTab($container, forcedTab) {
@@ -743,10 +790,26 @@
       });
     });
 
+    $container.on('click.qLogs', '#q-slog-view-group .button', function () {
+      var mode = $(this).attr('data-view');
+      if (mode !== 'table' && mode !== 'raw') return;
+      state.serviceViewMode = mode;
+      syncViewVisibility('service');
+      if (mode === 'raw') {
+        var el = $container.find('#q-slog-terminal')[0];
+        if (el) el.scrollTop = el.scrollHeight;
+      }
+    });
+
     $container.on('click.qLogs', '#q-slog-rotate-btn', function () {
+      var $btn = $(this).addClass('loading');
       Hive.services.logs.rotate().then(function () {
         Hive.ui.notify({ title: 'Logs Rotated', message: 'System service logs rotated and archived cleanly.', type: 'success' });
         loadServiceLogs(true);
+      }).catch(function (err) {
+        Hive.ui.notify({ title: 'Rotate Failed', message: (err && err.message) || 'Could not rotate service logs.', type: 'error' });
+      }).finally(function () {
+        if (state.$root) $btn.removeClass('loading');
       });
     });
 
@@ -760,6 +823,8 @@
           Hive.services.logs.clear().then(function () {
             Hive.ui.notify({ title: 'RAM Syslog Cleared', message: 'Truncated /var/log/messages.', type: 'warning' });
             loadServiceLogs(true);
+          }).catch(function (err) {
+            Hive.ui.notify({ title: 'Clear Failed', message: (err && err.message) || 'Could not clear system logs.', type: 'error' });
           });
         }
       });
@@ -783,7 +848,7 @@
     });
 
     $container.on('click.qLogs', '#q-slog-copy-btn', function () {
-      copyRawText(formatRawServiceLines(getFilteredService()), 'Syslog terminal output');
+      copyRawText(formatRawServiceLines(getFilteredServiceBase()), 'Syslog terminal output');
     });
 
     $container.on('click.qLogs', '.q-slog-view-btn', function (e) {
@@ -864,8 +929,19 @@
       if (el) el.scrollTop = el.scrollHeight;
     });
 
+    $container.on('click.qLogs', '#q-klog-view-group .button', function () {
+      var mode = $(this).attr('data-view');
+      if (mode !== 'table' && mode !== 'raw') return;
+      state.kernelViewMode = mode;
+      syncViewVisibility('kernel');
+      if (mode === 'raw') {
+        var el = $container.find('#q-klog-terminal')[0];
+        if (el) el.scrollTop = el.scrollHeight;
+      }
+    });
+
     $container.on('click.qLogs', '#q-klog-copy-btn', function () {
-      copyRawText(formatRawKernelLines(getFilteredKernel()), 'Kernel dmesg output');
+      copyRawText(formatRawKernelLines(getFilteredKernelBase()), 'Kernel dmesg output');
     });
 
     $container.on('click.qLogs', '.q-klog-view-btn', function (e) {
