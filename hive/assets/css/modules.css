@@ -201,6 +201,16 @@
 
 .q-zone-tabs-bar .ui.secondary.pointing.menu {
   border-bottom: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex-wrap: nowrap;
+  scrollbar-width: thin;
+}
+
+.q-zone-tabs-bar .ui.secondary.pointing.menu .item {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .q-zone-tabs-bar .ui.secondary.pointing.menu .item > .ui.label {

@@ -554,8 +554,9 @@
 
 .q-notif-dropdown .menu {
   width: 310px;
+  max-width: calc(100vw - 24px);
   padding: 0 !important;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .q-notif-header {
@@ -565,6 +566,8 @@
   padding: 10px 12px;
   border-bottom: 1px solid var(--q-border-subtle);
   background-color: var(--q-table-header);
+  border-top-left-radius: var(--q-radius-md);
+  border-top-right-radius: var(--q-radius-md);
 }
 
 .q-notif-header-title {
@@ -577,6 +580,8 @@
 
 .q-notif-list {
   padding: 4px;
+  max-height: 320px;
+  overflow-y: auto;
 }
 
 .q-notif-item {
@@ -585,6 +590,15 @@
   gap: 10px !important;
   padding: 10px !important;
   white-space: normal !important;
+  border-radius: var(--q-radius-sm);
+}
+
+.q-notif-item[data-q-notif-route] {
+  cursor: pointer;
+}
+
+.q-notif-item[data-q-notif-route]:hover {
+  background-color: var(--q-surface-hover) !important;
 }
 
 .q-notif-item-title {
