@@ -1120,6 +1120,17 @@
       }
     });
 
+    window.addEventListener('beforeunload', function (e) {
+      if (Hive.store && typeof Hive.store.getPendingChanges === 'function') {
+        var pending = Hive.store.getPendingChanges();
+        if (pending && pending.length > 0) {
+          e.preventDefault();
+          e.returnValue = '';
+          return '';
+        }
+      }
+    });
+
     var wasMobileViewport = window.innerWidth <= MOBILE_BREAKPOINT;
     var resizeTimer = null;
     $(window).on('resize', function () {

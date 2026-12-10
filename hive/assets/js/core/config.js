@@ -50,12 +50,12 @@
           },
           {
             id: 'overview-flows',
-            label: 'Flow Summary',
+            label: 'Active Connections',
             icon: 'waves',
             route: '/overview/flows',
             group: 'Overview',
             status: 'active',
-            description: 'Live nf_conntrack sessions, protocol breakdown, state inspection, and flow termination.'
+            description: 'Live network sessions, protocol breakdown, hostname lookup, and selective connection termination.'
           }
         ]
       },
@@ -92,12 +92,12 @@
           },
           {
             id: 'network-sqm',
-            label: 'SQM QoS',
+            label: 'Smart Queue (QoS)',
             icon: 'gauge',
             route: '/network/sqm',
             group: 'Network',
             status: 'active',
-            description: 'CAKE anti-bufferbloat queue management, ingress/egress shaping, and framing overhead.'
+            description: 'Anti-bufferbloat bandwidth shaping for low-latency gaming, calls, and fair sharing across devices.'
           },
           {
             id: 'network-diagnostics',

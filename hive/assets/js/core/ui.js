@@ -152,15 +152,17 @@
     var typeClass = opts.type || 'info'; // info | success | warning | error | honey
 
     if (typeof $.toast === 'function') {
+      var defaultTime = typeClass === 'error' ? 7500 : (typeClass === 'warning' ? 5500 : 3800);
+      var showClose = opts.closeIcon !== undefined ? opts.closeIcon : (typeClass === 'error' || typeClass === 'warning');
       $.toast({
         title: String(opts.title || ''),
         message: String(opts.message || ''),
         preserveHTML: false,
         class: typeClass === 'honey' || typeClass === 'ocean' ? '' : typeClass,
-        displayTime: opts.displayTime !== undefined ? opts.displayTime : 3600,
+        displayTime: opts.displayTime !== undefined ? opts.displayTime : defaultTime,
         showProgress: opts.showProgress !== undefined ? opts.showProgress : 'bottom',
         position: opts.position || 'top right',
-        closeIcon: opts.closeIcon !== undefined ? opts.closeIcon : false,
+        closeIcon: showClose,
         compact: false
       });
     }

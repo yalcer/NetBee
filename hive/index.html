@@ -281,12 +281,12 @@
       </div>
       <div class="q-staged-dock-meta">
         <div class="q-staged-dock-title-row">
-          <span class="q-staged-dock-title">Uncommitted Changes</span>
+          <span class="q-staged-dock-title">Unsaved Changes</span>
           <span class="q-staged-dock-count" data-q-pending-count>0</span>
         </div>
-        <div class="q-staged-dock-summary" data-q-pending-summary>Staged in memory — ready to review or apply to router.</div>
+        <div class="q-staged-dock-summary" data-q-pending-summary>Changes queued — click Apply to activate on your router.</div>
       </div>
-      <button type="button" class="ui mini icon button q-btn-ghost q-staged-min-btn" data-q-staged-minimize aria-expanded="true" aria-label="Minimize uncommitted changes panel" title="Minimize / Expand">
+      <button type="button" class="ui mini icon button q-btn-ghost q-staged-min-btn" data-q-staged-minimize aria-expanded="true" aria-label="Minimize unsaved changes panel" title="Minimize / Expand">
         <i data-lucide="chevron-down" class="q-icon q-icon-sm"></i>
       </button>
     </div>
@@ -294,7 +294,7 @@
       <div class="q-staged-dock-left">
         <button type="button" class="ui mini button q-btn-ghost" data-q-open-staged>
           <i data-lucide="list" class="q-icon q-icon-sm"></i>
-          <span>Review Diff</span>
+          <span>Review &amp; Apply</span>
         </button>
         <button type="button" class="ui mini button q-btn-ghost q-text-danger" data-q-discard-staged>Discard</button>
       </div>
@@ -360,7 +360,7 @@
     <div class="header">
       <span class="q-modal-header-title" id="q-staged-title">
         <i data-lucide="git-commit-horizontal" class="q-icon q-text-accent"></i>
-        <span>Review Staged Configuration Changes</span>
+        <span>Review Unsaved Changes</span>
       </span>
       <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close">
         <i data-lucide="x" class="q-icon"></i>
@@ -368,7 +368,7 @@
     </div>
     <div class="content">
       <p style="margin-bottom: var(--q-space-3);">
-        Applying commits these staged changes directly to <span class="q-mono">netbeed</span>. Network and firewall updates automatically arm a 60-second anti-lockout rollback timer until confirmed.
+        Applying activates these queued changes on your router. Network and firewall updates automatically arm a 60-second anti-lockout rollback timer until confirmed.
       </p>
       <div class="q-diff-list" id="q-staged-diff-list"></div>
     </div>

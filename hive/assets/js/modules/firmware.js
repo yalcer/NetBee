@@ -59,7 +59,7 @@
           } else if (job && job.state === 'failed') {
             Hive.ui.notify({
               title: 'OTA Update Failed',
-              message: job.error || job.message || 'RAUC installation failed.',
+              message: job.error || job.message || 'System update installation failed.',
               type: 'error',
               displayTime: 6000
             });
@@ -558,7 +558,7 @@
       Hive.services.firmware
         .markOtaGood()
         .then(function () {
-          Hive.ui.notify({ title: 'Slot Confirmed Good', message: 'Active RAUC slot is permanently committed as primary.', type: 'success' });
+          Hive.ui.notify({ title: 'Slot Confirmed Good', message: 'Active system slot is permanently confirmed as primary.', type: 'success' });
           return refreshOtaStatus();
         })
         .catch(function (err) {
@@ -626,10 +626,10 @@
           if (!state.$root) return;
           state.otaInspectInfo = res;
           renderOtaSection();
-          Hive.ui.notify({ title: 'Bundle Verified', message: 'Parsed RAUC manifest for ' + ((res && res.info && res.info.version) || state.otaSelectedFile.name) + '.', type: 'success' });
+          Hive.ui.notify({ title: 'Bundle Verified', message: 'Verified update package manifest for ' + ((res && res.info && res.info.version) || state.otaSelectedFile.name) + '.', type: 'success' });
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Bundle Verification Failed', message: (err && err.message) || 'Invalid or untrusted RAUC bundle.', type: 'error', displayTime: 5500 });
+          Hive.ui.notify({ title: 'Bundle Verification Failed', message: (err && err.message) || 'Invalid or untrusted update package.', type: 'error', displayTime: 6500 });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -640,7 +640,7 @@
       if (!state.otaSelectedFile || state.otaUploading) return;
       var file = state.otaSelectedFile;
       Hive.ui.confirm({
-        title: 'Install RAUC OTA Bundle?',
+        title: 'Install System Update Bundle?',
         message: 'Flash "' + file.name + '" to the inactive A/B slot? Your running router remains online during flashing and all persistent /data settings are preserved.',
         confirmText: 'Flash Inactive Slot',
         danger: false,
@@ -664,7 +664,7 @@
               if (!state.$root) return;
               state.otaUploading = false;
               renderOtaSection();
-              Hive.ui.notify({ title: 'OTA Install Rejected', message: (err && err.message) || 'Failed to upload or start RAUC install.', type: 'error', displayTime: 5500 });
+              Hive.ui.notify({ title: 'Update Install Rejected', message: (err && err.message) || 'Failed to upload or start system update.', type: 'error', displayTime: 6500 });
             });
         }
       });
@@ -694,7 +694,7 @@
               startOtaPolling();
             })
             .catch(function (err) {
-              Hive.ui.notify({ title: 'OTA Install Failed', message: (err && err.message) || 'Could not start RAUC URL install.', type: 'error', displayTime: 5500 });
+              Hive.ui.notify({ title: 'Update Install Failed', message: (err && err.message) || 'Could not start remote update download.', type: 'error', displayTime: 6500 });
             })
             .finally(function () {
               if (state.$root) $btn.removeClass('loading disabled');

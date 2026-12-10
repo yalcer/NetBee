@@ -1332,7 +1332,7 @@
       Hive.services.firewall
         .reload()
         .then(function () {
-          Hive.ui.notify({ title: 'Firewall Reloaded', message: 'S35nftables reloaded cleanly.', type: 'success' });
+          Hive.ui.notify({ title: 'Firewall Reloaded', message: 'Firewall rules reloaded cleanly.', type: 'success' });
         })
         .catch(function (err) {
           Hive.ui.notify({ title: 'Reload Failed', message: err.message || 'nftables reload error', type: 'error' });
