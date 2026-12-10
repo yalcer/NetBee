@@ -171,6 +171,79 @@
       $('[data-q-user-initials]').text(uname.slice(0, 2).toUpperCase());
       $('[data-q-session-exp]').text(sess.expiresAt ? String(sess.expiresAt).replace('T', ' ').slice(0, 19) : 'Active');
     }
+    syncRouterHealthIndicators();
+  }
+
+  function syncRouterHealthIndicators() {
+    if (!Hive.store) return;
+    var st = Hive.store.getState();
+    var sys = st.system || {};
+    var ifaces = st.interfaces || [];
+    var wanEntry = ifaces.find(function (i) { return i.zone === 'wan'; });
+    var wanUp = Boolean(wanEntry && wanEntry.status === 'up');
+    var wanIp = (wanEntry && wanEntry.ipv4 && wanEntry.ipv4 !== '—') ? wanEntry.ipv4.split('/')[0] : '';
+
+    var $wanDot = $('[data-q-wan-dot]');
+    $wanDot.removeClass('is-success is-warning is-danger').addClass(wanUp ? 'is-success' : 'is-warning');
+    $('[data-q-wan-label]').text(wanUp ? 'WAN Online' : (wanEntry ? 'WAN Offline' : 'No WAN'));
+    $('[data-q-wan-chip]').attr(
+      'data-tooltip',
+      wanUp
+        ? ('WAN ' + wanEntry.device + (wanIp ? (' · ' + wanIp) : ' · Online'))
+        : (wanEntry ? ('WAN link down on ' + wanEntry.device) : 'No WAN adapter detected')
+    );
+
+    // Build real live router health notices for the topbar bell
+    var notices = [];
+    if (!wanEntry) {
+      notices.push({ sev: 'warning', title: 'WAN Adapter Not Detected', meta: 'Plug a USB-Ethernet or PCIe adapter into Raspberry Pi 5.', route: '/network/interfaces' });
+    } else if (!wanUp) {
+      notices.push({ sev: 'warning', title: 'WAN Link Down (' + wanEntry.device + ')', meta: 'Check the Ethernet cable to your ISP modem or Fiber ONT.', route: '/network/interfaces' });
+    }
+    if (sys.undervoltage) {
+      notices.push({ sev: 'danger', title: 'PSU Undervoltage Detected', meta: 'Use an official 27W USB-C power adapter for stable routing.', route: '/overview/system' });
+    }
+    if (sys.cpuTempC !== null && sys.cpuTempC !== undefined && Number(sys.cpuTempC) >= 75) {
+      notices.push({ sev: Number(sys.cpuTempC) >= 82 ? 'danger' : 'warning', title: 'High SoC Temperature (' + Number(sys.cpuTempC).toFixed(1) + ' °C)', meta: 'Check Active Cooler fan and airflow.', route: '/overview/system' });
+    }
+    if (Hive.auth && Hive.auth.getSession().mustChangePassword) {
+      notices.push({ sev: 'warning', title: 'Default Password Active', meta: 'Change the default admin password immediately.', route: '/system/access' });
+    }
+    if ($('#q-rollback-banner').hasClass('is-visible')) {
+      notices.push({ sev: 'warning', title: 'Confirmation Required (60s Rollback)', meta: 'Confirm recent network/firewall changes to keep them.', route: '' });
+    }
+
+    var $dot = $('#q-notif-dot');
+    var $badge = $('#q-notif-count-badge');
+    var $list = $('#q-notif-list');
+    if (notices.length > 0) {
+      $dot.removeAttr('hidden');
+      $badge.removeClass('q-status-success').addClass('q-status-warning').text(notices.length + ' alert' + (notices.length > 1 ? 's' : ''));
+      $list.html(notices.map(function (n) {
+        var dotCls = n.sev === 'danger' ? 'is-danger' : 'is-warning';
+        return (
+          '<div class="item q-notif-item"' + (n.route ? (' data-q-notif-route="' + safeEscape(n.route) + '"') : '') + '>' +
+          '  <span class="q-status-dot ' + dotCls + '" style="margin-top:6px;"></span>' +
+          '  <div>' +
+          '    <div class="q-notif-item-title">' + safeEscape(n.title) + '</div>' +
+          '    <div class="q-notif-item-meta">' + safeEscape(n.meta) + '</div>' +
+          '  </div>' +
+          '</div>'
+        );
+      }).join(''));
+    } else {
+      $dot.attr('hidden', true);
+      $badge.removeClass('q-status-warning').addClass('q-status-success').text('OK');
+      $list.html(
+        '<div class="item q-notif-item">' +
+        '  <span class="q-status-dot is-success" style="margin-top:6px;"></span>' +
+        '  <div>' +
+        '    <div class="q-notif-item-title">All Systems Healthy</div>' +
+        '    <div class="q-notif-item-meta">WAN link, thermal rail, and firewall are operating normally.</div>' +
+        '  </div>' +
+        '</div>'
+      );
+    }
   }
 
   /* ---- Staged Diff & 60-Second Server Auto-Rollback Dock ---- */
@@ -566,12 +639,45 @@
 
     all.push({
       group: 'Navigation',
+      label: 'Dynamic DNS (DDNS)',
+      sub: '/system/settings',
+      icon: 'globe',
+      keywords: 'ddns dynamic dns duckdns cloudflare noip remote vpn hostname',
+      run: function () {
+        if (Hive.router) Hive.router.navigate('/system/settings');
+      }
+    });
+
+    all.push({
+      group: 'Navigation',
       label: 'First-Boot Setup Wizard',
       sub: '/setup',
       icon: 'sparkles',
       keywords: 'setup wizard onboarding first boot password timezone wan',
       run: function () {
         if (Hive.router) Hive.router.navigate('/setup');
+      }
+    });
+
+    all.push({
+      group: 'Actions',
+      label: 'Reboot Router',
+      sub: 'Restart Device',
+      icon: 'refresh-cw',
+      keywords: 'reboot restart router power cycle',
+      run: function () {
+        $('[data-q-action="reboot-router"]').first().trigger('click');
+      }
+    });
+
+    all.push({
+      group: 'Actions',
+      label: 'Power Off Router',
+      sub: 'Clean Shutdown',
+      icon: 'power',
+      keywords: 'power off shutdown halt router',
+      run: function () {
+        $('[data-q-action="poweroff-router"]').first().trigger('click');
       }
     });
 
@@ -685,8 +791,9 @@
         });
     });
 
-    window.addEventListener('hive:unauthorized', function () {
-      showLoginScreen('Your session has ended. Please sign in again.');
+    window.addEventListener('hive:unauthorized', function (e) {
+      var manual = Boolean(e && e.detail && e.detail.manual);
+      showLoginScreen(manual ? '' : 'Your session has ended. Please sign in again.');
     });
 
     window.addEventListener('hive:pendingcommit', function (e) {
@@ -838,33 +945,48 @@
         syncStagedIndicator();
         if (!e.detail || e.detail.reason !== 'telemetry') {
           syncHostnameDisplay();
+        } else {
+          syncRouterHealthIndicators();
         }
       });
     }
 
-    // Generic copy-to-clipboard
+    // Generic copy-to-clipboard (only claim success when clipboard write succeeds)
     $(document).on('click', '[data-q-copy], [data-q-copy-host]', function () {
       var $el = $(this);
       var text = $el.attr('data-q-copy') || $el.attr('data-q-copy-host') || 'netbee';
-      var label = $el.attr('data-q-copy-label') || 'Host identifier';
+      var label = $el.attr('data-q-copy-label') || 'Value';
       var preview = text.length > 26 ? text.slice(0, 22) + '...' : text;
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).catch(function () {});
+        navigator.clipboard.writeText(text).then(function () {
+          Hive.ui.notify({
+            title: 'Copied to Clipboard',
+            message: label + ' (' + preview + ') copied.',
+            type: 'success',
+            displayTime: 2200
+          });
+        }).catch(function () {
+          Hive.ui.notify({
+            title: 'Clipboard Unavailable',
+            message: 'Browser blocked clipboard access. Copy manually.',
+            type: 'warning',
+            displayTime: 3000
+          });
+        });
+      } else {
+        Hive.ui.notify({
+          title: 'Clipboard Unavailable',
+          message: 'Copy manually from the page.',
+          type: 'warning',
+          displayTime: 3000
+        });
       }
-      Hive.ui.notify({
-        title: 'Copied to Clipboard',
-        message: label + ' (' + preview + ') copied.',
-        type: 'success',
-        displayTime: 2200
-      });
     });
 
-    // Notifications clear
-    $(document).on('click', '[data-q-clear-notifs]', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      $(this).prop('disabled', true).addClass('disabled').text('All read');
-      $('#q-notif-dot').attr('hidden', true);
+    // Clickable health notice navigation
+    $(document).on('click', '[data-q-notif-route]', function () {
+      var route = $(this).attr('data-q-notif-route');
+      if (route && Hive.router) Hive.router.navigate(route);
     });
 
     // Profile Menu Actions
@@ -900,13 +1022,37 @@
             .then(function () {
               Hive.ui.notify({
                 title: 'Rebooting Router',
-                message: 'NetBee OS is restarting. Reconnecting when HTTPS comes back online...',
+                message: 'NetBee OS is restarting (~25s). Reload the page once it comes back online.',
                 type: 'warning',
                 displayTime: 8000
               });
             })
             .catch(function (err) {
               Hive.ui.notify({ title: 'Reboot Failed', message: err.message, type: 'error' });
+            });
+        }
+      });
+    });
+
+    $(document).on('click', '[data-q-action="poweroff-router"]', function () {
+      Hive.ui.confirm({
+        title: 'Power Off NetBee OS Router',
+        message: 'Warning: Shutting down the router halts all internet routing and web/SSH access until you cycle physical power.',
+        confirmText: 'Power Off',
+        danger: true,
+        onConfirm: function () {
+          Hive.services.settings
+            .poweroff()
+            .then(function () {
+              Hive.ui.notify({
+                title: 'Shutting Down Router',
+                message: 'NetBee OS is powering off cleanly.',
+                type: 'warning',
+                displayTime: 8000
+              });
+            })
+            .catch(function (err) {
+              Hive.ui.notify({ title: 'Shutdown Failed', message: err.message, type: 'error' });
             });
         }
       });

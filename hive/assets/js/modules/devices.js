@@ -397,7 +397,7 @@
         '</div>' +
 
         '<div class="q-kpi-grid" style="margin-bottom:var(--q-space-4);">' +
-        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Online Now</span><span class="q-kpi-icon"><i data-lucide="wifi" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-text-success" id="q-dev-kpi-online">0</div><div class="q-kpi-sub">Active LAN &amp; VPN hosts</div></div>' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Online Now</span><span class="q-kpi-icon"><i data-lucide="monitor-smartphone" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-text-success" id="q-dev-kpi-online">0</div><div class="q-kpi-sub">Active LAN &amp; VPN hosts</div></div>' +
         '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Known Devices</span><span class="q-kpi-icon"><i data-lucide="laptop" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-dev-kpi-total">0</div><div class="q-kpi-sub">DHCP, ARP, Static &amp; Peers</div></div>' +
         '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Internet Paused</span><span class="q-kpi-icon"><i data-lucide="pause-circle" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-text-danger" id="q-dev-kpi-paused">0</div><div class="q-kpi-sub">Blocked or bedtime scheduled</div></div>' +
         '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Static IPs</span><span class="q-kpi-icon"><i data-lucide="pin" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-dev-kpi-static">0</div><div class="q-kpi-sub">Pinned MAC reservations</div></div>' +
