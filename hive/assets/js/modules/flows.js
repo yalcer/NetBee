@@ -319,8 +319,8 @@
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
-        '    <h1 class="q-page-title">Flow Summary</h1>' +
-        '    <p class="q-page-subtitle">Real-time stateful session tracking, reverse-DNS hostname resolution, protocol distribution, and selective connection termination.</p>' +
+        '    <h1 class="q-page-title">Active Connections</h1>' +
+        '    <p class="q-page-subtitle">Real-time network session monitor with reverse-DNS hostname lookup, protocol distribution, and selective connection termination.</p>' +
         '  </div>' +
         '</div>' +
 
@@ -496,7 +496,7 @@
   }
 
   Hive.router.register('/overview/flows', {
-    title: 'Flow Summary',
+    title: 'Active Connections',
     group: 'Overview',
     mount: mount,
     unmount: unmount
