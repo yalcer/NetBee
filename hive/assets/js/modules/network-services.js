@@ -902,6 +902,16 @@
         '              <button type="button" class="ui secondary small button" id="q-clear-dns-cache-btn"><i data-lucide="eraser" class="q-icon q-icon-sm"></i><span>Clear DNS Cache</span></button>' +
         '            </div>' +
         '          </div>' +
+        '          <div style="margin-bottom:var(--q-space-3);">' +
+        '            <div class="q-field-hint" style="margin-top:0;margin-bottom:6px;">Quick Encrypted DNS Presets (DoH / DoT):</div>' +
+        '            <div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="cloudflare"><i data-lucide="lock" class="q-icon q-icon-sm"></i><span>Cloudflare DoH</span></button>' +
+        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="quad9"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i><span>Quad9 (Malware Block)</span></button>' +
+        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="google"><i data-lucide="globe" class="q-icon q-icon-sm"></i><span>Google DoH</span></button>' +
+        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="adguard"><i data-lucide="shield" class="q-icon q-icon-sm"></i><span>AdGuard DNS</span></button>' +
+        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="cloudflare-family"><i data-lucide="users" class="q-icon q-icon-sm"></i><span>Cloudflare Family</span></button>' +
+        '            </div>' +
+        '          </div>' +
         '          <div class="two fields">' +
         '            <div class="field">' +
         '              <label for="q-dns-upstreams">Upstream DNS Servers</label>' +
@@ -1560,6 +1570,50 @@
       Hive.services.dhcpDns.deleteDnsOverride($(this).attr('data-id')).then(function () {
         Hive.ui.notify({ title: 'DNS Rewrite Removed', message: 'Queued for deletion.', type: 'warning' });
       }).catch(function (err) { notifyError('DNS Rewrite Removal Failed', err); });
+    });
+
+    var DNS_UPSTREAM_PRESETS = {
+      cloudflare: {
+        label: 'Cloudflare Encrypted DNS (DoH)',
+        upstreams: ['https://1.1.1.1/dns-query', 'https://1.0.0.1/dns-query'],
+        bootstrap: '1.1.1.1, 1.0.0.1'
+      },
+      quad9: {
+        label: 'Quad9 Malware-Blocking DNS (DoH/DoT)',
+        upstreams: ['https://dns.quad9.net/dns-query', 'tls://dns.quad9.net'],
+        bootstrap: '9.9.9.9, 149.112.112.112'
+      },
+      google: {
+        label: 'Google Public DNS (DoH/DoT)',
+        upstreams: ['https://dns.google/dns-query', 'tls://dns.google'],
+        bootstrap: '8.8.8.8, 8.8.4.4'
+      },
+      adguard: {
+        label: 'AdGuard DNS (DoH/DoT)',
+        upstreams: ['https://dns.adguard-dns.com/dns-query', 'tls://dns.adguard-dns.com'],
+        bootstrap: '94.140.14.14, 94.140.15.15'
+      },
+      'cloudflare-family': {
+        label: 'Cloudflare for Families (Malware + Adult Filter)',
+        upstreams: ['https://family.cloudflare-dns.com/dns-query'],
+        bootstrap: '1.1.1.3, 1.0.0.3'
+      }
+    };
+
+    $container.on('click.qDhcpDns', '.q-dns-preset-btn', function () {
+      var key = $(this).attr('data-preset');
+      var preset = DNS_UPSTREAM_PRESETS[key];
+      if (!preset) return;
+      state.$root.find('#q-dns-upstreams').val(preset.upstreams.join('\n'));
+      state.$root.find('#q-dns-bootstrap').val(preset.bootstrap);
+      state.$root.find('.q-dns-preset-btn').removeClass('active');
+      $(this).addClass('active');
+      Hive.ui.notify({
+        title: preset.label + ' Loaded',
+        message: 'Click "Stage DNS Settings" below (and Apply) to activate these resolvers.',
+        type: 'info',
+        displayTime: 3200
+      });
     });
 
     $container.on('submit.qDhcpDns', '#q-dns-settings-form', function (e) {

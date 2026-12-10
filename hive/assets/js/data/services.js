@@ -2906,7 +2906,7 @@
         return Promise.resolve({ enabled: Boolean(enabled) });
       },
 
-      update: function (patch) {
+      update: function (patch, opts) {
         Hive.store.stageMutation({ module: 'SQM' }, function (state) {
           state.sqm = Object.assign({}, state.sqm, {
             enabled: Boolean(patch.enabled),
@@ -2925,7 +2925,7 @@
             mpu: patch.mpu !== undefined ? Math.max(0, Math.min(256, Math.round(Number(patch.mpu) || 0))) : Number(state.sqm.mpu || 0),
             rttMs: patch.rttMs !== undefined ? Math.max(1, Math.min(1000, Math.round(Number(patch.rttMs) || 100))) : Number(state.sqm.rttMs || 100)
           });
-        });
+        }, opts);
         return Promise.resolve(true);
       }
     },

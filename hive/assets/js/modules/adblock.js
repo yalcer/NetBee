@@ -404,6 +404,60 @@
     state.$root.find('#q-ab-kpi-feeds-sub').text(activeFeeds + '/' + (ab.feeds || []).length + ' lists · ' + blockedServicesCount + ' apps blocked');
     state.$root.find('#q-ab-kpi-latency').text((ab.avgLatencyMs || 0) + ' ms');
     state.$root.find('#q-ab-kpi-forcedns').html(ab.forceDns ? '<span class="q-text-success">Force :53 On</span>' : '<span class="q-text-muted">Force :53 Off</span>');
+    state.$root.find('#q-ab-quick-pause-wrap').prop('hidden', !ab.enabled);
+    state.$root.find('#q-ab-resume-now-btn').prop('hidden', Boolean(ab.enabled));
+  }
+
+  var SCHED_DAYS = [
+    { key: 'mon', label: 'Mon' },
+    { key: 'tue', label: 'Tue' },
+    { key: 'wed', label: 'Wed' },
+    { key: 'thu', label: 'Thu' },
+    { key: 'fri', label: 'Fri' },
+    { key: 'sat', label: 'Sat' },
+    { key: 'sun', label: 'Sun' }
+  ];
+
+  function msToTimeStr(ms) {
+    var totalMin = Math.max(0, Math.min(1439, Math.round(Number(ms || 0) / 60000)));
+    var hh = String(Math.floor(totalMin / 60)).padStart(2, '0');
+    var mm = String(totalMin % 60).padStart(2, '0');
+    return hh + ':' + mm;
+  }
+
+  function timeStrToMs(str) {
+    var m = String(str || '').match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return 0;
+    var hh = Math.max(0, Math.min(23, Number(m[1])));
+    var mm = Math.max(0, Math.min(59, Number(m[2])));
+    return (hh * 60 + mm) * 60000;
+  }
+
+  function syncVisualScheduleFromObj(sched) {
+    if (!state.$root) return;
+    var obj = (sched && typeof sched === 'object' && !Array.isArray(sched)) ? sched : { time_zone: 'Local' };
+    var firstWin = null;
+    SCHED_DAYS.forEach(function (d) {
+      var win = obj[d.key];
+      var hasWin = Boolean(win && typeof win === 'object' && Number.isFinite(Number(win.start)) && Number.isFinite(Number(win.end)) && Number(win.end) > Number(win.start));
+      state.$root.find('.q-ab-sched-day[data-day="' + d.key + '"]').prop('checked', hasWin);
+      if (hasWin && !firstWin) firstWin = win;
+    });
+    state.$root.find('#q-ab-sched-start').val(firstWin ? msToTimeStr(firstWin.start) : '18:00');
+    state.$root.find('#q-ab-sched-end').val(firstWin ? msToTimeStr(firstWin.end) : '21:00');
+  }
+
+  function buildScheduleObjFromVisual() {
+    var obj = { time_zone: 'Local' };
+    var startMs = timeStrToMs(state.$root.find('#q-ab-sched-start').val() || '18:00');
+    var endMs = timeStrToMs(state.$root.find('#q-ab-sched-end').val() || '21:00');
+    if (endMs <= startMs) endMs = Math.min(86340000, startMs + 3600000);
+    SCHED_DAYS.forEach(function (d) {
+      if (state.$root.find('.q-ab-sched-day[data-day="' + d.key + '"]').is(':checked')) {
+        obj[d.key] = { start: startMs, end: endMs };
+      }
+    });
+    return obj;
   }
 
   function parseStatEntries(entries) {
@@ -791,7 +845,9 @@
       state.$root.find('#q-ab-stats-ignored').val((statsCfg.ignored || []).join('\n'));
     }
     if (!state.$root.find('#q-ab-schedule-form')[0] || !state.$root.find('#q-ab-schedule-form')[0].contains(document.activeElement)) {
-      state.$root.find('#q-ab-blocked-schedule').val(JSON.stringify(ab.blockedServicesSchedule || { time_zone: 'Local' }, null, 2));
+      var schedObj = ab.blockedServicesSchedule || { time_zone: 'Local' };
+      state.$root.find('#q-ab-blocked-schedule').val(JSON.stringify(schedObj, null, 2));
+      syncVisualScheduleFromObj(schedObj);
     }
     state.$root.find('[data-ab-count="feeds"]').text((ab.feeds || []).length);
     state.$root.find('[data-ab-count="rules"]').text((ab.customBlocked || []).length + (ab.allowlist || []).length);
@@ -1276,9 +1332,14 @@
         '    <h1 class="q-page-title">Ad/Tracker Block</h1>' +
         '    <p class="q-page-subtitle">Network-wide DNS threat &amp; tracker filtering, 1-click application controls, family safety policies, per-device profiles, and live query auditing.</p>' +
         '  </div>' +
-        '  <div class="q-page-actions">' +
+        '  <div class="q-page-actions" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
         '    <div class="ui toggle checkbox" id="q-ab-enabled-chk"><input type="checkbox" id="q-ab-enabled"><label for="q-ab-enabled">DNS Protection</label></div>' +
-        '    <div class="field"><label>Pause duration</label><div class="ui selection dropdown" id="q-ab-protection-duration-dd" data-q-manual-init style="min-width:140px;"><input type="hidden" id="q-ab-protection-duration" value="0"><i class="dropdown icon"></i><div class="text">Until resumed</div><div class="menu"><div class="item active selected" data-value="0">Until resumed</div><div class="item" data-value="900000">15 minutes</div><div class="item" data-value="3600000">1 hour</div><div class="item" data-value="28800000">8 hours</div><div class="item" data-value="86400000">24 hours</div></div></div></div>' +
+        '    <div id="q-ab-quick-pause-wrap" style="display:inline-flex;align-items:center;gap:6px;">' +
+        '      <button type="button" class="ui mini secondary button q-ab-instant-pause-btn" data-pause-ms="900000" title="Immediately pause ad blocking for 15 minutes"><i data-lucide="pause" class="q-icon q-icon-sm"></i><span>Pause 15m</span></button>' +
+        '      <button type="button" class="ui mini secondary button q-ab-instant-pause-btn" data-pause-ms="3600000" title="Immediately pause ad blocking for 1 hour"><i data-lucide="clock" class="q-icon q-icon-sm"></i><span>Pause 1h</span></button>' +
+        '    </div>' +
+        '    <button type="button" class="ui mini positive button" id="q-ab-resume-now-btn" hidden><i data-lucide="play" class="q-icon q-icon-sm"></i><span>Resume Protection</span></button>' +
+        '    <div class="field" style="margin:0;"><div class="ui selection dropdown" id="q-ab-protection-duration-dd" data-q-manual-init style="min-width:136px;" title="Duration when turning DNS Protection off"><input type="hidden" id="q-ab-protection-duration" value="0"><i class="dropdown icon"></i><div class="text">Until resumed</div><div class="menu"><div class="item active selected" data-value="0">Until resumed</div><div class="item" data-value="900000">15 minutes</div><div class="item" data-value="3600000">1 hour</div><div class="item" data-value="28800000">8 hours</div><div class="item" data-value="86400000">24 hours</div></div></div></div>' +
         '  </div>' +
         '</div>' +
 
@@ -1366,11 +1427,32 @@
         '    </div>' +
         '    <div class="q-card" style="margin-top:var(--q-space-4);">' +
         '      <div class="q-collapsible-toggle-bar">' +
-        '        <div><h2 class="q-card-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span>Advanced Blocked-Service Schedule (JSON)</span></h2><p class="q-card-subtitle">Configure a global weekly inactivity window when blocked apps are temporarily permitted.</p></div>' +
-        '        <button type="button" class="ui secondary small button q-ab-adv-toggle" id="q-ab-sched-toggle" data-target="#q-ab-sched-body" data-show-label="Show Schedule JSON" data-hide-label="Hide Schedule JSON" aria-expanded="false"><i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>Show Schedule JSON</span></button>' +
+        '        <div><h2 class="q-card-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span>Blocked Apps Allow-Window Schedule</span></h2><p class="q-card-subtitle">Optionally choose days and hours when blocked apps are temporarily allowed (e.g., evening or weekend screen time).</p></div>' +
+        '        <button type="button" class="ui secondary small button q-ab-adv-toggle" id="q-ab-sched-toggle" data-target="#q-ab-sched-body" data-show-label="Configure Schedule" data-hide-label="Hide Schedule" aria-expanded="false"><i data-lucide="clock" class="q-icon q-icon-sm"></i><span>Configure Schedule</span></button>' +
         '      </div>' +
         '      <div class="q-collapsible-body" id="q-ab-sched-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
-        '        <form class="ui form" id="q-ab-schedule-form"><div class="field"><label for="q-ab-blocked-schedule">Schedule JSON</label><textarea id="q-ab-blocked-schedule" rows="5" class="q-mono" spellcheck="false"></textarea></div><div style="display:flex;justify-content:flex-end;"><button type="submit" class="ui mini primary button">Stage Schedule</button></div></form>' +
+        '        <form class="ui form" id="q-ab-schedule-form">' +
+        '          <div class="field">' +
+        '            <label>Days Blocked Apps Are Temporarily Allowed</label>' +
+        '            <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">' +
+        SCHED_DAYS.map(function (d) {
+          return '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;"><input type="checkbox" class="q-ab-sched-day" data-day="' + d.key + '"> <span>' + d.label + '</span></label>';
+        }).join('') +
+        '            </div>' +
+        '          </div>' +
+        '          <div class="two fields">' +
+        '            <div class="field"><label for="q-ab-sched-start">Allow From</label><input type="time" id="q-ab-sched-start" class="q-mono" value="18:00"></div>' +
+        '            <div class="field"><label for="q-ab-sched-end">Allow Until</label><input type="time" id="q-ab-sched-end" class="q-mono" value="21:00"></div>' +
+        '          </div>' +
+        '          <details style="margin-bottom:var(--q-space-3);">' +
+        '            <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">Advanced Raw Schedule JSON</summary>' +
+        '            <div class="field" style="margin-top:8px;"><label for="q-ab-blocked-schedule">Schedule JSON</label><textarea id="q-ab-blocked-schedule" rows="5" class="q-mono" spellcheck="false"></textarea></div>' +
+        '          </details>' +
+        '          <div style="display:flex;justify-content:flex-end;gap:8px;">' +
+        '            <button type="button" class="ui mini secondary button" id="q-ab-sched-clear-btn">Clear Schedule</button>' +
+        '            <button type="submit" class="ui mini primary button">Save Schedule</button>' +
+        '          </div>' +
+        '        </form>' +
         '      </div>' +
         '    </div>' +
         '  </div>' +
@@ -1545,6 +1627,79 @@
         Hive.ui.notify({ title: 'Filtering Settings Staged', message: 'Global filtering and filter refresh interval queued for Apply.', type: 'success' });
       }).catch(function (err) {
         Hive.ui.notify({ title: 'Filtering Settings Failed', message: err.message || 'Could not stage filtering settings.', type: 'error' });
+      });
+    });
+
+    $container.on('change.qAdblock', '.q-ab-sched-day, #q-ab-sched-start, #q-ab-sched-end', function () {
+      var obj = buildScheduleObjFromVisual();
+      state.$root.find('#q-ab-blocked-schedule').val(JSON.stringify(obj, null, 2));
+    });
+
+    $container.on('click.qAdblock', '#q-ab-sched-clear-btn', function () {
+      var emptySched = { time_zone: 'Local' };
+      syncVisualScheduleFromObj(emptySched);
+      state.$root.find('#q-ab-blocked-schedule').val(JSON.stringify(emptySched, null, 2));
+    });
+
+    $container.on('click.qAdblock', '.q-ab-instant-pause-btn', function () {
+      var $btn = $(this).addClass('loading disabled');
+      var ms = Number($btn.attr('data-pause-ms')) || 900000;
+      var label = ms === 3600000 ? '1 hour' : '15 minutes';
+      Hive.api.request('/dns/protection', {
+        method: 'POST',
+        body: { enabled: false, duration: ms }
+      }).then(function () {
+        if (state.adblock) {
+          state.adblock.enabled = false;
+          state.adblock.protectionPauseDuration = ms;
+        }
+        if (Hive.store && Hive.store.updateRuntimeState) {
+          Hive.store.updateRuntimeState(function (st) {
+            st.adblock.enabled = false;
+            st.adblock.protectionPauseDuration = ms;
+          }, 'adblock-pause');
+        }
+        renderAllTabs();
+        Hive.ui.notify({
+          title: 'Ad Protection Paused',
+          message: 'DNS ad & tracker filtering paused immediately for ' + label + '.',
+          type: 'warning',
+          displayTime: 4500
+        });
+      }).catch(function (err) {
+        notifyActionError('Pause Failed', err);
+      }).finally(function () {
+        if (state.$root) $btn.removeClass('loading disabled');
+      });
+    });
+
+    $container.on('click.qAdblock', '#q-ab-resume-now-btn', function () {
+      var $btn = $(this).addClass('loading disabled');
+      Hive.api.request('/dns/protection', {
+        method: 'POST',
+        body: { enabled: true, duration: 0 }
+      }).then(function () {
+        if (state.adblock) {
+          state.adblock.enabled = true;
+          state.adblock.protectionPauseDuration = 0;
+        }
+        if (Hive.store && Hive.store.updateRuntimeState) {
+          Hive.store.updateRuntimeState(function (st) {
+            st.adblock.enabled = true;
+            st.adblock.protectionPauseDuration = 0;
+          }, 'adblock-pause');
+        }
+        renderAllTabs();
+        Hive.ui.notify({
+          title: 'Ad Protection Resumed',
+          message: 'Network-wide DNS ad & tracker filtering is active again.',
+          type: 'success',
+          displayTime: 3500
+        });
+      }).catch(function (err) {
+        notifyActionError('Resume Failed', err);
+      }).finally(function () {
+        if (state.$root) $btn.removeClass('loading disabled');
       });
     });
 
