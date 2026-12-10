@@ -1,6 +1,6 @@
 # NetBee OS - PPPoE WAN Peer Configuration
 # Edit username here and set matching password in /etc/ppp/pap-secrets
-plugin rp-pppoe.so eth1
+plugin pppoe.so eth1
 user "isp-username@isp.com"
 noauth
 noaccomp

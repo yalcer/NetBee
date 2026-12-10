@@ -8,8 +8,11 @@ WORKDIR="/var/lib/adguardhome"
 start() {
 	printf "Starting %s: " "$DAEMON"
 	mkdir -p "$WORKDIR"
-	if [ -f "$CONF" ] && grep -q '^[[:space:]]*address:[[:space:]]*0\.0\.0\.0:3000' "$CONF"; then
-		sed -i 's/^[[:space:]]*address:[[:space:]]*0\.0\.0\.0:3000/  address: 127.0.0.1:3000/' "$CONF"
+	if [ -f "$CONF" ]; then
+		chmod 0600 "$CONF" 2>/dev/null || true
+		if grep -Eq '^[[:space:]]*address:[[:space:]]*(0\.0\.0\.0|\[::\]|):3000' "$CONF"; then
+			sed -i -E 's/^[[:space:]]*address:[[:space:]]*(0\.0\.0\.0|\[::\]|):3000/  address: 127.0.0.1:3000/' "$CONF"
+		fi
 	fi
 	start-stop-daemon -S -q -b -m -p "$PIDFILE" \
 		-x /usr/bin/AdGuardHome -- -c "$CONF" -w "$WORKDIR" --no-check-update

@@ -40,10 +40,13 @@ merge_shadow_hashes() {
 	[ -n "$root_hash" ] || return 0
 
 	tmp_shadow="${dst_shadow}.ota-tmp.$$"
-	awk -F: -v OFS=: -v rh="$root_hash" '
-		$1=="root" { $2=rh }
-		{ print }
-	' "$dst_shadow" > "$tmp_shadow"
+	(
+		umask 077
+		awk -F: -v OFS=: -v rh="$root_hash" '
+			$1=="root" { $2=rh }
+			{ print }
+		' "$dst_shadow" > "$tmp_shadow"
+	)
 	chmod 0600 "$tmp_shadow"
 	mv -f "$tmp_shadow" "$dst_shadow"
 }
@@ -55,11 +58,11 @@ case "$EVENT" in
 		if [ "$SLOT_CLASS" = "boot" ]; then
 			case "${SLOT_BOOTNAME}:${SLOT_NAME}" in
 				A:*|*:boot.0)
-					printf "root=/dev/mmcblk0p4 rootwait console=tty1 console=ttyAMA0,115200 rauc.slot=A\n" \
+					printf "root=/dev/mmcblk0p4 rootwait console=tty1 console=ttyAMA10,115200 rauc.slot=A\n" \
 						> "${SLOT_MNT}/cmdline.txt"
 					;;
 				B:*|*:boot.1)
-					printf "root=/dev/mmcblk0p5 rootwait console=tty1 console=ttyAMA0,115200 rauc.slot=B\n" \
+					printf "root=/dev/mmcblk0p5 rootwait console=tty1 console=ttyAMA10,115200 rauc.slot=B\n" \
 						> "${SLOT_MNT}/cmdline.txt"
 					;;
 			esac

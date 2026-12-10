@@ -5,11 +5,11 @@ set -eu
 usage() {
 	cat <<EOF
 Usage:
-  netbee-user list                          - List interactive OS accounts & SSH key counts
-  netbee-user key-list [netbee|root]        - Show SSH authorized_keys for an account
-  netbee-user key-add <netbee|root> "<key>" - Add an SSH public key for an account
-  netbee-user key-del <netbee|root> <index> - Delete SSH key by 1-based line index
-  netbee-user key-clear <netbee|root>       - Clear all SSH keys for an account
+  netbee-user list                  - List interactive OS accounts & SSH key counts
+  netbee-user key-list [root]       - Show SSH authorized_keys for root
+  netbee-user key-add root "<key>"  - Add an SSH public key for root
+  netbee-user key-del root <index>  - Delete SSH key by 1-based line index
+  netbee-user key-clear root        - Clear all SSH keys for root
 EOF
 	exit 1
 }
@@ -27,9 +27,9 @@ resolve_uid_gid() {
 check_acct() {
 	acct="$1"
 	case "$acct" in
-		root|netbee) ;;
+		root) ;;
 		*)
-			echo "Error: Unsupported interactive account '$acct' (expected 'netbee' or 'root')." >&2
+			echo "Error: Unsupported interactive account '$acct' (expected 'root')." >&2
 			exit 1
 			;;
 	esac
@@ -43,16 +43,24 @@ require_write_perm() {
 	acct="$1"
 	cur_uid="$(id -u)"
 	if [ "$cur_uid" -ne 0 ] && [ "$(id -un)" != "$acct" ]; then
-		echo "Error: Root privileges required to modify '$acct' (run 'su -')." >&2
+		echo "Error: Root privileges required to modify '$acct'." >&2
 		exit 1
 	fi
 }
 
 valid_pubkey() {
 	k="$1"
+	nl="$(printf '\n')"
+	cr="$(printf '\r')"
+	case "$k" in
+		*"$nl"*|*"$cr"*) return 1 ;;
+	esac
 	case "$k" in
 		"ssh-ed25519 "*|"ssh-rsa "*|"ecdsa-sha2-nistp256 "*|"ecdsa-sha2-nistp384 "*|"ecdsa-sha2-nistp521 "*|"sk-ssh-ed25519@openssh.com "*|"sk-ecdsa-sha2-nistp256@openssh.com "*)
+			set -f
+			# shellcheck disable=SC2086
 			set -- $k
+			set +f
 			[ "$#" -ge 2 ] && [ "${#2}" -ge 32 ]
 			return $?
 			;;

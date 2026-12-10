@@ -29,7 +29,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "$(id -u)" -ne 0 ]; then
-	echo "Error: netbee-factory-reset must be run as root (use 'su -')." >&2
+	echo "Error: netbee-factory-reset must be run as root." >&2
 	exit 1
 fi
 
@@ -49,6 +49,7 @@ echo "Stopping management & shaping services..."
 /etc/init.d/S85adguardhome stop >/dev/null 2>&1 || /etc/init.d/K85adguardhome stop >/dev/null 2>&1 || true
 /etc/init.d/S45sqm stop >/dev/null 2>&1 || /etc/init.d/K45sqm stop >/dev/null 2>&1 || true
 ip link del wg0 >/dev/null 2>&1 || true
+ip link del wg1 >/dev/null 2>&1 || true
 
 # Re-enable any boot-disabled init scripts (K??* -> S??*)
 for kscript in /etc/init.d/K[0-9][0-9]*; do
@@ -64,11 +65,12 @@ rm -f \
 	/etc/netbee/tls/server.crt \
 	/etc/netbee/tls/server.key \
 	/etc/udev/rules.d/11-netbee-custom-net.rules \
-	/etc/nftables.d/10-ui-rules.nft \
-	/etc/nftables.d/10-netbee-ui.nft \
+	/etc/nftables.d/*.nft \
 	/etc/radvd.conf \
+	/etc/ppp/pap-secrets \
+	/etc/ppp/chap-secrets \
 	/root/.ssh/authorized_keys
-rm -rf /etc/wireguard/*
+rm -rf /etc/wireguard/* /var/lib/adguardhome/data/* /var/lib/vnstat/* 2>/dev/null || true
 rm -f /data/ota/*.raucb 2>/dev/null || true
 
 echo "Restoring hardened NetBee OS factory defaults..."
@@ -166,18 +168,46 @@ fi
 
 cat > /etc/default/dropbear <<'EOF'
 # Bind Dropbear SSH strictly to LAN IP (accessible from LAN and WireGuard, never WAN)
-# Disconnect idle SSH sessions after 10 minutes (600s)
-DROPBEAR_ARGS="-p 192.168.10.1:22 -I 600"
+# Disconnect idle SSH sessions after 10 minutes (600s), disable remote port forwarding (-k)
+DROPBEAR_ARGS="-p 192.168.10.1:22 -I 600 -k -b /etc/issue.net"
 EOF
+
+mkdir -p /etc/ppp/peers
+umask 077
+printf '# Secrets for authentication using PAP\n' > /etc/ppp/pap-secrets
+chmod 0600 /etc/ppp/pap-secrets
+cat > /etc/ppp/peers/wan-pppoe <<'EOF'
+# NetBee OS - Kernel-Mode PPPoE WAN Configuration
+plugin pppoe.so eth1
+noipdefault
+defaultroute
+replacedefaultroute
+noauth
+persist
+maxfail 0
+holdoff 5
+mtu 1492
+mru 1492
+noaccomp
+nopcomp
+lcp-echo-interval 5
+lcp-echo-failure 3
+lcp-echo-adaptive
+EOF
+chmod 0644 /etc/ppp/peers/wan-pppoe
 
 cat > /etc/cron/crontabs/root <<'EOF'
 # Rotate RAM-backed logs hourly so /var/log tmpfs never fills
 0 * * * * /usr/sbin/logrotate /etc/logrotate.conf >/dev/null 2>&1
 EOF
+chmod 0700 /etc/cron/crontabs 2>/dev/null || true
 chmod 0600 /etc/cron/crontabs/root
 
-printf "netbee\n" | /usr/sbin/netbee-passwd --target all --stdin >/dev/null 2>&1 || \
-	printf "netbee\n" | /usr/sbin/netbee-passwd --target os --stdin >/dev/null
+# Restore default factory root password ('netbee'); /etc/netbee/auth.json was removed above
+# so netbeed re-bootstraps default web credentials (admin / netbee, must_change_password=true).
+if command -v chpasswd >/dev/null 2>&1; then
+	printf 'root:netbee\n' | chpasswd -c SHA512 >/dev/null 2>&1 || printf 'root:netbee\n' | chpasswd >/dev/null 2>&1 || true
+fi
 
 if [ "$NO_REBOOT" -eq 1 ]; then
 	/etc/init.d/S18packet-steering start >/dev/null 2>&1 || true

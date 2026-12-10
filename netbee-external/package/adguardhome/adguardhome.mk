@@ -12,7 +12,7 @@ ADGUARDHOME_LICENSE_FILES = AdGuardHome/LICENSE.txt
 
 define ADGUARDHOME_INSTALL_TARGET_CMDS
 	$(INSTALL) -D -m 0755 $(@D)/AdGuardHome/AdGuardHome $(TARGET_DIR)/usr/bin/AdGuardHome
-	$(INSTALL) -D -m 0640 $(ADGUARDHOME_PKGDIR)/AdGuardHome.yaml \
+	$(INSTALL) -D -m 0600 $(ADGUARDHOME_PKGDIR)/AdGuardHome.yaml \
 		$(TARGET_DIR)/etc/adguardhome/AdGuardHome.yaml
 	$(INSTALL) -D -m 0644 $(@D)/AdGuardHome/LICENSE.txt \
 		$(TARGET_DIR)/usr/share/licenses/adguardhome/LICENSE.txt
