@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1187,6 +1188,9 @@ func (s *Server) handleFlushConntrack(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		args := []string{"-D", "-p", proto, "-s", src, "-d", dst}
+		if proto == "icmpv6" || strings.Contains(src, ":") || strings.Contains(dst, ":") {
+			args = append([]string{"-f", "ipv6"}, args...)
+		}
 		if sport != "" && dport != "" {
 			if !sys.ValidPortSpec(sport) || !sys.ValidPortSpec(dport) || strings.Contains(sport, "-") || strings.Contains(dport, "-") {
 				writeErr(w, http.StatusBadRequest, "invalid sport/dport")
@@ -1227,6 +1231,49 @@ func devicePauseRuleID(mac, ip string) (string, error) {
 		return "dev_pause_ip_" + clean, nil
 	}
 	return "", fmt.Errorf("either mac or ip address is required")
+}
+
+func parseClockMinutes(hhmm string) (int, bool) {
+	parts := strings.Split(strings.TrimSpace(hhmm), ":")
+	if len(parts) != 2 {
+		return 0, false
+	}
+	h, err1 := strconv.Atoi(parts[0])
+	m, err2 := strconv.Atoi(parts[1])
+	if err1 != nil || err2 != nil || h < 0 || h > 23 || m < 0 || m > 59 {
+		return 0, false
+	}
+	return h*60 + m, true
+}
+
+func isPauseRuleCurrentlyActive(rule config.FirewallRule, now time.Time) bool {
+	if strings.TrimSpace(rule.StartTime) == "" || strings.TrimSpace(rule.StopTime) == "" {
+		return true
+	}
+	startMin, ok1 := parseClockMinutes(rule.StartTime)
+	stopMin, ok2 := parseClockMinutes(rule.StopTime)
+	if !ok1 || !ok2 {
+		return true
+	}
+	if len(rule.Weekdays) > 0 {
+		today := strings.ToLower(now.Weekday().String())
+		dayMatched := false
+		for _, wd := range rule.Weekdays {
+			if strings.ToLower(strings.TrimSpace(wd)) == today {
+				dayMatched = true
+				break
+			}
+		}
+		if !dayMatched {
+			return false
+		}
+	}
+	curMin := now.Hour()*60 + now.Minute()
+	if startMin < stopMin {
+		return curMin >= startMin && curMin < stopMin
+	}
+	// Overnight window (e.g. 22:00 - 07:00)
+	return curMin >= startMin || curMin < stopMin
 }
 
 func buildDevicePauseRule(mac, ip, name, startTime, stopTime string, weekdays []string) (string, config.FirewallRule, error) {
@@ -1346,7 +1393,7 @@ func (s *Server) handleSetDevicePause(w http.ResponseWriter, r *http.Request) {
 		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 	}
 	s.iperfSrv.ReapplyFirewallRules()
-	if req.Paused {
+	if req.Paused && isPauseRuleCurrentlyActive(rule, time.Now()) {
 		flushBlockedConntrack(fw)
 		if ip := net.ParseIP(strings.TrimSpace(req.IP)); ip != nil {
 			args := []string{"-D", "-s", ip.String()}

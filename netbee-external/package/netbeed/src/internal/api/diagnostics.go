@@ -562,6 +562,24 @@ func (s *Server) handleDiagWoL(w http.ResponseWriter, r *http.Request) {
 	}
 
 	bcastIP := subnetBroadcastIPv4(st.LAN.IP, st.LAN.Netmask)
+	if iface != "" && iface != st.LAN.Interface {
+		if nif, nErr := net.InterfaceByName(iface); nErr == nil {
+			if addrs, aErr := nif.Addrs(); aErr == nil {
+				for _, a := range addrs {
+					if ipn, ok := a.(*net.IPNet); ok {
+						if ip4 := ipn.IP.To4(); ip4 != nil && len(ipn.Mask) == 4 {
+							b := make(net.IP, 4)
+							for i := 0; i < 4; i++ {
+								b[i] = ip4[i] | ^ipn.Mask[i]
+							}
+							bcastIP = b.String()
+							break
+						}
+					}
+				}
+			}
+		}
+	}
 	targets := []string{net.JoinHostPort(bcastIP, strconv.Itoa(req.Port))}
 	if bcastIP != "255.255.255.255" {
 		targets = append(targets, net.JoinHostPort("255.255.255.255", strconv.Itoa(req.Port)))
