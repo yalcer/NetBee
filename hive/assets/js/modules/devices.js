@@ -16,7 +16,8 @@
     filter: 'all',
     search: '',
     editingDevice: null,
-    refreshTimer: null
+    refreshTimer: null,
+    stateListener: null
   };
 
   function cleanupModals() {
@@ -240,9 +241,11 @@
     $('#q-dev-static-chk').checkbox(d.staticLease ? 'set checked' : 'set unchecked');
 
     var prof = d.profile;
-    var adblockOn = prof ? (prof.use_global_settings !== false || prof.filtering_enabled !== false) : true;
-    var parentalOn = prof ? Boolean(prof.parental_enabled) : false;
-    var safeSearchOn = prof ? Boolean(prof.safe_search && prof.safe_search.enabled) : false;
+    var stAb = (Hive.store && Hive.store.getState().adblock) || {};
+    var useGlobal = !prof || prof.use_global_settings !== false;
+    var adblockOn = useGlobal ? (stAb.enabled !== false) : (prof.filtering_enabled !== false);
+    var parentalOn = useGlobal ? Boolean(stAb.parental) : Boolean(prof.parental_enabled);
+    var safeSearchOn = useGlobal ? Boolean(stAb.safeSearch && stAb.safeSearch.enabled) : Boolean(prof.safe_search && prof.safe_search.enabled);
 
     $('#q-dev-adblock-chk').checkbox(adblockOn ? 'set checked' : 'set unchecked');
     $('#q-dev-parental-chk').checkbox(parentalOn ? 'set checked' : 'set unchecked');
@@ -303,22 +306,27 @@
 
     // 2. Friendly name & per-device AdGuardHome protection profile (only save when changed; preserve all extra fields)
     var existing = d.profile;
-    var prevAdblockOn = existing ? (existing.use_global_settings !== false || existing.filtering_enabled !== false) : true;
-    var prevParentalOn = existing ? Boolean(existing.parental_enabled) : false;
-    var prevSafeSearchOn = existing ? Boolean(existing.safesearch_enabled || (existing.safe_search && existing.safe_search.enabled)) : false;
+    var stAbCur = (Hive.store && Hive.store.getState().adblock) || {};
+    var globalAdblock = stAbCur.enabled !== false;
+    var globalParental = Boolean(stAbCur.parental);
+    var globalSafeSearch = Boolean(stAbCur.safeSearch && stAbCur.safeSearch.enabled);
+    var prevUseGlobal = !existing || existing.use_global_settings !== false;
+    var prevAdblockOn = prevUseGlobal ? globalAdblock : (existing.filtering_enabled !== false);
+    var prevParentalOn = prevUseGlobal ? globalParental : Boolean(existing.parental_enabled);
+    var prevSafeSearchOn = prevUseGlobal ? globalSafeSearch : Boolean(existing.safesearch_enabled || (existing.safe_search && existing.safe_search.enabled));
     var profileFieldsChanged =
       name !== d.displayName ||
       adblockOn !== prevAdblockOn ||
       parentalOn !== prevParentalOn ||
       safeSearchOn !== prevSafeSearchOn;
-    var needProfile = profileFieldsChanged && (Boolean(existing) || name !== d.displayName || !adblockOn || parentalOn || safeSearchOn);
+    var needProfile = profileFieldsChanged && (Boolean(existing) || name !== d.displayName || adblockOn !== globalAdblock || parentalOn !== globalParental || safeSearchOn !== globalSafeSearch);
     if (needProfile) {
       ops.push(function () {
         var ids = existing && Array.isArray(existing.ids) ? existing.ids.slice() : [];
         var macLow = d.mac ? d.mac.toLowerCase() : '';
         if (macLow && ids.indexOf(macLow) === -1) ids.push(macLow);
         if (ip && ids.indexOf(ip) === -1) ids.push(ip);
-        var customPolicy = !adblockOn || parentalOn || safeSearchOn || Boolean(existing && existing.use_global_settings === false);
+        var customPolicy = (adblockOn !== globalAdblock) || (parentalOn !== globalParental) || (safeSearchOn !== globalSafeSearch);
         var safeSearchObj = (existing && existing.safe_search && typeof existing.safe_search === 'object')
           ? Object.assign({}, existing.safe_search, { enabled: safeSearchOn })
           : undefined;
@@ -556,10 +564,22 @@
       e.preventDefault();
       saveDeviceModal();
     });
+
+    state.stateListener = function (e) {
+      var reason = e && e.detail ? e.detail.reason : '';
+      if (Hive.store && Hive.store.isRuntimeOnlyReason(reason)) return;
+      if ($('#q-dev-modal').hasClass('active')) return;
+      loadAndRender();
+    };
+    window.addEventListener('hive:statechange', state.stateListener);
   }
 
   function unmount() {
     state.mountToken += 1;
+    if (state.stateListener) {
+      window.removeEventListener('hive:statechange', state.stateListener);
+      state.stateListener = null;
+    }
     if (state.refreshTimer) {
       window.clearInterval(state.refreshTimer);
       state.refreshTimer = null;

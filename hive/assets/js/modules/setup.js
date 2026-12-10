@@ -308,12 +308,21 @@
     $('#q-wiz-complete-banner').removeAttr('hidden');
     if (Hive.icons) Hive.icons.render($('#q-wiz-complete-banner')[0]);
 
-    if (Hive.services && Hive.services.bootstrapAll) {
-      Hive.services.bootstrapAll().catch(function () {});
+    if (Hive.store && Hive.store.discardStaged) {
+      Hive.store.discardStaged();
     }
+    var refreshDone = (Hive.services && Hive.services.bootstrapAll)
+      ? Hive.services.bootstrapAll().catch(function () {})
+      : Promise.resolve();
+    var minDelay = new Promise(function (resolve) {
+      if (state.redirectTimer) window.clearTimeout(state.redirectTimer);
+      state.redirectTimer = window.setTimeout(resolve, 950);
+    });
+    var maxWait = new Promise(function (resolve) {
+      window.setTimeout(resolve, 4000);
+    });
 
-    if (state.redirectTimer) window.clearTimeout(state.redirectTimer);
-    state.redirectTimer = window.setTimeout(function () {
+    Promise.all([minDelay, Promise.race([refreshDone, maxWait])]).then(function () {
       if (!state.$root || token !== state.mountToken) return;
       state.$root.find('.q-setup-shell').addClass('is-exiting');
       state.redirectTimer = window.setTimeout(function () {
@@ -322,7 +331,7 @@
           Hive.router.navigate('/overview/system');
         }
       }, 320);
-    }, 1050);
+    });
   }
 
   function returnToDashboard() {

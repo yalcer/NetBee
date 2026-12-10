@@ -167,7 +167,12 @@
     var esc = Hive.format.escapeHtml;
     var wanCfg = state.wanConfig || {};
     var wanMode = (wanCfg.mode || 'dhcp').toUpperCase();
-    var wanDev = wanCfg.mode === 'pppoe' || wanCfg.mode === 'ont_vlan' ? 'ppp0 (' + (wanCfg.interface || 'eth1') + ')' : (wanCfg.interface || 'eth1');
+    var baseWanIf = wanCfg.interface || 'eth1';
+    var wanVlanActive = Boolean(wanCfg.vlanEnabled || wanCfg.mode === 'ont_vlan');
+    var wanVlanSuffix = wanVlanActive && Number(wanCfg.vlanId || 0) > 0 ? ('.' + Number(wanCfg.vlanId)) : '';
+    var wanDev = wanCfg.mode === 'pppoe' || wanCfg.mode === 'ont_vlan'
+      ? 'ppp0 (' + baseWanIf + wanVlanSuffix + ')'
+      : (baseWanIf + wanVlanSuffix);
 
     state.$root.find('#q-nat-wan-summary').html(
       '<span class="ui label q-net-wan q-badge-square q-mono">' + esc(wanDev) + '</span> ' +

@@ -869,11 +869,14 @@
             displayTime: 6500
           });
           if (res && res.reauth_required && Hive.auth && typeof Hive.auth.handleUnauthorized === 'function') {
+            if (Hive.store && Hive.store.discardStaged) Hive.store.discardStaged();
             window.setTimeout(function () {
               Hive.auth.handleUnauthorized(true);
             }, 900);
           } else {
-            loadAndRender();
+            if (Hive.store && Hive.store.discardStaged) Hive.store.discardStaged();
+            var rehydrate = Hive.services && Hive.services.bootstrapAll ? Hive.services.bootstrapAll().catch(function () { }) : Promise.resolve();
+            rehydrate.then(loadAndRender);
           }
         })
         .catch(function (err) {
@@ -909,7 +912,11 @@
             type: 'warning',
             displayTime: 7000
           });
-          if (!reboot) loadAndRender();
+          if (Hive.store && Hive.store.discardStaged) Hive.store.discardStaged();
+          if (!reboot) {
+            var rehydrateReset = Hive.services && Hive.services.bootstrapAll ? Hive.services.bootstrapAll().catch(function () { }) : Promise.resolve();
+            rehydrateReset.then(loadAndRender);
+          }
         })
         .catch(function (err) {
           Hive.ui.notify({ title: 'Factory Reset Failed', message: err.message || 'Could not execute factory reset.', type: 'error' });

@@ -261,7 +261,7 @@
       '<div class="q-page-header">' +
       '  <div>' +
       '    <h1 class="q-page-title">System Overview</h1>' +
-      '    <p class="q-page-subtitle">Internet connectivity, connected devices, ad protection, and live router health for <span class="q-mono">' + esc(sys.hostname) + '</span>.</p>' +
+      '    <p class="q-page-subtitle">Internet connectivity, connected devices, ad protection, and live router health for <span class="q-mono" id="q-ov-hostname">' + esc(sys.hostname) + '</span>.</p>' +
       '  </div>' +
       '</div>' +
       '<div id="q-ov-wan-alert" style="margin-bottom:var(--q-space-4);" hidden></div>' +
@@ -346,7 +346,7 @@
       '      <div class="q-card-header">' +
       '        <div>' +
       '          <h2 class="q-card-title"><i data-lucide="network" class="q-icon q-text-accent"></i><span>Interfaces Snapshot</span></h2>' +
-      '          <p class="q-card-subtitle">LAN (eth0), WAN (eth1/ppp0), and WireGuard (wg0)</p>' +
+      '          <p class="q-card-subtitle" id="q-ov-ifaces-sub">Live LAN, WAN, and WireGuard link snapshot</p>' +
       '        </div>' +
       '        <a href="#/network/interfaces" class="ui mini secondary button">Configure →</a>' +
       '      </div>' +
@@ -447,6 +447,9 @@
     updateProgressBar(state.$root.find('#q-ov-health-bar'), Math.max(cpuPct, memPct));
 
     var wanDev = (sys.gateways && sys.gateways[0] && sys.gateways[0].iface) || (wanEntry && wanEntry.device) || 'eth1';
+    var lanDev = (stFull.lanConfig && stFull.lanConfig.interface) || 'eth0';
+    state.$root.find('#q-ov-hostname').text(sys.hostname || 'netbee');
+    state.$root.find('#q-ov-ifaces-sub').text('LAN (' + lanDev + '), WAN (' + wanDev + '), and WireGuard (wg0)');
     state.$root.find('#q-ov-wan-chart-title').text('WAN Throughput (' + wanDev + ')');
     state.$root.find('#q-ov-fw-ver').text(sys.firmware || 'NetBee OS');
     state.$root.find('#q-ov-kern-ver').text(sys.kernel || 'Linux aarch64');
@@ -602,6 +605,9 @@
     state.stateListener = function (e) {
       var reason = e && e.detail ? e.detail.reason : '';
       if (state.rendered) {
+        if (reason === 'apply' || reason === 'bootstrap' || reason === 'service-refresh') {
+          hydrateAuxiliaryKpis(token);
+        }
         patchTelemetry(snapshotFromStore(), reason !== 'telemetry' && !state.chartPaused);
       }
     };

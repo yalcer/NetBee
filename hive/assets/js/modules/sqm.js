@@ -105,10 +105,22 @@
     var esc = Hive.format.escapeHtml;
 
     var seenDevices = {};
-    var nonLan = state.interfaces.filter(function (i) { return i.zone !== 'lan'; });
+    var stStore = Hive.store ? Hive.store.getState() : {};
+    var lanIf = (stStore.lanConfig && stStore.lanConfig.interface) || 'eth0';
+    var wanCfg = stStore.wanConfig || {};
+    var wanIf = wanCfg.interface || (lanIf === 'eth1' ? 'eth0' : 'eth1');
+    var nonLan = state.interfaces.filter(function (i) { return i.zone !== 'lan' && i.device !== lanIf; });
     nonLan.forEach(function (i) { seenDevices[i.device] = true; });
-    if (!seenDevices.eth1) {
-      nonLan.push({ device: 'eth1', label: 'WAN Ethernet Interface' });
+    if (wanIf && wanIf !== lanIf && !seenDevices[wanIf]) {
+      nonLan.push({ device: wanIf, label: 'WAN Ethernet Interface' });
+      seenDevices[wanIf] = true;
+    }
+    if ((wanCfg.vlanEnabled || wanCfg.mode === 'ont_vlan') && Number(wanCfg.vlanId || 0) > 0 && wanCfg.mode !== 'pppoe' && wanCfg.mode !== 'ont_vlan') {
+      var vlanDev = wanIf + '.' + Number(wanCfg.vlanId);
+      if (!seenDevices[vlanDev]) {
+        nonLan.push({ device: vlanDev, label: 'WAN VLAN ' + Number(wanCfg.vlanId) });
+        seenDevices[vlanDev] = true;
+      }
     }
     if (!seenDevices.ppp0) {
       nonLan.push({ device: 'ppp0', label: 'PPPoE / Fiber ONT Session' });
@@ -120,7 +132,8 @@
       .join('');
     var $ifDd = $('#q-sqm-iface-dd');
     $ifDd.find('.menu').html(ifaceHtml);
-    $ifDd.dropdown('refresh').dropdown('set selected', s.iface || 'eth1');
+    var desiredIface = (s.iface && s.iface !== lanIf) ? s.iface : wanIf;
+    $ifDd.dropdown('refresh').dropdown('set selected', desiredIface);
 
     $('#q-sqm-enabled-chk').checkbox(s.enabled ? 'set checked' : 'set unchecked');
     $('#q-sqm-down').val(kbpsToMbpsInput(s.downloadKbps));

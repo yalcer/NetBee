@@ -124,7 +124,7 @@
       'mode', 'interface', 'vlanEnabled', 'vlanId',
       'staticIp', 'staticNetmask', 'staticGateway',
       'pppoeUser', 'pppoePassword', 'peerDns', 'dnsServers',
-      'macClone', 'pinMac', 'mtu', 'ipv6Pd'
+      'macClone', 'pinMac', 'mtu'
     ])) {
       var wanVlanActive = Boolean(next.wanConfig.vlanEnabled || next.wanConfig.mode === 'ont_vlan');
       push(
@@ -327,7 +327,7 @@
 
     // 9. Ad/Tracker Block
     if (base.adblock && next.adblock) {
-      if (!equalKeys(base.adblock, next.adblock, ['enabled', 'protectionPauseDuration', 'forceDns', 'blockedServices', 'safeBrowsing', 'parental', 'safeSearch'])) {
+      if (!equalKeys(base.adblock, next.adblock, ['enabled', 'protectionPauseDuration', 'blockedServices', 'safeBrowsing', 'parental', 'safeSearch'])) {
         push(
           'adblock:policy',
           'AdBlock',
@@ -896,10 +896,14 @@
     } else {
       workingState.ipv6Config.radvdRunning = committedState.ipv6Config.radvdRunning;
     }
+    workingState.wanConfig.ipv6Pd = Boolean(workingState.ipv6Config.ipv6Pd);
 
     // Always sync live interface telemetry & link states while preserving staged LAN/WAN previews
     workingState.interfaces = deepClone(committedState.interfaces);
     if (!lanClean) {
+      workingState.interfaces.forEach(function (i) {
+        if (i.zone === 'lan' && i.device !== workingState.lanConfig.interface) i.zone = 'unassigned';
+      });
       var lanItem = workingState.interfaces.find(function (i) { return i.device === workingState.lanConfig.interface; });
       if (lanItem) {
         lanItem.zone = 'lan';
@@ -907,6 +911,9 @@
       }
     }
     if (!wanClean) {
+      workingState.interfaces.forEach(function (i) {
+        if (i.zone === 'wan' && i.device !== workingState.wanConfig.interface) i.zone = 'unassigned';
+      });
       var wanItem = workingState.interfaces.find(function (i) { return i.device === workingState.wanConfig.interface; });
       if (wanItem) {
         wanItem.zone = 'wan';
@@ -999,15 +1006,15 @@
       workingState.sqm.statusOutput = committedState.sqm.statusOutput;
     }
 
-    if (equalKeys(prev.adblock, workingState.adblock, ['enabled', 'protectionPauseDuration', 'forceDns', 'blockedServices', 'safeBrowsing', 'parental', 'safeSearch'])) {
+    if (equalKeys(prev.adblock, workingState.adblock, ['enabled', 'protectionPauseDuration', 'blockedServices', 'safeBrowsing', 'parental', 'safeSearch'])) {
       workingState.adblock.enabled = committedState.adblock.enabled;
       workingState.adblock.protectionPauseDuration = committedState.adblock.protectionPauseDuration;
-      workingState.adblock.forceDns = committedState.adblock.forceDns;
       workingState.adblock.blockedServices = deepClone(committedState.adblock.blockedServices);
       workingState.adblock.safeBrowsing = committedState.adblock.safeBrowsing;
       workingState.adblock.parental = committedState.adblock.parental;
       workingState.adblock.safeSearch = deepClone(committedState.adblock.safeSearch);
     }
+    workingState.adblock.forceDns = Boolean(workingState.firewallConfig.transparentDns);
     if (sameJson(prev.adblock.clients || [], workingState.adblock.clients || [])) {
       workingState.adblock.clients = deepClone(committedState.adblock.clients || []);
     }
@@ -1087,8 +1094,13 @@
   }
 
   function updateTelemetry(mutator) {
+    var stagedHost = workingState.system.hostname !== committedState.system.hostname ? workingState.system.hostname : null;
     mutator(workingState.system, workingState);
     mutator(committedState.system, committedState);
+    if (stagedHost !== null) {
+      workingState.system.hostname = stagedHost;
+      workingState.system.fqdn = stagedHost + '.lan';
+    }
     emit('telemetry');
   }
 

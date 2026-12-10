@@ -391,6 +391,16 @@
       updateSummaryAndTable();
       triggerRdnsLookupIfNeeded();
       startTicker();
+
+      if (Hive.services && Hive.services.ensureDomain) {
+        Promise.all([
+          Hive.services.ensureDomain('dhcpDns').catch(function () { }),
+          Hive.services.ensureDomain('vpn').catch(function () { })
+        ]).then(function () {
+          if (!state.$root || token !== state.mountToken) return;
+          updateSummaryAndTable();
+        });
+      }
     });
 
     $container.on('input.qFlows', '#q-fl-search', function () {

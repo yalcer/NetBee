@@ -470,10 +470,18 @@
     $('#q-fw-wgport').val(cfg.wireguardPort || 51820);
 
     var $badge = state.$root.find('#q-fw-offload-badge');
+    var stFull = Hive.store ? Hive.store.getState() : {};
+    var sqmOn = Boolean(stFull.sqm && stFull.sqm.enabled);
+    var wanMode = String((stFull.wanConfig && stFull.wanConfig.mode) || 'dhcp').toLowerCase();
+    var isPpp = wanMode === 'pppoe' || wanMode === 'ont_vlan';
     if (cfg.offloadActive) {
       $badge.attr('class', 'ui label q-status-success q-mono').text('Fastpath Active');
+    } else if (cfg.flowOffload && sqmOn) {
+      $badge.attr('class', 'ui label q-status-warning q-mono').text('Paused (SQM Active)');
+    } else if (cfg.flowOffload && isPpp) {
+      $badge.attr('class', 'ui label q-status-warning q-mono').text('Bypassed (PPPoE WAN)');
     } else if (cfg.flowOffload) {
-      $badge.attr('class', 'ui label q-status-warning q-mono').text('Configured (SQM / Pending)');
+      $badge.attr('class', 'ui label q-status-warning q-mono').text('Configured (Pending)');
     } else {
       $badge.attr('class', 'ui label q-badge-square q-mono').text('Offload Disabled');
     }
@@ -1060,7 +1068,7 @@
         '      </div>' +
         '    </div>' +
         '    <div class="field" style="margin:0;"><label>In Interface</label>' +
-        '      <div class="ui fluid selection dropdown" id="q-sim-inif-dd"><input type="hidden" id="q-sim-inif" value="eth1"><i class="dropdown icon"></i><div class="text">eth1</div>' +
+        '      <div class="ui fluid selection dropdown" id="q-sim-inif-dd"><input type="hidden" id="q-sim-inif" value="' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().wanConfig && Hive.store.getState().wanConfig.interface) || 'eth1') + '"><i class="dropdown icon"></i><div class="text">' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().wanConfig && Hive.store.getState().wanConfig.interface) || 'eth1') + '</div>' +
         '        <div class="menu">' + buildInterfaceItems(false) + '</div>' +
         '      </div>' +
         '    </div>' +
@@ -1075,7 +1083,7 @@
         '      </div>' +
         '    </div>' +
         '    <div class="field" style="margin:0;"><label for="q-sim-src">Source IP</label><input id="q-sim-src" type="text" class="q-mono" value="198.51.100.25"></div>' +
-        '    <div class="field" style="margin:0;"><label for="q-sim-dst">Destination IP</label><input id="q-sim-dst" type="text" class="q-mono" value="192.168.10.1"></div>' +
+        '    <div class="field" style="margin:0;"><label for="q-sim-dst">Destination IP</label><input id="q-sim-dst" type="text" class="q-mono" value="' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1') + '"></div>' +
         '    <div class="field" style="margin:0;"><label for="q-sim-port">Dest Port</label><input id="q-sim-port" type="number" class="q-mono" value="443"></div>' +
         '    <div class="field" style="margin:0;"><label for="q-sim-mac">Src MAC (Opt)</label><input id="q-sim-mac" type="text" class="q-mono" placeholder="AA:BB:..."></div>' +
         '    <div class="field" style="margin:0;"><label for="q-sim-sport">Src Port (Opt)</label><input id="q-sim-sport" type="number" class="q-mono" placeholder="any"></div>' +
@@ -1159,8 +1167,20 @@
     // Global Toggles Auto-Stage + Port Submit
     $container.on('change.qFirewall', '#q-fw-offload, #q-fw-tdns, #q-fw-wanping, #q-fw-wgexp', function () {
       var wgPort = Number($('#q-fw-wgport').val() || 51820);
+      var wantOffload = $('#q-fw-offload').is(':checked');
+      if (this.id === 'q-fw-offload' && wantOffload && Hive.store) {
+        var stCur = Hive.store.getState();
+        if (stCur.sqm && stCur.sqm.enabled) {
+          Hive.ui.notify({
+            title: 'SQM QoS Takes Precedence',
+            message: 'Flowtable Offload stays suspended while Smart Queue (SQM) is enabled. Disable SQM first to activate fastpath offload.',
+            type: 'warning',
+            displayTime: 5000
+          });
+        }
+      }
       var patch = {
-        flowOffload: $('#q-fw-offload').is(':checked'),
+        flowOffload: wantOffload,
         transparentDns: $('#q-fw-tdns').is(':checked'),
         blockWanPing: $('#q-fw-wanping').is(':checked'),
         exposeWireguard: $('#q-fw-wgexp').is(':checked'),
