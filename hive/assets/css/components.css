@@ -14,6 +14,10 @@
   margin-bottom: var(--q-space-5);
 }
 
+.q-kpi-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .q-kpi-card {
   background-color: var(--q-surface);
   border: 1px solid var(--q-border);
@@ -28,6 +32,15 @@
 
 .q-kpi-card:hover {
   border-color: var(--q-border-strong);
+}
+
+a.q-kpi-card {
+  cursor: pointer;
+}
+
+a.q-kpi-card:hover {
+  border-color: var(--q-primary-border);
+  box-shadow: var(--q-shadow-md);
 }
 
 .q-kpi-head {
@@ -934,7 +947,8 @@
 }
 
 @media (max-width: 1200px) {
-  .q-kpi-grid {
+  .q-kpi-grid,
+  .q-kpi-grid-3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -945,6 +959,7 @@
 
 @media (max-width: 640px) {
   .q-kpi-grid,
+  .q-kpi-grid-3,
   .q-sim-grid {
     grid-template-columns: 1fr;
   }
