@@ -407,7 +407,7 @@
       '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
-      '    <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">Reusable network, host, and port objects expanded automatically when firewall policies are committed.</p>' +
+      '    <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">Reusable network, host, and port shortcuts expanded to concrete IPs/ports when rules are applied. <strong>Note:</strong> Alias definitions are stored locally in this browser only.</p>' +
       '    <div class="q-table-wrap" style="margin-bottom:var(--q-space-4);"><table class="ui compact striped table"><thead><tr><th>Alias</th><th>Type</th><th>Target</th><th>Purpose</th><th style="width:78px;">Edit</th></tr></thead><tbody id="q-fw-aliases-tbody"></tbody></table></div>' +
       '    <form class="ui form" id="q-al-form" novalidate style="padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
       '      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--q-space-3);">' +
@@ -1030,9 +1030,10 @@
         '      <div class="ui toggle checkbox" id="q-fw-tdns-chk"><input type="checkbox" id="q-fw-tdns"><label for="q-fw-tdns">Transparent LAN DNS (:53 Redirect)</label></div>' +
         '      <div class="ui toggle checkbox" id="q-fw-wanping-chk"><input type="checkbox" id="q-fw-wanping"><label for="q-fw-wanping">Stealth WAN (Block WAN Ping)</label></div>' +
         '      <div class="ui toggle checkbox" id="q-fw-wgexp-chk"><input type="checkbox" id="q-fw-wgexp"><label for="q-fw-wgexp">Allow WireGuard on WAN</label></div>' +
-        '      <div style="display:flex;align-items:center;gap:8px;">' +
-        '        <label for="q-fw-wgport" class="q-text-secondary" style="font-size:12px;margin:0;">WG UDP Port</label>' +
+        '      <div style="display:flex;align-items:center;gap:8px;" title="Opens this UDP port on the WAN firewall; must match the WireGuard Server listen port">' +
+        '        <label for="q-fw-wgport" class="q-text-secondary" style="font-size:12px;margin:0;">WG Firewall UDP Port</label>' +
         '        <input type="number" id="q-fw-wgport" class="q-mono" min="1" max="65535" style="width:92px;padding:6px 8px;" value="51820">' +
+        '        <a href="#/security/vpn" class="q-text-muted" style="font-size:11.5px;text-decoration:underline;">VPN Server →</a>' +
         '      </div>' +
         '    </div>' +
         '    <button type="submit" class="ui secondary small button">Stage Toggles</button>' +

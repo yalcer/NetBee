@@ -176,12 +176,13 @@
       '      </div>' +
 
       '      <div class="field">' +
-      '        <div class="ui toggle checkbox" id="q-wan-peerdns-chk"><input type="checkbox" id="q-wan-peerdns" checked><label for="q-wan-peerdns">Use DNS servers advertised by ISP peer (<code>peerdns</code>)</label></div>' +
+      '        <div class="ui toggle checkbox" id="q-wan-peerdns-chk"><input type="checkbox" id="q-wan-peerdns" checked><label for="q-wan-peerdns">Use ISP-Provided DNS for Router System Lookups</label></div>' +
+      '        <div class="q-field-hint">Only affects the router itself — LAN devices always use your DHCP &amp; DNS upstream resolvers.</div>' +
       '      </div>' +
       '      <div class="field" id="q-wan-dns-wrap" hidden>' +
-      '        <label for="q-wan-dns">Custom WAN DNS Servers (comma-separated IPv4/IPv6)</label>' +
+      '        <label for="q-wan-dns">Custom Router WAN DNS Servers (comma-separated IPv4/IPv6)</label>' +
       '        <input id="q-wan-dns" type="text" class="q-mono" placeholder="1.1.1.1, 1.0.0.1">' +
-      '        <span class="q-field-error" id="q-wan-dns-err" hidden>Enter at least one valid DNS IP when peerdns is disabled.</span>' +
+      '        <span class="q-field-error" id="q-wan-dns-err" hidden>Enter at least one valid DNS IP when ISP DNS is disabled.</span>' +
       '      </div>' +
 
       '      <div class="two fields" style="margin-bottom:0;">' +

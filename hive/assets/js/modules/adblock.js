@@ -352,27 +352,32 @@
       '      <div class="field">' +
       '        <div class="ui toggle checkbox" id="q-ab-cglobsvc-chk"><input type="checkbox" id="q-ab-cglobsvc" checked><label for="q-ab-cglobsvc">Use Global Blocked Apps List</label></div>' +
       '      </div>' +
-      '      <div class="two fields">' +
-      '        <div class="field"><label for="q-ab-cupstreams">Client-specific upstreams (one per line)</label><textarea id="q-ab-cupstreams" rows="2" class="q-mono" placeholder="Leave empty to use global upstreams"></textarea></div>' +
-      '        <div class="field"><label for="q-ab-ctags">Client tags (comma separated)</label><input id="q-ab-ctags" type="text" class="q-mono" placeholder="kids, trusted"></div>' +
-      '      </div>' +
-      '      <div class="field"><label for="q-ab-csafesearch">Client SafeSearch policy (JSON, optional)</label><textarea id="q-ab-csafesearch" rows="3" class="q-mono" placeholder="{ &quot;enabled&quot;: true, &quot;google&quot;: true }"></textarea><div class="q-text-muted" style="font-size:11px;">Leave blank to use the SafeSearch toggle above and engine defaults.</div></div>' +
-      '      <div class="two fields">' +
-      '        <div class="field"><div class="ui toggle checkbox" id="q-ab-cignore-qlog-chk"><input type="checkbox" id="q-ab-cignore-qlog"><label for="q-ab-cignore-qlog">Ignore this client in query log</label></div></div>' +
-      '        <div class="field"><div class="ui toggle checkbox" id="q-ab-cignore-stats-chk"><input type="checkbox" id="q-ab-cignore-stats"><label for="q-ab-cignore-stats">Ignore this client in statistics</label></div></div>' +
-      '      </div>' +
-      '      <div class="two fields">' +
-      '        <div class="field"><div class="ui toggle checkbox" id="q-ab-cupcache-chk"><input type="checkbox" id="q-ab-cupcache"><label for="q-ab-cupcache">Enable upstream cache</label></div></div>' +
-      '        <div class="field"><label for="q-ab-cupcache-size">Upstream cache size</label><input id="q-ab-cupcache-size" type="number" min="0" class="q-mono" value="0"></div>' +
-      '      </div>' +
-      '      <div class="field"><label for="q-ab-cschedule">Client blocked-services schedule (JSON)</label><textarea id="q-ab-cschedule" rows="3" class="q-mono" placeholder="{ &quot;time_zone&quot;: &quot;Local&quot; }"></textarea></div>' +
-      '      <div class="field" id="q-ab-csvcs-wrap" style="margin-bottom:0;">' +
+      '      <div class="field" id="q-ab-csvcs-wrap">' +
       '        <label>Per-Client Blocked Apps (when overriding global apps)</label>' +
       '        <div class="ui fluid multiple search selection dropdown" id="q-ab-csvcs-dd">' +
       '          <input type="hidden" id="q-ab-csvcs" value=""><i class="dropdown icon"></i><div class="default text">Select apps to block for this client (YouTube, TikTok, Roblox...)</div>' +
       '          <div class="menu">' + svcMenu + '</div>' +
       '        </div>' +
       '      </div>' +
+      '      <details style="margin-top:8px;">' +
+      '        <summary class="q-text-muted" style="cursor:pointer;font-size:12.5px;font-weight:600;">Advanced Client Overrides (Custom Upstreams, Tags &amp; JSON Schedule)</summary>' +
+      '        <div style="margin-top:12px;">' +
+      '          <div class="two fields">' +
+      '            <div class="field"><label for="q-ab-cupstreams">Client-specific upstreams (one per line)</label><textarea id="q-ab-cupstreams" rows="2" class="q-mono" placeholder="Leave empty to use global upstreams"></textarea></div>' +
+      '            <div class="field"><label for="q-ab-ctags">Client tags (comma separated)</label><input id="q-ab-ctags" type="text" class="q-mono" placeholder="kids, trusted"></div>' +
+      '          </div>' +
+      '          <div class="field"><label for="q-ab-csafesearch">Client SafeSearch policy (JSON, optional)</label><textarea id="q-ab-csafesearch" rows="3" class="q-mono" placeholder="{ &quot;enabled&quot;: true, &quot;google&quot;: true }"></textarea><div class="q-text-muted" style="font-size:11px;">Leave blank to use the SafeSearch toggle above and engine defaults.</div></div>' +
+      '          <div class="two fields">' +
+      '            <div class="field"><div class="ui toggle checkbox" id="q-ab-cignore-qlog-chk"><input type="checkbox" id="q-ab-cignore-qlog"><label for="q-ab-cignore-qlog">Ignore this client in query log</label></div></div>' +
+      '            <div class="field"><div class="ui toggle checkbox" id="q-ab-cignore-stats-chk"><input type="checkbox" id="q-ab-cignore-stats"><label for="q-ab-cignore-stats">Ignore this client in statistics</label></div></div>' +
+      '          </div>' +
+      '          <div class="two fields">' +
+      '            <div class="field"><div class="ui toggle checkbox" id="q-ab-cupcache-chk"><input type="checkbox" id="q-ab-cupcache"><label for="q-ab-cupcache">Enable upstream cache</label></div></div>' +
+      '            <div class="field"><label for="q-ab-cupcache-size">Upstream cache size</label><input id="q-ab-cupcache-size" type="number" min="0" class="q-mono" value="0"></div>' +
+      '          </div>' +
+      '          <div class="field" style="margin-bottom:0;"><label for="q-ab-cschedule">Client blocked-services schedule (JSON)</label><textarea id="q-ab-cschedule" rows="3" class="q-mono" placeholder="{ &quot;time_zone&quot;: &quot;Local&quot; }"></textarea></div>' +
+      '        </div>' +
+      '      </details>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +

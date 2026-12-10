@@ -393,8 +393,8 @@
         '    </div>' +
         '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
         '      <span id="q-ota-mode-badge"></span>' +
-        '      <button type="button" class="ui mini secondary button" id="q-ota-rollback-btn" title="Stage the standby slot for one-shot tryboot switch"><i data-lucide="arrow-left-right" class="q-icon q-icon-sm"></i><span>Switch Slot</span></button>' +
-        '      <button type="button" class="ui mini secondary button" id="q-ota-mark-good-btn" title="Confirm active slot as healthy"><i data-lucide="check-circle" class="q-icon q-icon-sm"></i><span>Mark Good</span></button>' +
+        '      <button type="button" class="ui mini secondary button" id="q-ota-rollback-btn" title="Switch to the standby system slot on next safe reboot"><i data-lucide="arrow-left-right" class="q-icon q-icon-sm"></i><span>Switch Slot</span></button>' +
+        '      <button type="button" class="ui mini secondary button" id="q-ota-mark-good-btn" title="Confirm active system slot as healthy"><i data-lucide="check-circle" class="q-icon q-icon-sm"></i><span>Confirm Slot</span></button>' +
         '      <button type="button" class="ui mini basic button" id="q-ota-refresh-btn" aria-label="Refresh OTA status"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
         '    </div>' +
         '  </div>' +
@@ -562,7 +562,7 @@
           return refreshOtaStatus();
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Mark Good Failed', message: (err && err.message) || 'Could not confirm active slot.', type: 'error' });
+          Hive.ui.notify({ title: 'Slot Confirmation Failed', message: (err && err.message) || 'Could not confirm active slot.', type: 'error' });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -575,7 +575,7 @@
       var targetName = (standby && standby.bootname) || 'standby';
       Hive.ui.confirm({
         title: 'Switch to Slot ' + targetName + '?',
-        message: 'Stage standby Slot ' + targetName + ' via tryboot rollback? You can then reboot into Slot ' + targetName + ' while keeping the current slot safe as fallback.',
+        message: 'Switch to standby Slot ' + targetName + ' on next reboot? Your current slot remains intact as an automatic fallback if boot fails.',
         confirmText: 'Stage Slot ' + targetName,
         danger: false,
         onConfirm: function () {
@@ -586,7 +586,7 @@
             .then(function (res) {
               Hive.ui.notify({
                 title: 'Standby Slot Staged',
-                message: (res && res.message) || ('Slot ' + targetName + ' staged for tryboot reboot.'),
+                message: (res && res.message) || ('Slot ' + targetName + ' staged for next safe reboot.'),
                 type: 'success'
               });
               return refreshOtaStatus();
@@ -706,7 +706,7 @@
     $container.on('click.qFirmware', '#q-ota-reboot-btn', function () {
       Hive.ui.confirm({
         title: 'Reboot Into Updated Slot?',
-        message: 'Reboot NetBee OS using Raspberry Pi 5 tryboot into the newly flashed slot? If the new image fails to come up healthy, the bootloader automatically rolls back to the previous slot.',
+        message: 'Reboot NetBee OS into the newly installed system slot? If the new version fails to start cleanly, the router automatically rolls back to the previous slot.',
         confirmText: 'Reboot Now',
         danger: false,
         onConfirm: function () {
