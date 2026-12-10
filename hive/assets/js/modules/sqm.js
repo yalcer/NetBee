@@ -20,18 +20,24 @@
   function formatKbpsHint(kbps) {
     var n = Number(kbps);
     if (!Number.isFinite(n) || n <= 0) return 'Invalid rate';
-    if (n >= 1000000) return '≈ ' + (n / 1000000).toFixed(2) + ' Gbps';
-    if (n >= 1000) return '≈ ' + (n / 1000).toFixed(1) + ' Mbps';
-    return n + ' kbit/s';
+    return Hive.format.number(Math.round(n)) + ' kbit/s';
+  }
+
+  function kbpsToMbpsInput(kbps) {
+    var n = Number(kbps);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    return String(Number((n / 1000).toFixed(2)));
   }
 
   function readDraftFromForm() {
     if (!state.$root) return state.sqm;
+    var downMbps = Number($.trim($('#q-sqm-down').val()) || 0);
+    var upMbps = Number($.trim($('#q-sqm-up').val()) || 0);
     return {
       enabled: $('#q-sqm-enabled').is(':checked'),
       iface: $('#q-sqm-iface').val() || (state.sqm ? state.sqm.iface : 'eth1'),
-      downloadKbps: Number($.trim($('#q-sqm-down').val()) || 0),
-      uploadKbps: Number($.trim($('#q-sqm-up').val()) || 0),
+      downloadKbps: Number.isFinite(downMbps) ? Math.round(downMbps * 1000) : 0,
+      uploadKbps: Number.isFinite(upMbps) ? Math.round(upMbps * 1000) : 0,
       overheadBytes: Number($.trim($('#q-sqm-overhead').val()) || 0),
       diffserv: $('#q-sqm-diffserv').val() || 'diffserv4',
       isolation: $('#q-sqm-isolation').val() || 'dual_host',
@@ -117,8 +123,8 @@
     $ifDd.dropdown('refresh').dropdown('set selected', s.iface || 'eth1');
 
     $('#q-sqm-enabled-chk').checkbox(s.enabled ? 'set checked' : 'set unchecked');
-    $('#q-sqm-down').val(s.downloadKbps);
-    $('#q-sqm-up').val(s.uploadKbps);
+    $('#q-sqm-down').val(kbpsToMbpsInput(s.downloadKbps));
+    $('#q-sqm-up').val(kbpsToMbpsInput(s.uploadKbps));
     $('#q-sqm-overhead').val(s.overheadBytes);
     $('#q-sqm-diffserv-dd').dropdown('set selected', s.diffserv || 'diffserv4');
     $('#q-sqm-isolation-dd').dropdown('set selected', s.isolation || 'dual_host');
@@ -170,8 +176,8 @@
 
     Hive.services.sqm.update(draft).then(function () {
       Hive.ui.notify({
-        title: 'SQM CAKE Staged',
-        message: 'CAKE shaping (' + draft.diffserv + ', ' + draft.isolation + ') on ' + draft.iface + ' queued for commit.',
+        title: 'Smart Queue Settings Queued',
+        message: 'Download ' + (draft.downloadKbps / 1000).toFixed(1) + ' Mbps / Upload ' + (draft.uploadKbps / 1000).toFixed(1) + ' Mbps on ' + draft.iface + ' queued — click Apply to activate.',
         type: 'success'
       });
     });
@@ -203,8 +209,8 @@
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
-        '    <h1 class="q-page-title">SQM CAKE QoS</h1>' +
-        '    <p class="q-page-subtitle">Active Queue Management (CAKE) for low-latency voice, gaming, and symmetric per-host bandwidth fairness across WAN uplinks.</p>' +
+        '    <h1 class="q-page-title">Smart Queue (QoS)</h1>' +
+        '    <p class="q-page-subtitle">Anti-bufferbloat bandwidth shaping (CAKE) for low-latency gaming, video calls, and fair speed sharing across all devices.</p>' +
         '  </div>' +
         '</div>' +
 
@@ -225,9 +231,9 @@
         '      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">' +
         '        <div class="ui toggle checkbox" id="q-sqm-enabled-chk">' +
         '          <input type="checkbox" id="q-sqm-enabled">' +
-        '          <label for="q-sqm-enabled">Enable SQM CAKE</label>' +
+        '          <label for="q-sqm-enabled">Enable Smart Queue (QoS)</label>' +
         '        </div>' +
-        '        <button type="button" class="ui primary small button" id="q-sqm-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Stage SQM Policy</span></button>' +
+        '        <button type="button" class="ui primary small button" id="q-sqm-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Save Queue Settings</span></button>' +
         '      </div>' +
         '    </div>' +
 
@@ -249,16 +255,16 @@
 
         '    <div class="two fields">' +
         '      <div class="field required" id="q-sqm-down-field">' +
-        '        <label for="q-sqm-down">Download Bandwidth (kbit/s)</label>' +
-        '        <input id="q-sqm-down" type="number" class="q-mono" min="500" max="10000000" step="500">' +
-        '        <span class="q-field-hint">Set to 90–95% of line speed (<span class="q-mono" id="q-sqm-down-hint"></span>). Range: 500 – 10,000,000.</span>' +
-        '        <span class="q-field-error" id="q-sqm-down-err" hidden>Enter 500 – 10,000,000 kbit/s.</span>' +
+        '        <label for="q-sqm-down">Download Speed Limit (Mbps)</label>' +
+        '        <input id="q-sqm-down" type="number" class="q-mono" min="0.5" max="10000" step="0.5" placeholder="e.g. 95">' +
+        '        <span class="q-field-hint">Set to 85–90% of your speed-test download (<span class="q-mono" id="q-sqm-down-hint"></span>). Range: 0.5 – 10,000 Mbps.</span>' +
+        '        <span class="q-field-error" id="q-sqm-down-err" hidden>Enter between 0.5 and 10,000 Mbps.</span>' +
         '      </div>' +
         '      <div class="field required" id="q-sqm-up-field">' +
-        '        <label for="q-sqm-up">Upload Bandwidth (kbit/s)</label>' +
-        '        <input id="q-sqm-up" type="number" class="q-mono" min="250" max="10000000" step="250">' +
-        '        <span class="q-field-hint">Set to 90–95% of line speed (<span class="q-mono" id="q-sqm-up-hint"></span>). Range: 250 – 10,000,000.</span>' +
-        '        <span class="q-field-error" id="q-sqm-up-err" hidden>Enter 250 – 10,000,000 kbit/s.</span>' +
+        '        <label for="q-sqm-up">Upload Speed Limit (Mbps)</label>' +
+        '        <input id="q-sqm-up" type="number" class="q-mono" min="0.25" max="10000" step="0.5" placeholder="e.g. 19">' +
+        '        <span class="q-field-hint">Set to 85–90% of your speed-test upload (<span class="q-mono" id="q-sqm-up-hint"></span>). Range: 0.25 – 10,000 Mbps.</span>' +
+        '        <span class="q-field-error" id="q-sqm-up-err" hidden>Enter between 0.25 and 10,000 Mbps.</span>' +
         '      </div>' +
         '    </div>' +
 
@@ -361,10 +367,10 @@
     $container.on('change.qSqm', '#q-sqm-enabled', function () {
       var draft = readDraftFromForm();
       updateLivePreviewAndKpis(draft);
-      if (draft.downloadKbit >= 500 && draft.downloadKbit <= 10000000 &&
-          draft.uploadKbit >= 500 && draft.uploadKbit <= 10000000 &&
-          draft.overhead >= 0 && draft.overhead <= 128) {
-        Hive.services.sqm.stageConfig(draft, { reason: 'inline-toggle' });
+      if (Number.isInteger(draft.downloadKbps) && draft.downloadKbps >= 500 && draft.downloadKbps <= 10000000 &&
+          Number.isInteger(draft.uploadKbps) && draft.uploadKbps >= 250 && draft.uploadKbps <= 10000000 &&
+          Number.isInteger(draft.overheadBytes) && draft.overheadBytes >= 0 && draft.overheadBytes <= 128) {
+        Hive.services.sqm.update(draft, { reason: 'inline-toggle' });
       } else {
         Hive.services.sqm.toggleEnabled(this.checked);
       }
@@ -410,7 +416,7 @@
   }
 
   Hive.router.register('/network/sqm', {
-    title: 'SQM QoS',
+    title: 'Smart Queue (QoS)',
     group: 'Network',
     mount: mount,
     unmount: unmount

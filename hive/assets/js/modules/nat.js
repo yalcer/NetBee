@@ -13,9 +13,19 @@
     nat: null,
     wanConfig: null,
     interfaces: [],
+    lanDevices: [],
     editingPfId: null,
     stateListener: null
   };
+
+  var PORT_FORWARD_PRESETS = [
+    { key: 'https', label: 'HTTPS (443)', proto: 'TCP', port: '443', desc: 'HTTPS Web Server' },
+    { key: 'http', label: 'HTTP (80)', proto: 'TCP', port: '80', desc: 'HTTP Web Server' },
+    { key: 'wg', label: 'WireGuard (51820)', proto: 'UDP', port: '51820', desc: 'WireGuard VPN' },
+    { key: 'ssh', label: 'SSH (22)', proto: 'TCP', port: '22', desc: 'SSH Server' },
+    { key: 'minecraft', label: 'Minecraft (25565)', proto: 'TCP+UDP', port: '25565', desc: 'Minecraft Server' },
+    { key: 'plex', label: 'Plex (32400)', proto: 'TCP', port: '32400', desc: 'Plex Media Server' }
+  ];
 
   function cleanupDetachedModals() {
     $('#q-pf-modal').modal('hide').remove();
@@ -27,15 +37,67 @@
     return Hive.validators.isPortSpec(s);
   }
 
+  function populateDevicePicker() {
+    var esc = Hive.format.escapeHtml;
+    var items = '<div class="item" data-value="">Enter IP manually below...</div>';
+    var seen = {};
+    var list = Array.isArray(state.lanDevices) ? state.lanDevices : [];
+    list.forEach(function (d) {
+      if (!d || !d.ip || d.kind === 'vpn' || seen[d.ip]) return;
+      seen[d.ip] = true;
+      var name = d.displayName || d.hostname || d.profileName || d.mac || 'LAN Device';
+      items += '<div class="item" data-value="' + esc(d.ip) + '"><strong>' + esc(name) + '</strong> <span class="q-mono q-text-muted" style="margin-left:6px;">' + esc(d.ip) + '</span></div>';
+    });
+    var $dd = $('#q-pf-device-dd');
+    if ($dd.length) {
+      $dd.find('.menu').html(items);
+      if ($dd.data('moduleDropdown')) {
+        $dd.dropdown('refresh');
+        $dd.dropdown('clear');
+      }
+    }
+  }
+
+  function refreshLanDevices() {
+    var token = state.mountToken;
+    var st = Hive.store ? Hive.store.getState() : {};
+    var fallback = [];
+    ((st.dhcp && st.dhcp.leases) || []).forEach(function (l) {
+      if (l && l.ip) fallback.push({ ip: l.ip, displayName: l.hostname || l.mac || l.ip, mac: l.mac || '', kind: 'lan' });
+    });
+    ((st.dhcp && st.dhcp.reservations) || []).forEach(function (r) {
+      if (r && r.ip) fallback.push({ ip: r.ip, displayName: r.hostname || r.mac || r.ip, mac: r.mac || '', kind: 'lan' });
+    });
+    state.lanDevices = fallback;
+    populateDevicePicker();
+
+    if (Hive.services && Hive.services.devices && Hive.services.devices.getOverview) {
+      Hive.services.devices.getOverview().then(function (res) {
+        if (!state.$root || token !== state.mountToken) return;
+        if (res && Array.isArray(res.devices) && res.devices.length) {
+          state.lanDevices = res.devices.filter(function (d) { return d && d.ip && d.kind !== 'vpn'; });
+          populateDevicePicker();
+        }
+      }).catch(function () {});
+    }
+  }
+
   function renderModalsHtml() {
+    var presetBtns = PORT_FORWARD_PRESETS.map(function (p) {
+      return '<button type="button" class="ui mini basic button q-pf-preset-btn" data-preset="' + p.key + '">' + p.label + '</button>';
+    }).join('');
     return (
       '<div class="ui small modal" id="q-pf-modal" role="dialog" aria-labelledby="q-pf-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-pf-title"><i data-lucide="arrow-left-right" class="q-icon q-text-accent"></i><span id="q-pf-heading">Add Port Forward (DNAT)</span></span>' +
+      '    <span class="q-modal-header-title" id="q-pf-title"><i data-lucide="arrow-left-right" class="q-icon q-text-accent"></i><span id="q-pf-heading">Add Port Forward</span></span>' +
       '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
       '    <form class="ui form" id="q-pf-form" novalidate>' +
+      '      <div class="field">' +
+      '        <label>Quick Service Presets</label>' +
+      '        <div style="display:flex;gap:6px;flex-wrap:wrap;">' + presetBtns + '</div>' +
+      '      </div>' +
       '      <div class="two fields">' +
       '        <div class="field"><label>Protocol</label>' +
       '          <div class="ui fluid selection dropdown" id="q-pf-proto-dd">' +
@@ -51,6 +113,13 @@
       '          <label for="q-pf-ext">External WAN Port / Range</label>' +
       '          <input id="q-pf-ext" type="text" class="q-mono" placeholder="8443 or 8000-8010">' +
       '          <span class="q-field-error" id="q-pf-ext-err" hidden>Enter a port (1-65535) or range (8000-8010).</span>' +
+      '        </div>' +
+      '      </div>' +
+      '      <div class="field">' +
+      '        <label>Pick Connected LAN Device (Optional)</label>' +
+      '        <div class="ui fluid search selection dropdown" id="q-pf-device-dd" data-q-manual-init>' +
+      '          <input type="hidden" id="q-pf-device" value=""><i class="dropdown icon"></i><div class="default text">Select a LAN device to auto-fill IP...</div>' +
+      '          <div class="menu"><div class="item" data-value="">Enter IP manually below...</div></div>' +
       '        </div>' +
       '      </div>' +
       '      <div class="two fields">' +
@@ -77,16 +146,16 @@
       '        </div>' +
       '      </div>' +
       '      <div class="field">' +
-      '        <div class="ui toggle checkbox" id="q-pf-loopback-chk"><input type="checkbox" id="q-pf-loopback" checked><label for="q-pf-loopback">Enable NAT Loopback (Hairpin NAT — allow LAN clients to reach internal server via WAN IP/DDNS)</label></div>' +
+      '        <div class="ui toggle checkbox" id="q-pf-loopback-chk"><input type="checkbox" id="q-pf-loopback" checked><label for="q-pf-loopback">Enable NAT Loopback (allow LAN devices to reach this server via your WAN IP or DDNS)</label></div>' +
       '      </div>' +
       '      <div class="field" style="margin-bottom:0;">' +
-      '        <div class="ui toggle checkbox" id="q-pf-enabled-chk"><input type="checkbox" id="q-pf-enabled" checked><label for="q-pf-enabled">Rule enabled (auto-generates matching WAN forward accept rule)</label></div>' +
+      '        <div class="ui toggle checkbox" id="q-pf-enabled-chk"><input type="checkbox" id="q-pf-enabled" checked><label for="q-pf-enabled">Rule enabled (automatically allows inbound traffic to this port)</label></div>' +
       '      </div>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-pf-save-btn">Stage Port Forward</button>' +
+      '    <button type="button" class="ui primary button" id="q-pf-save-btn">Save Port Forward</button>' +
       '  </div>' +
       '</div>'
     );
@@ -101,7 +170,7 @@
 
     state.$root.find('#q-nat-wan-summary').html(
       '<span class="ui label q-net-wan q-badge-square q-mono">' + esc(wanDev) + '</span> ' +
-      '<span class="q-text-secondary" style="margin-left:6px;">Mode: <strong class="q-mono">' + esc(wanMode) + '</strong> · Outbound <code>masquerade</code> active on <code>$WAN_IFS</code></span>'
+      '<span class="q-text-secondary" style="margin-left:6px;">Mode: <strong class="q-mono">' + esc(wanMode) + '</strong> · Automatic outbound NAT active on WAN uplink</span>'
     );
 
     var list = state.nat.portForwards || [];
@@ -121,7 +190,7 @@
           : '';
         return (
           '<tr class="' + (r.enabled ? '' : 'q-rule-disabled') + '">' +
-          '  <td><span class="ui label q-net-wan q-badge-square q-mono">$WAN_IFS</span></td>' +
+          '  <td><span class="ui label q-net-wan q-badge-square q-mono">WAN</span></td>' +
           '  <td class="q-mono">' + esc(r.protocol) + '</td>' +
           '  <td class="q-mono"><strong>:' + esc(r.extPort) + '</strong></td>' +
           '  <td>' + srcLabel + '</td>' +
@@ -157,7 +226,7 @@
   function openPfModal(id) {
     state.editingPfId = id || null;
     var r = id ? (state.nat.portForwards || []).find(function (x) { return x.id === id; }) : null;
-    $('#q-pf-heading').text(r ? 'Edit Port Forward (' + r.id + ')' : 'Add Port Forward (DNAT)');
+    $('#q-pf-heading').text(r ? 'Edit Port Forward' : 'Add Port Forward');
     $('#q-pf-proto-dd').dropdown('set selected', r ? r.protocol : 'TCP');
     $('#q-pf-ext').val(r ? r.extPort : '');
     $('#q-pf-ip').val(r ? r.targetIp : '');
@@ -167,6 +236,24 @@
     $('#q-pf-loopback-chk').checkbox(r ? (r.natLoopback ? 'set checked' : 'set unchecked') : 'set checked');
     $('#q-pf-enabled-chk').checkbox(!r || r.enabled ? 'set checked' : 'set unchecked');
     syncTargetPortState();
+    populateDevicePicker();
+    if (!$('#q-pf-device-dd').data('moduleDropdown')) {
+      $('#q-pf-device-dd').dropdown({
+        fullTextSearch: true,
+        onChange: function (val) {
+          if (val) {
+            $('#q-pf-ip').val(val);
+            $('#q-pf-ip-field').removeClass('error');
+            $('#q-pf-ip-err').attr('hidden', true);
+          }
+        }
+      });
+    }
+    if (r && r.targetIp) {
+      $('#q-pf-device-dd').dropdown('set selected', r.targetIp);
+    } else {
+      $('#q-pf-device-dd').dropdown('clear');
+    }
 
     $('#q-pf-ext-field, #q-pf-ip-field, #q-pf-tport-field, #q-pf-src-field').removeClass('error');
     $('#q-pf-ext-err, #q-pf-ip-err, #q-pf-tport-err, #q-pf-src-err').attr('hidden', true);
@@ -180,7 +267,7 @@
     var targetIp = $.trim($('#q-pf-ip').val());
     var targetPortRaw = $.trim($('#q-pf-tport').val());
     var sourceCidr = $.trim($('#q-pf-src').val());
-    var description = $.trim($('#q-pf-desc').val()) || ('DNAT ' + protocol + '/' + extPort + ' -> ' + targetIp);
+    var description = $.trim($('#q-pf-desc').val()) || ('Port Forward ' + protocol + '/' + extPort + ' -> ' + targetIp);
     var natLoopback = $('#q-pf-loopback').is(':checked');
     var enabled = $('#q-pf-enabled').is(':checked');
 
@@ -229,8 +316,8 @@
       .then(function () {
         $('#q-pf-modal').modal('hide');
         Hive.ui.notify({
-          title: 'Port Forward Staged',
-          message: 'DNAT + matching forward accept rule queued in pending changes.',
+          title: 'Port Forward Queued',
+          message: 'Port forwarding rule queued — click Apply to activate.',
           type: 'success'
         });
       });
@@ -263,7 +350,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">NAT &amp; Port Forward</h1>' +
-        '    <p class="q-page-subtitle">Inbound WAN destination NAT (DNAT) port forwarding, hairpin NAT reflection, and automatic outbound WAN masquerade.</p>' +
+        '    <p class="q-page-subtitle">Forward external internet ports to devices on your home network with optional NAT loopback and source IP restrictions.</p>' +
         '  </div>' +
         '</div>' +
 
@@ -271,20 +358,20 @@
         '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
         '    <div>' +
-        '      <h2 class="q-card-title" style="margin-bottom:4px;"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Outbound WAN Masquerade (SNAT)</span></h2>' +
+        '      <h2 class="q-card-title" style="margin-bottom:4px;"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Outbound Internet NAT</span></h2>' +
         '      <div id="q-nat-wan-summary"></div>' +
         '    </div>' +
-        '    <span class="ui label q-status-success q-mono">Auto-Masquerade Active</span>' +
+        '    <span class="ui label q-status-success q-mono">Auto-NAT Active</span>' +
         '  </div>' +
-        '  <p class="q-text-secondary" style="margin:var(--q-space-3) 0 0;font-size:12.5px;">Outbound LAN and WireGuard traffic is automatically masqueraded across active WAN uplinks (DHCP, Static, PPPoE, or 802.1Q VLAN) with TCP MSS clamping. Enabled port forwards atomically provision both inbound destination translation and stateful forwarding access.</p>' +
+        '  <p class="q-text-secondary" style="margin:var(--q-space-3) 0 0;font-size:12.5px;">Outbound LAN and WireGuard traffic is automatically translated across your active WAN connection (DHCP, Static, PPPoE, or Fiber VLAN). Enabled port forwards automatically permit matching inbound traffic.</p>' +
         '</div>' +
 
         // Port Forwarding Table Card
         '<div class="q-card">' +
         '  <div class="q-card-header">' +
         '    <div>' +
-        '      <h2 class="q-card-title">Inbound Port Forwarding Rules (DNAT) <span class="ui label q-mono" data-nat-count="dnat" style="margin-left:6px;">0</span></h2>' +
-        '      <p class="q-card-subtitle">Forward external TCP/UDP ports or ranges to internal LAN hosts with optional source CIDR restriction and NAT loopback.</p>' +
+        '      <h2 class="q-card-title">Port Forwarding Rules <span class="ui label q-mono" data-nat-count="dnat" style="margin-left:6px;">0</span></h2>' +
+        '      <p class="q-card-subtitle">Route incoming TCP/UDP ports or ranges to internal LAN devices with optional source filtering and NAT loopback.</p>' +
         '    </div>' +
         '    <button type="button" class="ui primary small button" id="q-add-pf-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Port Forward</span></button>' +
         '  </div>' +
@@ -301,6 +388,20 @@
       if (Hive.icons) Hive.icons.render();
       if (Hive.ui) Hive.ui.init($container);
       renderTables();
+      refreshLanDevices();
+    });
+
+    $(document).on('click.qNatModal', '.q-pf-preset-btn', function () {
+      var key = $(this).attr('data-preset');
+      var preset = PORT_FORWARD_PRESETS.find(function (p) { return p.key === key; });
+      if (!preset) return;
+      $('#q-pf-proto-dd').dropdown('set selected', preset.proto);
+      $('#q-pf-ext').val(preset.port);
+      $('#q-pf-tport').val('');
+      if (!$.trim($('#q-pf-desc').val())) {
+        $('#q-pf-desc').val(preset.desc);
+      }
+      syncTargetPortState();
     });
 
     $container.on('click.qNat', '#q-add-pf-btn', function () { openPfModal(null); });
