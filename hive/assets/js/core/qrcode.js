@@ -516,7 +516,14 @@
         x += run;
       }
     }
-    var label = opts.ariaLabel ? String(opts.ariaLabel).replace(/"/g, '&quot;') : 'WireGuard QR Code';
+    var label = opts.ariaLabel
+      ? String(opts.ariaLabel)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;')
+      : 'WireGuard QR Code';
     return (
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + viewSize + ' ' + viewSize + '" ' +
       'width="100%" height="100%" role="img" aria-label="' + label + '" shape-rendering="crispEdges">' +

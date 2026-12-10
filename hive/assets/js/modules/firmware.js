@@ -578,6 +578,7 @@
         confirmText: 'Stage Slot ' + targetName,
         danger: false,
         onConfirm: function () {
+          if (!state.$root) return;
           var $btn = state.$root.find('#q-ota-rollback-btn').addClass('loading disabled');
           Hive.services.firmware
             .rollbackOta()
@@ -681,6 +682,7 @@
         confirmText: 'Start OTA Install',
         danger: false,
         onConfirm: function () {
+          if (!state.$root) return;
           var $btn = state.$root.find('#q-ota-install-url-btn').addClass('loading disabled');
           Hive.services.firmware
             .installOtaUrl(url)
@@ -707,6 +709,7 @@
         confirmText: 'Reboot Now',
         danger: false,
         onConfirm: function () {
+          if (!state.$root) return;
           var $btn = state.$root.find('#q-ota-reboot-btn').addClass('loading disabled');
           Hive.services.firmware
             .rebootOta()

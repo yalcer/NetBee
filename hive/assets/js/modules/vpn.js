@@ -868,7 +868,9 @@
     });
 
     $container.on('click.qVpn', '.q-wg-del-btn', function () {
-      Hive.services.vpn.deleteWgPeer($(this).attr('data-id')).then(function () {
+      var id = $(this).attr('data-id');
+      if (id && sessionPeerConfigs[id]) delete sessionPeerConfigs[id];
+      Hive.services.vpn.deleteWgPeer(id).then(function () {
         Hive.ui.notify({ title: 'Peer Removal Staged', message: 'WireGuard peer queued for removal.', type: 'warning' });
       });
     });

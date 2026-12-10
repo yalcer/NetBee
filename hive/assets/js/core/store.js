@@ -147,13 +147,16 @@
     }
 
     // 2. Firewall Global Toggles & Rules
-    if (!equalKeys(base.firewallConfig, next.firewallConfig, ['transparentDns', 'exposeWireguard', 'wireguardPort', 'flowOffload'])) {
+    if (!equalKeys(base.firewallConfig, next.firewallConfig, ['transparentDns', 'exposeWireguard', 'wireguardPort', 'flowOffload', 'blockWanPing'])) {
       push(
         'fw:toggles',
         'Firewall',
         'EDIT',
         'Updated global firewall offload & service toggles',
-        'Flow Offload: ' + (next.firewallConfig.flowOffload ? 'On' : 'Off') + ' · Transparent DNS: ' + (next.firewallConfig.transparentDns ? 'On' : 'Off') + ' · WG WAN: ' + (next.firewallConfig.exposeWireguard ? 'Open' : 'Closed')
+        'Flow Offload: ' + (next.firewallConfig.flowOffload ? 'On' : 'Off') +
+        ' · Transparent DNS: ' + (next.firewallConfig.transparentDns ? 'On' : 'Off') +
+        ' · Stealth WAN: ' + (next.firewallConfig.blockWanPing ? 'On' : 'Off') +
+        ' · WG WAN: ' + (next.firewallConfig.exposeWireguard ? 'Open' : 'Closed')
       );
     }
 
@@ -447,9 +450,6 @@
   }
 
   function createInitialState() {
-    if (Hive.mockDb && typeof Hive.mockDb.createSeedState === 'function') {
-      return Hive.mockDb.createSeedState();
-    }
     return {
       schemaVersion: 2,
       system: {
@@ -586,6 +586,7 @@
         exposeWireguard: false,
         wireguardPort: 51820,
         flowOffload: true,
+        blockWanPing: false,
         offloadActive: false
       },
       firewallRules: [],
@@ -913,7 +914,7 @@
       }
     }
 
-    if (equalKeys(prev.firewallConfig, workingState.firewallConfig, ['transparentDns', 'exposeWireguard', 'wireguardPort', 'flowOffload'])) {
+    if (equalKeys(prev.firewallConfig, workingState.firewallConfig, ['transparentDns', 'exposeWireguard', 'wireguardPort', 'flowOffload', 'blockWanPing'])) {
       workingState.firewallConfig = deepClone(committedState.firewallConfig);
     } else {
       workingState.firewallConfig.offloadActive = committedState.firewallConfig.offloadActive;
@@ -1157,7 +1158,9 @@
     'kernel-log': true,
     'rdns-refresh': true,
     'watchdog-refresh': true,
-    'vnstat-warm': true
+    'vnstat-warm': true,
+    'firewall-counters': true,
+    'service-refresh': true
   };
 
   function isRuntimeOnlyReason(reason) {

@@ -679,11 +679,6 @@
       }
     });
 
-    $container.on('click.qLogs', '#q-logs-tab-menu .item[data-tab]', function () {
-      var tabPath = $(this).attr('data-tab');
-      if (tabPath) activateLogTab(tabPath);
-    });
-
     $container.find('#q-slog-mod-dd').dropdown({
       onChange: function (v) { state.serviceModFilter = v || 'all'; state.serviceVisible = 25; renderServiceView(false); }
     });

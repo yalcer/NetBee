@@ -103,11 +103,11 @@
     // Tab 1: Pre-Created NetBee OS Accounts
     var userRows = users
       .map(function (u) {
-        var canSetPw = u.username === 'root' || u.username === 'netbee';
+        var canSetPw = u.username === 'root';
         var roleCls = u.role === 'superuser' ? 'q-net-firewall' : u.role === 'admin' ? 'q-net-wan' : 'q-badge-square';
         return (
           '<tr>' +
-          '  <td><strong class="q-mono">' + esc(u.username) + '</strong><span class="q-rule-desc q-mono">UID ' + u.uid + ':' + u.gid + ' · ' + esc(u.home) + '</span></td>' +
+          '  <td><strong class="q-mono">' + esc(u.username) + '</strong><span class="q-rule-desc q-mono">UID ' + Number(u.uid || 0) + ':' + Number(u.gid || 0) + ' · ' + esc(u.home) + '</span></td>' +
           '  <td><span class="ui label ' + roleCls + ' q-badge-square">' + esc(u.role || 'service') + '</span></td>' +
           '  <td class="q-mono q-text-secondary">' + esc(u.shell || '/sbin/nologin') + '<span class="q-rule-desc">' + esc((u.groups || []).join(', ') || '—') + '</span></td>' +
           '  <td class="q-mono">' + (canSetPw ? (Number(u.ssh_keys_count || 0) + ' keys') : '<span class="q-text-muted">Isolated</span>') + '</td>' +
@@ -343,11 +343,19 @@
       var keys = (state.access && state.access.ssh && state.access.ssh.sshKeys) || [];
 
       if (!pwAuth) {
-        var usableKeys = keys.filter(function (k) { return allowRoot || k.owner === 'netbee'; });
-        if (!usableKeys.length) {
+        if (!allowRoot) {
           Hive.ui.notify({
             title: 'Anti-Lockout Guard',
-            message: allowRoot ? 'Authorize at least one SSH public key before disabling password login.' : 'Authorize at least one SSH key for netbee before disabling both password login and root SSH.',
+            message: 'Root SSH login cannot be disabled alongside password authentication on a single-admin appliance.',
+            type: 'warning',
+            displayTime: 4800
+          });
+          return;
+        }
+        if (!keys.length) {
+          Hive.ui.notify({
+            title: 'Anti-Lockout Guard',
+            message: 'Authorize at least one SSH public key for root before disabling password login.',
             type: 'warning',
             displayTime: 4800
           });

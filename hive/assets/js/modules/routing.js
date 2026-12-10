@@ -77,7 +77,7 @@
           '    <span class="q-gateway-name"><span class="q-status-dot ' + (online ? 'is-success' : 'is-warning') + '"></span><span class="q-mono">' + esc(gw.name) + '</span></span>' +
           '    <div style="display:flex;align-items:center;gap:8px;">' +
           '      <span class="ui label ' + (online ? 'q-status-success' : 'q-status-warning') + '">' + (online ? 'Active Default Route' : 'Awaiting Uplink') + '</span>' +
-          '      <button type="button" class="ui mini secondary button" id="q-rt-wan-recon-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Reconnect WAN</span></button>' +
+          '      <button type="button" class="ui mini secondary button q-rt-wan-recon-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Reconnect WAN</span></button>' +
           '    </div>' +
           '  </div>' +
           '  <div class="q-gateway-metrics">' +
@@ -407,7 +407,7 @@
     $container.on('click.qRouting', '#q-rt-add-btn', function () { openRouteModal(null); });
     $container.on('click.qRouting', '.q-rt-edit-btn', function () { openRouteModal($(this).attr('data-id')); });
 
-    $container.on('click.qRouting', '#q-rt-wan-recon-btn', function () {
+    $container.on('click.qRouting', '.q-rt-wan-recon-btn', function () {
       var $btn = $(this).addClass('loading disabled');
       Hive.services.interfaces
         .reconnectWan()

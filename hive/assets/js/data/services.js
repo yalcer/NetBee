@@ -3048,6 +3048,7 @@
             }
             if (patch.exposeWireguard !== undefined) st.firewallConfig.exposeWireguard = Boolean(patch.exposeWireguard);
             if (patch.wireguardPort !== undefined) st.firewallConfig.wireguardPort = Number(patch.wireguardPort || 51820);
+            if (patch.blockWanPing !== undefined) st.firewallConfig.blockWanPing = Boolean(patch.blockWanPing);
           },
           options
         );

@@ -582,7 +582,7 @@
           '    </div>' +
           '  </td>' +
           '  <td><span class="ui label ' + fmt.actionBadgeClass(r.action) + ' q-badge-square q-mono">' + esc(r.action.toUpperCase()) + '</span></td>' +
-          '  <td><span class="ui label ' + chCls + ' q-badge-square q-mono">' + chLabel + '</span><span class="q-rule-desc q-mono">' + ifSummary + '</span></td>' +
+          '  <td><span class="ui label ' + chCls + ' q-badge-square q-mono">' + esc(chLabel) + '</span><span class="q-rule-desc q-mono">' + ifSummary + '</span></td>' +
           '  <td class="q-mono">' + protoHtml + '</td>' +
           '  <td>' + srcHtml + '</td>' +
           '  <td>' + formatEndpoint(r.destination) + (r.port && r.port !== 'any' ? ' <span class="q-text-muted">:</span> ' + formatEndpoint(r.port) : '') + extraBadges + '<span class="q-rule-desc">' + esc(r.description) + '</span></td>' +
@@ -607,7 +607,7 @@
     if (state.refocusHandleId) {
       var targetId = state.refocusHandleId;
       state.refocusHandleId = null;
-      $tbody.find('tr[data-rule-id="' + targetId + '"] .q-drag-handle').trigger('focus');
+      $tbody.find('tr[data-rule-id]').filter(function () { return $(this).attr('data-rule-id') === targetId; }).find('.q-drag-handle').trigger('focus');
     }
   }
 
