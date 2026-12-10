@@ -355,8 +355,11 @@
         return;
       }
 
+      var curAllowRoot = (state.access && state.access.ssh && state.access.ssh.allowRootLogin !== undefined)
+        ? Boolean(state.access.ssh.allowRootLogin)
+        : true;
       Hive.services.access
-        .stageSshPolicy({ passwordAuth: pwAuth, allowRootLogin: true, idleTimeout: idle })
+        .stageSshPolicy({ passwordAuth: pwAuth, allowRootLogin: curAllowRoot, idleTimeout: idle })
         .then(function () {
           Hive.ui.notify({ title: 'SSH Policy Staged', message: 'SSH policy queued in pending changes.', type: 'success' });
         });

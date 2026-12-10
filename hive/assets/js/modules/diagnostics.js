@@ -136,11 +136,15 @@
         }
       });
       $wolDev.find('.menu').html(devItems.join(''));
-      $wolDev.dropdown({
-        onChange: function (val) {
-          if (val) $('#q-wol-mac').val(val);
-        }
-      });
+      if ($wolDev.data('moduleDropdown')) {
+        $wolDev.dropdown('refresh');
+      } else {
+        $wolDev.dropdown({
+          onChange: function (val) {
+            if (val) $('#q-wol-mac').val(val);
+          }
+        });
+      }
     }
   }
 
@@ -323,6 +327,13 @@
       populateIfaceDropdowns();
       renderPacketTable('Idle');
       refreshIperfServer();
+
+      if (Hive.services && Hive.services.ensureDomain) {
+        Hive.services.ensureDomain('dhcpDns').then(function () {
+          if (!state.$root || token !== state.mountToken) return;
+          populateIfaceDropdowns();
+        }).catch(function () { });
+      }
 
       state.iperfPollTimer = window.setInterval(function () {
         if (state.iperfSrvStatus && state.iperfSrvStatus.running) refreshIperfServer();

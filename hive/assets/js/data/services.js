@@ -468,6 +468,30 @@
     };
   }
 
+  function mapAdGuardClientFromBackend(c, idx) {
+    var i = idx !== undefined ? idx : 0;
+    return {
+      id: 'cli-' + i + '-' + String((c && c.name) || '').replace(/[^a-zA-Z0-9_-]/g, '_'),
+      name: (c && c.name) || 'Client',
+      ids: c && Array.isArray(c.ids) ? c.ids.slice() : [],
+      useGlobalSettings: !c || c.use_global_settings !== false,
+      filteringEnabled: !c || c.filtering_enabled !== false,
+      safebrowsingEnabled: Boolean(c && c.safebrowsing_enabled),
+      parentalEnabled: Boolean(c && c.parental_enabled),
+      safesearchEnabled: Boolean(c && c.safe_search && c.safe_search.enabled),
+      safeSearch: c && c.safe_search && typeof c.safe_search === 'object' ? clone(c.safe_search) : null,
+      useGlobalBlockedServices: !c || c.use_global_blocked_services !== false,
+      blockedServices: c && Array.isArray(c.blocked_services) ? c.blocked_services.slice() : [],
+      blockedServicesSchedule: c && c.blocked_services_schedule && typeof c.blocked_services_schedule === 'object' ? clone(c.blocked_services_schedule) : { time_zone: 'Local' },
+      upstreams: c && Array.isArray(c.upstreams) ? c.upstreams.slice() : [],
+      tags: c && Array.isArray(c.tags) ? c.tags.slice() : [],
+      ignoreQueryLog: Boolean(c && c.ignore_querylog),
+      ignoreStatistics: Boolean(c && c.ignore_statistics),
+      upstreamsCacheEnabled: Boolean(c && c.upstreams_cache_enabled),
+      upstreamsCacheSize: Number((c && c.upstreams_cache_size) || 0)
+    };
+  }
+
   function mapAdGuardClientToBackend(c) {
     var body = {
       name: String(c.name || '').trim(),
@@ -1268,26 +1292,7 @@
         if (dnsClientsRes) {
           if (Array.isArray(dnsClientsRes.clients)) {
             st.adblock.clients = dnsClientsRes.clients.map(function (c, i) {
-              return {
-                id: 'cli-' + i + '-' + String(c.name || '').replace(/[^a-zA-Z0-9_-]/g, '_'),
-                name: c.name || 'Client',
-                ids: Array.isArray(c.ids) ? c.ids.slice() : [],
-                useGlobalSettings: c.use_global_settings !== false,
-                filteringEnabled: c.filtering_enabled !== false,
-                safebrowsingEnabled: Boolean(c.safebrowsing_enabled),
-                parentalEnabled: Boolean(c.parental_enabled),
-                safesearchEnabled: Boolean(c.safe_search && c.safe_search.enabled),
-                safeSearch: c.safe_search && typeof c.safe_search === 'object' ? clone(c.safe_search) : null,
-                useGlobalBlockedServices: c.use_global_blocked_services !== false,
-                blockedServices: Array.isArray(c.blocked_services) ? c.blocked_services.slice() : [],
-                blockedServicesSchedule: c.blocked_services_schedule && typeof c.blocked_services_schedule === 'object' ? clone(c.blocked_services_schedule) : { time_zone: 'Local' },
-                upstreams: Array.isArray(c.upstreams) ? c.upstreams.slice() : [],
-                tags: Array.isArray(c.tags) ? c.tags.slice() : [],
-                ignoreQueryLog: Boolean(c.ignore_querylog),
-                ignoreStatistics: Boolean(c.ignore_statistics),
-                upstreamsCacheEnabled: Boolean(c.upstreams_cache_enabled),
-                upstreamsCacheSize: Number(c.upstreams_cache_size || 0)
-              };
+              return mapAdGuardClientFromBackend(c, i);
             });
           }
           if (Array.isArray(dnsClientsRes.auto_clients)) {
@@ -1647,7 +1652,15 @@
     }
 
     // 2. WAN & IPv6 (LAN / Role Swap runs last so AdGuardHome & firewall mutations commit before LAN IP moves!)
-    var wanChanged = JSON.stringify(base.wanConfig) !== JSON.stringify(next.wanConfig);
+    var wanCoreFields = [
+      'mode', 'interface', 'vlanEnabled', 'vlanId',
+      'staticIp', 'staticNetmask', 'staticGateway',
+      'pppoeUser', 'pppoePassword', 'peerDns', 'dnsServers',
+      'macClone', 'pinMac', 'mtu'
+    ];
+    var wanChanged = wanCoreFields.some(function (k) {
+      return JSON.stringify(base.wanConfig[k]) !== JSON.stringify(next.wanConfig[k]);
+    });
     var lanChanged = JSON.stringify(base.lanConfig) !== JSON.stringify(next.lanConfig);
     var portsCrossed =
       (lanChanged || wanChanged) &&
@@ -1725,10 +1738,12 @@
         return Hive.api.request('/firewall/config', { method: 'PUT', body: fwPayload }).then(function (resp) {
           capturePending(resp);
           if (base.firewallConfig.flowOffload !== next.firewallConfig.flowOffload) {
-            return Hive.api.request('/firewall/offload', {
-              method: 'PUT',
-              body: { enabled: Boolean(next.firewallConfig.flowOffload) }
-            });
+            if (!(next.firewallConfig.flowOffload && next.sqm && next.sqm.enabled)) {
+              return Hive.api.request('/firewall/offload', {
+                method: 'PUT',
+                body: { enabled: Boolean(next.firewallConfig.flowOffload) }
+              });
+            }
           }
           return resp;
         });
@@ -1759,10 +1774,17 @@
     }
 
     // 6. DHCP Scope, Custom DHCPv4 Options & Static Reservations
-    if (
-      JSON.stringify(base.dhcp.scopes) !== JSON.stringify(next.dhcp.scopes) ||
-      JSON.stringify(base.dhcp.v6 || {}) !== JSON.stringify(next.dhcp.v6 || {})
-    ) {
+    // Skip PUT /dhcp/config when only LAN IP/interface changed (Step 11 PUT /network/lan or /network/swap
+    // atomically rewrites AdGuardHome.yaml gateway/subnet/interface/range after moving the LAN interface).
+    var baseSc = (base.dhcp.scopes && base.dhcp.scopes[0]) || {};
+    var nextSc = (next.dhcp.scopes && next.dhcp.scopes[0]) || {};
+    var dhcpScopeExplicitlyChanged =
+      baseSc.rangeStart !== nextSc.rangeStart ||
+      baseSc.rangeEnd !== nextSc.rangeEnd ||
+      baseSc.leaseHours !== nextSc.leaseHours ||
+      Boolean(baseSc.enabled) !== Boolean(nextSc.enabled) ||
+      JSON.stringify(base.dhcp.v6 || {}) !== JSON.stringify(next.dhcp.v6 || {});
+    if (dhcpScopeExplicitlyChanged && !(lanChanged || portsCrossed)) {
       enqueue(function () {
         var sc = next.dhcp.scopes[0];
         return Hive.api.request('/dhcp/config', {
@@ -2221,6 +2243,10 @@
             pendingCommit: latestPendingCommit
           };
         });
+    }, function (err) {
+      return bootstrapAll()
+        .catch(function () { })
+        .then(function () { throw err; });
     });
   }
 
@@ -2323,7 +2349,8 @@
         Hive.store.stageMutation({ module: 'Interfaces' }, function (st) {
           var prevLanIf = st.lanConfig.interface || 'eth0';
           var nextLanIf = patch.interface || prevLanIf;
-          if (nextLanIf === st.wanConfig.interface && prevLanIf !== nextLanIf) {
+          var swappedWithWan = nextLanIf === st.wanConfig.interface && prevLanIf !== nextLanIf;
+          if (swappedWithWan) {
             st.wanConfig.interface = prevLanIf;
             st.wanConfig.pinMac = '';
           }
@@ -2340,12 +2367,17 @@
             sc.dnsServer = st.lanConfig.ip;
             sc.subnet = st.lanConfig.ip.split('.').slice(0, 3).join('.') + '.0/' + netmaskToPrefix(st.lanConfig.netmask);
           }
-          var item = st.interfaces.find(function (i) { return i.device === st.lanConfig.interface; });
-          if (item) {
-            item.zone = 'lan';
-            item.ipv4 = st.lanConfig.ip + '/' + netmaskToPrefix(st.lanConfig.netmask);
-            item.mtu = st.lanConfig.mtu;
-          }
+          st.interfaces.forEach(function (i) {
+            if (i.device === st.lanConfig.interface) {
+              i.zone = 'lan';
+              i.ipv4 = st.lanConfig.ip + '/' + netmaskToPrefix(st.lanConfig.netmask);
+              i.mtu = st.lanConfig.mtu;
+            } else if (swappedWithWan && i.device === st.wanConfig.interface) {
+              i.zone = 'wan';
+            } else if (i.zone === 'lan') {
+              i.zone = 'unassigned';
+            }
+          });
         });
         return Promise.resolve(true);
       },
@@ -2354,7 +2386,8 @@
         Hive.store.stageMutation({ module: 'Interfaces' }, function (st) {
           var prevWanIf = st.wanConfig.interface || 'eth1';
           var nextWanIf = patch.interface || prevWanIf;
-          if (nextWanIf === st.lanConfig.interface && prevWanIf !== nextWanIf) {
+          var swappedWithLan = nextWanIf === st.lanConfig.interface && prevWanIf !== nextWanIf;
+          if (swappedWithLan) {
             st.lanConfig.interface = prevWanIf;
             st.lanConfig.pinMac = '';
           }
@@ -2380,11 +2413,16 @@
           if (patch.radvdEnabled !== undefined) {
             st.ipv6Config.radvdEnabled = Boolean(patch.radvdEnabled);
           }
-          var item = st.interfaces.find(function (i) { return i.device === st.wanConfig.interface; });
-          if (item) {
-            item.zone = 'wan';
-            item.mtu = st.wanConfig.mtu;
-          }
+          st.interfaces.forEach(function (i) {
+            if (i.device === st.wanConfig.interface) {
+              i.zone = 'wan';
+              i.mtu = st.wanConfig.mtu;
+            } else if (swappedWithLan && i.device === st.lanConfig.interface) {
+              i.zone = 'lan';
+            } else if (i.zone === 'wan') {
+              i.zone = 'unassigned';
+            }
+          });
         });
         return Promise.resolve(true);
       },
@@ -2394,6 +2432,7 @@
           if (res && res.pending_commit && (res.pending_commit.active || res.pending_commit.pending)) {
             window.dispatchEvent(new CustomEvent('hive:pendingcommit', { detail: res.pending_commit }));
           }
+          if (Hive.store && Hive.store.discardStaged) Hive.store.discardStaged();
           return bootstrapAll().then(function () { return res; });
         });
       },
@@ -2825,14 +2864,22 @@
       resetDhcp: function () {
         return Hive.api.request('/dhcp/reset', { method: 'POST' }).then(function (response) {
           domainHydrated.dhcpDns = false;
-          return response;
+          Hive.store.updateRuntimeState(function (st) {
+            st.dhcp.reservations = [];
+            st.dhcp.options = [];
+            st.dhcp.v6 = { rangeStart: '', leaseHours: 24 };
+          }, 'dhcp-refresh');
+          return ensureDomain('dhcpDns').catch(function () { }).then(function () { return response; });
         });
       },
 
       resetDhcpLeases: function () {
         return Hive.api.request('/dhcp/leases/reset', { method: 'POST' }).then(function (response) {
           domainHydrated.dhcpDns = false;
-          return response;
+          Hive.store.updateRuntimeState(function (st) {
+            st.dhcp.leases = [];
+          }, 'dhcp-refresh');
+          return ensureDomain('dhcpDns').catch(function () { }).then(function () { return response; });
         });
       },
 
@@ -3278,7 +3325,12 @@
       },
 
       saveRaw: function (content) {
-        return Hive.api.request('/firewall/raw', { method: 'PUT', body: { content: content } });
+        return Hive.api.request('/firewall/raw', { method: 'PUT', body: { content: content } }).then(function (res) {
+          if (res && res.pending_commit && (res.pending_commit.active || res.pending_commit.pending)) {
+            window.dispatchEvent(new CustomEvent('hive:pendingcommit', { detail: res.pending_commit }));
+          }
+          return res;
+        });
       },
 
       getRuleset: function () {
@@ -3342,7 +3394,9 @@
       },
 
       saveClient: function (cfg) {
-        return Hive.api.request('/vpn/wireguard-client', { method: 'PUT', body: cfg });
+        return Hive.api.request('/vpn/wireguard-client', { method: 'PUT', body: cfg }).then(function (res) {
+          return bootstrapCore().catch(function () { }).then(function () { return res; });
+        });
       },
 
       importClientConf: function (configText) {
@@ -3415,36 +3469,43 @@
         var nextWg = Hive.store.getState().vpn.wireguard;
         var baseFw = Hive.store.getCommittedState().firewallConfig;
         var nextFw = Hive.store.getState().firewallConfig;
-        var syncSrv = Promise.resolve();
-        if (
+        var wgDirty =
           baseWg.enabled !== nextWg.enabled ||
           baseWg.tunnelSubnet !== nextWg.tunnelSubnet ||
           baseWg.listenPort !== nextWg.listenPort ||
           baseWg.endpointHost !== nextWg.endpointHost ||
-          baseWg.dns !== nextWg.dns
-        ) {
-          syncSrv = Hive.api
-            .request('/vpn/wireguard', {
-              method: 'PUT',
+          baseWg.dns !== nextWg.dns;
+        var fwWgDirty =
+          baseFw.exposeWireguard !== nextFw.exposeWireguard ||
+          Number(baseFw.wireguardPort || 51820) !== Number(nextFw.wireguardPort || nextWg.listenPort || 51820);
+        var syncSrv = Promise.resolve();
+        if (wgDirty) {
+          syncSrv = Hive.api.request('/vpn/wireguard', {
+            method: 'PUT',
+            body: {
+              enabled: Boolean(nextWg.enabled),
+              address: nextWg.tunnelSubnet,
+              listen_port: Number(nextWg.listenPort || 51820),
+              endpoint: nextWg.endpointHost || '',
+              dns: nextWg.dns || Hive.store.getState().lanConfig.ip
+            }
+          });
+        }
+        if (fwWgDirty) {
+          syncSrv = syncSrv.then(function () {
+            return Hive.api.request('/firewall/toggles', {
+              method: 'PATCH',
               body: {
-                enabled: Boolean(nextWg.enabled),
-                address: nextWg.tunnelSubnet,
-                listen_port: Number(nextWg.listenPort || 51820),
-                endpoint: nextWg.endpointHost || '',
-                dns: nextWg.dns || Hive.store.getState().lanConfig.ip
+                expose_wireguard: Boolean(nextFw.exposeWireguard),
+                wireguard_port: Number(nextWg.listenPort || nextFw.wireguardPort || 51820)
               }
-            })
-            .then(function () {
-              if (baseFw.exposeWireguard !== nextFw.exposeWireguard || baseFw.wireguardPort !== nextFw.wireguardPort) {
-                return Hive.api.request('/firewall/toggles', {
-                  method: 'PATCH',
-                  body: {
-                    expose_wireguard: Boolean(nextFw.exposeWireguard),
-                    wireguard_port: Number(nextFw.wireguardPort || nextWg.listenPort || 51820)
-                  }
-                });
+            }).then(function (fwResp) {
+              if (fwResp && fwResp.pending_commit && (fwResp.pending_commit.active || fwResp.pending_commit.pending)) {
+                window.dispatchEvent(new CustomEvent('hive:pendingcommit', { detail: fwResp.pending_commit }));
               }
+              return fwResp;
             });
+          });
         }
         return syncSrv
           .then(function () {
@@ -3679,6 +3740,12 @@
             }
             if (dnsStatRes) {
               st.adblock.running = Boolean(dnsStatRes.running);
+              var abCommitted = Hive.store.getCommittedState().adblock;
+              var abWorking = Hive.store.getState().adblock;
+              if (abCommitted && abWorking && abCommitted.enabled === abWorking.enabled) {
+                st.adblock.enabled = dnsStatRes.protection_enabled !== false;
+                st.adblock.protectionPauseDuration = Number(dnsStatRes.protection_disabled_duration || 0);
+              }
             }
           }, 'querylog-refresh');
           return clone(Hive.store.getState().adblock);
@@ -4078,7 +4145,51 @@
         return Hive.api
           .request('/system/services/' + encodeURIComponent(name) + '/' + encodeURIComponent(action), { method: 'POST' })
           .then(function (res) {
-            return Hive.services.system.getSnapshot().then(function () { return res; });
+            var svc = String(name || '').toLowerCase();
+            var followups = [Hive.services.system.getSnapshot()];
+            if (svc.indexOf('nft') !== -1) {
+              followups.push(safeGet('/firewall/config').then(function (fwRes) {
+                if (fwRes) {
+                  Hive.store.updateRuntimeState(function (st) {
+                    st.firewallConfig.offloadActive = Boolean(fwRes.offload_active);
+                  }, 'service-refresh');
+                }
+              }));
+            } else if (svc.indexOf('adguard') !== -1) {
+              followups.push(safeGet('/dns/status').then(function (dnsRes) {
+                if (dnsRes) {
+                  Hive.store.updateRuntimeState(function (st) {
+                    st.adblock.running = Boolean(dnsRes.running);
+                    st.adblock.enabled = dnsRes.protection_enabled !== false;
+                  }, 'service-refresh');
+                }
+              }));
+            } else if (svc.indexOf('sqm') !== -1) {
+              followups.push(safeGet('/qos/sqm').then(function (sqmRes) {
+                if (sqmRes) {
+                  Hive.store.updateRuntimeState(function (st) {
+                    st.sqm.statusOutput = sqmRes.status || '';
+                  }, 'service-refresh');
+                }
+              }));
+            } else if (svc.indexOf('radvd') !== -1) {
+              followups.push(safeGet('/services/ipv6').then(function (v6Res) {
+                if (v6Res) {
+                  Hive.store.updateRuntimeState(function (st) {
+                    st.ipv6Config.radvdRunning = Boolean(v6Res.radvd_running);
+                  }, 'service-refresh');
+                }
+              }));
+            } else if (svc.indexOf('wireguard') !== -1) {
+              followups.push(safeGet('/vpn/wireguard').then(function (wgRes) {
+                if (wgRes) {
+                  Hive.store.updateRuntimeState(function (st) {
+                    st.vpn.wireguard.active = Boolean(wgRes.active);
+                  }, 'service-refresh');
+                }
+              }));
+            }
+            return Promise.all(followups).catch(function () { }).then(function () { return res; });
           });
       },
 
@@ -4623,19 +4734,18 @@
             }
           });
 
-          // 7. Active Firewall Device Pause rules (dev_pause_*, wrapped under fwRes.config.custom_rules)
+          // 7. Active Firewall Device Pause rules (strictly dev_pause_* managed rules)
           var fwCfgObj = (fwRes && fwRes.config && typeof fwRes.config === 'object') ? fwRes.config : (fwRes || {});
           var customRules = Array.isArray(fwCfgObj.custom_rules) ? fwCfgObj.custom_rules : [];
           customRules.forEach(function (r) {
             if (!r || !r.enabled || r.action !== 'drop' || r.chain !== 'forward') return;
+            if (String(r.id || '').indexOf('dev_pause_') !== 0) return;
             var rMac = normMac(r.src_mac);
             var rIp = String(r.src_addr || '').trim();
             var matched = null;
             if (rMac && byKey[rMac]) matched = byKey[rMac];
             else if (rIp && ipToKey[rIp] && byKey[ipToKey[rIp]]) matched = byKey[ipToKey[rIp]];
-            else if (String(r.id || '').indexOf('dev_pause_') === 0) {
-              matched = ensureDev(rMac, rIp, 'lan');
-            }
+            else matched = ensureDev(rMac, rIp, 'lan');
             if (matched) {
               matched.paused = true;
               matched.pauseRule = r;
@@ -4686,42 +4796,90 @@
       },
 
       pinStaticIp: function (mac, ip, hostname) {
+        var cleanMac = String(mac || '').trim().toLowerCase();
+        var cleanIp = String(ip || '').trim();
+        var cleanHost = String(hostname || '').trim();
         return Hive.api.request('/dhcp/leases/static', {
           method: 'POST',
           body: {
-            mac: String(mac || '').trim().toLowerCase(),
-            ip: String(ip || '').trim(),
-            hostname: String(hostname || '').trim()
+            mac: cleanMac,
+            ip: cleanIp,
+            hostname: cleanHost
           }
         }).then(function (res) {
+          var id = 'res-' + cleanMac.replace(/[^a-f0-9]/gi, '').toUpperCase();
+          Hive.store.updateRuntimeState(function (st) {
+            var list = (st.dhcp && Array.isArray(st.dhcp.reservations)) ? st.dhcp.reservations : [];
+            var entry = {
+              id: id,
+              ip: cleanIp,
+              mac: cleanMac.toUpperCase(),
+              hostname: cleanHost || 'client',
+              iface: (st.lanConfig && st.lanConfig.interface) || 'eth0',
+              description: 'Pinned static lease'
+            };
+            var idx = list.findIndex(function (x) { return x.id === id || String(x.mac || '').toLowerCase() === cleanMac; });
+            if (idx !== -1) list[idx] = entry;
+            else list.push(entry);
+            st.dhcp.reservations = list;
+          }, 'devices-sync');
           domainHydrated.dhcpDns = false;
           return res;
         });
       },
 
       updateStaticIp: function (mac, ip, hostname) {
+        var cleanMac = String(mac || '').trim().toLowerCase();
+        var cleanIp = String(ip || '').trim();
+        var cleanHost = String(hostname || '').trim();
         return Hive.api.request('/dhcp/leases/static', {
           method: 'PUT',
           body: {
-            mac: String(mac || '').trim().toLowerCase(),
-            ip: String(ip || '').trim(),
-            hostname: String(hostname || '').trim()
+            mac: cleanMac,
+            ip: cleanIp,
+            hostname: cleanHost
           }
         }).then(function (res) {
+          var id = 'res-' + cleanMac.replace(/[^a-f0-9]/gi, '').toUpperCase();
+          Hive.store.updateRuntimeState(function (st) {
+            var list = (st.dhcp && Array.isArray(st.dhcp.reservations)) ? st.dhcp.reservations : [];
+            var entry = {
+              id: id,
+              ip: cleanIp,
+              mac: cleanMac.toUpperCase(),
+              hostname: cleanHost || 'client',
+              iface: (st.lanConfig && st.lanConfig.interface) || 'eth0',
+              description: 'Pinned static lease'
+            };
+            var idx = list.findIndex(function (x) { return x.id === id || String(x.mac || '').toLowerCase() === cleanMac; });
+            if (idx !== -1) list[idx] = entry;
+            else list.push(entry);
+            st.dhcp.reservations = list;
+          }, 'devices-sync');
           domainHydrated.dhcpDns = false;
           return res;
         });
       },
 
       unpinStaticIp: function (mac, ip, hostname) {
+        var cleanMac = String(mac || '').trim().toLowerCase();
+        var cleanIp = String(ip || '').trim();
+        var cleanHost = String(hostname || '').trim();
         return Hive.api.request('/dhcp/leases/static', {
           method: 'DELETE',
           body: {
-            mac: String(mac || '').trim().toLowerCase(),
-            ip: String(ip || '').trim(),
-            hostname: String(hostname || '').trim()
+            mac: cleanMac,
+            ip: cleanIp,
+            hostname: cleanHost
           }
         }).then(function (res) {
+          Hive.store.updateRuntimeState(function (st) {
+            if (st.dhcp && Array.isArray(st.dhcp.reservations)) {
+              st.dhcp.reservations = st.dhcp.reservations.filter(function (x) {
+                return String(x.mac || '').toLowerCase() !== cleanMac && x.ip !== cleanIp;
+              });
+            }
+          }, 'devices-sync');
           domainHydrated.dhcpDns = false;
           return res;
         });
@@ -4733,6 +4891,15 @@
           ? Hive.api.request('/dns/clients', { method: 'PUT', body: { name: existingName, data: mapped } })
           : Hive.api.request('/dns/clients', { method: 'POST', body: mapped });
         return req.then(function (res) {
+          Hive.store.updateRuntimeState(function (st) {
+            var list = (st.adblock && Array.isArray(st.adblock.clients)) ? st.adblock.clients : [];
+            var nextItem = mapAdGuardClientFromBackend(mapped);
+            var matchName = existingName || nextItem.name;
+            var idx = list.findIndex(function (c) { return c.name === matchName; });
+            if (idx !== -1) list[idx] = nextItem;
+            else list.push(nextItem);
+            st.adblock.clients = list;
+          }, 'devices-sync');
           domainHydrated.adblock = false;
           return res;
         });

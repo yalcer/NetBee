@@ -288,7 +288,8 @@
       ? '<span class="ui label q-status-warning q-mono">Staged / Starting</span>'
       : '<span class="ui label q-badge-square q-mono">Disabled</span>';
 
-    var fwNote = fwCfg.exposeWireguard ? '<span class="q-text-success">WAN UDP/' + wg.listenPort + ' Open</span>' : '<span class="q-text-warning">WAN Port Closed</span>';
+    var effectiveFwPort = fwCfg.wireguardPort || wg.listenPort || 51820;
+    var fwNote = fwCfg.exposeWireguard ? '<span class="q-text-success">WAN UDP/' + effectiveFwPort + ' Open</span>' : '<span class="q-text-warning">WAN Port Closed</span>';
     var pubKeyDisplay = wg.publicKey || 'Generated automatically when WireGuard is enabled';
 
     state.$root.find('#q-wg-hero').html(
