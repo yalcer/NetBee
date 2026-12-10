@@ -5,11 +5,13 @@ NETIF_ENV="/etc/netbee/netif.env"
 CONF="/etc/netbee/sqm.conf"
 IFB="ifb0"
 
+LAN_IF="eth0"
 PHYS_WAN_IF="eth1"
 LOGICAL_WAN_IF="eth1"
 NET_WAN_MODE="dhcp"
 if [ -r "$NETIF_ENV" ]; then
 	. "$NETIF_ENV"
+	LAN_IF="${LAN_IF:-eth0}"
 	PHYS_WAN_IF="${WAN_IF:-eth1}"
 	LOGICAL_WAN_IF="${WAN_LOGICAL_IF:-$PHYS_WAN_IF}"
 	NET_WAN_MODE="${WAN_MODE:-dhcp}"
@@ -32,12 +34,18 @@ RTT_MS="${RTT_MS:-100}"
 
 resolve_target_iface() {
 	if [ "$NET_WAN_MODE" = "pppoe" ] || [ "$NET_WAN_MODE" = "ont_vlan" ]; then
-		if [ -z "$WAN_IF" ] || [ "$WAN_IF" = "auto" ] || [ "$WAN_IF" = "$PHYS_WAN_IF" ] || [ "$WAN_IF" = "$LOGICAL_WAN_IF" ]; then
+		if [ -z "$WAN_IF" ] || [ "$WAN_IF" = "auto" ] || [ "$WAN_IF" = "$LAN_IF" ] || [ "$WAN_IF" = "$PHYS_WAN_IF" ] || [ "$WAN_IF" = "$LOGICAL_WAN_IF" ]; then
 			echo "ppp0"
 			return
 		fi
 	else
-		if [ -z "$WAN_IF" ] || [ "$WAN_IF" = "auto" ] || [ "$WAN_IF" = "ppp0" ] || [ "$WAN_IF" = "$PHYS_WAN_IF" ]; then
+		case "$WAN_IF" in
+			""|auto|ppp0|"$LAN_IF"|"$PHYS_WAN_IF"|"$PHYS_WAN_IF".*)
+				echo "$LOGICAL_WAN_IF"
+				return
+				;;
+		esac
+		if [ ! -d "/sys/class/net/$WAN_IF" ]; then
 			echo "$LOGICAL_WAN_IF"
 			return
 		fi
