@@ -63,7 +63,7 @@
         <div class="field">
           <label for="q-login-pass">Password</label>
           <div class="ui action input">
-            <input type="password" id="q-login-pass" name="password" placeholder="Enter administrator password" autocomplete="current-password" required>
+            <input type="password" id="q-login-pass" name="password" placeholder="Enter password (first boot: netbee)" autocomplete="current-password" required>
             <button type="button" class="ui icon button q-btn-ghost" id="q-login-toggle-pw" aria-label="Show or hide password" aria-pressed="false" title="Show / Hide Password">
               <i data-lucide="eye" class="q-icon q-icon-sm"></i>
             </button>
@@ -77,7 +77,7 @@
 
       <div class="q-login-footer">
         <span class="q-mono" data-q-login-host>netbee.lan</span>
-        <span>HTTPS Encrypted · <a href="https://github.com/yalcer/NetBee" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline;">AGPL-3.0 Source</a></span>
+        <span>Local HTTPS · 100% Offline</span>
       </div>
     </div>
   </section>
@@ -156,29 +156,29 @@
             <span><span data-q-pending-count>0</span> Pending</span>
           </button>
 
-          <!-- Host Identifier -->
-          <button type="button" class="q-host-chip" data-q-copy-host="netbee" data-tooltip="Appliance host (click to copy)" data-position="bottom center" aria-label="Copy appliance hostname netbee">
-            <span class="q-status-dot is-success" data-q-stream-dot aria-hidden="true"></span>
-            <span data-q-host-label>netbee</span>
-          </button>
+          <!-- Live WAN Status Indicator -->
+          <a href="#/network/interfaces" class="q-host-chip" data-q-wan-chip data-tooltip="WAN uplink status" data-position="bottom center" aria-label="WAN internet status">
+            <span class="q-status-dot is-success" data-q-wan-dot aria-hidden="true"></span>
+            <span data-q-wan-label>WAN</span>
+          </a>
 
-          <!-- Notifications Dropdown -->
+          <!-- Dynamic Router Health Notices Dropdown -->
           <div class="ui top right pointing dropdown q-header-dropdown q-notif-dropdown" data-q-manual-init>
-            <button type="button" class="ui small icon button q-btn-ghost q-notif-btn" aria-label="System notifications">
+            <button type="button" class="ui small icon button q-btn-ghost q-notif-btn" aria-label="Router health notices">
               <i data-lucide="bell" class="q-icon q-icon-md"></i>
               <span class="q-notif-dot" id="q-notif-dot" hidden aria-hidden="true"></span>
             </button>
             <div class="menu">
               <div class="q-notif-header">
-                <span class="q-notif-header-title">Appliance Notices</span>
-                <button type="button" class="ui mini button q-btn-ghost" data-q-clear-notifs>Mark read</button>
+                <span class="q-notif-header-title">Router Health</span>
+                <span class="ui mini label q-mono" id="q-notif-count-badge">OK</span>
               </div>
               <div class="q-notif-list" id="q-notif-list">
                 <div class="item q-notif-item">
                   <span class="q-status-dot is-success" style="margin-top: 6px;"></span>
                   <div>
-                    <div class="q-notif-item-title">Connected to netbeed Control Plane</div>
-                    <div class="q-notif-item-meta">Live telemetry, nftables, AdGuardHome, and 60s rollback safety active.</div>
+                    <div class="q-notif-item-title">All Systems Healthy</div>
+                    <div class="q-notif-item-meta">No active WAN, thermal, or security alerts.</div>
                   </div>
                 </div>
               </div>
@@ -217,6 +217,10 @@
               <div class="item" data-q-action="reboot-router">
                 <i data-lucide="refresh-cw" class="q-icon q-text-warning"></i>
                 <span>Reboot Router</span>
+              </div>
+              <div class="item" data-q-action="poweroff-router">
+                <i data-lucide="power" class="q-icon q-text-danger"></i>
+                <span>Power Off Router</span>
               </div>
               <div class="item" data-q-action="sign-out">
                 <i data-lucide="log-out" class="q-icon q-text-danger"></i>

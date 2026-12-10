@@ -471,12 +471,14 @@
         '  <div class="q-card" style="display:flex;flex-direction:column;justify-content:space-between;">' +
         '    <div class="q-card-header">' +
         '      <div>' +
-        '        <h2 class="q-card-title"><i data-lucide="rotate-ccw" class="q-icon q-text-danger"></i><span>Factory Reset</span></h2>' +
-        '        <p class="q-card-subtitle">Erase custom settings and restore default LAN, WAN, firewall, and admin credentials.</p>' +
+        '        <h2 class="q-card-title"><i data-lucide="power" class="q-icon q-text-danger"></i><span>Device Power &amp; Factory Reset</span></h2>' +
+        '        <p class="q-card-subtitle">Restart or shut down the router cleanly, or erase custom settings to restore factory defaults.</p>' +
         '      </div>' +
         '    </div>' +
-        '    <div>' +
-        '      <button type="button" class="ui small basic negative button" id="q-fw-factory-reset-btn"><i data-lucide="alert-octagon" class="q-icon q-icon-sm"></i><span>Reset to Factory Defaults...</span></button>' +
+        '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '      <button type="button" class="ui small secondary button" id="q-fw-reboot-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Reboot Router</span></button>' +
+        '      <button type="button" class="ui small basic button" id="q-fw-poweroff-btn"><i data-lucide="power" class="q-icon q-icon-sm q-text-danger"></i><span>Power Off</span></button>' +
+        '      <button type="button" class="ui small basic negative button" id="q-fw-factory-reset-btn"><i data-lucide="alert-octagon" class="q-icon q-icon-sm"></i><span>Factory Reset...</span></button>' +
         '    </div>' +
         '  </div>' +
         '</div>' +
@@ -797,6 +799,14 @@
     $container.on('click.qFirmware', '#q-fw-backup-hide-btn', function () {
       state.backupFilesOpen = false;
       renderBackupFilesList();
+    });
+
+    $container.on('click.qFirmware', '#q-fw-reboot-btn', function () {
+      $('[data-q-action="reboot-router"]').first().trigger('click');
+    });
+
+    $container.on('click.qFirmware', '#q-fw-poweroff-btn', function () {
+      $('[data-q-action="poweroff-router"]').first().trigger('click');
     });
 
     $container.on('click.qFirmware', '#q-fw-factory-reset-btn', function () {

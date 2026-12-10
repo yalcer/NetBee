@@ -304,7 +304,7 @@
         .catch(function () {})
         .then(function () {
           clearSessionState();
-          window.dispatchEvent(new CustomEvent('hive:unauthorized'));
+          window.dispatchEvent(new CustomEvent('hive:unauthorized', { detail: { manual: true } }));
         });
     },
     handleUnauthorized: function () {
