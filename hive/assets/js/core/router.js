@@ -167,6 +167,13 @@
       $('#q-placeholder-desc').text('No module is registered at this route.');
       $('#q-placeholder-route').text(route);
       $('#q-placeholder-icon-wrap').html('<i data-lucide="compass" class="q-icon q-icon-xl"></i>');
+      if (Hive.shell && Hive.shell.updateBreadcrumbs) {
+        Hive.shell.updateBreadcrumbs([
+          { label: 'Hive', href: '#/overview/system' },
+          { label: 'Not Found' }
+        ]);
+      }
+      document.title = 'Not Found — Hive';
     }
 
     if (Hive.icons) Hive.icons.render();

@@ -325,7 +325,12 @@
   function isDhcpOptionLine(value) {
     var line = String(value || '').trim();
     if (!line || line.length > 256 || /[\r\n\0]/.test(line)) return false;
-    var m = line.match(/^(\d{1,3})\s+(ip|ips|text|hex)\s+(.+)$/i);
+    var delMatch = line.match(/^(\d{1,3})\s+del(?:\s+.*)?$/i);
+    if (delMatch) {
+      var delCode = Number(delMatch[1]);
+      return Number.isInteger(delCode) && delCode >= 1 && delCode <= 254;
+    }
+    var m = line.match(/^(\d{1,3})\s+(ip|ips|text|hex|bool|dur|u8|u16)\s+(.+)$/i);
     if (!m) return false;
     var code = Number(m[1]);
     if (!Number.isInteger(code) || code < 1 || code > 254) return false;
@@ -343,6 +348,20 @@
     }
     if (typ === 'text') {
       return val.length <= 128 && !/["`$;<>]/.test(val);
+    }
+    if (typ === 'bool') {
+      return /^(true|false|0|1|yes|no)$/i.test(val);
+    }
+    if (typ === 'dur') {
+      return /^\d+(ms|s|m|h)$/.test(val) || (/^\d+$/.test(val) && Number(val) >= 0);
+    }
+    if (typ === 'u8') {
+      var n8 = Number(val);
+      return /^\d+$/.test(val) && Number.isInteger(n8) && n8 >= 0 && n8 <= 255;
+    }
+    if (typ === 'u16') {
+      var n16 = Number(val);
+      return /^\d+$/.test(val) && Number.isInteger(n16) && n16 >= 0 && n16 <= 65535;
     }
     return false;
   }

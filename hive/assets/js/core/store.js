@@ -1160,7 +1160,9 @@
     'watchdog-refresh': true,
     'vnstat-warm': true,
     'firewall-counters': true,
-    'service-refresh': true
+    'service-refresh': true,
+    'adblock-pause': true,
+    'devices-sync': true
   };
 
   function isRuntimeOnlyReason(reason) {

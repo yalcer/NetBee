@@ -172,7 +172,7 @@
             route: '/system/access',
             group: 'System',
             status: 'active',
-            description: 'Web & OS account passwords (root/netbee), Dropbear SSH policy & authorized keys, and HTTPS TLS.'
+            description: 'Web & OS administrator password (root), SSH policy & authorized keys, and HTTPS certificates.'
           },
           {
             id: 'system-firmware',
@@ -280,9 +280,12 @@
         .then(function (data) {
           return applySessionPayload(data);
         })
-        .catch(function () {
-          clearSessionState();
-          return null;
+        .catch(function (err) {
+          if (err && err.status === 401) {
+            clearSessionState();
+            return null;
+          }
+          throw err;
         });
     },
     login: function (username, password) {
@@ -307,10 +310,10 @@
           window.dispatchEvent(new CustomEvent('hive:unauthorized', { detail: { manual: true } }));
         });
     },
-    handleUnauthorized: function () {
+    handleUnauthorized: function (force) {
       var wasAuth = sessionState.authenticated;
       clearSessionState();
-      if (wasAuth) {
+      if (wasAuth || force) {
         window.dispatchEvent(new CustomEvent('hive:unauthorized'));
       }
     }

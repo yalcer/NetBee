@@ -670,6 +670,7 @@
         defaultGwDev = wanIf;
         defaultGwMetric = 100;
         var v4List = Array.isArray(routesRes.ipv4) ? routesRes.ipv4 : [];
+        var v6List = Array.isArray(routesRes.ipv6) ? routesRes.ipv6 : [];
         var conn = [];
         v4List.forEach(function (r, idx) {
           if (r.dst === 'default' && r.gateway) {
@@ -678,7 +679,7 @@
             defaultGwMetric = Number(r.metric !== undefined ? r.metric : 100);
           } else if (r.dst && r.dst !== 'default' && (!r.gateway || r.protocol === 'kernel')) {
             conn.push({
-              id: 'conn-' + idx,
+              id: 'conn-v4-' + idx,
               destination: r.dst,
               gateway: r.gateway || 'Direct (Kernel)',
               iface: r.dev || '—',
@@ -689,6 +690,20 @@
             });
           }
         });
+        v6List.forEach(function (r, idx) {
+          if (r.dst && r.dst !== 'default' && String(r.dst).indexOf('ff') !== 0 && String(r.dst).indexOf('fe80') !== 0) {
+            conn.push({
+              id: 'conn-v6-' + idx,
+              destination: r.dst,
+              gateway: r.gateway || 'Direct (Kernel IPv6)',
+              iface: r.dev || '—',
+              metric: Number(r.metric || 0),
+              type: 'connected',
+              enabled: true,
+              description: r.protocol || 'Connected IPv6'
+            });
+          }
+        });
         st.connectedRoutes = conn;
         st.staticRoutes = (routesRes.static_routes || []).map(function (rt) {
           return {
@@ -696,7 +711,7 @@
             destination: rt.destination,
             gateway: rt.gateway || '',
             iface: rt.device || wanIf,
-            metric: Number(rt.metric || 100),
+            metric: rt.metric !== undefined && rt.metric !== null ? Number(rt.metric) : 100,
             enabled: Boolean(rt.enabled),
             description: rt.name || 'Persisted static route'
           };
@@ -1647,18 +1662,6 @@
       });
     }
 
-    if (JSON.stringify(base.ipv6Config) !== JSON.stringify(next.ipv6Config)) {
-      enqueue(function () {
-        return Hive.api.request('/services/ipv6', {
-          method: 'PUT',
-          body: {
-            radvd_enabled: Boolean(next.ipv6Config.radvdEnabled),
-            ipv6_pd: Boolean(next.ipv6Config.ipv6Pd)
-          }
-        });
-      });
-    }
-
     // 3. Static Routes
     var baseRtMap = {};
     var nextRtMap = {};
@@ -1684,7 +1687,7 @@
               destination: r.destination,
               gateway: r.gateway || '',
               device: r.iface || '',
-              metric: Number(r.metric || 100),
+              metric: r.metric !== undefined && r.metric !== null ? Number(r.metric) : 100,
               enabled: Boolean(r.enabled)
             }
           });
@@ -1742,7 +1745,7 @@
             wan_interface: next.sqm.iface || next.wanConfig.interface || 'eth1',
             download_kbit: Math.max(500, Math.round(Number(next.sqm.downloadKbps) || 95000)),
             upload_kbit: Math.max(250, Math.round(Number(next.sqm.uploadKbps) || 19000)),
-            overhead: Math.max(0, Math.min(128, Math.round(Number(next.sqm.overheadBytes) !== undefined ? Number(next.sqm.overheadBytes) : 44))),
+            overhead: Math.max(0, Math.min(128, Math.round(next.sqm.overheadBytes !== undefined && next.sqm.overheadBytes !== null ? Number(next.sqm.overheadBytes) : 44))),
             diffserv: next.sqm.diffserv || 'diffserv4',
             isolation: next.sqm.isolation || 'dual_host',
             ack_filter: Boolean(next.sqm.ackFilter),
@@ -2181,6 +2184,19 @@
       });
     }
 
+    // 12. IPv6 SLAAC / DHCPv6-PD (runs after LAN move/swap so radvd.conf binds the new LAN interface)
+    if (JSON.stringify(base.ipv6Config) !== JSON.stringify(next.ipv6Config)) {
+      enqueue(function () {
+        return Hive.api.request('/services/ipv6', {
+          method: 'PUT',
+          body: {
+            radvd_enabled: Boolean(next.ipv6Config.radvdEnabled),
+            ipv6_pd: Boolean(next.ipv6Config.ipv6Pd)
+          }
+        });
+      });
+    }
+
     // Run queued API calls sequentially in dependency order
     var chain = Promise.resolve();
     tasks.forEach(function (task) {
@@ -2440,12 +2456,12 @@
           var routesRes = arr[0];
           var neighRes = arr[1];
           Hive.store.updateRuntimeState(function (st) {
-            if (routesRes && Array.isArray(routesRes.ipv4)) {
+            if (routesRes && (Array.isArray(routesRes.ipv4) || Array.isArray(routesRes.ipv6))) {
               var conn = [];
-              routesRes.ipv4.forEach(function (r, idx) {
+              (Array.isArray(routesRes.ipv4) ? routesRes.ipv4 : []).forEach(function (r, idx) {
                 if (r.dst && r.dst !== 'default' && (!r.gateway || r.protocol === 'kernel')) {
                   conn.push({
-                    id: 'conn-' + idx,
+                    id: 'conn-v4-' + idx,
                     destination: r.dst,
                     gateway: r.gateway || 'Direct (Kernel)',
                     iface: r.dev || '—',
@@ -2453,6 +2469,20 @@
                     type: 'connected',
                     enabled: true,
                     description: r.protocol || 'Connected subnet'
+                  });
+                }
+              });
+              (Array.isArray(routesRes.ipv6) ? routesRes.ipv6 : []).forEach(function (r, idx) {
+                if (r.dst && r.dst !== 'default' && String(r.dst).indexOf('ff') !== 0 && String(r.dst).indexOf('fe80') !== 0) {
+                  conn.push({
+                    id: 'conn-v6-' + idx,
+                    destination: r.dst,
+                    gateway: r.gateway || 'Direct (Kernel IPv6)',
+                    iface: r.dev || '—',
+                    metric: Number(r.metric || 0),
+                    type: 'connected',
+                    enabled: true,
+                    description: r.protocol || 'Connected IPv6'
                   });
                 }
               });
@@ -3050,7 +3080,9 @@
             if (patch.wireguardPort !== undefined) {
               var nextWgPort = Number(patch.wireguardPort || 51820);
               st.firewallConfig.wireguardPort = nextWgPort;
-              if (st.vpn && st.vpn.wireguard) st.vpn.wireguard.listenPort = nextWgPort;
+              if (domainHydrated.vpn && st.vpn && st.vpn.wireguard) {
+                st.vpn.wireguard.listenPort = nextWgPort;
+              }
             }
             if (patch.blockWanPing !== undefined) st.firewallConfig.blockWanPing = Boolean(patch.blockWanPing);
           },
@@ -4363,18 +4395,21 @@
           .request('/system/factory-reset', {
             method: 'POST',
             body: { confirm: String(confirmToken || ''), reboot: Boolean(reboot) }
-          })
-          .then(function (res) {
-            if (!reboot) {
-              return bootstrapAll().then(function () { return res; });
-            }
-            return res;
           });
       },
 
       restoreBackup: function (arrayBuffer, passphrase) {
         var hdrs = {};
-        if (passphrase) hdrs['X-Backup-Passphrase'] = String(passphrase);
+        if (passphrase) {
+          var bytes = typeof TextEncoder === 'function' ? new TextEncoder().encode(String(passphrase)) : null;
+          if (bytes && typeof window.btoa === 'function') {
+            var bin = '';
+            for (var bi = 0; bi < bytes.length; bi++) bin += String.fromCharCode(bytes[bi]);
+            hdrs['X-Backup-Passphrase-B64'] = window.btoa(bin);
+          } else {
+            hdrs['X-Backup-Passphrase'] = String(passphrase);
+          }
+        }
         return Hive.api
           .request('/system/restore', {
             method: 'POST',
@@ -4382,9 +4417,6 @@
             contentType: passphrase ? 'application/octet-stream' : 'application/gzip',
             headers: hdrs,
             body: arrayBuffer
-          })
-          .then(function (res) {
-            return bootstrapAll().then(function () { return res; });
           });
       }
     },
@@ -4526,12 +4558,18 @@
             }
           });
 
-          // 4. WireGuard VPN peers (backend returns { config: { peers, interface }, live_peers })
+          // 4. WireGuard VPN peers (backend returns { config: { peers, interface }, live_peers: { pubkey: { latest_handshake, rx_bytes, tx_bytes } } })
           var wgCfgObj = (wgRes && wgRes.config && typeof wgRes.config === 'object') ? wgRes.config : (wgRes || {});
           var wgLiveMap = {};
-          ((wgRes && Array.isArray(wgRes.live_peers)) ? wgRes.live_peers : []).forEach(function (lp) {
-            if (lp && lp.public_key) wgLiveMap[lp.public_key] = lp;
-          });
+          if (wgRes && wgRes.live_peers) {
+            if (Array.isArray(wgRes.live_peers)) {
+              wgRes.live_peers.forEach(function (lp) {
+                if (lp && lp.public_key) wgLiveMap[lp.public_key] = lp;
+              });
+            } else if (typeof wgRes.live_peers === 'object') {
+              wgLiveMap = wgRes.live_peers;
+            }
+          }
           (Array.isArray(wgCfgObj.peers) ? wgCfgObj.peers : []).forEach(function (p) {
             var peerIp = String(p.allowed_ips || '').split(',')[0].split('/')[0].trim();
             if (!peerIp) return;
@@ -4545,8 +4583,8 @@
             if (hs > 0 && (Date.now() / 1000 - hs) < 300) {
               d.online = true;
             }
-            d.bytesRx += Number(live.transfer_rx || 0);
-            d.bytesTx += Number(live.transfer_tx || 0);
+            d.bytesRx += Number(live.rx_bytes !== undefined ? live.rx_bytes : (live.transfer_rx || 0));
+            d.bytesTx += Number(live.tx_bytes !== undefined ? live.tx_bytes : (live.transfer_tx || 0));
           });
 
           // 5. Active conntrack flows (per-IP flow count & session bytes)
@@ -4630,6 +4668,20 @@
         return Hive.api.request('/network/devices/pause', {
           method: 'POST',
           body: payload
+        }).then(function (res) {
+          if (res && res.rule_id && Hive.store) {
+            Hive.store.updateRuntimeState(function (st) {
+              var lanIf = (st.lanConfig && st.lanConfig.interface) || 'eth0';
+              var wanIf = (st.wanConfig && st.wanConfig.interface) || 'eth1';
+              var wgIf = (st.vpn && st.vpn.wireguard && st.vpn.wireguard.iface) || 'wg0';
+              var nextRules = (st.firewallRules || []).filter(function (r) { return r.id !== res.rule_id; });
+              if (res.paused && res.rule) {
+                nextRules.unshift(mapRuleFromBackend(res.rule, lanIf, wanIf, wgIf, st.aliases || {}));
+              }
+              st.firewallRules = nextRules;
+            }, 'devices-sync');
+          }
+          return res;
         });
       },
 
@@ -4641,6 +4693,23 @@
             ip: String(ip || '').trim(),
             hostname: String(hostname || '').trim()
           }
+        }).then(function (res) {
+          domainHydrated.dhcpDns = false;
+          return res;
+        });
+      },
+
+      updateStaticIp: function (mac, ip, hostname) {
+        return Hive.api.request('/dhcp/leases/static', {
+          method: 'PUT',
+          body: {
+            mac: String(mac || '').trim().toLowerCase(),
+            ip: String(ip || '').trim(),
+            hostname: String(hostname || '').trim()
+          }
+        }).then(function (res) {
+          domainHydrated.dhcpDns = false;
+          return res;
         });
       },
 
@@ -4652,20 +4721,20 @@
             ip: String(ip || '').trim(),
             hostname: String(hostname || '').trim()
           }
+        }).then(function (res) {
+          domainHydrated.dhcpDns = false;
+          return res;
         });
       },
 
       saveDeviceProfile: function (existingName, clientObj) {
         var mapped = mapAdGuardClientToBackend(clientObj);
-        if (existingName) {
-          return Hive.api.request('/dns/clients', {
-            method: 'PUT',
-            body: { name: existingName, data: mapped }
-          });
-        }
-        return Hive.api.request('/dns/clients', {
-          method: 'POST',
-          body: mapped
+        var req = existingName
+          ? Hive.api.request('/dns/clients', { method: 'PUT', body: { name: existingName, data: mapped } })
+          : Hive.api.request('/dns/clients', { method: 'POST', body: mapped });
+        return req.then(function (res) {
+          domainHydrated.adblock = false;
+          return res;
         });
       },
 
@@ -4685,7 +4754,7 @@
       listService: function (lines, filter) {
         var q = '?lines=' + encodeURIComponent(lines || 300);
         if (filter) q += '&filter=' + encodeURIComponent(filter);
-        return safeGet('/logs/system' + q).then(function (res) {
+        return Hive.api.request('/logs/system' + q, { method: 'GET' }).then(function (res) {
           var rawLines = (res && Array.isArray(res.lines)) ? res.lines : [];
           var mapped = rawLines.map(mapSyslogLine).reverse();
           Hive.store.updateRuntimeState(function (st) {
@@ -4720,7 +4789,7 @@
 
       listKernel: function (lines) {
         var q = '?lines=' + encodeURIComponent(lines || 400);
-        return safeGet('/logs/kernel' + q).then(function (res) {
+        return Hive.api.request('/logs/kernel' + q, { method: 'GET' }).then(function (res) {
           var rawLines = (res && Array.isArray(res.lines)) ? res.lines : [];
           var mapped = rawLines.map(mapDmesgLine).reverse();
           Hive.store.updateRuntimeState(function (st) {
