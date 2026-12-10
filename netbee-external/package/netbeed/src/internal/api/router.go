@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -32,6 +33,7 @@ type Server struct {
 	Version   string
 	HTTPCli   *http.Client
 	diagSem   chan struct{}
+	sseSem    chan struct{}
 	iperfSrv  *iperfServerManager
 	watchdog  *connectivityWatchdog
 	rdnsCache *reverseDNSCache
@@ -58,12 +60,13 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 			},
 		},
 		diagSem:   make(chan struct{}, 2),
+		sseSem:    make(chan struct{}, 16),
 		iperfSrv:  newIperfServerManager(),
 		watchdog:  newConnectivityWatchdog(),
 		rdnsCache: newReverseDNSCache(),
 		ota:       newOTAManager(),
 		ddns:      newDDNSManager(),
-		notifier:  newNotificationManager(),
+		notifier:  func() *notificationManager { if notificationsFeatureEnabled { return newNotificationManager() }; return nil }(),
 	}
 }
 
@@ -294,8 +297,12 @@ func (s *Server) Handler() http.Handler {
 	return s.lanOnlyGuard(s.corsMiddleware(s.securityHeaders(mux)))
 }
 
-// lanOnlyGuard provides defense-in-depth by rejecting HTTP/HTTPS requests arriving on
+// LANOnlyGuard provides defense-in-depth by rejecting HTTP/HTTPS requests arriving on
 // the WAN interface IP even if nftables is momentarily flushed or misconfigured.
+func (s *Server) LANOnlyGuard(next http.Handler) http.Handler {
+	return s.lanOnlyGuard(next)
+}
+
 func (s *Server) lanOnlyGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if la, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && la != nil {
@@ -303,25 +310,37 @@ func (s *Server) lanOnlyGuard(next http.Handler) http.Handler {
 			if err != nil {
 				host = la.String()
 			}
-			localIP := net.ParseIP(host)
-			if localIP != nil && !localIP.IsLoopback() {
+			addr, pErr := netip.ParseAddr(host)
+			if pErr != nil {
+				writeErr(w, http.StatusForbidden, "management plane restricted to LAN, WireGuard, and loopback")
+				return
+			}
+			if !addr.IsLoopback() {
 				st := s.Store.Get()
+				zone := addr.Zone()
+				localIP := net.IP(addr.AsSlice())
 				allowed := false
-				if lanIP := net.ParseIP(st.LAN.IP); lanIP != nil && localIP.Equal(lanIP) {
-					allowed = true
-				}
-				if !allowed && st.WireGuard.Enabled {
-					if wgIP, _, err := net.ParseCIDR(st.WireGuard.Address); err == nil && wgIP != nil && localIP.Equal(wgIP) {
+				if zone != "" {
+					if zone == st.LAN.Interface || (st.WireGuard.Enabled && zone == st.WireGuard.Interface) {
 						allowed = true
 					}
-				}
-				if !allowed && st.LAN.Interface != "" {
-					if iface, err := net.InterfaceByName(st.LAN.Interface); err == nil {
-						if addrs, err := iface.Addrs(); err == nil {
-							for _, a := range addrs {
-								if ipNet, ok := a.(*net.IPNet); ok && ipNet.IP.Equal(localIP) {
-									allowed = true
-									break
+				} else {
+					if lanIP := net.ParseIP(st.LAN.IP); lanIP != nil && localIP.Equal(lanIP) {
+						allowed = true
+					}
+					if !allowed && st.WireGuard.Enabled {
+						if wgIP, _, err := net.ParseCIDR(st.WireGuard.Address); err == nil && wgIP != nil && localIP.Equal(wgIP) {
+							allowed = true
+						}
+					}
+					if !allowed && st.LAN.Interface != "" {
+						if iface, err := net.InterfaceByName(st.LAN.Interface); err == nil {
+							if addrs, err := iface.Addrs(); err == nil {
+								for _, a := range addrs {
+									if ipNet, ok := a.(*net.IPNet); ok && ipNet.IP.Equal(localIP) {
+										allowed = true
+										break
+									}
 								}
 							}
 						}
@@ -343,6 +362,9 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store")
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -387,9 +409,16 @@ func normalizeHostPort(hostPort, scheme string) string {
 	hostPort = strings.ToLower(strings.TrimSpace(hostPort))
 	h, p, err := net.SplitHostPort(hostPort)
 	if err != nil {
-		return hostPort
+		h = strings.Trim(hostPort, "[]")
+		if strings.Contains(h, ":") {
+			return "[" + h + "]"
+		}
+		return h
 	}
 	if (scheme == "https" && p == "443") || (scheme == "http" && p == "80") {
+		if strings.Contains(h, ":") {
+			return "[" + h + "]"
+		}
 		return h
 	}
 	return net.JoinHostPort(h, p)
@@ -403,6 +432,9 @@ func isSameOrigin(r *http.Request, origin string) bool {
 	reqScheme := "http"
 	if r.TLS != nil {
 		reqScheme = "https"
+	}
+	if !strings.EqualFold(u.Scheme, reqScheme) {
+		return false
 	}
 	return normalizeHostPort(u.Host, strings.ToLower(u.Scheme)) == normalizeHostPort(r.Host, reqScheme)
 }
@@ -505,7 +537,7 @@ func (s *Server) StartLinkMonitor(ctx context.Context) {
 					}
 					if st.WAN.Mode == "dhcp" {
 						if _, pErr := sys.Run(2*time.Second, "pidof", "dhcpcd"); pErr == nil {
-							_, _ = sys.Run(5*time.Second, "dhcpcd", "-n", wanIf)
+							_, _ = sys.Run(5*time.Second, "dhcpcd", "-n", wanLogicalDev(st.WAN))
 						}
 					} else if st.WAN.Mode == "pppoe" || st.WAN.Mode == "ont_vlan" {
 						if _, pErr := sys.Run(2*time.Second, "pidof", "pppd"); pErr != nil {

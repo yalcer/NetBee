@@ -38,9 +38,35 @@ type ddnsManager struct {
 }
 
 func newDDNSManager() *ddnsManager {
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if err != nil || len(ips) == 0 {
+				return nil, fmt.Errorf("ddns: failed to resolve %s", host)
+			}
+			for _, ipAddr := range ips {
+				ip := ipAddr.IP
+				if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+					return nil, fmt.Errorf("ddns: refused connection to non-public IP %s", ip.String())
+				}
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+		},
+	}
 	return &ddnsManager{
 		status: DDNSStatus{LastResult: "idle"},
-		client: &http.Client{Timeout: 10 * time.Second},
+		client: &http.Client{
+			Timeout:   10 * time.Second,
+			Transport: tr,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}
 }
 
@@ -79,6 +105,15 @@ func validateDDNSConfig(d *config.DDNSState) error {
 	if d.IntervalMin < 5 || d.IntervalMin > 1440 {
 		return errors.New("interval_min must be between 5 and 1440 minutes")
 	}
+	if d.CustomURL != "" {
+		u, err := url.Parse(d.CustomURL)
+		if err != nil || u.Scheme != "https" || u.Host == "" {
+			return errors.New("custom_url must be a valid https:// URL")
+		}
+		if ip := net.ParseIP(u.Hostname()); ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified()) {
+			return errors.New("custom_url must target a public HTTPS host")
+		}
+	}
 	if d.Enabled {
 		if d.Provider != "custom" && (d.Hostname == "" || !sys.ValidHost(d.Hostname)) {
 			return errors.New("valid hostname is required when DDNS is enabled")
@@ -92,11 +127,8 @@ func validateDDNSConfig(d *config.DDNSState) error {
 		if d.Provider == "noip" && (d.Username == "" || !sys.ValidSafeString(d.Username)) {
 			return errors.New("valid No-IP username is required")
 		}
-		if d.Provider == "custom" {
-			u, err := url.Parse(d.CustomURL)
-			if err != nil || u.Scheme != "https" || u.Host == "" {
-				return errors.New("custom_url must be a valid https:// URL")
-			}
+		if d.Provider == "custom" && d.CustomURL == "" {
+			return errors.New("custom_url must be a valid https:// URL")
 		}
 	}
 	return nil
@@ -278,13 +310,17 @@ func (s *Server) runDDNSSync(ctx context.Context, force bool) DDNSStatus {
 	if !cfg.Enabled && !force {
 		return s.ddns.Status()
 	}
-	if err := validateDDNSConfig(&cfg); err != nil {
+	// Always enforce full enabled-mode validation before making any outbound DDNS request (even on manual trigger).
+	checkCfg := cfg
+	checkCfg.Enabled = true
+	if err := validateDDNSConfig(&checkCfg); err != nil {
 		st := DDNSStatus{LastCheckedAt: nowStr, LastResult: "error", LastMessage: err.Error()}
 		s.ddns.mu.Lock()
 		s.ddns.status = st
 		s.ddns.mu.Unlock()
 		return st
 	}
+	cfg = checkCfg
 	ip, err := s.detectWANPublicIP(ctx)
 	if err != nil {
 		s.ddns.mu.Lock()
@@ -369,9 +405,10 @@ func (s *Server) handleSetDDNS(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
-	// Preserve previously stored token when UI submits empty token string
-	if strings.TrimSpace(req.Token) == "" {
-		req.Token = s.Store.Get().DDNS.Token
+	// Preserve previously stored token ONLY when keeping the same provider (prevents credential leak on provider switch)
+	prev := s.Store.Get().DDNS
+	if strings.TrimSpace(req.Token) == "" && strings.EqualFold(strings.TrimSpace(req.Provider), strings.TrimSpace(prev.Provider)) {
+		req.Token = prev.Token
 	}
 	if err := validateDDNSConfig(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())

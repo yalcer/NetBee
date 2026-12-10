@@ -22,6 +22,7 @@ type fileSnapshot struct {
 
 type RollbackManager struct {
 	mu      sync.Mutex
+	gen     uint64
 	active  bool
 	reason  string
 	expires time.Time
@@ -71,11 +72,13 @@ func (rm *RollbackManager) Begin(reason string, timeout time.Duration, files []s
 	if onRevert != nil {
 		rm.onRevs = append(rm.onRevs, onRevert)
 	}
+	rm.gen++
+	gen := rm.gen
 	rm.active = true
 	rm.reason = reason
 	rm.expires = time.Now().Add(timeout)
 	rm.timer = time.AfterFunc(timeout, func() {
-		rm.RevertNow()
+		rm.revertIfGen(gen)
 	})
 }
 
@@ -107,6 +110,7 @@ func (rm *RollbackManager) Confirm() bool {
 		rm.timer.Stop()
 		rm.timer = nil
 	}
+	rm.gen++
 	rm.active = false
 	rm.backups = nil
 	rm.onRevs = nil
@@ -139,12 +143,26 @@ func atomicRestoreFile(path string, data []byte, mode os.FileMode) {
 	}
 }
 
+func (rm *RollbackManager) revertIfGen(expectedGen uint64) bool {
+	rm.mu.Lock()
+	if !rm.active || rm.gen != expectedGen {
+		rm.mu.Unlock()
+		return false
+	}
+	return rm.revertLocked()
+}
+
 func (rm *RollbackManager) RevertNow() bool {
 	rm.mu.Lock()
 	if !rm.active {
 		rm.mu.Unlock()
 		return false
 	}
+	return rm.revertLocked()
+}
+
+func (rm *RollbackManager) revertLocked() bool {
+	rm.gen++
 	if rm.timer != nil {
 		rm.timer.Stop()
 		rm.timer = nil

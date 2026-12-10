@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net"
 	"net/http"
@@ -240,12 +241,6 @@ func ParseDropbearConfEx(raw string) (passwordAuth bool, allowRootLogin bool, id
 	return passwordAuth, allowRootLogin, idleTimeout
 }
 
-// ParseDropbearConf preserves backward compatibility for callers expecting (passwordAuth, idleTimeout).
-func ParseDropbearConf(raw string) (passwordAuth bool, idleTimeout int) {
-	pw, _, idle := ParseDropbearConfEx(raw)
-	return pw, idle
-}
-
 func RenderDropbearConfEx(lanIP string, passwordAuth bool, allowRootLogin bool, idleTimeout int) string {
 	if lanIP == "" {
 		lanIP = "192.168.10.1"
@@ -260,11 +255,8 @@ func RenderDropbearConfEx(lanIP string, passwordAuth bool, allowRootLogin bool, 
 	if !allowRootLogin {
 		args += " -w"
 	}
+	args += " -k -b /etc/issue.net"
 	return fmt.Sprintf("# Managed by NetBee OS (netbeed)\nDROPBEAR_ARGS=%q\n", args)
-}
-
-func RenderDropbearConf(lanIP string, passwordAuth bool, idleTimeout int) string {
-	return RenderDropbearConfEx(lanIP, passwordAuth, true, idleTimeout)
 }
 
 func readAuthorizedKeysFromPath(p string) []string {
@@ -352,7 +344,11 @@ func validSSHPublicKey(key string) bool {
 		return false
 	}
 	fields := strings.Fields(key)
-	return len(fields) >= 2 && len(fields[1]) >= 32
+	if len(fields) < 2 || len(fields[1]) < 32 {
+		return false
+	}
+	decoded, err := base64.StdEncoding.DecodeString(fields[1])
+	return err == nil && len(decoded) >= 24
 }
 
 func (s *Server) handleGetSSH(w http.ResponseWriter, r *http.Request) {
@@ -604,7 +600,7 @@ func ResolveCronActionCommand(action, target string) (string, error) {
 	case "reboot":
 		return "/sbin/reboot", nil
 	case "wan_reconnect":
-		return `/bin/sh -c '. /etc/netbee/netif.env 2>/dev/null; if [ "$WAN_MODE" = "pppoe" ] || [ "$WAN_MODE" = "ont_vlan" ]; then killall pppd 2>/dev/null; pppd call wan-pppoe; else /etc/init.d/S41dhcpcd restart; fi'`, nil
+		return `/bin/sh -c '. /etc/netbee/netif.env 2>/dev/null; if [ "$WAN_MODE" = "pppoe" ] || [ "$WAN_MODE" = "ont_vlan" ]; then killall pppd 2>/dev/null; pppd call wan-pppoe; elif [ "$WAN_MODE" = "static" ]; then ifdown --force "${WAN_IF:-eth1}" 2>/dev/null; ifup "${WAN_IF:-eth1}"; else /etc/init.d/S41dhcpcd restart; fi'`, nil
 	case "firewall_reload":
 		return "/etc/init.d/S35nftables reload", nil
 	case "sqm_start":

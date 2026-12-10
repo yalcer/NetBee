@@ -51,7 +51,12 @@ func newNotificationManager() *notificationManager {
 		history:  make([]NotificationEvent, 0, 25),
 		cooldown: make(map[string]time.Time),
 		seenMACs: make(map[string]bool),
-		client:   &http.Client{Timeout: 8 * time.Second},
+		client: &http.Client{
+			Timeout: 8 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}
 }
 
@@ -91,10 +96,10 @@ func validNotificationURL(raw string) error {
 	}
 	if u.Scheme == "http" {
 		host := u.Hostname()
-		if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
+		if ip := net.ParseIP(host); ip != nil && ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() {
 			return nil
 		}
-		return errors.New("plain http:// URLs are only allowed for local LAN/loopback hosts; use https:// for remote endpoints")
+		return errors.New("plain http:// URLs are only allowed for private LAN hosts; use https:// for remote endpoints")
 	}
 	return errors.New("URL scheme must be https:// (or local LAN http://)")
 }
@@ -213,7 +218,16 @@ func (s *Server) dispatchNotification(ctx context.Context, cfg config.Notificati
 		return err
 	}
 	req.Header.Set("User-Agent", "NetBee-OS/"+s.Version)
-	resp, err := s.notifier.client.Do(req)
+	cli := &http.Client{
+		Timeout: 8 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	if s.notifier != nil && s.notifier.client != nil {
+		cli = s.notifier.client
+	}
+	resp, err := cli.Do(req)
 	if err != nil {
 		return err
 	}

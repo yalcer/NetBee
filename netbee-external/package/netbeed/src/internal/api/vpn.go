@@ -228,25 +228,41 @@ func (s *Server) handleSetWireGuard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	// Sync AdGuardHome DNS bind_hosts so WireGuard clients can query either LAN IP or WG gateway IP
+	// Sync AdGuardHome DNS bind_hosts cleanly under s.aghMu (stop -> write 0600 -> start)
+	// so WireGuard clients can query either LAN IP or WG gateway IP without shutdown overwrite races.
+	wgIPStr := ""
+	if parsedIP, _, pErr := net.ParseCIDR(next.Address); pErr == nil && parsedIP != nil {
+		wgIPStr = parsedIP.String()
+	}
+	s.aghMu.Lock()
 	if rawAG, rErr := os.ReadFile(adguardYAMLPath); rErr == nil {
-		wgIPStr := ""
-		if parsedIP, _, pErr := net.ParseCIDR(next.Address); pErr == nil && parsedIP != nil {
-			wgIPStr = parsedIP.String()
-		}
 		updatedAG := UpdateAdGuardWireGuardBindHost(string(rawAG), fullState.LAN.IP, wgIPStr, next.Enabled)
 		if updatedAG != string(rawAG) {
-			if wErr := config.AtomicWriteFile(adguardYAMLPath, []byte(updatedAG), 0600); wErr == nil {
-				_, _ = sys.Run(8*time.Second, "/etc/init.d/S85adguardhome", "restart")
+			aghInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S85adguardhome")
+			_, _ = sys.Run(8*time.Second, aghInit, "stop")
+			// Re-read after clean stop in case AdGuardHome flushed config on exit
+			if freshAG, fErr := os.ReadFile(adguardYAMLPath); fErr == nil {
+				updatedAG = UpdateAdGuardWireGuardBindHost(string(freshAG), fullState.LAN.IP, wgIPStr, next.Enabled)
 			}
+			_ = config.AtomicWriteFile(adguardYAMLPath, []byte(updatedAG), 0600)
+			_, _ = sys.Run(8*time.Second, aghInit, "start")
 		}
 	}
+	s.aghMu.Unlock()
 	if _, err := os.Stat(nftVarsPath); err == nil {
 		_ = syncNetIfConfigs(fullState)
 	}
 	if syncFW {
-		_ = config.AtomicWriteFile(uiNftDropInPath, []byte(RenderCustomNFT(fullState.Firewall, fullState.LAN.IP)), 0644)
-		_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
+		_ = config.AtomicWriteFile(uiNftDropInPath, []byte(RenderCustomNFTForLAN(fullState.Firewall, fullState.LAN)), 0644)
+		nftInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S35nftables")
+		_, _ = sys.Run(10*time.Second, nftInit, "reload")
+		if fullState.Firewall.FlowOffload {
+			offInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S42nft-offload")
+			_, _ = sys.Run(5*time.Second, offInit, "start")
+		}
+		if s.iperfSrv != nil {
+			s.iperfSrv.ReapplyFirewallRules()
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "config": redactWGState(next)})
 }
@@ -629,6 +645,30 @@ func validateWireGuardClient(wgc *config.WireGuardClientState) error {
 	wgc.AllowedIPs = strings.TrimSpace(wgc.AllowedIPs)
 	if wgc.AllowedIPs == "" {
 		wgc.AllowedIPs = "0.0.0.0/0, ::/0"
+	} else {
+		rawParts := strings.Split(wgc.AllowedIPs, ",")
+		if len(rawParts) > 64 {
+			return fmt.Errorf("allowed_ips supports at most 64 CIDRs")
+		}
+		normAllowed := make([]string, 0, len(rawParts))
+		for _, part := range rawParts {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			if strings.ContainsAny(part, "\r\n\t ") {
+				return fmt.Errorf("invalid allowed_ips entry %q", part)
+			}
+			norm, _, err := normalizePeerAllowedIPs(part)
+			if err != nil {
+				return fmt.Errorf("invalid allowed_ips CIDR %q", part)
+			}
+			normAllowed = append(normAllowed, norm)
+		}
+		if len(normAllowed) == 0 {
+			return fmt.Errorf("allowed_ips must contain at least one valid CIDR")
+		}
+		wgc.AllowedIPs = strings.Join(normAllowed, ", ")
 	}
 	if wgc.MTU == 0 {
 		wgc.MTU = 1420
@@ -726,7 +766,17 @@ func RenderWireGuardClientConf(wgc config.WireGuardClientState) string {
 		fmt.Fprintf(&b, "PresharedKey = %s\n", wgc.PresharedKey)
 	}
 	fmt.Fprintf(&b, "Endpoint = %s\n", wgc.Endpoint)
-	allowed := wgc.AllowedIPs
+	allowedParts := make([]string, 0, 4)
+	for _, part := range strings.Split(wgc.AllowedIPs, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" || strings.ContainsAny(part, "\r\n\t ") {
+			continue
+		}
+		if norm, _, err := normalizePeerAllowedIPs(part); err == nil {
+			allowedParts = append(allowedParts, norm)
+		}
+	}
+	allowed := strings.Join(allowedParts, ", ")
 	if allowed == "" {
 		allowed = "0.0.0.0/0, ::/0"
 	}
@@ -922,6 +972,7 @@ func (s *Server) handleSetWireGuardClient(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	prevWGC := cur.WireGuardClient
 	var saved config.WireGuardClientState
 	var lan config.LANState
 	if err := s.Store.Update(func(st *config.State) error {
@@ -935,11 +986,18 @@ func (s *Server) handleSetWireGuardClient(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := applyWireGuardClient(saved, lan); err != nil {
+		// Roll back state & tear down partial kill-switch so LAN internet is never left blackholed on error
+		_ = s.Store.Update(func(st *config.State) error {
+			st.WireGuardClient = prevWGC
+			return nil
+		})
+		_ = applyWireGuardClient(prevWGC, lan)
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if cur.Firewall.FlowOffload && !saved.Enabled {
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+		offInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S42nft-offload")
+		_, _ = sys.Run(5*time.Second, offInit, "start")
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{

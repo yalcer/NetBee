@@ -112,7 +112,9 @@ func (s *Server) runWatchdogCheck(triggerRecovery bool) WatchdogRuntimeStatus {
 
 	s.watchdog.status.Online = false
 	s.watchdog.status.LastRTTMs = 0
-	s.watchdog.status.ConsecutiveFailures++
+	if triggerRecovery && cfg.Enabled {
+		s.watchdog.status.ConsecutiveFailures++
+	}
 	fails := s.watchdog.status.ConsecutiveFailures
 	s.watchdog.mu.Unlock()
 

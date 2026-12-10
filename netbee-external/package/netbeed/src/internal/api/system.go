@@ -229,6 +229,13 @@ func (s *Server) handleSystemStream(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
+	select {
+	case s.sseSem <- struct{}{}:
+		defer func() { <-s.sseSem }()
+	default:
+		writeErr(w, http.StatusTooManyRequests, "too many concurrent telemetry streams")
+		return
+	}
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Time{})
 
@@ -250,6 +257,9 @@ func (s *Server) handleSystemStream(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case now := <-ticker.C:
+			if _, ok := s.Auth.Authenticate(r); !ok {
+				return
+			}
 			dt := now.Sub(prevAt).Seconds()
 			if dt <= 0 {
 				dt = 1
@@ -404,14 +414,18 @@ func (s *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 	// Special handling for netbeed itself (prevent accidental UI lockout via stop)
 	if name == "netbeed" {
 		if action == "stop" {
-			writeErr(w, http.StatusBadRequest, "stopping netbeed over the API would lock out the Web UI; use restart")
+			writeErr(w, http.StatusBadRequest, "stopping netbeed over the API would lock out the Web UI; use restart or reload")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "restarting netbeed in 400ms"})
-		go func() {
+		targetAction := "restart"
+		if action == "reload" {
+			targetAction = "reload"
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": targetAction + "ing netbeed in 400ms"})
+		go func(act string) {
 			time.Sleep(400 * time.Millisecond)
-			_, _ = sys.Run(10*time.Second, "/etc/init.d/S90netbeed", "restart")
-		}()
+			_, _ = sys.Run(10*time.Second, "/etc/init.d/S90netbeed", act)
+		}(targetAction)
 		return
 	}
 
@@ -545,10 +559,10 @@ func (s *Server) handleSetTimezone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	zoneFile := filepath.Join("/usr/share/zoneinfo", req.Timezone)
-	if _, err := os.Stat(zoneFile); err != nil {
+	if info, err := os.Stat(zoneFile); err != nil || info.IsDir() {
 		if req.Timezone == "UTC" {
 			alt := "/usr/share/zoneinfo/Etc/UTC"
-			if _, altErr := os.Stat(alt); altErr == nil {
+			if altInfo, altErr := os.Stat(alt); altErr == nil && !altInfo.IsDir() {
 				zoneFile = alt
 			} else {
 				writeErr(w, http.StatusBadRequest, "timezone not installed on device")
@@ -785,8 +799,15 @@ func (s *Server) handleSetRCLocal(w http.ResponseWriter, r *http.Request) {
 	}
 	tmpPath := tmpFile.Name()
 	defer os.Remove(tmpPath)
-	_, _ = tmpFile.WriteString(content)
-	_ = tmpFile.Close()
+	if _, err := tmpFile.WriteString(content); err != nil {
+		_ = tmpFile.Close()
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := tmpFile.Close(); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 
 	if _, shErr := os.Stat("/bin/sh"); shErr == nil {
 		if res, synErr := sys.Run(3*time.Second, "/bin/sh", "-n", tmpPath); synErr != nil {
@@ -884,6 +905,7 @@ func (s *Server) handleSetTLS(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	_ = os.Chmod(s.Cfg.TLSDIR, 0700)
 	if err := config.AtomicWriteFile(filepath.Join(s.Cfg.TLSDIR, "server.crt"), []byte(req.CertPEM), 0644); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -906,6 +928,7 @@ func GenerateSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
 	if err := os.MkdirAll(tlsDir, 0700); err != nil {
 		return "", "", err
 	}
+	_ = os.Chmod(tlsDir, 0700)
 	certPath := filepath.Join(tlsDir, "server.crt")
 	keyPath := filepath.Join(tlsDir, "server.key")
 
@@ -967,8 +990,7 @@ func GenerateSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
 }
 
 func (s *Server) handleDeleteTLS(w http.ResponseWriter, r *http.Request) {
-	_ = os.Remove(filepath.Join(s.Cfg.TLSDIR, "server.crt"))
-	_ = os.Remove(filepath.Join(s.Cfg.TLSDIR, "server.key"))
+	// Regenerate atomically in place so a failure never leaves TLS cert/key missing on disk
 	if _, _, err := GenerateSelfSignedTLS(s.Cfg.TLSDIR, s.Store.Get().LAN.IP); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1118,8 +1140,14 @@ func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	tmp := fmt.Sprintf("/tmp/netbee-backup-%d.tar.gz", time.Now().UnixNano())
-	defer os.Remove(tmp)
+	tmpDir, err := os.MkdirTemp("", "netbee-backup-*")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = os.Chmod(tmpDir, 0700)
+	defer os.RemoveAll(tmpDir)
+	tmp := filepath.Join(tmpDir, "backup.tar.gz")
 	if _, err := sys.Run(15*time.Second, "/usr/sbin/netbee-backup", "create", tmp); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1256,8 +1284,8 @@ func (s *Server) handleFactoryReset(w http.ResponseWriter, r *http.Request) {
 }
 
 func isAllowedBackupEntry(raw string, isDir bool) error {
-	if raw == "" {
-		return errors.New("empty archive entry name")
+	if raw == "" || strings.ContainsAny(raw, "\x00\r\n") {
+		return errors.New("empty or malformed archive entry name")
 	}
 	trimmed := strings.TrimPrefix(raw, "./")
 	trimmed = strings.TrimSuffix(trimmed, "/")
@@ -1421,9 +1449,7 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	_ = s.Store.Reload()
 	_ = s.Auth.Reload()
 	syncInitScriptAutostarts(s.Store.Get().DisabledServices)
-	if jobs := s.Store.Get().CronJobs; len(jobs) > 0 {
-		_ = s.syncRootCrontab(jobs)
-	}
+	_ = s.syncRootCrontab(s.Store.Get().CronJobs)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": strings.TrimSpace(res.Stdout)})
 }
 

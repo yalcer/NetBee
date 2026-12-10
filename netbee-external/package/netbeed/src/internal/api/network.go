@@ -435,8 +435,22 @@ func (s *Server) handleDelRoute(w http.ResponseWriter, r *http.Request) {
 		ID          string `json:"id"`
 		Destination string `json:"destination"`
 	}
-	if err := decodeJSON(r, &req); err != nil || (req.ID == "" && !sys.ValidIPOrCIDR(req.Destination)) {
+	if err := decodeJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "provide valid route id or destination CIDR")
+		return
+	}
+	req.ID = strings.TrimSpace(req.ID)
+	req.Destination = strings.TrimSpace(req.Destination)
+	if req.ID == "" && req.Destination == "" {
+		writeErr(w, http.StatusBadRequest, "provide valid route id or destination CIDR")
+		return
+	}
+	if req.ID != "" && !sys.ValidID(req.ID) {
+		writeErr(w, http.StatusBadRequest, "invalid route id")
+		return
+	}
+	if req.Destination != "" && !sys.ValidIPOrCIDR(req.Destination) {
+		writeErr(w, http.StatusBadRequest, "invalid destination CIDR")
 		return
 	}
 	var removed *config.StaticRoute
@@ -648,7 +662,7 @@ func RenderPPPoEPeer(wan config.WANState) string {
 	}
 	return fmt.Sprintf(
 		"# Managed by NetBee OS (netbeed)\n"+
-			"plugin rp-pppoe.so %s\n"+
+			"plugin pppoe.so %s\n"+
 			"user %q\n"+
 			"noauth\nnoaccomp\nnopcomp\ndefaultroute\nreplacedefaultroute\n%spersist\n"+
 			"maxfail 0\nholdoff 5\nlcp-echo-interval 5\nlcp-echo-failure 3\nlcp-echo-adaptive\n"+
