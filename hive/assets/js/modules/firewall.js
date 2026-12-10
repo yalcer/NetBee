@@ -256,7 +256,7 @@
       '      <div class="three fields">' +
       '        <div class="field"><label>Traffic Scope (Chain)</label>' +
       '          <div class="ui fluid selection dropdown" id="q-fw-chain-dd" data-q-manual-init>' +
-      '            <input type="hidden" id="q-fw-chain" value="outbound"><i class="dropdown icon"></i><div class="text">Outbound (LAN + Router)</div>' +
+      '            <input type="hidden" id="q-fw-chain" value="forward"><i class="dropdown icon"></i><div class="text">Forward (LAN / WG ↔ WAN)</div>' +
       '            <div class="menu">' +
       '              <div class="item" data-value="outbound">Outbound (LAN + Router)</div>' +
       '              <div class="item" data-value="forward">Forward (LAN / WG ↔ WAN)</div>' +
@@ -688,7 +688,7 @@
     var r = id ? state.rules.find(function (x) { return x.id === id; }) : null;
     var defaultChain = (state.activeChain === 'input' || state.activeChain === 'forward' || state.activeChain === 'output' || state.activeChain === 'outbound')
       ? state.activeChain
-      : 'outbound';
+      : 'forward';
     var chain = r ? (r.chain || 'input') : defaultChain;
     var proto = r ? r.protocol : 'ANY';
 

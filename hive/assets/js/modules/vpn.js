@@ -747,7 +747,18 @@
         '        <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
         '          <input type="file" id="q-wgc-file-input" accept=".conf,.txt" hidden>' +
         '          <button type="button" class="ui small secondary button" id="q-wgc-upload-btn"><i data-lucide="file-up" class="q-icon q-icon-sm"></i><span>Upload .conf File</span></button>' +
+        '          <button type="button" class="ui small basic button" id="q-wgc-paste-toggle-btn"><i data-lucide="clipboard-paste" class="q-icon q-icon-sm"></i><span>Paste .conf Text</span></button>' +
         '          <button type="button" class="ui small basic button" id="q-wgc-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Status</span></button>' +
+        '        </div>' +
+        '      </div>' +
+        '      <div class="q-setup-subpanel ui form" id="q-wgc-paste-wrap" hidden style="margin-bottom:var(--q-space-4);">' +
+        '        <div class="field" style="margin-bottom:8px;">' +
+        '          <label for="q-wgc-paste-text">Paste WireGuard <code>.conf</code> Contents</label>' +
+        '          <textarea id="q-wgc-paste-text" rows="5" class="q-mono" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.64.12.34/32&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = ...:51820"></textarea>' +
+        '        </div>' +
+        '        <div style="display:flex;justify-content:flex-end;gap:8px;">' +
+        '          <button type="button" class="ui mini basic button" id="q-wgc-paste-cancel-btn">Cancel</button>' +
+        '          <button type="button" class="ui mini primary button" id="q-wgc-paste-parse-btn"><i data-lucide="check" class="q-icon q-icon-xs"></i><span>Parse &amp; Fill Form</span></button>' +
         '        </div>' +
         '      </div>' +
         '      <form class="ui form" id="q-wgc-form" novalidate>' +
@@ -857,7 +868,19 @@
         });
     });
     $container.on('click.qVpn', '.q-wg-edit-btn', function () { openWgPeerModal($(this).attr('data-id')); });
-    $container.on('click.qVpn', '.q-wg-qr-btn, .q-wg-export-btn', function () { openExportModal($(this).attr('data-id')); });
+    $container.on('click.qVpn', '.q-wg-qr-btn', function () { openExportModal($(this).attr('data-id')); });
+    $container.on('click.qVpn', '.q-wg-export-btn', function () {
+      var id = $(this).attr('data-id');
+      var cached = id && sessionPeerConfigs[id];
+      if (cached) {
+        var peer = state.vpn && state.vpn.wireguard && (state.vpn.wireguard.peers || []).find(function (x) { return x.id === id; });
+        var fname = ((peer && peer.name) || 'wireguard-peer').replace(/[^a-zA-Z0-9._-]/g, '_') + '.conf';
+        Hive.ui.downloadText(fname, cached);
+        Hive.ui.notify({ title: 'Profile Downloaded', message: 'Saved ' + fname + '.', type: 'success' });
+        return;
+      }
+      openExportModal(id);
+    });
 
     $container.on('change.qVpn', '.q-wg-toggle input', function () {
       var $toggle = $(this).closest('.q-wg-toggle');
@@ -875,9 +898,60 @@
       });
     });
 
+    function parseAndPopulateClientConf(text, sourceLabel) {
+      var raw = String(text || '').trim();
+      if (!raw) {
+        Hive.ui.notify({ title: 'Empty Config', message: 'Paste or upload a valid WireGuard .conf file first.', type: 'error' });
+        return Promise.resolve();
+      }
+      return Hive.services.vpn
+        .importClientConf(raw)
+        .then(function (res) {
+          var p = (res && res.parsed) || {};
+          var cleanName = String(sourceLabel || '').replace(/\.conf$/i, '');
+          if (cleanName && cleanName !== 'pasted config' && !$.trim($('#q-wgc-name').val())) $('#q-wgc-name').val(cleanName);
+          if (p.endpoint) $('#q-wgc-endpoint').val(p.endpoint);
+          if (p.address) $('#q-wgc-address').val(p.address);
+          if (p.private_key) $('#q-wgc-privkey').val(p.private_key);
+          if (p.peer_public_key) $('#q-wgc-pubkey').val(p.peer_public_key);
+          if (p.preshared_key) $('#q-wgc-psk').val(p.preshared_key);
+          if (p.mtu) $('#q-wgc-mtu').val(p.mtu);
+          if (p.persistent_keepalive !== undefined) $('#q-wgc-keepalive').val(p.persistent_keepalive);
+          state.importedClientDns = p.dns || '';
+          $('#q-wgc-paste-wrap').attr('hidden', true);
+          $('#q-wgc-paste-text').val('');
+          Hive.ui.notify({
+            title: 'Config Imported',
+            message: 'Parsed ' + (sourceLabel || 'WireGuard config') + '. Review routing policy and click Save & Apply VPN Client.',
+            type: 'success'
+          });
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'Import Failed', message: (err && err.message) || 'Invalid WireGuard .conf file.', type: 'error' });
+        });
+    }
+
     // Tab 2: Outbound WireGuard Client (wg1)
     $container.on('click.qVpn', '#q-wgc-upload-btn', function () {
       $('#q-wgc-file-input').val('').trigger('click');
+    });
+
+    $container.on('click.qVpn', '#q-wgc-paste-toggle-btn', function () {
+      var $wrap = $('#q-wgc-paste-wrap');
+      var wasHidden = $wrap.prop('hidden');
+      $wrap.prop('hidden', !wasHidden);
+      if (wasHidden) $('#q-wgc-paste-text').trigger('focus');
+    });
+
+    $container.on('click.qVpn', '#q-wgc-paste-cancel-btn', function () {
+      $('#q-wgc-paste-wrap').attr('hidden', true);
+    });
+
+    $container.on('click.qVpn', '#q-wgc-paste-parse-btn', function () {
+      var $btn = $(this).addClass('loading disabled');
+      parseAndPopulateClientConf($('#q-wgc-paste-text').val(), 'pasted config').finally(function () {
+        if (state.$root) $btn.removeClass('loading disabled');
+      });
     });
 
     $container.on('change.qVpn', '#q-wgc-file-input', function () {
@@ -885,29 +959,7 @@
       if (!file) return;
       var reader = new window.FileReader();
       reader.onload = function () {
-        var text = String(reader.result || '');
-        Hive.services.vpn
-          .importClientConf(text)
-          .then(function (res) {
-            var p = (res && res.parsed) || {};
-            var cleanName = String(file.name || '').replace(/\.conf$/i, '');
-            if (cleanName && !$.trim($('#q-wgc-name').val())) $('#q-wgc-name').val(cleanName);
-            if (p.endpoint) $('#q-wgc-endpoint').val(p.endpoint);
-            if (p.address) $('#q-wgc-address').val(p.address);
-            if (p.private_key) $('#q-wgc-privkey').val(p.private_key);
-            if (p.peer_public_key) $('#q-wgc-pubkey').val(p.peer_public_key);
-            if (p.preshared_key) $('#q-wgc-psk').val(p.preshared_key);
-            if (p.mtu) $('#q-wgc-mtu').val(p.mtu);
-            if (p.persistent_keepalive !== undefined) $('#q-wgc-keepalive').val(p.persistent_keepalive);
-            Hive.ui.notify({
-              title: 'Config Imported',
-              message: 'Parsed ' + file.name + '. Review routing policy and click Save & Apply VPN Client.',
-              type: 'success'
-            });
-          })
-          .catch(function (err) {
-            Hive.ui.notify({ title: 'Import Failed', message: (err && err.message) || 'Invalid WireGuard .conf file.', type: 'error' });
-          });
+        parseAndPopulateClientConf(reader.result, file.name);
       };
       reader.readAsText(file);
     });
@@ -958,6 +1010,7 @@
         peer_public_key: $.trim($('#q-wgc-pubkey').val()),
         preshared_key: $.trim($('#q-wgc-psk').val()),
         has_psk: Boolean(curCfg.has_psk && !$.trim($('#q-wgc-psk').val())),
+        dns: state.importedClientDns || curCfg.dns || '',
         mtu: Number($('#q-wgc-mtu').val() || 1420),
         persistent_keepalive: Number($('#q-wgc-keepalive').val() || 25),
         route_mode: $('#q-wgc-route-mode').val() || 'all_lan',
