@@ -392,22 +392,47 @@ func (s *Server) handleRoutes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAddRoute(w http.ResponseWriter, r *http.Request) {
-	var req config.StaticRoute
-	if err := decodeJSON(r, &req); err != nil {
+	var body struct {
+		config.StaticRoute
+		Enabled *bool `json:"enabled"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
+	req := body.StaticRoute
 	if req.ID == "" {
 		req.ID = fmt.Sprintf("rt%d", time.Now().UnixMilli())
 	}
-	req.Enabled = true
+	if body.Enabled == nil {
+		req.Enabled = true
+	} else {
+		req.Enabled = *body.Enabled
+	}
 	if err := validateStaticRoute(req); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := applyStaticRoute(req); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+
+	var prevRoute *config.StaticRoute
+	for _, existing := range s.Store.Get().StaticRoutes {
+		if existing.ID == req.ID || existing.Destination == req.Destination {
+			cp := existing
+			prevRoute = &cp
+			req.ID = existing.ID
+			break
+		}
+	}
+	if prevRoute != nil && prevRoute.Enabled {
+		if !req.Enabled || prevRoute.Destination != req.Destination || prevRoute.Gateway != req.Gateway || prevRoute.Device != req.Device || prevRoute.Metric != req.Metric {
+			_ = deleteStaticRoute(*prevRoute)
+		}
+	}
+	if req.Enabled {
+		if err := applyStaticRoute(req); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	if err := s.Store.Update(func(st *config.State) error {
 		updated := false
@@ -1184,6 +1209,10 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 				_ = applyEthtoolConfig(nextLAN.Interface, etCfg)
 			}
 			_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+			if _, statErr := os.Stat("/etc/radvd.conf"); statErr == nil {
+				_ = config.AtomicWriteFile("/etc/radvd.conf", []byte(RenderRadvdConf(nextLAN.Interface)), 0644)
+				_, _ = sys.Run(5*time.Second, "/etc/init.d/S50radvd", "restart")
+			}
 			_, _ = sys.Run(5*time.Second, "/etc/init.d/S50dropbear", "restart")
 			_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
 			if stateSnap.Firewall.FlowOffload {
@@ -1382,6 +1411,10 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 				_ = applyEthtoolConfig(nextWAN.Interface, etCfg)
 			}
 			_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+			if _, statErr := os.Stat("/etc/radvd.conf"); statErr == nil {
+				_ = config.AtomicWriteFile("/etc/radvd.conf", []byte(RenderRadvdConf(curLAN.Interface)), 0644)
+				_, _ = sys.Run(5*time.Second, "/etc/init.d/S50radvd", "restart")
+			}
 			_, _ = sys.Run(5*time.Second, "/etc/init.d/S50dropbear", "restart")
 			_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
 			if runSQM {

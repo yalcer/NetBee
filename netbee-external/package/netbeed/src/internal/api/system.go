@@ -14,6 +14,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -1414,6 +1415,14 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	if bytes.HasPrefix(data, encryptedBackupMagic) {
 		passphrase := r.Header.Get("X-Backup-Passphrase")
+		if b64 := strings.TrimSpace(r.Header.Get("X-Backup-Passphrase-B64")); b64 != "" {
+			rawPass, err := base64.StdEncoding.DecodeString(b64)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, "invalid base64 backup passphrase header")
+				return
+			}
+			passphrase = string(rawPass)
+		}
 		dec, decErr := DecryptBackupArchive(data, passphrase)
 		if decErr != nil {
 			writeErr(w, http.StatusBadRequest, decErr.Error())
@@ -1450,7 +1459,12 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	_ = s.Auth.Reload()
 	syncInitScriptAutostarts(s.Store.Get().DisabledServices)
 	_ = s.syncRootCrontab(s.Store.Get().CronJobs)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": strings.TrimSpace(res.Stdout)})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                 true,
+		"reauth_required":    true,
+		"reboot_recommended": true,
+		"output":             strings.TrimSpace(res.Stdout),
+	})
 }
 
 func (s *Server) handleSystemLogs(w http.ResponseWriter, r *http.Request) {
