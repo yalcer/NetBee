@@ -202,7 +202,6 @@
       '      <div class="q-setup-subpanel" style="margin-bottom:0;">' +
       '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">' +
       '          <div class="ui toggle checkbox" id="q-dev-pause-chk"><input type="checkbox" id="q-dev-pause"><label for="q-dev-pause" style="font-weight:600;">Pause Internet Access for This Device</label></div>' +
-      '          <button type="button" class="ui mini secondary button" id="q-dev-wol-btn" hidden><i data-lucide="zap" class="q-icon q-icon-xs"></i><span>Wake-on-LAN</span></button>' +
       '        </div>' +
       '        <div id="q-dev-sched-wrap" hidden>' +
       '          <div class="ui toggle checkbox" id="q-dev-sched-chk" style="margin-bottom:10px;"><input type="checkbox" id="q-dev-sched"><label for="q-dev-sched">Limit pause to a recurring Bedtime / Quiet Hours window</label></div>' +
@@ -214,9 +213,12 @@
       '      </div>' +
       '    </form>' +
       '  </div>' +
-      '  <div class="actions">' +
-      '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-dev-save-btn">Save Device Settings</button>' +
+      '  <div class="actions" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+      '    <button type="button" class="ui mini secondary button" id="q-dev-wol-btn" hidden><i data-lucide="zap" class="q-icon q-icon-xs"></i><span>Wake-on-LAN</span></button>' +
+      '    <div style="display:flex;gap:8px;margin-left:auto;">' +
+      '      <button type="button" class="ui secondary cancel button">Cancel</button>' +
+      '      <button type="button" class="ui primary button" id="q-dev-save-btn">Save Device Settings</button>' +
+      '    </div>' +
       '  </div>' +
       '</div>'
     );
@@ -233,7 +235,7 @@
       '<span class="ui mini label q-mono">' + esc(d.iface) + '</span>'
     );
     $('#q-dev-name-inp').val(d.displayName || '');
-    $('#q-dev-ip-inp').val(d.ip || '').prop('disabled', !d.mac || d.kind === 'vpn');
+    $('#q-dev-ip-inp').val(d.ip || '').prop('disabled', !d.mac || d.kind === 'vpn' || !d.staticLease);
     $('#q-dev-static-wrap').prop('hidden', !d.mac || d.kind === 'vpn');
     $('#q-dev-static-chk').checkbox(d.staticLease ? 'set checked' : 'set unchecked');
 
@@ -263,8 +265,8 @@
     var d = state.editingDevice;
     if (!d) return;
     var name = $.trim($('#q-dev-name-inp').val()) || d.displayName || 'LAN Device';
-    var ip = $.trim($('#q-dev-ip-inp').val()) || d.ip;
     var wantStatic = $('#q-dev-static').is(':checked');
+    var ip = wantStatic ? ($.trim($('#q-dev-ip-inp').val()) || d.ip) : d.ip;
     var adblockOn = $('#q-dev-adblock').is(':checked');
     var parentalOn = $('#q-dev-parental').is(':checked');
     var safeSearchOn = $('#q-dev-safesearch').is(':checked');
@@ -454,34 +456,56 @@
       var d = (state.devices || []).find(function (x) { return x.key === key; });
       if (!d) return;
       var nextPaused = !d.paused;
-      $btn.addClass('loading disabled');
-      Hive.services.devices
-        .setPause({
-          mac: d.mac || '',
-          ip: d.ip || '',
-          name: d.displayName || d.ip || d.mac,
-          paused: nextPaused
-        })
-        .then(function () {
-          Hive.ui.notify({
-            title: nextPaused ? 'Internet Paused' : 'Internet Resumed',
-            message: d.displayName + (nextPaused ? ' is now blocked from the internet.' : ' can access the internet again.'),
-            type: nextPaused ? 'warning' : 'success'
+
+      function executeToggle() {
+        $btn.addClass('loading disabled');
+        Hive.services.devices
+          .setPause({
+            mac: d.mac || '',
+            ip: d.ip || '',
+            name: d.displayName || d.ip || d.mac,
+            paused: nextPaused
+          })
+          .then(function () {
+            Hive.ui.notify({
+              title: nextPaused ? 'Internet Paused' : 'Internet Resumed',
+              message: d.displayName + (nextPaused ? ' is now blocked from the internet.' : ' can access the internet again.'),
+              type: nextPaused ? 'warning' : 'success'
+            });
+            loadAndRender();
+          })
+          .catch(function (err) {
+            Hive.ui.notify({ title: 'Action Failed', message: (err && err.message) || 'Could not toggle device pause.', type: 'error' });
+          })
+          .finally(function () {
+            if (state.$root) $btn.removeClass('loading disabled');
           });
-          loadAndRender();
-        })
-        .catch(function (err) {
-          Hive.ui.notify({ title: 'Action Failed', message: (err && err.message) || 'Could not toggle device pause.', type: 'error' });
-        })
-        .finally(function () {
-          if (state.$root) $btn.removeClass('loading disabled');
+      }
+
+      if (!nextPaused && d.hasSchedule) {
+        Hive.ui.confirm({
+          title: 'Remove Bedtime Schedule?',
+          message: 'Resuming ' + d.displayName + ' will remove its recurring bedtime pause schedule (' + (d.pauseRule.start_time || '') + ' – ' + (d.pauseRule.stop_time || '') + '). Continue?',
+          confirmText: 'Resume & Remove Schedule',
+          danger: false,
+          onConfirm: executeToggle
         });
+        return;
+      }
+      executeToggle();
     });
 
     $container.on('click.qDevices', '.q-dev-manage-btn', function () {
       openDeviceModal($(this).attr('data-key'));
     });
 
+    $(document).on('change.qDevicesModal', '#q-dev-static', function () {
+      var d = state.editingDevice;
+      if (!d) return;
+      var enable = Boolean(this.checked && d.mac && d.kind !== 'vpn');
+      $('#q-dev-ip-inp').prop('disabled', !enable);
+      if (!enable) $('#q-dev-ip-inp').val(d.ip || '');
+    });
     $(document).on('change.qDevicesModal', '#q-dev-pause', function () {
       $('#q-dev-sched-wrap').prop('hidden', !this.checked);
     });

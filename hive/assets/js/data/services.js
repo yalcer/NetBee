@@ -3047,7 +3047,11 @@
               st.adblock.forceDns = Boolean(patch.transparentDns);
             }
             if (patch.exposeWireguard !== undefined) st.firewallConfig.exposeWireguard = Boolean(patch.exposeWireguard);
-            if (patch.wireguardPort !== undefined) st.firewallConfig.wireguardPort = Number(patch.wireguardPort || 51820);
+            if (patch.wireguardPort !== undefined) {
+              var nextWgPort = Number(patch.wireguardPort || 51820);
+              st.firewallConfig.wireguardPort = nextWgPort;
+              if (st.vpn && st.vpn.wireguard) st.vpn.wireguard.listenPort = nextWgPort;
+            }
             if (patch.blockWanPing !== undefined) st.firewallConfig.blockWanPing = Boolean(patch.blockWanPing);
           },
           options
@@ -4502,39 +4506,47 @@
             if (l.hostname && !d.hostname) d.hostname = l.hostname;
           });
 
-          // 3. Live ARP / NDP neighbors on LAN
-          (neighRes.neighbors || []).forEach(function (n) {
+          // 3. Live ARP / NDP neighbors on LAN (backend returns raw JSON array from `ip -j neigh`)
+          var neighList = Array.isArray(neighRes) ? neighRes : (neighRes && Array.isArray(neighRes.neighbors) ? neighRes.neighbors : []);
+          neighList.forEach(function (n) {
             var devName = String(n.dev || n.device || '');
             if (devName && devName !== lanIf) return;
             var ip = String(n.ip || n.dst || '').trim();
             if (!ip || ip.indexOf('fe80:') === 0 || ip.indexOf('ff') === 0 || ip === lanIp) return;
-            var stateUp = String(n.state || '').toUpperCase();
-            if (stateUp === 'FAILED' || stateUp === 'INCOMPLETE') return;
+            var rawState = Array.isArray(n.state) ? n.state.join(' ') : String(n.state || '');
+            var stateUp = rawState.toUpperCase();
+            if (stateUp.indexOf('FAILED') !== -1 || stateUp.indexOf('INCOMPLETE') !== -1) return;
             var d = ensureDev(n.mac || n.lladdr, ip, 'lan');
             if (!d) return;
             d.arpState = stateUp;
-            if (stateUp === 'REACHABLE' || stateUp === 'DELAY' || stateUp === 'PROBE' || stateUp === 'PERMANENT') {
+            if (stateUp.indexOf('REACHABLE') !== -1 || stateUp.indexOf('DELAY') !== -1 || stateUp.indexOf('PROBE') !== -1 || stateUp.indexOf('PERMANENT') !== -1) {
               d.online = true;
-            } else if (stateUp === 'STALE') {
+            } else if (stateUp.indexOf('STALE') !== -1) {
               d.idle = true;
             }
           });
 
-          // 4. WireGuard VPN peers
-          (wgRes.peers || []).forEach(function (p) {
+          // 4. WireGuard VPN peers (backend returns { config: { peers, interface }, live_peers })
+          var wgCfgObj = (wgRes && wgRes.config && typeof wgRes.config === 'object') ? wgRes.config : (wgRes || {});
+          var wgLiveMap = {};
+          ((wgRes && Array.isArray(wgRes.live_peers)) ? wgRes.live_peers : []).forEach(function (lp) {
+            if (lp && lp.public_key) wgLiveMap[lp.public_key] = lp;
+          });
+          (Array.isArray(wgCfgObj.peers) ? wgCfgObj.peers : []).forEach(function (p) {
             var peerIp = String(p.allowed_ips || '').split(',')[0].split('/')[0].trim();
             if (!peerIp) return;
             var d = ensureDev('', peerIp, 'vpn');
             if (!d) return;
             d.kind = 'vpn';
-            d.iface = wgRes.interface || 'wg0';
+            d.iface = wgCfgObj.interface || 'wg0';
             if (p.name) d.hostname = p.name;
-            var hs = Number(p.latest_handshake || 0);
+            var live = (p.public_key && wgLiveMap[p.public_key]) || p;
+            var hs = Number(live.latest_handshake || 0);
             if (hs > 0 && (Date.now() / 1000 - hs) < 300) {
               d.online = true;
             }
-            d.bytesRx += Number(p.transfer_rx || 0);
-            d.bytesTx += Number(p.transfer_tx || 0);
+            d.bytesRx += Number(live.transfer_rx || 0);
+            d.bytesTx += Number(live.transfer_tx || 0);
           });
 
           // 5. Active conntrack flows (per-IP flow count & session bytes)
@@ -4547,7 +4559,7 @@
             d.flows += 1;
             d.online = true;
             d.bytesTx += Number(f.bytes_orig || f.bytes || 0);
-            d.bytesRx += Number(f.bytes_reply || 0);
+            d.bytesRx += Number(f.reply_bytes || f.bytes_reply || 0);
           });
 
           // 6. AdGuardHome persistent client profiles (friendly names & parental controls)
@@ -4573,8 +4585,9 @@
             }
           });
 
-          // 7. Active Firewall Device Pause rules (dev_pause_*)
-          var customRules = (fwRes && Array.isArray(fwRes.custom_rules)) ? fwRes.custom_rules : [];
+          // 7. Active Firewall Device Pause rules (dev_pause_*, wrapped under fwRes.config.custom_rules)
+          var fwCfgObj = (fwRes && fwRes.config && typeof fwRes.config === 'object') ? fwRes.config : (fwRes || {});
+          var customRules = Array.isArray(fwCfgObj.custom_rules) ? fwCfgObj.custom_rules : [];
           customRules.forEach(function (r) {
             if (!r || !r.enabled || r.action !== 'drop' || r.chain !== 'forward') return;
             var rMac = normMac(r.src_mac);
