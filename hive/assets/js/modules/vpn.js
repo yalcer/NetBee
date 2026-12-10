@@ -166,6 +166,7 @@
       '        <div class="field" id="q-wgs-ep-field">' +
       '          <label for="q-wgs-endpoint">Public Endpoint Host / IP (For Client Profiles)</label>' +
       '          <input id="q-wgs-endpoint" type="text" class="q-mono" placeholder="vpn.example.com or 203.0.113.10">' +
+      '          <div class="q-field-hint">Using a dynamic home IP? <a href="#/system/settings" style="text-decoration:underline;">Configure Dynamic DNS (DDNS) →</a></div>' +
       '          <span class="q-field-error" id="q-wgs-ep-err" hidden>Enter a valid hostname or public IP.</span>' +
       '        </div>' +
       '        <div class="field" id="q-wgs-dns-field">' +

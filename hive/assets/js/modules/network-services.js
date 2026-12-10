@@ -1002,10 +1002,10 @@
         '                <i class="dropdown icon"></i>' +
         '                <div class="text">Default</div>' +
         '                <div class="menu">' +
-        '                  <div class="item" data-value="default">Default (0.0.0.0 / ::)</div>' +
-        '                  <div class="item" data-value="refused">REFUSED</div>' +
-        '                  <div class="item" data-value="nxdomain">NXDOMAIN</div>' +
-        '                  <div class="item" data-value="null_ip">Null IP (0.0.0.0 / ::)</div>' +
+        '                  <div class="item" data-value="default">Default (Recommended — Null IP / Rule-Specific)</div>' +
+        '                  <div class="item" data-value="refused">REFUSED (Reject Query)</div>' +
+        '                  <div class="item" data-value="nxdomain">NXDOMAIN (Domain Does Not Exist)</div>' +
+        '                  <div class="item" data-value="null_ip">Null IP (Always Return 0.0.0.0 / ::)</div>' +
         '                  <div class="item" data-value="custom_ip">Custom IP Address</div>' +
         '                </div>' +
         '              </div>' +
