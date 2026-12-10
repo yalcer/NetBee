@@ -27,11 +27,11 @@ defconfig:
 NPROC := $(shell nproc)
 
 build:
-	@if [ -d "$(OUTPUT_DIR)/build/netbeed-0.1.0" ]; then \
+	@if ls -d "$(OUTPUT_DIR)"/build/netbeed-* >/dev/null 2>&1; then \
 		rm -rf "$(OUTPUT_DIR)/target/usr/share/netbee/web"; \
 		$(BR_MAKE) netbeed-dirclean; \
 	fi
-	@if [ -f "$(OUTPUT_DIR)/build/adguardhome-1.0.0/.stamp_target_installed" ]; then \
+	@if ls "$(OUTPUT_DIR)"/build/adguardhome-*/.stamp_target_installed >/dev/null 2>&1; then \
 		$(BR_MAKE) adguardhome-reinstall; \
 	fi
 	$(BR_MAKE) -j$(NPROC)

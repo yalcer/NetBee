@@ -1,0 +1,3 @@
+# NetBee OS - Chrony Daemon Hardening
+# Enable strict libseccomp syscall filtering (-F 1)
+CHRONY_ARGS="-F 1"

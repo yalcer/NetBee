@@ -61,9 +61,7 @@ case "$-" in
 			echo " LAN (${_nb_lan_if}) : ${_nb_lan_ip:-unassigned}  |  WAN : ${_nb_wan_ip:-disconnected}"
 			echo " Web UI/API : https://${_nb_lan_ip%/*}"
 			echo " CLI Tools  : netbee-cli, netbee-status, netbee-passwd, netbee-user, netbee-backup"
-			if [ "$(id -u)" -ne 0 ]; then
-				echo " Privileges : Logged in as '$(id -un)' — run 'su -' for root shell"
-			elif [ ! -f /etc/netbee/auth.json ] || grep -q '"must_change_password":[[:space:]]*true' /etc/netbee/auth.json 2>/dev/null; then
+			if [ ! -f /etc/netbee/auth.json ] || grep -q '"must_change_password":[[:space:]]*true' /etc/netbee/auth.json 2>/dev/null; then
 				echo " WARNING    : Default password is active! Run 'netbee-passwd' to change it."
 			fi
 			echo "------------------------------------------------------------"

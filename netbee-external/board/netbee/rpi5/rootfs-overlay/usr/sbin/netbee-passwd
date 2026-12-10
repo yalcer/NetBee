@@ -1,21 +1,20 @@
 #!/bin/sh
 # NetBee OS - Unified Password & Account Recovery Utility
-# Updates Web API (netbeed) and/or OS accounts (root, netbee) atomically.
+# Updates Web API (netbeed) and/or OS administrator (root) atomically.
 
 set -eu
 
 usage() {
 	cat <<EOF
 Usage:
-  netbee-passwd [--target all|web|os|root|netbee] [--stdin]
+  netbee-passwd [--target all|web|os|root] [--stdin]
 
 Options:
   --target <scope>   Which credentials to update (default: all)
-                       all    : Web API (admin) + OS 'root' + OS 'netbee'
-                       web    : Web API (/etc/netbee/auth.json) only
-                       os     : OS 'root' and 'netbee' accounts
-                       root   : OS 'root' account only
-                       netbee : OS 'netbee' account only
+                       all  : Web API (admin) + OS 'root'
+                       web  : Web API (/etc/netbee/auth.json) only
+                       os   : OS 'root' account
+                       root : OS 'root' account only
   --stdin            Read the new password from standard input (single line)
   -h, --help         Show this help message
 EOF
@@ -48,15 +47,15 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$TARGET" in
-	all|web|os|root|netbee) ;;
+	all|web|os|root) ;;
 	*)
-		echo "Error: Invalid --target '$TARGET' (expected all|web|os|root|netbee)" >&2
+		echo "Error: Invalid --target '$TARGET' (expected all|web|os|root)" >&2
 		exit 1
 		;;
 esac
 
 if [ "$(id -u)" -ne 0 ]; then
-	echo "Error: netbee-passwd must be run as root (use 'su -')." >&2
+	echo "Error: netbee-passwd must be run as root." >&2
 	exit 1
 fi
 
@@ -98,9 +97,9 @@ set_os_password() {
 		return 0
 	fi
 	if command -v chpasswd >/dev/null 2>&1; then
-		printf '%s:%s\n' "$acct" "$NEW_PASS" | chpasswd
+		printf '%s:%s\n' "$acct" "$NEW_PASS" | chpasswd -c SHA512
 	elif command -v mkpasswd >/dev/null 2>&1; then
-		hash="$(mkpasswd -m sha-512 "$NEW_PASS")"
+		hash="$(printf '%s\n' "$NEW_PASS" | mkpasswd -m sha-512)"
 		tmp="/etc/shadow.netbee.$$"
 		umask 077
 		awk -F: -v u="$acct" -v h="$hash" 'BEGIN{OFS=":"} $1==u{$2=h; $3=int(systime()/86400)} {print}' /etc/shadow > "$tmp"
@@ -127,15 +126,8 @@ if [ "$TARGET" = "all" ] || [ "$TARGET" = "web" ]; then
 fi
 
 case "$TARGET" in
-	all|os)
+	all|os|root)
 		set_os_password root
-		set_os_password netbee
-		;;
-	root)
-		set_os_password root
-		;;
-	netbee)
-		set_os_password netbee
 		;;
 esac
 

@@ -6,23 +6,23 @@ usage() {
 	cat <<EOF
 NetBee OS Router CLI (netbee-cli)
 
-Read / Diagnostics Commands (available to 'netbee' and 'root'):
+Read / Diagnostics Commands:
   status                        Show hardware, interface, route & service summary
   interfaces                    Show detailed IP addresses & link statistics
   routes                        Show IPv4 & IPv6 routing tables
-  firewall                      Display active nftables ruleset (requires root)
-  conntrack                     Display active NAT connection tracking entries (requires root)
+  firewall                      Display active nftables ruleset
+  conntrack                     Display active NAT connection tracking entries
   leases                        Display AdGuardHome DHCP leases
   services                      List status of all router daemons
   logs [lines]                  Show recent system syslog lines (default: 50)
   users                         List interactive OS accounts & SSH key counts
   version                       Show NetBee OS release metadata
 
-Administration Commands (require 'root' — run 'su -'):
-  passwd [args...]              Update Web UI & OS ('root'/'netbee') passwords
+Administration Commands (require root):
+  passwd [args...]              Update Web UI & OS ('root') passwords
   ssh-key <add|del|list|clear>  Manage SSH public keys (via netbee-user)
   sqm <start|stop|status>       Control CAKE Smart Queue Management
-  backup [out.tar.gz]           Create encrypted/0600 configuration archive
+  backup [out.tar.gz]           Create 0600 configuration archive
   restore <in.tar.gz>           Restore configuration archive
   ota <status|info|install|mark-good|rollback|reboot>
                                 Manage RAUC A/B atomic OTA firmware updates
@@ -32,7 +32,7 @@ EOF
 
 need_root() {
 	if [ "$(id -u)" -ne 0 ]; then
-		echo "Error: '$1' requires root privileges. Run 'su -' first." >&2
+		echo "Error: '$1' requires root privileges." >&2
 		exit 1
 	fi
 }
@@ -67,7 +67,7 @@ case "$sub" in
 			cat /var/lib/adguardhome/data/leases.json
 			echo ""
 		else
-			echo "No DHCP lease database found (or permission denied; try 'su -')."
+			echo "No DHCP lease database found."
 		fi
 		;;
 	services)

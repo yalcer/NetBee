@@ -7,9 +7,13 @@ output/
 *.qcow2
 *.raucb
 
-# Local RAUC OTA signing private keys (never commit private keys)
+# Local RAUC OTA signing keys & generated dev keyring (never commit private keys)
 rauc-keys/
 *.key.pem
+netbee-external/board/netbee/rpi5/rauc/keyring.pem
+
+# Local scratch/reference directories
+/temp/
 
 # OS & editor files
 .DS_Store

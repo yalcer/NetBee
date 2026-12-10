@@ -2,6 +2,7 @@
 # NetBee OS - Configuration Backup & Restore Utility
 
 set -eu
+umask 077
 
 PATHS="
 etc/hostname
@@ -43,7 +44,15 @@ case "$cmd" in
 		done
 		;;
 	create)
-		OUT="${2:-/tmp/netbee-backup-$(date +%Y%m%d-%H%M%S).tar.gz}"
+		if [ -n "${2:-}" ]; then
+			OUT="$2"
+			if [ -L "$OUT" ]; then
+				echo "Error: Refusing to overwrite symlink: $OUT" >&2
+				exit 1
+			fi
+		else
+			OUT="$(mktemp /tmp/netbee-backup-XXXXXX.tar.gz)"
+		fi
 		EXISTING=""
 		for p in $PATHS; do
 			[ -e "/$p" ] && EXISTING="$EXISTING $p"
@@ -63,13 +72,51 @@ case "$cmd" in
 			echo "Error: Backup archive not found: ${IN:-<missing>}" >&2
 			exit 1
 		fi
+		# Validate archive entries before extraction (block path traversal, symlinks, and disallowed paths)
+		if tar -tvzf "$IN" | awk '$1 !~ /^[-d]/ { exit 1 }'; then
+			:
+		else
+			echo "Error: Backup archive contains disallowed non-regular entry (symlink/device/fifo)." >&2
+			exit 1
+		fi
+		while IFS= read -r entry; do
+			[ -n "$entry" ] || continue
+			clean="${entry#./}"
+			clean="${clean%/}"
+			case "$clean" in
+				""|/*|*../*|*/..|..|*"	"*)
+					echo "Error: Disallowed path in backup archive: $entry" >&2
+					exit 1
+					;;
+			esac
+			allowed=0
+			for p in $PATHS; do
+				if [ "$clean" = "$p" ] || [ "${clean#"$p/"}" != "$clean" ]; then
+					allowed=1
+					break
+				fi
+			done
+			if [ "$allowed" -ne 1 ]; then
+				echo "Error: Backup entry outside allowed config paths: $entry" >&2
+				exit 1
+			fi
+		done <<EOF
+$(tar -tzf "$IN")
+EOF
 		tar -xzf "$IN" --no-same-owner --no-same-permissions -C /
 		if [ -f /etc/timezone ]; then
 			tz="$(tr -d '\r\n' < /etc/timezone)"
-			[ -n "$tz" ] && [ -f "/usr/share/zoneinfo/$tz" ] && ln -snf "/usr/share/zoneinfo/$tz" /etc/localtime 2>/dev/null || true
+			case "$tz" in
+				""|/*|*..*) ;;
+				*)
+					if printf '%s\n' "$tz" | grep -Eq '^[A-Za-z0-9._+-]+(/[A-Za-z0-9._+-]+)*$' && [ -f "/usr/share/zoneinfo/$tz" ]; then
+						ln -snf "/usr/share/zoneinfo/$tz" /etc/localtime 2>/dev/null || true
+					fi
+					;;
+			esac
 		fi
 		[ -f /etc/rc.local ] && chmod 0755 /etc/rc.local 2>/dev/null || true
-		chmod 0700 /etc/netbee/tls /etc/wireguard /root/.ssh 2>/dev/null || true
+		chmod 0700 /etc/netbee/tls /etc/wireguard /etc/dropbear /etc/cron/crontabs /root/.ssh 2>/dev/null || true
 		chmod 0600 \
 			/etc/ppp/pap-secrets \
 			/etc/ppp/chap-secrets \
@@ -77,7 +124,10 @@ case "$cmd" in
 			/etc/netbee/auth.json \
 			/etc/netbee/netbeed.json \
 			/etc/netbee/tls/server.key \
-			/etc/wireguard/wg0.conf \
+			/etc/adguardhome/AdGuardHome.yaml \
+			/etc/wireguard/*.conf \
+			/etc/dropbear/*_host_key \
+			/etc/cron/crontabs/root \
 			/root/.ssh/authorized_keys 2>/dev/null || true
 		echo "Backup restored from: $IN"
 		echo "Reboot ('reboot') or restart affected services to apply all changes."

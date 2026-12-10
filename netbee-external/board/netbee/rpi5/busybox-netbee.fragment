@@ -8,3 +8,10 @@ CONFIG_FEATURE_SEAMLESS_GZ=y
 CONFIG_FEATURE_TAR_LONG_OPTIONS=y
 CONFIG_FEATURE_WGET_HTTPS=y
 CONFIG_FEATURE_WGET_OPENSSL=y
+
+# Disable legacy/insecure network applets not needed on a hardened firewall appliance
+# CONFIG_TELNET is not set
+# CONFIG_TFTP is not set
+# CONFIG_DNSD is not set
+# CONFIG_INETD is not set
+# CONFIG_RDATE is not set

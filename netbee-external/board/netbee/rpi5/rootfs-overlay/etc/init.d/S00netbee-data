@@ -48,7 +48,7 @@ expand_data_offline_if_needed() {
 # on next boot without needing SSH, keyboard, or monitor.
 check_headless_factory_reset() {
 	triggered=0
-	tmp_mnt="/tmp/.netbee-boot-probe"
+	tmp_mnt="/run/.netbee-boot-probe"
 
 	# Check already-mounted /boot first
 	for f in /boot/FACTORY_RESET /boot/FACTORY_RESET.txt; do
@@ -81,12 +81,13 @@ check_headless_factory_reset() {
 	if mountpoint -q "$DATA_MNT" 2>/dev/null; then
 		rm -rf "$PERSIST_ROOT"
 	fi
-	rm -f /etc/udev/rules.d/11-netbee-custom-net.rules 2>/dev/null || true
-	if command -v chpasswd >/dev/null 2>&1; then
-		printf 'root:netbee\n' | chpasswd -c SHA512 2>/dev/null || true
-	fi
-	if ! mountpoint -q "$DATA_MNT" 2>/dev/null && [ -x /usr/sbin/netbee-factory-reset ]; then
-		/usr/sbin/netbee-factory-reset --yes >/dev/null 2>&1 || true
+	if [ -x /usr/sbin/netbee-factory-reset ]; then
+		/usr/sbin/netbee-factory-reset --yes --no-reboot >/dev/null 2>&1 || true
+	else
+		rm -f /etc/udev/rules.d/11-netbee-custom-net.rules 2>/dev/null || true
+		if command -v chpasswd >/dev/null 2>&1; then
+			printf 'root:netbee\n' | chpasswd -c SHA512 2>/dev/null || true
+		fi
 	fi
 	sync
 	echo "Headless FACTORY_RESET complete — continuing boot with factory defaults."
@@ -133,7 +134,19 @@ start() {
 		fi
 	done
 
-	chmod 0700 /etc/dropbear /etc/wireguard /root/.ssh /etc/netbee/tls 2>/dev/null || true
+	chmod 0700 /etc/dropbear /etc/wireguard /root/.ssh /etc/netbee/tls /etc/cron/crontabs 2>/dev/null || true
+	chmod 0600 \
+		/etc/adguardhome/AdGuardHome.yaml \
+		/etc/netbee/netbeed.json \
+		/etc/netbee/auth.json \
+		/etc/netbee/state.json \
+		/etc/netbee/tls/server.key \
+		/etc/ppp/pap-secrets \
+		/etc/ppp/chap-secrets \
+		/etc/cron/crontabs/root \
+		/etc/wireguard/*.conf \
+		/etc/dropbear/*_host_key \
+		/root/.ssh/authorized_keys 2>/dev/null || true
 
 	echo "OK"
 }

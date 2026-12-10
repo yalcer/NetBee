@@ -75,16 +75,23 @@ rm -rf \
 	"${TARGET_DIR}/usr/share/metainfo"
 
 for bloat_bin in \
-	/usr/bin/mksquashfs \
+	/usr/bin/mksquashfs /usr/bin/sqfstar /usr/bin/sqfscat \
 	/usr/bin/sqlite3 \
-	/usr/bin/pcre2test \
-	/usr/bin/gi-compile-repository \
-	/usr/bin/cal /usr/bin/col /usr/bin/colcrt /usr/bin/colrm /usr/bin/column \
-	/usr/bin/eject /usr/bin/isosize /usr/bin/last /usr/bin/look \
-	/usr/bin/lsipc /usr/bin/lsirq /usr/bin/lslocks /usr/bin/lsns \
+	/usr/bin/pcre2test /usr/bin/pcre2grep \
+	/usr/bin/scmp_sys_resolver /usr/bin/wcurl \
+	/usr/sbin/conntrackd /usr/sbin/nfct /usr/sbin/pppdump \
+	/usr/bin/gdbus /usr/bin/gapplication /usr/bin/gio /usr/bin/gio-querymodules \
+	/usr/bin/gresource /usr/bin/gsettings \
+	/usr/bin/gi-compile-repository /usr/bin/gi-decompile-typelib /usr/bin/gi-inspect-typelib \
+	/usr/bin/json-glib-format /usr/bin/json-glib-validate \
+	/usr/bin/bits /usr/bin/cal /usr/bin/choom /usr/bin/col /usr/bin/colcrt /usr/bin/colrm /usr/bin/column \
+	/usr/bin/eject /usr/bin/enosys /usr/bin/exch /usr/bin/fadvise /usr/bin/fincore \
+	/usr/bin/isosize /usr/bin/last /usr/bin/look \
+	/usr/bin/lsclocks /usr/bin/lsipc /usr/bin/lsirq /usr/bin/lslocks /usr/bin/lsns /usr/bin/lsscsi \
 	/usr/bin/mcookie /usr/bin/mesg /usr/bin/namei /usr/bin/prlimit \
 	/usr/bin/rev /usr/bin/script /usr/bin/scriptlive /usr/bin/scriptreplay \
-	/usr/bin/setarch /usr/bin/linux32 /usr/bin/linux64 /usr/bin/uname26 /usr/bin/whereis; do
+	/usr/bin/setarch /usr/bin/linux32 /usr/bin/linux64 /usr/bin/uname26 /usr/bin/uuidparse /usr/bin/whereis \
+	/usr/sbin/fsfreeze /usr/sbin/ldattach /usr/sbin/readprofile /usr/sbin/rtcwake; do
 	rm -f "${TARGET_DIR}${bloat_bin}"
 done
 
