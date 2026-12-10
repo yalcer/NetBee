@@ -840,6 +840,13 @@
       });
     });
 
+    $(document).on('keydown.qFirmwareModal', '#q-rest-pass', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        $('#q-rest-confirm-btn').trigger('click');
+      }
+    });
+
     $(document).on('click.qFirmwareModal', '#q-rest-confirm-btn', function () {
       if (!state.pendingRestoreBuffer) return;
       var pass = String($('#q-rest-pass').val() || '');
@@ -851,15 +858,26 @@
       $btn.addClass('loading disabled');
       Hive.services.firmware
         .restoreBackup(state.pendingRestoreBuffer, pass)
-        .then(function () {
+        .then(function (res) {
           state.pendingRestoreBuffer = null;
           $('#q-rest-pass').val('');
           $('#q-restore-confirm-modal').modal('hide');
-          Hive.ui.notify({ title: 'Configuration Restored', message: 'Archive restored and services reloaded.', type: 'success', displayTime: 4500 });
-          loadAndRender();
+          Hive.ui.notify({
+            title: 'Backup Restored',
+            message: 'Configuration archive restored. Sign back in and reboot the router to activate all restored network and firewall settings.',
+            type: 'success',
+            displayTime: 6500
+          });
+          if (res && res.reauth_required && Hive.auth && typeof Hive.auth.handleUnauthorized === 'function') {
+            window.setTimeout(function () {
+              Hive.auth.handleUnauthorized(true);
+            }, 900);
+          } else {
+            loadAndRender();
+          }
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Restore Rejected', message: err.message || 'Invalid backup archive or passphrase.', type: 'error', displayTime: 5000 });
+          Hive.ui.notify({ title: 'Restore Rejected', message: err.message || 'Invalid backup archive or passphrase.', type: 'error', displayTime: 6000 });
         })
         .finally(function () {
           $btn.removeClass('loading disabled');

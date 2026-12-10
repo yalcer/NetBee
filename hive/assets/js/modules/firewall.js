@@ -117,6 +117,14 @@
     if (includeAny) {
       items.push('<div class="item" data-value="">Any Interface</div>');
     }
+    (state.interfaces || []).forEach(function (iface) {
+      if (iface.device && !seen[iface.device]) {
+        seen[iface.device] = true;
+        var zoneTag = iface.zone ? String(iface.zone).toUpperCase() : '';
+        var lbl = iface.label || zoneTag || iface.device;
+        items.push('<div class="item" data-value="' + esc(iface.device) + '"><span class="q-mono">' + esc(iface.device) + '</span> — ' + esc(lbl) + '</div>');
+      }
+    });
     var defaults = [
       { dev: 'eth0', label: 'LAN' },
       { dev: 'eth1', label: 'WAN' },
@@ -124,13 +132,9 @@
       { dev: 'wg0', label: 'WireGuard VPN' }
     ];
     defaults.forEach(function (d) {
-      seen[d.dev] = true;
-      items.push('<div class="item" data-value="' + esc(d.dev) + '"><span class="q-mono">' + esc(d.dev) + '</span> — ' + esc(d.label) + '</div>');
-    });
-    (state.interfaces || []).forEach(function (iface) {
-      if (iface.device && !seen[iface.device]) {
-        seen[iface.device] = true;
-        items.push('<div class="item" data-value="' + esc(iface.device) + '"><span class="q-mono">' + esc(iface.device) + '</span> — ' + esc(iface.label || iface.device) + '</div>');
+      if (!seen[d.dev]) {
+        seen[d.dev] = true;
+        items.push('<div class="item" data-value="' + esc(d.dev) + '"><span class="q-mono">' + esc(d.dev) + '</span> — ' + esc(d.label) + '</div>');
       }
     });
     return items.join('');
@@ -225,7 +229,7 @@
         if (origName && origName !== name && Hive.store) {
           var rules = Hive.store.getState().firewallRules || [];
           var hasRefs = rules.some(function (r) {
-            return r.source === origName || r.destination === origName || r.port === origName;
+            return r.source === origName || r.destination === origName || r.port === origName || r.srcPort === origName;
           });
           if (hasRefs) {
             Hive.store.stageMutation({ module: 'Firewall' }, function (st) {
@@ -233,6 +237,7 @@
                 if (r.source === origName) r.source = name;
                 if (r.destination === origName) r.destination = name;
                 if (r.port === origName) r.port = name;
+                if (r.srcPort === origName) r.srcPort = name;
               });
             });
           }
@@ -1074,7 +1079,7 @@
         '    <div class="field" style="margin:0;"><label for="q-sim-port">Dest Port</label><input id="q-sim-port" type="number" class="q-mono" value="443"></div>' +
         '    <div class="field" style="margin:0;"><label for="q-sim-mac">Src MAC (Opt)</label><input id="q-sim-mac" type="text" class="q-mono" placeholder="AA:BB:..."></div>' +
         '    <div class="field" style="margin:0;"><label for="q-sim-sport">Src Port (Opt)</label><input id="q-sim-sport" type="number" class="q-mono" placeholder="any"></div>' +
-        '    <div class="field" style="margin:0;"><label>Day (Opt)</label><div class="ui fluid selection dropdown" id="q-sim-day-dd"><input type="hidden" id="q-sim-day" value="Monday"><i class="dropdown icon"></i><div class="text">Mon</div><div class="menu"><div class="item" data-value="Monday">Mon</div><div class="item" data-value="Tuesday">Tue</div><div class="item" data-value="Wednesday">Wed</div><div class="item" data-value="Thursday">Thu</div><div class="item" data-value="Friday">Fri</div><div class="item" data-value="Saturday">Sat</div><div class="item" data-value="Sunday">Sun</div></div></div></div>' +
+        '    <div class="field" style="margin:0;"><label>Day (Opt)</label><div class="ui fluid selection dropdown" id="q-sim-day-dd"><input type="hidden" id="q-sim-day" value=""><i class="dropdown icon"></i><div class="text">Any Day</div><div class="menu"><div class="item" data-value="">Any Day</div><div class="item" data-value="Monday">Mon</div><div class="item" data-value="Tuesday">Tue</div><div class="item" data-value="Wednesday">Wed</div><div class="item" data-value="Thursday">Thu</div><div class="item" data-value="Friday">Fri</div><div class="item" data-value="Saturday">Sat</div><div class="item" data-value="Sunday">Sun</div></div></div></div>' +
         '    <div class="field" style="margin:0;"><label for="q-sim-time">Time (Opt)</label><input id="q-sim-time" type="text" class="q-mono" placeholder="22:30"></div>' +
         '    <button type="submit" class="ui primary button" id="q-sim-run-btn" style="height:38px;">Evaluate</button>' +
         '  </form>' +
@@ -1439,7 +1444,7 @@
     $(document).on('click.qFirewallModal', '.q-al-del-btn', function () {
       var name = $(this).attr('data-name');
       var inUse = (state.rules || []).some(function (r) {
-        return r.source === name || r.destination === name || r.port === name;
+        return r.source === name || r.destination === name || r.port === name || r.srcPort === name;
       });
       if (inUse) {
         Hive.ui.notify({

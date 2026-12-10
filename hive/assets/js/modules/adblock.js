@@ -452,11 +452,22 @@
     state.$root.find('#q-ab-sched-end').val(firstWin ? msToTimeStr(firstWin.end) : '21:00');
   }
 
-  function buildScheduleObjFromVisual() {
-    var obj = { time_zone: 'Local' };
+  function buildScheduleObjFromVisual(silent) {
+    var existingTz = (state.adblock && state.adblock.blockedServicesSchedule && state.adblock.blockedServicesSchedule.time_zone) || 'Local';
+    var obj = { time_zone: existingTz };
     var startMs = timeStrToMs(state.$root.find('#q-ab-sched-start').val() || '18:00');
     var endMs = timeStrToMs(state.$root.find('#q-ab-sched-end').val() || '21:00');
-    if (endMs <= startMs) endMs = Math.min(86340000, startMs + 3600000);
+    if (endMs <= startMs) {
+      if (!silent) {
+        Hive.ui.notify({
+          title: 'Invalid Time Window',
+          message: '"Allow Until" must be later than "Allow From" on the same day (e.g. 18:00 to 21:00).',
+          type: 'warning',
+          displayTime: 4500
+        });
+      }
+      return null;
+    }
     SCHED_DAYS.forEach(function (d) {
       if (state.$root.find('.q-ab-sched-day[data-day="' + d.key + '"]').is(':checked')) {
         obj[d.key] = { start: startMs, end: endMs };
@@ -1636,8 +1647,10 @@
     });
 
     $container.on('change.qAdblock', '.q-ab-sched-day, #q-ab-sched-start, #q-ab-sched-end', function () {
-      var obj = buildScheduleObjFromVisual();
-      state.$root.find('#q-ab-blocked-schedule').val(JSON.stringify(obj, null, 2));
+      var obj = buildScheduleObjFromVisual(false);
+      if (obj) {
+        state.$root.find('#q-ab-blocked-schedule').val(JSON.stringify(obj, null, 2));
+      }
     });
 
     $container.on('click.qAdblock', '#q-ab-sched-clear-btn', function () {
@@ -1993,6 +2006,10 @@
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
         });
+    });
+
+    $container.on('change.qAdblock', '#q-ab-stats-recent', function () {
+      state.$root.find('#q-ab-stats-refresh').trigger('click');
     });
 
     $container.on('click.qAdblock', '#q-ab-stats-refresh', function () {

@@ -283,17 +283,16 @@
     var $btn = $('#q-dev-save-btn').addClass('loading disabled');
     var ops = [];
 
-    // 1. Static DHCP lease pin / unpin
+    // 1. Static DHCP lease pin / unpin (use atomic PUT when updating an existing lease)
     if (d.mac && d.kind !== 'vpn') {
-      if (wantStatic && (!d.staticLease || ip !== d.ip || name !== d.hostname)) {
+      var cleanHost = name.replace(/[^a-zA-Z0-9-]/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'device';
+      var prevCleanHost = String(d.hostname || '').replace(/[^a-zA-Z0-9-]/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
+      if (wantStatic && (!d.staticLease || ip !== d.ip || cleanHost !== prevCleanHost)) {
         ops.push(function () {
-          var cleanHost = name.replace(/[^a-zA-Z0-9-]/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'device';
-          var delFirst = d.staticLease
-            ? Hive.services.devices.unpinStaticIp(d.mac, d.ip, d.hostname || cleanHost).catch(function () {})
-            : Promise.resolve();
-          return delFirst.then(function () {
-            return Hive.services.devices.pinStaticIp(d.mac, ip, cleanHost);
-          });
+          if (d.staticLease && typeof Hive.services.devices.updateStaticIp === 'function') {
+            return Hive.services.devices.updateStaticIp(d.mac, ip, cleanHost);
+          }
+          return Hive.services.devices.pinStaticIp(d.mac, ip, cleanHost);
         });
       } else if (!wantStatic && d.staticLease) {
         ops.push(function () {
@@ -302,32 +301,53 @@
       }
     }
 
-    // 2. Friendly name & per-device AdGuardHome protection profile
-    var needProfile = Boolean(d.profile) || name !== d.displayName || !adblockOn || parentalOn || safeSearchOn;
+    // 2. Friendly name & per-device AdGuardHome protection profile (only save when changed; preserve all extra fields)
+    var existing = d.profile;
+    var prevAdblockOn = existing ? (existing.use_global_settings !== false || existing.filtering_enabled !== false) : true;
+    var prevParentalOn = existing ? Boolean(existing.parental_enabled) : false;
+    var prevSafeSearchOn = existing ? Boolean(existing.safesearch_enabled || (existing.safe_search && existing.safe_search.enabled)) : false;
+    var profileFieldsChanged =
+      name !== d.displayName ||
+      adblockOn !== prevAdblockOn ||
+      parentalOn !== prevParentalOn ||
+      safeSearchOn !== prevSafeSearchOn;
+    var needProfile = profileFieldsChanged && (Boolean(existing) || name !== d.displayName || !adblockOn || parentalOn || safeSearchOn);
     if (needProfile) {
       ops.push(function () {
-        var ids = [];
-        if (d.mac) ids.push(d.mac.toLowerCase());
-        if (ip) ids.push(ip);
-        var existing = d.profile;
-        var customPolicy = !adblockOn || parentalOn || safeSearchOn;
+        var ids = existing && Array.isArray(existing.ids) ? existing.ids.slice() : [];
+        var macLow = d.mac ? d.mac.toLowerCase() : '';
+        if (macLow && ids.indexOf(macLow) === -1) ids.push(macLow);
+        if (ip && ids.indexOf(ip) === -1) ids.push(ip);
+        var customPolicy = !adblockOn || parentalOn || safeSearchOn || Boolean(existing && existing.use_global_settings === false);
+        var safeSearchObj = (existing && existing.safe_search && typeof existing.safe_search === 'object')
+          ? Object.assign({}, existing.safe_search, { enabled: safeSearchOn })
+          : undefined;
         return Hive.services.devices.saveDeviceProfile(existing ? existing.name : '', {
           name: name,
-          ids: ids.length ? ids : (existing && existing.ids ? existing.ids : []),
+          ids: ids,
           useGlobalSettings: !customPolicy,
           filteringEnabled: adblockOn,
           safebrowsingEnabled: existing ? Boolean(existing.safebrowsing_enabled) : true,
           parentalEnabled: parentalOn,
           safesearchEnabled: safeSearchOn,
+          safeSearch: safeSearchObj,
           useGlobalBlockedServices: existing ? existing.use_global_blocked_services !== false : true,
-          blockedServices: existing && Array.isArray(existing.blocked_services) ? existing.blocked_services : []
+          blockedServices: existing && Array.isArray(existing.blocked_services) ? existing.blocked_services.slice() : [],
+          blockedServicesSchedule: existing && existing.blocked_services_schedule ? existing.blocked_services_schedule : undefined,
+          upstreams: existing && Array.isArray(existing.upstreams) ? existing.upstreams.slice() : [],
+          tags: existing && Array.isArray(existing.tags) ? existing.tags.slice() : [],
+          ignoreQueryLog: existing ? Boolean(existing.ignore_querylog) : false,
+          ignoreStatistics: existing ? Boolean(existing.ignore_statistics) : false,
+          upstreamsCacheEnabled: existing ? Boolean(existing.upstreams_cache_enabled) : false,
+          upstreamsCacheSize: existing ? Number(existing.upstreams_cache_size || 0) : 0
         });
       });
     }
 
-    // 3. Internet Pause / Bedtime Schedule
+    // 3. Internet Pause / Bedtime Schedule (preserve existing weekdays)
     var prevStart = (d.pauseRule && d.pauseRule.start_time) || '';
     var prevStop = (d.pauseRule && d.pauseRule.stop_time) || '';
+    var prevWeekdays = (d.pauseRule && Array.isArray(d.pauseRule.weekdays)) ? d.pauseRule.weekdays : [];
     if (wantPaused !== d.paused || startTime !== prevStart || stopTime !== prevStop) {
       ops.push(function () {
         return Hive.services.devices.setPause({
@@ -336,7 +356,8 @@
           name: name,
           paused: wantPaused,
           start_time: startTime,
-          stop_time: stopTime
+          stop_time: stopTime,
+          weekdays: wantSched ? prevWeekdays : []
         });
       });
     }
@@ -369,6 +390,9 @@
       state.devices = (data && data.devices) || [];
       state.lanIf = (data && data.lanIf) || 'eth0';
       renderTable();
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      Hive.ui.notify({ title: 'Devices Refresh Failed', message: (err && err.message) || 'Could not refresh connected devices.', type: 'error' });
     });
   }
 

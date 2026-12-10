@@ -745,8 +745,16 @@
         if (autoneg) $('#q-eth-manual-wrap').attr('hidden', true);
         else $('#q-eth-manual-wrap').removeAttr('hidden');
 
-        if (persisted && persisted.speed) $('#q-eth-speed-dd').dropdown('set selected', String(persisted.speed));
-        if (persisted && persisted.duplex) $('#q-eth-duplex-dd').dropdown('set selected', persisted.duplex);
+        if (persisted && persisted.speed) {
+          $('#q-eth-speed-dd').dropdown('set selected', String(persisted.speed));
+        } else {
+          $('#q-eth-speed-dd').dropdown('clear');
+        }
+        if (persisted && persisted.duplex) {
+          $('#q-eth-duplex-dd').dropdown('set selected', persisted.duplex);
+        } else {
+          $('#q-eth-duplex-dd').dropdown('clear');
+        }
         $('#q-eth-wol-dd').dropdown('set selected', persisted && persisted.wol ? persisted.wol : '');
 
         var offHtml = Object.keys(ETHTOOL_OFFLOAD_LABELS)

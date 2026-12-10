@@ -285,7 +285,11 @@
       var cur = $('#q-wpw-cur').val() || '';
       var nw = $('#q-wpw-new').val() || '';
       var cfm = $('#q-wpw-cfm').val() || '';
-      if (!cur || nw.length < 8 || nw.length > 128) {
+      if (!cur) {
+        Hive.ui.notify({ title: 'Current Password Required', message: 'Enter your current administrator password.', type: 'error' });
+        return;
+      }
+      if (nw.length < 8 || nw.length > 128) {
         Hive.ui.notify({ title: 'Password Too Short', message: 'New password must be between 8 and 128 characters.', type: 'error' });
         return;
       }
@@ -302,13 +306,19 @@
           syncNetbeeSsh: false,
           syncRootSsh: $('#q-wpw-sync-root').is(':checked')
         })
-        .then(function () {
+        .then(function (res) {
           $('#q-wpw-cur, #q-wpw-new, #q-wpw-cfm').val('');
           if (Hive.auth && typeof Hive.auth.clearMustChangePassword === 'function') {
             Hive.auth.clearMustChangePassword();
           }
-          $('#q-notif-dot').attr('hidden', true);
-          Hive.ui.notify({ title: 'Password Updated', message: 'Administrator password updated cleanly.', type: 'success' });
+          if (Hive.shell && typeof Hive.shell.syncRouterHealthIndicators === 'function') {
+            Hive.shell.syncRouterHealthIndicators();
+          }
+          if (res && res.ssh_warning) {
+            Hive.ui.notify({ title: 'Web Password Updated (SSH Warning)', message: 'Web password changed, but root SSH password sync reported: ' + res.ssh_warning, type: 'warning', displayTime: 6500 });
+          } else {
+            Hive.ui.notify({ title: 'Password Updated', message: 'Administrator password updated cleanly.', type: 'success' });
+          }
         })
         .catch(function (err) {
           Hive.ui.notify({ title: 'Password Update Failed', message: err.message || 'Check current password.', type: 'error' });

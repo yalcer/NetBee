@@ -876,7 +876,7 @@
       if (cached) {
         var peer = state.vpn && state.vpn.wireguard && (state.vpn.wireguard.peers || []).find(function (x) { return x.id === id; });
         var fname = ((peer && peer.name) || 'wireguard-peer').replace(/[^a-zA-Z0-9._-]/g, '_') + '.conf';
-        Hive.ui.downloadText(fname, cached);
+        Hive.ui.downloadBlob(fname, cached, 'text/plain;charset=utf-8');
         Hive.ui.notify({ title: 'Profile Downloaded', message: 'Saved ' + fname + '.', type: 'success' });
         return;
       }
@@ -915,10 +915,17 @@
           if (p.address) $('#q-wgc-address').val(p.address);
           if (p.private_key) $('#q-wgc-privkey').val(p.private_key);
           if (p.peer_public_key) $('#q-wgc-pubkey').val(p.peer_public_key);
-          if (p.preshared_key) $('#q-wgc-psk').val(p.preshared_key);
+          if (p.preshared_key) {
+            $('#q-wgc-psk').val(p.preshared_key);
+            state.importedClientClearPsk = false;
+          } else {
+            $('#q-wgc-psk').val('');
+            state.importedClientClearPsk = true;
+          }
           if (p.mtu) $('#q-wgc-mtu').val(p.mtu);
           if (p.persistent_keepalive !== undefined) $('#q-wgc-keepalive').val(p.persistent_keepalive);
           state.importedClientDns = p.dns || '';
+          state.importedClientAllowedIps = p.allowed_ips || '';
           $('#q-wgc-paste-wrap').attr('hidden', true);
           $('#q-wgc-paste-text').val('');
           Hive.ui.notify({
@@ -1001,20 +1008,33 @@
         .map(function (s) { return s.trim(); })
         .filter(Boolean);
       var curCfg = (state.client && state.client.config) || {};
+      var routeMode = $('#q-wgc-route-mode').val() || 'all_lan';
+      var wantEnabled = $('#q-wgc-enabled').is(':checked');
+      if (wantEnabled && routeMode === 'selected_devices' && !routed.length) {
+        Hive.ui.notify({
+          title: 'Select at Least One Device',
+          message: 'Split-Tunnel "Selected Devices Only" requires at least one LAN IP address or switch to "All LAN Traffic".',
+          type: 'error'
+        });
+        return;
+      }
+      var rawPsk = $.trim($('#q-wgc-psk').val());
+      var keepExistingPsk = Boolean(curCfg.has_psk && !rawPsk && !state.importedClientClearPsk);
       var payload = {
-        enabled: $('#q-wgc-enabled').is(':checked'),
+        enabled: wantEnabled,
         interface: 'wg1',
         name: $.trim($('#q-wgc-name').val()),
         endpoint: $.trim($('#q-wgc-endpoint').val()),
         address: $.trim($('#q-wgc-address').val()),
         private_key: $.trim($('#q-wgc-privkey').val()),
         peer_public_key: $.trim($('#q-wgc-pubkey').val()),
-        preshared_key: $.trim($('#q-wgc-psk').val()),
-        has_psk: Boolean(curCfg.has_psk && !$.trim($('#q-wgc-psk').val())),
+        preshared_key: rawPsk,
+        has_psk: Boolean(rawPsk) || keepExistingPsk,
+        allowed_ips: state.importedClientAllowedIps || curCfg.allowed_ips || '0.0.0.0/0, ::/0',
         dns: state.importedClientDns || curCfg.dns || '',
         mtu: Number($('#q-wgc-mtu').val() || 1420),
         persistent_keepalive: Number($('#q-wgc-keepalive').val() || 25),
-        route_mode: $('#q-wgc-route-mode').val() || 'all_lan',
+        route_mode: routeMode,
         routed_devices: routed,
         kill_switch: $('#q-wgc-killswitch').is(':checked')
       };
@@ -1023,6 +1043,9 @@
       Hive.services.vpn
         .saveClient(payload)
         .then(function () {
+          state.importedClientClearPsk = false;
+          state.importedClientDns = '';
+          state.importedClientAllowedIps = '';
           Hive.ui.notify({
             title: payload.enabled ? 'VPN Client Active' : 'VPN Client Saved',
             message: payload.enabled
@@ -1057,9 +1080,14 @@
     $(document).on('click.qVpnModal', '#q-wg-exp-copy', function () {
       var text = state.exportActiveConfig || $('#q-wg-exp-code').text();
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).catch(function () {});
+        navigator.clipboard.writeText(text).then(function () {
+          Hive.ui.notify({ title: 'Config Copied', message: state.exportPeerName + '.conf copied to clipboard.', type: 'success' });
+        }).catch(function () {
+          Hive.ui.notify({ title: 'Copy Unavailable', message: 'Clipboard access denied in this browser context. Use Download .conf instead.', type: 'warning' });
+        });
+      } else {
+        Hive.ui.notify({ title: 'Copy Unavailable', message: 'Clipboard API unavailable. Use Download .conf instead.', type: 'warning' });
       }
-      Hive.ui.notify({ title: 'Config Copied', message: state.exportPeerName + '.conf copied to clipboard.', type: 'success' });
     });
 
     $(document).on('click.qVpnModal', '#q-wg-exp-download-qr', function () {

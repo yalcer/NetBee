@@ -879,13 +879,13 @@
         '        <div><h2 class="q-card-title">Automated Maintenance Schedules</h2><p class="q-card-subtitle">Recurring router maintenance operations executed automatically on your defined schedule.</p></div>' +
         '        <button type="button" class="ui primary small button" id="q-cron-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Task</span></button>' +
         '      </div>' +
-        '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Task Name</th><th style="width:150px;">Cron Expression</th><th>Action</th><th style="width:100px;">Status</th><th style="width:86px;">Edit</th></tr></thead><tbody id="q-cron-tbody"></tbody></table></div>' +
+        '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Task Name</th><th style="width:210px;">Schedule</th><th>Action</th><th style="width:100px;">Status</th><th style="width:86px;">Edit</th></tr></thead><tbody id="q-cron-tbody"></tbody></table></div>' +
         '    </div>' +
         '  </div>' +
 
         // Tab 4: Connectivity Watchdog (Watchcat)
         '  <div class="ui tab q-tab-plain" data-tab="watchdog">' +
-        '    <div class="q-kpi-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));">' +
+        '    <div class="q-kpi-grid q-kpi-grid-3">' +
         '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Watchdog Engine</span><span class="q-kpi-icon"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wd-kpi-state">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-wd-kpi-intv"></span></div></div>' +
         '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">WAN Reachability</span><span class="q-kpi-icon"><i data-lucide="activity" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wd-kpi-health">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-wd-kpi-probe"></span></div></div>' +
         '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Auto-Recoveries</span><span class="q-kpi-icon"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wd-kpi-rec">0</div><div class="q-kpi-sub"><span class="q-mono" id="q-wd-kpi-lastact"></span></div></div>' +
@@ -928,7 +928,7 @@
 
         // Tab 5: Dynamic DNS (DDNS)
         '  <div class="ui tab q-tab-plain" data-tab="ddns">' +
-        '    <div class="q-kpi-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));">' +
+        '    <div class="q-kpi-grid q-kpi-grid-3">' +
         '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">DDNS Client</span><span class="q-kpi-icon"><i data-lucide="globe" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-ddns-kpi-state">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-ddns-kpi-prov"></span></div></div>' +
         '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Published WAN IP</span><span class="q-kpi-icon"><i data-lucide="network" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-mono" id="q-ddns-kpi-ip">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-ddns-kpi-host"></span></div></div>' +
         '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Last Sync Result</span><span class="q-kpi-icon"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-ddns-kpi-result">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-ddns-kpi-msg"></span></div></div>' +

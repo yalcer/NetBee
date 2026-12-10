@@ -219,8 +219,12 @@
       procs.map(function (p) { return '<div class="item" data-value="' + esc(p) + '">' + esc(p) + '</div>'; }).join('');
     var $dd = state.$root.find('#q-slog-mod-dd');
     if ($dd.length) {
+      if (state.serviceModFilter !== 'all' && !seen[state.serviceModFilter]) {
+        state.serviceModFilter = 'all';
+      }
       $dd.find('.menu').html(items);
       $dd.dropdown('refresh');
+      if (state.serviceModFilter === 'all') $dd.dropdown('set selected', 'all');
     }
   }
 
@@ -240,8 +244,12 @@
       subs.map(function (s) { return '<div class="item" data-value="' + esc(s) + '">' + esc(s) + '</div>'; }).join('');
     var $dd = state.$root.find('#q-klog-sub-dd');
     if ($dd.length) {
+      if (state.kernelSubFilter !== 'all' && !seen[state.kernelSubFilter]) {
+        state.kernelSubFilter = 'all';
+      }
       $dd.find('.menu').html(items);
       $dd.dropdown('refresh');
+      if (state.kernelSubFilter === 'all') $dd.dropdown('set selected', 'all');
     }
   }
 
@@ -695,6 +703,7 @@
     state.serviceSearch = '';
     state.serviceModFilter = 'all';
     state.serviceSevFilter = 'all';
+    state.serviceWrap = false;
 
     state.kernelLoaded = false;
     state.kernelLogs = [];
@@ -704,6 +713,7 @@
     state.kernelSearch = '';
     state.kernelSubFilter = 'all';
     state.kernelLvlFilter = 'all';
+    state.kernelWrap = false;
 
     if (forcedTab === 'service' || forcedTab === 'kernel') {
       state.activeTab = forcedTab;
