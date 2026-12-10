@@ -146,12 +146,7 @@
     }
     state.$root.find('#q-ota-notices').html(notices.join(''));
 
-    var slotDisplay = rootfsSlots.length
-      ? rootfsSlots
-      : [
-          { name: 'rootfs.0', bootname: 'A', state: ota.booted_slot === 'A' ? 'booted' : 'inactive', boot_status: 'good', bundle_version: (ota.os && ota.os.version) || '' },
-          { name: 'rootfs.1', bootname: 'B', state: ota.booted_slot === 'B' ? 'booted' : 'inactive', boot_status: 'good', bundle_version: '' }
-        ];
+    var slotDisplay = (ota.ab_mode && rootfsSlots.length) ? rootfsSlots : [];
 
     var slotCardsHtml = slotDisplay
       .map(function (sl) {
@@ -441,8 +436,12 @@
         '  <div class="q-fw-subgrid">' +
         '    <div class="q-fw-subpanel">' +
         '      <div class="q-fw-subpanel-title">Export Backup</div>' +
-        '      <p class="q-text-muted q-fw-subpanel-desc">Leave passphrase blank for plain <code>.tar.gz</code>, or enter 8+ chars for AES-256-GCM <code>.nbak</code>.</p>' +
-        '      <div class="ui fluid input" style="margin-bottom:10px;"><input type="password" id="q-fw-backup-pass" autocomplete="new-password" placeholder="Optional encryption passphrase (min 8 chars)"></div>' +
+        '      <p class="q-text-muted q-fw-subpanel-desc">Leave blank for plain <code>.tar.gz</code>, or enter &amp; confirm an 8+ character passphrase for AES-256-GCM <code>.nbak</code>.</p>' +
+        '      <div class="ui fluid action input" style="margin-bottom:8px;">' +
+        '        <input type="password" id="q-fw-backup-pass" autocomplete="new-password" placeholder="Optional encryption passphrase (min 8 chars)">' +
+        '        <button type="button" class="ui icon button q-btn-ghost" id="q-fw-backup-pass-eye" aria-label="Show backup passphrase"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button>' +
+        '      </div>' +
+        '      <div class="ui fluid input" id="q-fw-backup-pass2-wrap" hidden style="margin-bottom:10px;"><input type="password" id="q-fw-backup-pass2" autocomplete="new-password" placeholder="Confirm encryption passphrase"></div>' +
         '      <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
         '        <button type="button" class="ui small primary button" id="q-fw-backup-dl-btn"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Download Backup</span></button>' +
         '        <button type="button" class="ui small basic button" id="q-fw-backup-inspect-btn"><i data-lucide="file-search" class="q-icon q-icon-sm"></i><span>View Files</span></button>' +
@@ -729,12 +728,32 @@
       });
     });
 
+    $container.on('input.qFirmware', '#q-fw-backup-pass', function () {
+      var hasVal = String($(this).val() || '').length > 0;
+      state.$root.find('#q-fw-backup-pass2-wrap').prop('hidden', !hasVal);
+      if (!hasVal) state.$root.find('#q-fw-backup-pass2').val('');
+    });
+
+    $container.on('click.qFirmware', '#q-fw-backup-pass-eye', function () {
+      var $inp = state.$root.find('#q-fw-backup-pass');
+      var reveal = $inp.attr('type') === 'password';
+      $inp.attr('type', reveal ? 'text' : 'password');
+      state.$root.find('#q-fw-backup-pass2').attr('type', reveal ? 'text' : 'password');
+      $(this).html('<i data-lucide="' + (reveal ? 'eye-off' : 'eye') + '" class="q-icon q-icon-sm"></i>');
+      if (Hive.icons) Hive.icons.render(this);
+    });
+
     $container.on('click.qFirmware', '#q-fw-backup-dl-btn', function () {
       var $btn = $(this);
       if ($btn.hasClass('loading')) return;
       var pass = String(state.$root.find('#q-fw-backup-pass').val() || '');
+      var pass2 = String(state.$root.find('#q-fw-backup-pass2').val() || '');
       if (pass && pass.length < 8) {
         Hive.ui.notify({ title: 'Passphrase Too Short', message: 'Use at least 8 characters for backup encryption, or leave blank for plain .tar.gz.', type: 'error' });
+        return;
+      }
+      if (pass && pass !== pass2) {
+        Hive.ui.notify({ title: 'Passphrase Mismatch', message: 'Confirm backup passphrase does not match. Re-enter both fields carefully.', type: 'error' });
         return;
       }
       $btn.addClass('loading disabled');
@@ -743,7 +762,8 @@
         .then(function (res) {
           var fallbackName = pass ? 'netbee-backup.nbak' : 'netbee-backup.tar.gz';
           Hive.ui.downloadBlob(res.filename || fallbackName, res.blob);
-          state.$root.find('#q-fw-backup-pass').val('');
+          state.$root.find('#q-fw-backup-pass, #q-fw-backup-pass2').val('');
+          state.$root.find('#q-fw-backup-pass2-wrap').prop('hidden', true);
           Hive.ui.notify({ title: pass ? 'Encrypted Backup Downloaded' : 'Backup Downloaded', message: 'Saved ' + (res.filename || fallbackName) + '.', type: 'success' });
         })
         .catch(function (err) {
@@ -813,6 +833,10 @@
     $(document).on('click.qFirmwareModal', '#q-rest-confirm-btn', function () {
       if (!state.pendingRestoreBuffer) return;
       var pass = String($('#q-rest-pass').val() || '');
+      if (!$('#q-rest-pass-wrap').prop('hidden') && !pass) {
+        Hive.ui.notify({ title: 'Passphrase Required', message: 'Enter the decryption passphrase for this encrypted .nbak archive.', type: 'error' });
+        return;
+      }
       var $btn = $(this);
       $btn.addClass('loading disabled');
       Hive.services.firmware

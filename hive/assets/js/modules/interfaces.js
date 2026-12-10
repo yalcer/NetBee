@@ -909,25 +909,41 @@
     });
 
     $container.on('click.qIfaces', '.q-toggle-link-btn', function () {
-      var $btn = $(this).addClass('loading disabled');
+      var $btn = $(this);
       var dev = $btn.attr('data-dev');
       var curUp = $btn.attr('data-up') === '1';
-      Hive.services.interfaces
-        .setLinkState(dev, !curUp)
-        .then(function () {
-          Hive.ui.notify({
-            title: 'Interface ' + (!curUp ? 'Brought Up' : 'Brought Down'),
-            message: dev + ' administrative state set to ' + (!curUp ? 'UP' : 'DOWN') + '.',
-            type: 'info'
+
+      function applyLinkToggle() {
+        $btn.addClass('loading disabled');
+        Hive.services.interfaces
+          .setLinkState(dev, !curUp)
+          .then(function () {
+            Hive.ui.notify({
+              title: 'Interface ' + (!curUp ? 'Brought Up' : 'Brought Down'),
+              message: dev + ' administrative state set to ' + (!curUp ? 'UP' : 'DOWN') + '.',
+              type: 'info'
+            });
+            loadAndRender();
+          })
+          .catch(function (err) {
+            Hive.ui.notify({ title: 'Link State Error', message: err.message, type: 'error' });
+          })
+          .then(function () {
+            $btn.removeClass('loading disabled');
           });
-          loadAndRender();
-        })
-        .catch(function (err) {
-          Hive.ui.notify({ title: 'Link State Error', message: err.message, type: 'error' });
-        })
-        .then(function () {
-          $btn.removeClass('loading disabled');
+      }
+
+      if (curUp) {
+        Hive.ui.confirm({
+          title: 'Bring ' + dev + ' Down?',
+          message: 'Taking interface ' + dev + ' administratively DOWN immediately disconnects any internet or VPN traffic using it until you bring it back up.',
+          confirmText: 'Bring Down',
+          danger: true,
+          onConfirm: applyLinkToggle
         });
+        return;
+      }
+      applyLinkToggle();
     });
 
     $container.on('click.qIfaces', '#q-wan-reconnect-btn', function () {
@@ -949,10 +965,10 @@
     $container.on('click.qIfaces', '.q-open-ping-btn', function () {
       var dev = $(this).attr('data-dev') || '';
       var ifaceObj = (state.interfaces || []).find(function (i) { return i.device === dev; });
-      $('#q-ifping-dev-lbl').text(dev ? '(' + dev + ')' : '');
+      $('#q-ifping-dev-lbl').text(dev ? '(target via router routing table)' : '');
       if (ifaceObj && ifaceObj.gateway && ifaceObj.gateway !== '—') {
         $('#q-ifping-host').val(ifaceObj.gateway);
-      } else if (!$('#q-ifping-host').val()) {
+      } else {
         $('#q-ifping-host').val('1.1.1.1');
       }
       $('#q-ifping-out').text('Ready to run ICMP ping.');

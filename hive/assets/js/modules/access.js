@@ -60,14 +60,10 @@
       '  </div>' +
       '  <div class="content">' +
       '    <form class="ui form" id="q-ssh-form" novalidate>' +
+      '      <input type="hidden" id="q-ssh-owner" value="root">' +
       '      <div class="field">' +
-      '        <label>Target OS Account</label>' +
-      '        <div class="ui fluid selection dropdown" id="q-ssh-owner-dd">' +
-      '          <input type="hidden" id="q-ssh-owner" value="root"><i class="dropdown icon"></i><div class="text">root</div>' +
-      '          <div class="menu">' +
-      '            <div class="item active selected" data-value="root"><span class="q-mono">root</span> — Superuser (/root/.ssh/authorized_keys)</div>' +
-      '          </div>' +
-      '        </div>' +
+      '        <label>Target Account</label>' +
+      '        <div class="q-mono" style="padding:8px 10px;border-radius:var(--q-radius-sm);border:1px solid var(--q-border-subtle);background:var(--q-elevated);font-size:12.5px;">root <span class="q-text-muted">— /root/.ssh/authorized_keys</span></div>' +
       '      </div>' +
       '      <div class="field required" id="q-ssh-key-field" style="margin-bottom:0;">' +
       '        <label for="q-ssh-key">OpenSSH Public Key (ssh-ed25519 / ecdsa / ssh-rsa)</label>' +
@@ -124,7 +120,6 @@
     var sshEditing = $sshForm.length && $sshForm[0].contains(document.activeElement);
     if (!sshEditing) {
       $('#q-ssh-pwauth-chk').checkbox(ssh.passwordAuth ? 'set checked' : 'set unchecked');
-      $('#q-ssh-root-chk').checkbox(ssh.allowRootLogin ? 'set checked' : 'set unchecked');
       $('#q-ssh-timeout').val(ssh.idleTimeout !== undefined ? ssh.idleTimeout : 300);
     }
 
@@ -235,8 +230,7 @@
         '      <form class="ui form" id="q-ssh-pol-form" novalidate>' +
         '        <div style="display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:16px 24px;">' +
         '          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:16px 24px;padding-bottom:8px;">' +
-        '            <div class="ui toggle checkbox" id="q-ssh-pwauth-chk"><input type="checkbox" id="q-ssh-pwauth"><label for="q-ssh-pwauth">Allow SSH Password Login</label></div>' +
-        '            <div class="ui toggle checkbox" id="q-ssh-root-chk"><input type="checkbox" id="q-ssh-root"><label for="q-ssh-root">Allow Direct <code>root</code> SSH Login</label></div>' +
+        '            <div class="ui toggle checkbox" id="q-ssh-pwauth-chk"><input type="checkbox" id="q-ssh-pwauth"><label for="q-ssh-pwauth">Allow SSH Password Login (disable once an SSH key is added)</label></div>' +
         '          </div>' +
         '          <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">' +
         '            <div class="field" style="margin:0;width:210px;"><label for="q-ssh-timeout">Idle Timeout (sec, 0 = none)</label><input id="q-ssh-timeout" type="number" class="q-mono" min="0" max="86400" value="300"></div>' +
@@ -338,41 +332,29 @@
     $container.on('submit.qAccess', '#q-ssh-pol-form', function (e) {
       e.preventDefault();
       var pwAuth = $('#q-ssh-pwauth').is(':checked');
-      var allowRoot = $('#q-ssh-root').is(':checked');
       var idle = Math.max(0, Math.min(86400, Number($('#q-ssh-timeout').val() || 0)));
       var keys = (state.access && state.access.ssh && state.access.ssh.sshKeys) || [];
 
-      if (!pwAuth) {
-        if (!allowRoot) {
-          Hive.ui.notify({
-            title: 'Anti-Lockout Guard',
-            message: 'Root SSH login cannot be disabled alongside password authentication on a single-admin appliance.',
-            type: 'warning',
-            displayTime: 4800
-          });
-          return;
-        }
-        if (!keys.length) {
-          Hive.ui.notify({
-            title: 'Anti-Lockout Guard',
-            message: 'Authorize at least one SSH public key for root before disabling password login.',
-            type: 'warning',
-            displayTime: 4800
-          });
-          return;
-        }
+      if (!pwAuth && !keys.length) {
+        Hive.ui.notify({
+          title: 'Anti-Lockout Guard',
+          message: 'Authorize at least one SSH public key for root before disabling password login.',
+          type: 'warning',
+          displayTime: 4800
+        });
+        return;
       }
 
       Hive.services.access
-        .stageSshPolicy({ passwordAuth: pwAuth, allowRootLogin: allowRoot, idleTimeout: idle })
+        .stageSshPolicy({ passwordAuth: pwAuth, allowRootLogin: true, idleTimeout: idle })
         .then(function () {
-          Hive.ui.notify({ title: 'SSH Policy Staged', message: 'Dropbear policy queued in pending changes.', type: 'success' });
+          Hive.ui.notify({ title: 'SSH Policy Staged', message: 'SSH policy queued in pending changes.', type: 'success' });
         });
     });
 
     // Open SSH Key Modal & Delete Key
     $container.on('click.qAccess', '#q-open-ssh-btn', function () {
-      $('#q-ssh-owner-dd').dropdown('set selected', 'root');
+      $('#q-ssh-owner').val('root');
       $('#q-ssh-key').val('');
       $('#q-ssh-key-field').removeClass('error');
       $('#q-ssh-key-err').attr('hidden', true);

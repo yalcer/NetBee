@@ -325,7 +325,7 @@
         '    </div>' +
         '    <div style="display:flex;gap:24px;flex-wrap:wrap;margin-top:4px;">' +
         '      <div class="ui toggle checkbox" id="q-sqm-ack-chk"><input type="checkbox" id="q-sqm-ack"><label for="q-sqm-ack">Egress TCP ACK-Filter (<code>ack-filter</code>)</label></div>' +
-        '      <div class="ui toggle checkbox" id="q-sqm-ecn-chk"><input type="checkbox" id="q-sqm-ecn" checked><label for="q-sqm-ecn">Ingress ECN Marking (<code>ingress</code>)</label></div>' +
+        '      <div class="ui toggle checkbox" id="q-sqm-ecn-chk"><input type="checkbox" id="q-sqm-ecn" checked><label for="q-sqm-ecn">Ingress Compensation Mode (<code>ingress</code>)</label></div>' +
         '      <div class="ui toggle checkbox" id="q-sqm-wash-chk"><input type="checkbox" id="q-sqm-wash" checked><label for="q-sqm-wash">Wash Inbound ISP DSCP (<code>wash</code>)</label></div>' +
         '    </div>' +
         '    </div>' +
@@ -359,9 +359,15 @@
     });
 
     $container.on('change.qSqm', '#q-sqm-enabled', function () {
-      var enabled = this.checked;
-      updateLivePreviewAndKpis(readDraftFromForm());
-      Hive.services.sqm.toggleEnabled(enabled);
+      var draft = readDraftFromForm();
+      updateLivePreviewAndKpis(draft);
+      if (draft.downloadKbit >= 500 && draft.downloadKbit <= 10000000 &&
+          draft.uploadKbit >= 500 && draft.uploadKbit <= 10000000 &&
+          draft.overhead >= 0 && draft.overhead <= 128) {
+        Hive.services.sqm.stageConfig(draft, { reason: 'inline-toggle' });
+      } else {
+        Hive.services.sqm.toggleEnabled(this.checked);
+      }
     });
 
     $container.on('click.qSqm', '#q-sqm-save-btn', stageForm);

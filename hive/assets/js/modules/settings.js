@@ -1462,28 +1462,44 @@
         Hive.ui.notify({ title: 'Invalid Conntrack Max', message: 'Enter an integer between 4096 and 1048576.', type: 'error' });
         return;
       }
-      var $btn = $('#q-sc-save-btn');
-      $btn.addClass('loading disabled');
-      Hive.services.settings
-        .saveSysctl({
-          conntrack_max: ctMax,
-          rp_filter: Number($('#q-sc-rpf').val() || 1),
-          packet_steering: $('#q-sc-psteer').val() || 'enabled',
-          tcp_syncookies: $('#q-sc-syncookies').is(':checked'),
-          icmp_echo_ignore_broadcasts: $('#q-sc-bcast').is(':checked'),
-          ipv4_forwarding: $('#q-sc-v4fwd').is(':checked'),
-          ipv6_forwarding: $('#q-sc-v6fwd').is(':checked')
-        })
-        .then(function () {
-          Hive.ui.notify({ title: 'Kernel & Steering Applied', message: 'Kernel networking and multi-core packet steering parameters updated.', type: 'success' });
-          loadAndRender();
-        })
-        .catch(function (err) {
-          Hive.ui.notify({ title: 'Sysctl Error', message: err.message || 'Failed to apply sysctl parameters.', type: 'error' });
-        })
-        .finally(function () {
-          if (state.$root) $btn.removeClass('loading disabled');
+      var payload = {
+        conntrack_max: ctMax,
+        rp_filter: Number($('#q-sc-rpf').val() || 1),
+        packet_steering: $('#q-sc-psteer').val() || 'enabled',
+        tcp_syncookies: $('#q-sc-syncookies').is(':checked'),
+        icmp_echo_ignore_broadcasts: $('#q-sc-bcast').is(':checked'),
+        ipv4_forwarding: $('#q-sc-v4fwd').is(':checked'),
+        ipv6_forwarding: $('#q-sc-v6fwd').is(':checked')
+      };
+
+      function submitSysctl() {
+        var $btn = $('#q-sc-save-btn');
+        $btn.addClass('loading disabled');
+        Hive.services.settings
+          .saveSysctl(payload)
+          .then(function () {
+            Hive.ui.notify({ title: 'Kernel & Steering Applied', message: 'Kernel networking and multi-core packet steering parameters updated.', type: 'success' });
+            loadAndRender();
+          })
+          .catch(function (err) {
+            Hive.ui.notify({ title: 'Sysctl Error', message: err.message || 'Failed to apply sysctl parameters.', type: 'error' });
+          })
+          .finally(function () {
+            if (state.$root) $btn.removeClass('loading disabled');
+          });
+      }
+
+      if (!payload.ipv4_forwarding) {
+        Hive.ui.confirm({
+          title: 'Disable IPv4 Routing?',
+          message: 'Turning off IPv4 Packet Forwarding immediately stops all home LAN devices from reaching the internet and persists across reboots. Are you sure?',
+          confirmText: 'Disable IPv4 Forwarding',
+          danger: true,
+          onConfirm: submitSysctl
         });
+        return;
+      }
+      submitSysctl();
     });
 
     $container.on('click.qSettings', '#q-pwr-reboot-btn', function () {
@@ -1529,10 +1545,14 @@
       if (act === 'reboot') {
         Hive.services.settings.reboot().then(function () {
           Hive.ui.notify({ title: 'Reboot Initiated', message: 'Router is restarting...', type: 'warning', displayTime: 6000 });
+        }).catch(function (err) {
+          Hive.ui.notify({ title: 'Reboot Failed', message: (err && err.message) || 'Could not initiate reboot.', type: 'error' });
         });
       } else if (act === 'poweroff') {
         Hive.services.settings.poweroff().then(function () {
           Hive.ui.notify({ title: 'Shutting Down', message: 'Router is powering off cleanly.', type: 'warning', displayTime: 6000 });
+        }).catch(function (err) {
+          Hive.ui.notify({ title: 'Shutdown Failed', message: (err && err.message) || 'Could not initiate power off.', type: 'error' });
         });
       }
     });
