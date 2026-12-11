@@ -176,13 +176,7 @@
       '      </div>' +
 
       '      <div class="field">' +
-      '        <div class="ui toggle checkbox" id="q-wan-peerdns-chk"><input type="checkbox" id="q-wan-peerdns" checked><label for="q-wan-peerdns">Use ISP-Provided DNS for Router System Lookups</label></div>' +
-      '        <div class="q-field-hint">Only affects the router itself — LAN devices always use your DHCP &amp; DNS upstream resolvers.</div>' +
-      '      </div>' +
-      '      <div class="field" id="q-wan-dns-wrap" hidden>' +
-      '        <label for="q-wan-dns">Custom Router WAN DNS Servers (comma-separated IPv4/IPv6)</label>' +
-      '        <input id="q-wan-dns" type="text" class="q-mono" placeholder="1.1.1.1, 1.0.0.1">' +
-      '        <span class="q-field-error" id="q-wan-dns-err" hidden>Enter at least one valid DNS IP when ISP DNS is disabled.</span>' +
+      '        <div class="q-field-hint">DNS resolution for both LAN devices and router lookups is managed by AdGuardHome in <a href="#/network/services" style="text-decoration:underline;">Network → DHCP &amp; DNS</a>.</div>' +
       '      </div>' +
 
       '      <div class="two fields" style="margin-bottom:0;">' +
@@ -224,7 +218,7 @@
       '    <form class="ui form" id="q-label-form" novalidate>' +
       '      <div class="field" style="margin-bottom:0;">' +
       '        <label for="q-label-input">Custom Description / Label</label>' +
-      '        <input id="q-label-input" type="text" maxlength="48" placeholder="e.g. TurkNet Fiber ONT, 2.5G Switch...">' +
+      '        <input id="q-label-input" type="text" maxlength="48" placeholder="e.g. Fiber ONT, Cable Modem, 2.5G Switch...">' +
       '        <span class="q-field-hint">Leave blank to restore the default role label.</span>' +
       '      </div>' +
       '    </form>' +
@@ -490,7 +484,6 @@
   function syncWanProtoAndVlanFields() {
     var proto = $('#q-wan-proto').val() || 'dhcp';
     var vlanEn = $('#q-wan-vlan-en').is(':checked');
-    var peerDns = $('#q-wan-peerdns').is(':checked');
 
     if (vlanEn) $('#q-wan-vlan-wrap').removeAttr('hidden');
     else $('#q-wan-vlan-wrap').attr('hidden', true);
@@ -500,9 +493,6 @@
 
     if (proto === 'pppoe') $('#q-wan-pppoe-wrap').removeAttr('hidden');
     else $('#q-wan-pppoe-wrap').attr('hidden', true);
-
-    if (!peerDns) $('#q-wan-dns-wrap').removeAttr('hidden');
-    else $('#q-wan-dns-wrap').attr('hidden', true);
 
     var curMtu = Number($('#q-wan-mtu').val());
     if (proto === 'pppoe' && curMtu === 1500) $('#q-wan-mtu').val(1492);
@@ -519,7 +509,8 @@
     var selectedDev = typeof overrideDev === 'string' && overrideDev ? overrideDev : (wan.interface || 'eth1');
     var proto = wan.mode === 'ont_vlan' ? 'pppoe' : (wan.mode || 'dhcp');
     var vlanEn = Boolean(wan.vlanEnabled || wan.mode === 'ont_vlan');
-    var peerDns = wan.peerDns !== false;
+    var committedWan = (Hive.store && Hive.store.getCommittedState().wanConfig) || {};
+    var hasStoredPpp = Boolean(wan.pppoePassword || (committedWan.pppoeUser && (committedWan.mode === 'pppoe' || committedWan.mode === 'ont_vlan')));
 
     var $devDd = $('#q-wan-dev-dd');
     $devDd.find('.menu').html(buildPhysicalDropdownMenuHtml(lanIf, 'LAN'));
@@ -532,11 +523,9 @@
     $('#q-wan-stmask').val(wan.staticNetmask || '255.255.255.0');
     $('#q-wan-stgw').val(wan.staticGateway || '');
     $('#q-wan-user').val(wan.pppoeUser || '');
-    $('#q-wan-pass').val('');
+    $('#q-wan-pass').val('').attr('placeholder', hasStoredPpp ? 'Leave blank to keep stored password' : 'Enter ISP PPPoE password');
     $('#q-wan-mtu').val(wan.mtu || (proto === 'pppoe' ? 1492 : 1500));
     $('#q-wan-mac').val(wan.macClone || '');
-    $('#q-wan-peerdns-chk').checkbox(peerDns ? 'set checked' : 'set unchecked');
-    $('#q-wan-dns').val(Array.isArray(wan.dnsServers) ? wan.dnsServers.join(', ') : '');
     updateWanPinMacHint(selectedDev);
     $('#q-wan-pinmac-chk').checkbox(wan.pinMac ? 'set checked' : 'set unchecked');
     $('#q-wan-v6pd-chk').checkbox(wan.ipv6Pd ? 'set checked' : 'set unchecked');
@@ -559,8 +548,6 @@
     var pppPass = $('#q-wan-pass').val();
     var mtu = Number($('#q-wan-mtu').val() || 1500);
     var mac = $.trim($('#q-wan-mac').val()).toUpperCase();
-    var peerDns = $('#q-wan-peerdns').is(':checked');
-    var dnsRaw = $.trim($('#q-wan-dns').val());
     var pinChecked = $('#q-wan-pinmac').is(':checked');
     var v6pd = $('#q-wan-v6pd').is(':checked');
 
@@ -616,18 +603,6 @@
       $('#q-wan-mac-err').removeAttr('hidden');
       ok = false;
     }
-
-    var dnsList = dnsRaw
-      ? dnsRaw.split(',').map(function (s) { return $.trim(s); }).filter(Boolean)
-      : [];
-    if (!peerDns) {
-      var badDns = !dnsList.length || dnsList.some(function (ip) { return !Hive.validators.isIP(ip); });
-      if (badDns) {
-        $('#q-wan-dns-wrap').addClass('error');
-        $('#q-wan-dns-err').removeAttr('hidden');
-        ok = false;
-      }
-    }
     if (!ok) return;
 
     var mode = proto === 'pppoe' && vlanEn ? 'ont_vlan' : proto;
@@ -645,8 +620,8 @@
       staticNetmask: stMask,
       staticGateway: stGw,
       pppoeUser: pppUser,
-      peerDns: peerDns,
-      dnsServers: dnsList,
+      peerDns: true,
+      dnsServers: [],
       macClone: mac,
       pinMac: pinMac,
       mtu: mtu,
@@ -745,16 +720,12 @@
         if (autoneg) $('#q-eth-manual-wrap').attr('hidden', true);
         else $('#q-eth-manual-wrap').removeAttr('hidden');
 
-        if (persisted && persisted.speed) {
-          $('#q-eth-speed-dd').dropdown('set selected', String(persisted.speed));
-        } else {
-          $('#q-eth-speed-dd').dropdown('clear');
-        }
-        if (persisted && persisted.duplex) {
-          $('#q-eth-duplex-dd').dropdown('set selected', persisted.duplex);
-        } else {
-          $('#q-eth-duplex-dd').dropdown('clear');
-        }
+        var detectedSpeed = link.speed && /^\d+/.test(String(link.speed)) ? String(link.speed).match(/^\d+/)[0] : '1000';
+        var effectiveSpeed = (persisted && persisted.speed) ? String(persisted.speed) : (['100', '1000', '2500'].indexOf(detectedSpeed) !== -1 ? detectedSpeed : '1000');
+        var detectedDuplex = String(link.duplex || '').toLowerCase() === 'half' ? 'half' : 'full';
+        var effectiveDuplex = (persisted && persisted.duplex) ? persisted.duplex : detectedDuplex;
+        $('#q-eth-speed-dd').dropdown('set selected', effectiveSpeed);
+        $('#q-eth-duplex-dd').dropdown('set selected', effectiveDuplex);
         $('#q-eth-wol-dd').dropdown('set selected', persisted && persisted.wol ? persisted.wol : '');
 
         var offHtml = Object.keys(ETHTOOL_OFFLOAD_LABELS)
@@ -989,7 +960,7 @@
       if (this.checked) $('#q-eth-manual-wrap').attr('hidden', true);
       else $('#q-eth-manual-wrap').removeAttr('hidden');
     });
-    $(document).on('change.qIfacesModal', '#q-wan-vlan-en, #q-wan-peerdns', syncWanProtoAndVlanFields);
+    $(document).on('change.qIfacesModal', '#q-wan-vlan-en', syncWanProtoAndVlanFields);
 
     $(document).on('click.qIfacesModal', '#q-lan-save-btn', saveLanModal);
     $(document).on('submit.qIfacesModal', '#q-lan-form', function (e) { e.preventDefault(); saveLanModal(); });

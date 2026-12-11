@@ -543,7 +543,6 @@
       state.$root.find('#q-dns-en-cert-chain').val(decodeCertificateChain(encryption.certificate_chain));
       state.$root.find('#q-dns-en-private-key').val('');
       state.$root.find('#q-dns-mobile-host').val(encryption.server_name || encryption.serverName || '');
-      state.$root.find('#q-dns-en-force-chk').checkbox(encryption.force_https ? 'set checked' : 'set unchecked');
       state.$root.find('#q-dns-en-plain-chk').checkbox(encryption.serve_plain_dns !== false ? 'set checked' : 'set unchecked');
       syncEncryptionFields();
     }
@@ -1205,9 +1204,8 @@
         '            <div class="field"><label for="q-dns-en-doq-port">DoQ Port</label><input id="q-dns-en-doq-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">Default 853.</div></div>' +
         '            <div class="field"><label for="q-dns-en-dnscrypt-port">DNSCrypt Port</label><input id="q-dns-en-dnscrypt-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">0 disables.</div></div>' +
         '          </div>' +
-        '          <div class="two fields">' +
-        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-en-plain-chk"><input type="checkbox" id="q-dns-en-plain"><label for="q-dns-en-plain">Allow Plain DNS (Port 53)</label></div></div>' +
-        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-en-force-chk"><input type="checkbox" id="q-dns-en-force"><label for="q-dns-en-force">Force HTTPS Redirect</label></div></div>' +
+        '          <div class="field">' +
+        '            <div class="ui toggle checkbox" id="q-dns-en-plain-chk"><input type="checkbox" id="q-dns-en-plain"><label for="q-dns-en-plain">Allow Plain DNS (Port 53)</label></div>' +
         '          </div>' +
         '          <div id="q-dns-en-disabled-note" class="q-field-hint" style="margin-top:4px;">Enable Encrypted DNS above to configure TLS certificate paths, PEM chains, and private keys.</div>' +
         '          <div id="q-dns-en-cert-fields" hidden>' +
@@ -1353,7 +1351,9 @@
       var resetLeases = $btn.is('#q-dhcp-reset-leases-btn');
       Hive.ui.confirm({
         title: resetLeases ? 'Reset DHCP Leases?' : 'Reset DHCP Configuration?',
-        message: resetLeases ? 'Remove all current dynamic DHCP leases? This does not delete static reservations.' : 'Reset AdGuardHome DHCP configuration? Review the pool configuration after the reset.',
+        message: resetLeases
+          ? 'Remove all current dynamic DHCP leases? This does not delete static reservations.'
+          : 'Restore default LAN DHCP pool (.100–.200, 12h lease) for your active LAN subnet and clear custom DHCPv4 options?',
         confirmText: resetLeases ? 'Reset Leases' : 'Reset DHCP',
         danger: true,
         onConfirm: function () {
@@ -1435,7 +1435,7 @@
         certificate_path: $.trim(state.$root.find('#q-dns-en-cert-path').val()),
         private_key_path: privateKeyPath,
         private_key_saved: Boolean(!privateKeyPem && !privateKeyPath && state.dns.encryption && state.dns.encryption.private_key_saved),
-        force_https: state.$root.find('#q-dns-en-force').is(':checked'),
+        force_https: false,
         serve_plain_dns: state.$root.find('#q-dns-en-plain').is(':checked')
       };
       try {

@@ -169,7 +169,7 @@
         'chain', 'inIface', 'outIface', 'action', 'protocol',
         'srcMac', 'source', 'srcPort', 'destination', 'port',
         'icmpType', 'setDscp', 'weekdays', 'startTime', 'stopTime',
-        'log', 'enabled', 'description'
+        'log', 'enabled', 'description', '_aliasRev'
       ],
       checkOrder: true,
       orderSummary: 'Reordered firewall rule priority',

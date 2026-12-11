@@ -223,27 +223,35 @@
     if (!ok) return;
 
     var origName = state.editingAliasName;
+    var resolvedLiteral = members.join(',');
     Hive.services.firewall
       .saveAlias({ originalName: origName, name: name, type: type, members: members, description: description })
       .then(function () {
-        if (origName && origName !== name && Hive.store) {
+        if (Hive.store) {
+          var matchName = origName || name;
           var rules = Hive.store.getState().firewallRules || [];
           var hasRefs = rules.some(function (r) {
-            return r.source === origName || r.destination === origName || r.port === origName || r.srcPort === origName;
+            return r.source === matchName || r.destination === matchName || r.port === matchName || r.srcPort === matchName;
           });
           if (hasRefs) {
             Hive.store.stageMutation({ module: 'Firewall' }, function (st) {
               (st.firewallRules || []).forEach(function (r) {
-                if (r.source === origName) r.source = name;
-                if (r.destination === origName) r.destination = name;
-                if (r.port === origName) r.port = name;
-                if (r.srcPort === origName) r.srcPort = name;
+                var touched = false;
+                if (r.source === matchName) { r.source = name; touched = true; }
+                if (r.destination === matchName) { r.destination = name; touched = true; }
+                if (r.port === matchName) { r.port = name; touched = true; }
+                if (r.srcPort === matchName) { r.srcPort = name; touched = true; }
+                if (touched) r._aliasRev = resolvedLiteral;
               });
             });
           }
         }
         resetAliasForm();
-        Hive.ui.notify({ title: 'Alias Saved', message: 'Alias ' + name + ' saved locally.', type: 'success' });
+        Hive.ui.notify({
+          title: 'Alias Saved',
+          message: 'Alias ' + name + ' updated.' + (origName ? ' Referenced rules staged — click Apply to sync nftables.' : ''),
+          type: 'success'
+        });
       });
   }
 
@@ -472,12 +480,15 @@
     var $badge = state.$root.find('#q-fw-offload-badge');
     var stFull = Hive.store ? Hive.store.getState() : {};
     var sqmOn = Boolean(stFull.sqm && stFull.sqm.enabled);
+    var wgClientOn = Boolean((stFull.interfaces || []).some(function (i) { return i && i.device === 'wg1' && i.status === 'up'; }));
     var wanMode = String((stFull.wanConfig && stFull.wanConfig.mode) || 'dhcp').toLowerCase();
     var isPpp = wanMode === 'pppoe' || wanMode === 'ont_vlan';
     if (cfg.offloadActive) {
       $badge.attr('class', 'ui label q-status-success q-mono').text('Fastpath Active');
     } else if (cfg.flowOffload && sqmOn) {
       $badge.attr('class', 'ui label q-status-warning q-mono').text('Paused (SQM Active)');
+    } else if (cfg.flowOffload && wgClientOn) {
+      $badge.attr('class', 'ui label q-status-warning q-mono').text('Paused (VPN Client Active)');
     } else if (cfg.flowOffload && isPpp) {
       $badge.attr('class', 'ui label q-status-warning q-mono').text('Bypassed (PPPoE WAN)');
     } else if (cfg.flowOffload) {

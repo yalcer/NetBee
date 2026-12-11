@@ -239,7 +239,7 @@
         '  <td><span class="ui label ' + fmt.zoneBadgeClass(f.zone) + ' q-badge-square q-mono">' + esc(fmt.zoneLabel(f.zone)) + '</span></td>' +
         '  <td><span class="ui label ' + stCls + '"><span class="q-status-dot ' + dotCls + '"></span>' + esc(f.state) + '</span></td>' +
         '  <td class="q-mono"><strong>' + formatTransferMb(f.bytesMb) + '</strong><span class="q-rule-desc">' + fmt.number(f.packets) + ' pkts</span></td>' +
-        '  <td class="q-mono q-text-secondary">Idle ' + formatDuration(f.timeoutSec) + '</td>' +
+        '  <td class="q-mono q-text-secondary" title="Remaining connection tracking TTL">Expires ' + formatDuration(f.timeoutSec) + '</td>' +
         '  <td><div class="q-row-actions">' +
         '    <button type="button" class="ui mini icon button q-btn-ghost q-fl-inspect-btn" data-id="' + esc(f.id) + '" title="Inspect flow" aria-label="Inspect flow ' + esc(srcEndpoint + ' to ' + dstEndpoint) + '"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button>' +
         '    <button type="button" class="ui mini icon button q-btn-ghost q-fl-kill-btn" data-id="' + esc(f.id) + '" title="Terminate state" aria-label="Terminate flow ' + esc(srcEndpoint + ' to ' + dstEndpoint) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
