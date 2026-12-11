@@ -36,11 +36,12 @@ const (
 )
 
 type Credentials struct {
-	Username           string `json:"username"`
-	SaltHex            string `json:"salt_hex"`
-	HashHex            string `json:"hash_hex"`
-	Iterations         int    `json:"iterations"`
-	MustChangePassword bool   `json:"must_change_password"`
+	Username            string `json:"username"`
+	SaltHex             string `json:"salt_hex"`
+	HashHex             string `json:"hash_hex"`
+	Iterations          int    `json:"iterations"`
+	MustChangePassword  bool   `json:"must_change_password"`
+	RootPasswordDefault bool   `json:"root_password_default"`
 }
 
 type Session struct {
@@ -82,6 +83,7 @@ func NewManager(path string) (*Manager, error) {
 		if err != nil {
 			return nil, err
 		}
+		creds.RootPasswordDefault = true
 		m.creds = creds
 		if err := config.AtomicWriteJSON(path, creds, 0600); err != nil {
 			return nil, fmt.Errorf("persist bootstrap auth credentials: %w", err)
@@ -309,6 +311,7 @@ func (m *Manager) ChangePassword(currentPassword, newPassword, keepSessionToken 
 	}
 	m.mu.RLock()
 	username := m.creds.Username
+	rootDef := m.creds.RootPasswordDefault
 	m.mu.RUnlock()
 
 	if !m.VerifyPassword(username, currentPassword) {
@@ -318,6 +321,7 @@ func (m *Manager) ChangePassword(currentPassword, newPassword, keepSessionToken 
 	if err != nil {
 		return err
 	}
+	next.RootPasswordDefault = rootDef
 	if err := config.AtomicWriteJSON(m.path, next, 0600); err != nil {
 		return err
 	}
@@ -344,6 +348,7 @@ func (m *Manager) SetPasswordDirect(newPassword string) error {
 	}
 	m.mu.RLock()
 	username := m.creds.Username
+	rootDef := m.creds.RootPasswordDefault
 	m.mu.RUnlock()
 	if username == "" {
 		username = "admin"
@@ -352,6 +357,7 @@ func (m *Manager) SetPasswordDirect(newPassword string) error {
 	if err != nil {
 		return err
 	}
+	next.RootPasswordDefault = rootDef
 	if err := config.AtomicWriteJSON(m.path, next, 0600); err != nil {
 		return err
 	}
@@ -367,6 +373,29 @@ func (m *Manager) MustChangePassword() bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.creds.MustChangePassword
+}
+
+func (m *Manager) RootPasswordDefault() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.creds.RootPasswordDefault
+}
+
+func (m *Manager) SetRootPasswordDefault(val bool) error {
+	m.mu.Lock()
+	next := m.creds
+	if next.RootPasswordDefault == val {
+		m.mu.Unlock()
+		return nil
+	}
+	next.RootPasswordDefault = val
+	if err := config.AtomicWriteJSON(m.path, next, 0600); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	m.creds = next
+	m.mu.Unlock()
+	return nil
 }
 
 func (m *Manager) Authenticate(r *http.Request) (Session, bool) {

@@ -217,8 +217,12 @@ func (s *Server) handleSetOSUserPassword(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if username == "root" && s.Auth != nil {
+		_ = s.Auth.SetRootPasswordDefault(false)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":       true,
-		"username": username,
+		"ok":                    true,
+		"username":              username,
+		"root_password_default": s.Auth != nil && s.Auth.RootPasswordDefault(),
 	})
 }

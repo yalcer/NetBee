@@ -128,11 +128,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   int((12 * time.Hour).Seconds()),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{
-		"username":             sess.Username,
-		"token":                sess.Token,
-		"csrf_token":           sess.CSRFToken,
-		"expires_at":           sess.ExpiresAt,
-		"must_change_password": s.Auth.MustChangePassword(),
+		"username":              sess.Username,
+		"token":                 sess.Token,
+		"csrf_token":            sess.CSRFToken,
+		"expires_at":            sess.ExpiresAt,
+		"must_change_password":  s.Auth.MustChangePassword(),
+		"root_password_default": s.Auth.RootPasswordDefault(),
 	})
 }
 
@@ -155,10 +156,11 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	sess, _ := s.Auth.Authenticate(r)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"username":             sess.Username,
-		"csrf_token":           sess.CSRFToken,
-		"expires_at":           sess.ExpiresAt,
-		"must_change_password": s.Auth.MustChangePassword(),
+		"username":              sess.Username,
+		"csrf_token":            sess.CSRFToken,
+		"expires_at":            sess.ExpiresAt,
+		"must_change_password":  s.Auth.MustChangePassword(),
+		"root_password_default": s.Auth.RootPasswordDefault(),
 	})
 }
 
@@ -182,13 +184,15 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	if req.SyncRootSSH {
 		if err := setOSUserPassword("root", req.NewPassword); err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"ok":           true,
-				"ssh_synced":   false,
-				"synced_users": syncedUsers,
-				"ssh_warning":  err.Error(),
+				"ok":                    true,
+				"ssh_synced":            false,
+				"synced_users":          syncedUsers,
+				"ssh_warning":           err.Error(),
+				"root_password_default": s.Auth.RootPasswordDefault(),
 			})
 			return
 		}
+		_ = s.Auth.SetRootPasswordDefault(false)
 		syncedUsers = append(syncedUsers, "root")
 		syncNetbee := true
 		if req.SyncNetbeeSSH != nil {
@@ -209,9 +213,10 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":           true,
-		"ssh_synced":   len(syncedUsers) > 0,
-		"synced_users": syncedUsers,
+		"ok":                    true,
+		"ssh_synced":            len(syncedUsers) > 0,
+		"synced_users":          syncedUsers,
+		"root_password_default": s.Auth.RootPasswordDefault(),
 	})
 }
 
