@@ -311,7 +311,7 @@
       '        <div class="field"><label>Rule Action</label><div class="ui fluid selection dropdown" id="q-ab-rtype-dd"><input type="hidden" id="q-ab-rtype" value="block"><i class="dropdown icon"></i><div class="text">Block Domain (||domain^)</div><div class="menu"><div class="item" data-value="block">Block Domain (||domain^)</div><div class="item" data-value="allow">Allow Domain (@@||domain^)</div></div></div></div>' +
       '        <div class="field required" id="q-ab-rdom-field"><label for="q-ab-rdom">Domain</label><input id="q-ab-rdom" type="text" class="q-mono" placeholder="telemetry.example.com"><span class="q-field-error" id="q-ab-rdom-err" hidden>Enter a valid domain or *.wildcard domain.</span></div>' +
       '      </div>' +
-      '      <div class="field" style="margin-bottom:0;"><label for="q-ab-rreason">Note (Optional)</label><input id="q-ab-rreason" type="text" placeholder="Optional note"></div>' +
+      '      <div class="q-field-hint" style="margin-bottom:0;">Blocking uses <code>||domain^</code> and allowlisting uses <code>@@||domain^</code>, automatically matching the domain and all of its subdomains.</div>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
@@ -409,6 +409,11 @@
     state.$root.find('#q-ab-kpi-feeds-sub').text(activeFeeds + '/' + (ab.feeds || []).length + ' lists · ' + blockedServicesCount + ' apps blocked');
     state.$root.find('#q-ab-kpi-latency').text((ab.avgLatencyMs || 0) + ' ms');
     state.$root.find('#q-ab-kpi-forcedns').html(ab.forceDns ? '<span class="q-text-success">Force :53 On</span>' : '<span class="q-text-muted">Force :53 Off</span>');
+    state.$root.find('#q-ab-header-pill').html(
+      ab.enabled
+        ? '<span class="ui small label q-status-success"><span class="q-status-dot is-success"></span>Protection Active</span>'
+        : '<span class="ui small label q-status-warning"><span class="q-status-dot is-warning"></span>Protection Paused</span>'
+    );
     state.$root.find('#q-ab-quick-pause-wrap').prop('hidden', !ab.enabled);
     state.$root.find('#q-ab-resume-now-btn').prop('hidden', Boolean(ab.enabled));
   }
@@ -744,6 +749,10 @@
     );
 
     var $tbody = state.$root.find('#q-ab-qlog-tbody');
+    var openDetailsMap = {};
+    $tbody.find('details[data-qlog-id][open]').each(function () {
+      openDetailsMap[$(this).attr('data-qlog-id')] = true;
+    });
     if (!rows.length) {
       if (Hive.lazy) Hive.lazy.disconnect($tbody);
       $tbody.html('<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-text-muted);">No DNS queries recorded matching the current filter.</td></tr>');
@@ -801,8 +810,9 @@
       if (r.clientProto) detailParts.push('<div><strong>Protocol:</strong> <span class="q-mono">' + esc(r.clientProto.toUpperCase()) + '</span></div>');
       if (r.timeRaw) detailParts.push('<div><strong>Timestamp:</strong> <span class="q-mono">' + esc(r.timeRaw) + '</span></div>');
 
+      var isDetailOpen = Boolean(r.id && openDetailsMap[r.id]);
       var detailBlock = detailParts.length
-        ? '<details style="margin-top:4px;"><summary class="q-text-muted" style="cursor:pointer;font-size:11px;">Details</summary><div style="margin-top:4px;font-size:11.5px;display:flex;flex-direction:column;gap:2px;">' + detailParts.join('') + '</div></details>'
+        ? '<details data-qlog-id="' + esc(r.id || '') + '" style="margin-top:4px;"' + (isDetailOpen ? ' open' : '') + '><summary class="q-text-muted" style="cursor:pointer;font-size:11px;">Details</summary><div style="margin-top:4px;font-size:11.5px;display:flex;flex-direction:column;gap:2px;">' + detailParts.join('') + '</div></details>'
         : '';
 
       return (
@@ -833,15 +843,6 @@
     var fmt = Hive.format;
     var esc = fmt.escapeHtml;
 
-    state.$root.find('#q-ab-enabled-chk').checkbox(ab.enabled ? 'set checked' : 'set unchecked');
-    var pauseVal = String(Number(ab.protectionPauseDuration || 0));
-    state.$root.find('#q-ab-protection-duration').val(pauseVal);
-    var $pauseDd = state.$root.find('#q-ab-protection-duration-dd');
-    if ($pauseDd.data('moduleDropdown')) {
-      state.syncingControls = true;
-      $pauseDd.dropdown('set selected', pauseVal);
-      state.syncingControls = false;
-    }
     state.$root.find('#q-ab-force-chk').checkbox(ab.forceDns ? 'set checked' : 'set unchecked');
     $('#q-ab-filtering-enabled-chk').checkbox(ab.filteringEnabled !== false ? 'set checked' : 'set unchecked');
     if (!state.$root.find('#q-ab-filtering-form')[0] || !state.$root.find('#q-ab-filtering-form')[0].contains(document.activeElement)) {
@@ -1348,14 +1349,14 @@
         '    <h1 class="q-page-title">Ad/Tracker Block</h1>' +
         '    <p class="q-page-subtitle">Network-wide DNS threat &amp; tracker filtering, 1-click application controls, family safety policies, per-device profiles, and live query auditing.</p>' +
         '  </div>' +
-        '  <div class="q-page-actions" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
-        '    <div class="ui toggle checkbox" id="q-ab-enabled-chk"><input type="checkbox" id="q-ab-enabled"><label for="q-ab-enabled">DNS Protection</label></div>' +
-        '    <div id="q-ab-quick-pause-wrap" style="display:inline-flex;align-items:center;gap:6px;">' +
+        '  <div class="q-page-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '    <span id="q-ab-header-pill"></span>' +
+        '    <div id="q-ab-quick-pause-wrap" style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
         '      <button type="button" class="ui mini secondary button q-ab-instant-pause-btn" data-pause-ms="900000" title="Immediately pause ad blocking for 15 minutes"><i data-lucide="pause" class="q-icon q-icon-sm"></i><span>Pause 15m</span></button>' +
         '      <button type="button" class="ui mini secondary button q-ab-instant-pause-btn" data-pause-ms="3600000" title="Immediately pause ad blocking for 1 hour"><i data-lucide="clock" class="q-icon q-icon-sm"></i><span>Pause 1h</span></button>' +
+        '      <button type="button" class="ui mini basic button q-ab-instant-pause-btn" data-pause-ms="0" title="Pause ad blocking until manually resumed"><i data-lucide="pause-circle" class="q-icon q-icon-sm"></i><span>Pause Indefinitely</span></button>' +
         '    </div>' +
         '    <button type="button" class="ui mini positive button" id="q-ab-resume-now-btn" hidden><i data-lucide="play" class="q-icon q-icon-sm"></i><span>Resume Protection</span></button>' +
-        '    <div class="field" style="margin:0;"><div class="ui selection dropdown" id="q-ab-protection-duration-dd" data-q-manual-init style="min-width:136px;" title="Duration when turning DNS Protection off"><input type="hidden" id="q-ab-protection-duration" value="0"><i class="dropdown icon"></i><div class="text">Until resumed</div><div class="menu"><div class="item active selected" data-value="0">Until resumed</div><div class="item" data-value="900000">15 minutes</div><div class="item" data-value="3600000">1 hour</div><div class="item" data-value="28800000">8 hours</div><div class="item" data-value="86400000">24 hours</div></div></div></div>' +
         '  </div>' +
         '</div>' +
 
@@ -1466,7 +1467,7 @@
         '          </details>' +
         '          <div style="display:flex;justify-content:flex-end;gap:8px;">' +
         '            <button type="button" class="ui mini secondary button" id="q-ab-sched-clear-btn">Clear Schedule</button>' +
-        '            <button type="submit" class="ui mini primary button">Save Schedule</button>' +
+        '            <button type="submit" class="ui mini primary button">Stage Schedule</button>' +
         '          </div>' +
         '        </form>' +
         '      </div>' +
@@ -1587,18 +1588,6 @@
       if (Hive.icons) Hive.icons.render();
       if (Hive.ui) Hive.ui.init($container);
 
-      $('#q-ab-protection-duration-dd').dropdown({
-        onChange: function (v) {
-          if (state.syncingControls) return;
-          if (!state.adblock || state.adblock.enabled) return;
-          var nextDur = Number(v) || 0;
-          if (nextDur === Number(state.adblock.protectionPauseDuration || 0)) return;
-          state.adblock.protectionPauseDuration = nextDur;
-          Hive.services.adblock.toggleEnabled(false, nextDur).catch(function (err) {
-            notifyActionError('Protection Pause Update Failed', err);
-          });
-        }
-      });
       $('#q-ab-qact-dd').dropdown({
         onChange: function (v) {
           state.queryAction = v || 'all';
@@ -1661,8 +1650,9 @@
 
     $container.on('click.qAdblock', '.q-ab-instant-pause-btn', function () {
       var $btn = $(this).addClass('loading disabled');
-      var ms = Number($btn.attr('data-pause-ms')) || 900000;
-      var label = ms === 3600000 ? '1 hour' : '15 minutes';
+      var rawMs = $btn.attr('data-pause-ms');
+      var ms = rawMs === '0' ? 0 : (Number(rawMs) || 900000);
+      var label = ms === 0 ? 'until manually resumed' : (ms === 3600000 ? 'for 1 hour' : 'for 15 minutes');
       Hive.api.request('/dns/protection', {
         method: 'POST',
         body: { enabled: false, duration: ms }
@@ -1680,7 +1670,7 @@
         renderAllTabs();
         Hive.ui.notify({
           title: 'Ad Protection Paused',
-          message: 'DNS ad & tracker filtering paused immediately for ' + label + '.',
+          message: 'DNS ad & tracker filtering paused immediately ' + label + '.',
           type: 'warning',
           displayTime: 4500
         });
@@ -1830,25 +1820,6 @@
       }).finally(function () {
         if (state.$root) $btn.removeClass('loading disabled');
       });
-    });
-
-    $container.on('change.qAdblock', '#q-ab-enabled', function () {
-      var enabled = this.checked;
-      var pauseDuration = Number(state.$root.find('#q-ab-protection-duration').val()) || 0;
-      if (state.adblock) state.adblock.enabled = enabled;
-      updateKpis();
-      Hive.services.adblock.toggleEnabled(enabled, pauseDuration).then(function () {
-        Hive.ui.notify({ title: 'DNS Protection Staged', message: 'Protection ' + (enabled ? 'enabled' : 'paused') + ' in pending changes.', type: 'info', displayTime: 2200 });
-      }).catch(function (err) { notifyActionError('Protection Update Failed', err); });
-    });
-
-    $container.on('change.qAdblock', '#q-ab-protection-duration', function () {
-      if (state.syncingControls) return;
-      if (!state.adblock || state.adblock.enabled) return;
-      var nextDur = Number(this.value) || 0;
-      if (nextDur === Number(state.adblock.protectionPauseDuration || 0)) return;
-      state.adblock.protectionPauseDuration = nextDur;
-      Hive.services.adblock.toggleEnabled(false, nextDur).catch(function (err) { notifyActionError('Protection Pause Update Failed', err); });
     });
 
     $container.on('change.qAdblock', '#q-ab-force', function () {
@@ -2091,6 +2062,8 @@
           return;
         }
         if (state.$root.find('.ui.tab[data-tab="queries"]').hasClass('active')) {
+          // Pause live re-render while the user is actively inspecting an expanded query details panel
+          if (state.$root.find('#q-ab-qlog-tbody details[open]').length > 0) return;
           fetchQueryLog(true, { preserveLoaded: true });
         }
       }, 5000);
