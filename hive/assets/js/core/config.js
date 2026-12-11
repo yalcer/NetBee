@@ -224,7 +224,8 @@
     username: 'admin',
     csrfToken: '',
     expiresAt: '',
-    mustChangePassword: false
+    mustChangePassword: false,
+    rootPasswordDefault: false
   };
 
   try {
@@ -248,6 +249,7 @@
     sessionState.username = (data && data.username) || 'admin';
     sessionState.expiresAt = (data && data.expires_at) || '';
     sessionState.mustChangePassword = Boolean(data && data.must_change_password);
+    sessionState.rootPasswordDefault = Boolean(data && data.root_password_default);
     if (data && data.csrf_token) {
       saveCsrf(data.csrf_token);
     }
@@ -258,6 +260,7 @@
     sessionState.authenticated = false;
     sessionState.expiresAt = '';
     sessionState.mustChangePassword = false;
+    sessionState.rootPasswordDefault = false;
     saveCsrf('');
   }
 
@@ -273,6 +276,9 @@
     },
     clearMustChangePassword: function () {
       sessionState.mustChangePassword = false;
+    },
+    setRootPasswordDefault: function (val) {
+      sessionState.rootPasswordDefault = Boolean(val);
     },
     checkSession: function () {
       return Hive.api

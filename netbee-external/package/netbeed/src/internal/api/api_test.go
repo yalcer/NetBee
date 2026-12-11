@@ -196,6 +196,24 @@ func TestAuthCORSOriginAndCSRFProtection(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("password change failed: %d", rec.Code)
 	}
+	// Changing web password without sync_root_ssh must keep root_password_default=true until root is updated
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	req.Header.Set("Authorization", "Bearer "+tok1)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"must_change_password":false`) || !strings.Contains(rec.Body.String(), `"root_password_default":true`) {
+		t.Fatalf("expected root_password_default=true after web-only password change: %d %s", rec.Code, rec.Body.String())
+	}
+	if err := srv.Auth.SetRootPasswordDefault(false); err != nil {
+		t.Fatalf("SetRootPasswordDefault(false) failed: %v", err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	req.Header.Set("Authorization", "Bearer "+tok1)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"root_password_default":false`) {
+		t.Fatalf("expected root_password_default=false after clearing flag: %d %s", rec.Code, rec.Body.String())
+	}
 
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
 	req.Header.Set("Authorization", "Bearer "+tok2)

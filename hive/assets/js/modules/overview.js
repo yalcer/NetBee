@@ -265,6 +265,7 @@
       '  </div>' +
       '</div>' +
       '<div id="q-ov-wan-alert" style="margin-bottom:var(--q-space-4);" hidden></div>' +
+      '<div id="q-ov-sec-alert" style="margin-bottom:var(--q-space-4);" hidden></div>' +
 
       '<div class="q-kpi-grid">' +
       '  <a href="#/network/interfaces" class="q-kpi-card" style="text-decoration:none;color:inherit;">' +
@@ -511,6 +512,26 @@
         if (Hive.icons) Hive.icons.render($wanAlert[0]);
       } else {
         $wanAlert.attr('hidden', true).empty();
+      }
+    }
+
+    var $secAlert = state.$root.find('#q-ov-sec-alert');
+    var rootPwDef = Boolean(Hive.auth && Hive.auth.getSession().rootPasswordDefault);
+    var prevSecMode = $secAlert.attr('data-sec-mode') || '';
+    var nextSecMode = rootPwDef ? 'root-default' : 'ok';
+    if (prevSecMode !== nextSecMode) {
+      $secAlert.attr('data-sec-mode', nextSecMode);
+      if (rootPwDef) {
+        $secAlert.html(
+          '<div class="ui negative message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
+          '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="shield-alert" class="q-icon q-message-icon"></i>' +
+          '  <div class="q-message-body"><div class="header">Default <code class="q-mono">root</code> SSH &amp; Console Password Still Active</div><p>Your web password was updated, but Linux <code class="q-mono">root</code> still uses the factory default password (<code class="q-mono">netbee</code>). Set a strong password or disable SSH in Users &amp; Access.</p></div></div>' +
+          '  <a href="#/system/access" class="ui mini negative button">Secure Root Access →</a>' +
+          '</div>'
+        ).removeAttr('hidden');
+        if (Hive.icons) Hive.icons.render($secAlert[0]);
+      } else {
+        $secAlert.attr('hidden', true).empty();
       }
     }
 

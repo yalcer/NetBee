@@ -116,6 +116,8 @@
       );
     }
     state.$root.find('#q-os-users-tbody').html(interactiveUsers.map(renderUserRow).join(''));
+    var rootPwDef = Boolean(Hive.auth && Hive.auth.getSession().rootPasswordDefault);
+    state.$root.find('#q-acc-root-default-alert').prop('hidden', !rootPwDef);
     var $daemonDetails = state.$root.find('#q-os-daemons-details');
     if (daemonUsers.length) {
       state.$root.find('#q-os-daemons-count').text(daemonUsers.length);
@@ -215,6 +217,11 @@
 
         // Tab 1: Web Password & Pre-Created OS Accounts
         '  <div class="ui tab active q-tab-plain" data-tab="accounts">' +
+        '    <div class="ui negative message" id="q-acc-root-default-alert" style="margin-bottom:var(--q-space-4);align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;" hidden>' +
+        '      <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="shield-alert" class="q-icon q-message-icon"></i>' +
+        '      <div class="q-message-body"><div class="header">Default <code class="q-mono">root</code> SSH &amp; Console Password Still Active</div><p>Linux <code class="q-mono">root</code> still uses the factory default password (<code class="q-mono">netbee</code>). Update it below or disable SSH on the next tab.</p></div></div>' +
+        '      <button type="button" class="ui mini negative button q-os-pw-btn" data-user="root">Set Root Password Now</button>' +
+        '    </div>' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Change Web Control Plane Password (<code>admin</code>)</span></h2><p class="q-card-subtitle">Protected with salted cryptographic hashing. Optionally synchronize with the local <code>root</code> SSH &amp; console password.</p></div></div>' +
         '      <form class="ui form" id="q-web-pw-form" novalidate>' +
@@ -335,9 +342,13 @@
           if (Hive.auth && typeof Hive.auth.clearMustChangePassword === 'function') {
             Hive.auth.clearMustChangePassword();
           }
+          if (Hive.auth && typeof Hive.auth.setRootPasswordDefault === 'function' && res && res.root_password_default !== undefined) {
+            Hive.auth.setRootPasswordDefault(res.root_password_default);
+          }
           if (Hive.shell && typeof Hive.shell.syncRouterHealthIndicators === 'function') {
             Hive.shell.syncRouterHealthIndicators();
           }
+          renderTables();
           if (res && res.ssh_warning) {
             Hive.ui.notify({ title: 'Web Password Updated (SSH Warning)', message: 'Web password changed, but root SSH password sync reported: ' + res.ssh_warning, type: 'warning', displayTime: 6500 });
           } else {
@@ -509,8 +520,15 @@
       $btn.addClass('loading disabled');
       Hive.services.access
         .setOsUserPassword(state.targetOsUser, p1)
-        .then(function () {
+        .then(function (res) {
           $('#q-os-pw-modal').modal('hide');
+          if (state.targetOsUser === 'root' && Hive.auth && typeof Hive.auth.setRootPasswordDefault === 'function') {
+            Hive.auth.setRootPasswordDefault(Boolean(res && res.root_password_default));
+          }
+          if (Hive.shell && typeof Hive.shell.syncRouterHealthIndicators === 'function') {
+            Hive.shell.syncRouterHealthIndicators();
+          }
+          renderTables();
           Hive.ui.notify({ title: 'OS Password Updated', message: 'Updated UNIX shadow password for ' + state.targetOsUser + '.', type: 'success' });
         })
         .catch(function (err) {
