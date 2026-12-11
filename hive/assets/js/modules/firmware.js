@@ -747,11 +747,12 @@
           Hive.services.firmware
             .rebootOta()
             .then(function (res) {
-              Hive.ui.notify({
-                title: 'Rebooting (' + ((res && res.mode) || 'tryboot') + ')',
-                message: (res && res.message) || 'Router is rebooting into the updated A/B slot...',
-                type: 'warning',
-                displayTime: 8000
+              Hive.ui.showReconnectOverlay({
+                title: 'Rebooting Into Updated Slot (' + ((res && res.mode) || 'tryboot') + ')',
+                message: (res && res.message) || 'NetBee OS is booting into the updated A/B firmware slot. If startup fails, it automatically rolls back to the previous slot.',
+                targetUrl: window.location.origin + '/',
+                waitBeforePollMs: 10000,
+                maxWaitMs: 240000
               });
             })
             .catch(function (err) {
@@ -938,26 +939,16 @@
         .factoryReset('RESET', reboot)
         .then(function (res) {
           $('#q-factory-reset-modal').modal('hide');
-          Hive.ui.notify({
-            title: 'Factory Reset Initiated',
-            message: (res && res.message) || 'Restoring factory defaults (LAN 192.168.10.1, password netbee)...',
-            type: 'warning',
-            displayTime: 7000
-          });
           if (Hive.store && Hive.store.discardStaged) Hive.store.discardStaged();
-          if (!reboot) {
-            Hive.ui.notify({
-              title: 'Reconnect Required',
-              message: 'Services and TLS certificate are restarting with factory defaults. Reload https://192.168.10.1 in ~5 seconds and sign in with admin / netbee.',
-              type: 'info',
-              displayTime: 8000
-            });
-            if (Hive.auth && typeof Hive.auth.handleUnauthorized === 'function') {
-              window.setTimeout(function () {
-                Hive.auth.handleUnauthorized(true);
-              }, 1200);
-            }
-          }
+          Hive.ui.showReconnectOverlay({
+            title: reboot ? 'Factory Reset & Rebooting' : 'Factory Reset Applied',
+            message: reboot
+              ? ((res && res.message) || 'Restoring factory defaults and rebooting. Sign in at https://192.168.10.1 with admin / netbee once back online.')
+              : 'Services and TLS certificate are restarting with factory defaults. Sign in at https://192.168.10.1 with admin / netbee once back online.',
+            targetUrl: 'https://192.168.10.1/',
+            waitBeforePollMs: reboot ? 10000 : 4000,
+            maxWaitMs: 180000
+          });
         })
         .catch(function (err) {
           Hive.ui.notify({ title: 'Factory Reset Failed', message: err.message || 'Could not execute factory reset.', type: 'error' });

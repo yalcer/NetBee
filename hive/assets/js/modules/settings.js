@@ -1569,7 +1569,13 @@
       $('#q-power-modal').modal('hide');
       if (act === 'reboot') {
         Hive.services.settings.reboot().then(function () {
-          Hive.ui.notify({ title: 'Reboot Initiated', message: 'Router is restarting...', type: 'warning', displayTime: 6000 });
+          Hive.ui.showReconnectOverlay({
+            title: 'Router Is Rebooting',
+            message: 'NetBee OS is restarting (~25 seconds). This page will automatically reconnect once the router is back online.',
+            targetUrl: window.location.origin + '/',
+            waitBeforePollMs: 8000,
+            maxWaitMs: 180000
+          });
         }).catch(function (err) {
           Hive.ui.notify({ title: 'Reboot Failed', message: (err && err.message) || 'Could not initiate reboot.', type: 'error' });
         });
