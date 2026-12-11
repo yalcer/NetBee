@@ -787,10 +787,40 @@ func RenderWireGuardClientConf(wgc config.WireGuardClientState) string {
 	return b.String()
 }
 
-// RenderWireGuardClientNFT generates /etc/nftables.d/15-wg-client.nft for wg1 NAT, forwarding, MSS clamping, and Kill Switch.
+func wgClientAddressFamilies(rawAddr string) (hasV4 bool, hasV6 bool) {
+	for _, part := range strings.Split(rawAddr, ",") {
+		_, parsedIP, err := normalizePeerAllowedIPs(part)
+		if err != nil {
+			continue
+		}
+		if parsedIP.To4() != nil {
+			hasV4 = true
+		} else {
+			hasV6 = true
+		}
+	}
+	return hasV4, hasV6
+}
+
+func wgClientDNSAddresses(rawDNS string) (v4 []string, v6 []string) {
+	for _, part := range strings.Split(rawDNS, ",") {
+		ip := net.ParseIP(strings.TrimSpace(part))
+		if ip == nil {
+			continue
+		}
+		if ip4 := ip.To4(); ip4 != nil {
+			v4 = append(v4, ip4.String())
+		} else {
+			v6 = append(v6, ip.String())
+		}
+	}
+	return v4, v6
+}
+
+// RenderWireGuardClientNFT generates /etc/nftables.d/15-wg-client.nft for wg1 NAT (IPv4/IPv6), DNS leak prevention, forwarding, MSS clamping, and Kill Switch.
 func RenderWireGuardClientNFT(wgc config.WireGuardClientState) string {
 	var b strings.Builder
-	b.WriteString("# Managed by NetBee OS (netbeed) - WireGuard Client (wg1) NAT & Kill Switch\n")
+	b.WriteString("# Managed by NetBee OS (netbeed) - WireGuard Client (wg1) NAT, DNS & Kill Switch\n")
 	if !wgc.Enabled {
 		return b.String()
 	}
@@ -798,7 +828,23 @@ func RenderWireGuardClientNFT(wgc config.WireGuardClientState) string {
 	if iface == "" {
 		iface = "wg1"
 	}
+	_, hasV6 := wgClientAddressFamilies(wgc.Address)
+	dnsV4, _ := wgClientDNSAddresses(wgc.DNS)
+
 	fmt.Fprintf(&b, "add rule ip netbee_nat postrouting oifname %q masquerade comment \"nb-wg-client-nat\"\n", iface)
+	if hasV6 {
+		fmt.Fprintf(&b, "table ip6 netbee_wg_nat {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\toifname %q masquerade comment \"nb-wg-client-nat6\"\n\t}\n}\n", iface)
+	}
+	if len(dnsV4) > 0 {
+		if wgc.RouteMode == "selected_devices" {
+			if len(wgc.RoutedDevices) > 0 {
+				fmt.Fprintf(&b, "add rule ip netbee_nat prerouting iifname $LAN_IF ip saddr %s meta l4proto { tcp, udp } th dport 53 dnat to %s:53 comment \"nb-wg-client-dns\"\n",
+					formatNftSetOrSingle(wgc.RoutedDevices), dnsV4[0])
+			}
+		} else {
+			fmt.Fprintf(&b, "add rule ip netbee_nat prerouting iifname $LAN_IF meta l4proto { tcp, udp } th dport 53 dnat to %s:53 comment \"nb-wg-client-dns\"\n", dnsV4[0])
+		}
+	}
 	fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname %q accept comment \"nb-wg-client-fwd\"\n", iface)
 	fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward oifname %q tcp flags syn tcp option maxseg size set rt mtu comment \"nb-wg-client-mss\"\n", iface)
 
@@ -816,9 +862,14 @@ func RenderWireGuardClientNFT(wgc config.WireGuardClientState) string {
 }
 
 func clearWireGuardClientRoutingRules() {
-	// Remove previous NetBee WireGuard Client ip rules cleanly (bounded iterations)
+	// Remove previous NetBee WireGuard Client IPv4 & IPv6 ip rules cleanly (bounded iterations)
 	for i := 0; i < 64; i++ {
 		if _, err := sys.Run(2*time.Second, "ip", "-4", "rule", "del", "lookup", wgClientTableID); err != nil {
+			break
+		}
+	}
+	for i := 0; i < 64; i++ {
+		if _, err := sys.Run(2*time.Second, "ip", "-6", "rule", "del", "lookup", wgClientTableID); err != nil {
 			break
 		}
 	}
@@ -906,6 +957,15 @@ func applyWireGuardClient(wgc config.WireGuardClientState, lan config.LANState) 
 		}
 	}
 
+	// Route provider tunnel-internal DNS servers directly through wg1 when configured
+	dnsV4, dnsV6 := wgClientDNSAddresses(wgc.DNS)
+	for _, d4 := range dnsV4 {
+		_, _ = sys.Run(2*time.Second, "ip", "-4", "route", "replace", d4+"/32", "dev", iface)
+	}
+	for _, d6 := range dnsV6 {
+		_, _ = sys.Run(2*time.Second, "ip", "-6", "route", "replace", d6+"/128", "dev", iface)
+	}
+
 	_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
 	return nil
 }
@@ -979,6 +1039,22 @@ func (s *Server) handleSetWireGuardClient(w http.ResponseWriter, r *http.Request
 	}
 
 	prevWGC := cur.WireGuardClient
+	if req.Enabled {
+		s.Rollback.Begin(
+			"WireGuard VPN Client (wg1) update",
+			time.Duration(s.Cfg.RollbackSeconds)*time.Second,
+			[]string{s.Cfg.StatePath, wgClientConfPath, wgClientNftPath},
+			func() {
+				_ = s.Store.Reload()
+				stRev := s.Store.Get()
+				_ = applyWireGuardClient(stRev.WireGuardClient, stRev.LAN)
+				if stRev.Firewall.FlowOffload && !stRev.WireGuardClient.Enabled {
+					offInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S42nft-offload")
+					_, _ = sys.Run(5*time.Second, offInit, "start")
+				}
+			},
+		)
+	}
 	var saved config.WireGuardClientState
 	var lan config.LANState
 	if err := s.Store.Update(func(st *config.State) error {
@@ -1006,8 +1082,12 @@ func (s *Server) handleSetWireGuardClient(w http.ResponseWriter, r *http.Request
 		_, _ = sys.Run(5*time.Second, offInit, "start")
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"ok":     true,
 		"config": redactWGClientState(saved),
-	})
+	}
+	if saved.Enabled {
+		resp["pending_commit"] = s.Rollback.Status()
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
