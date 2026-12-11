@@ -108,7 +108,13 @@
     var lanIf = (Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.interface) || 'eth0';
     var $wolIf = $('#q-wol-iface-dd');
     if ($wolIf.length) {
-      $wolIf.find('.menu').html(opts);
+      var lanOpts = state.interfaces
+        .filter(function (i) { return i.zone === 'lan' || i.device === lanIf; })
+        .map(function (i) {
+          return '<div class="item" data-value="' + esc(i.device) + '"><span class="q-mono">' + esc(i.device) + '</span> — ' + esc(i.label) + '</div>';
+        })
+        .join('');
+      $wolIf.find('.menu').html(lanOpts || '<div class="item" data-value="' + esc(lanIf) + '"><span class="q-mono">' + esc(lanIf) + '</span> — LAN</div>');
       $wolIf.dropdown('refresh').dropdown('set selected', lanIf);
     }
 

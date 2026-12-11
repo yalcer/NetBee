@@ -306,6 +306,45 @@
 
     var intPortNum = !isRange && targetPortRaw !== '' ? Number(targetPortRaw) : 0;
 
+    function parsePortRange(spec) {
+      var parts = String(spec || '').split('-');
+      var lo = Number(parts[0]);
+      var hi = parts.length > 1 ? Number(parts[1]) : lo;
+      return [lo, hi];
+    }
+    function protosOverlap(a, b) {
+      var pa = String(a || '').toUpperCase();
+      var pb = String(b || '').toUpperCase();
+      if (pa === 'TCP+UDP' || pa === 'BOTH' || pb === 'TCP+UDP' || pb === 'BOTH') return true;
+      return pa === pb;
+    }
+
+    if (enabled) {
+      var nextRange = parsePortRange(extPort);
+      var conflict = (state.nat && state.nat.portForwards || []).find(function (other) {
+        if (!other || !other.enabled || other.id === state.editingPfId) return false;
+        if (!protosOverlap(protocol, other.protocol)) return false;
+        var oRange = parsePortRange(other.extPort);
+        return nextRange[0] <= oRange[1] && oRange[0] <= nextRange[1];
+      });
+      if (conflict) {
+        $('#q-pf-ext-field').addClass('error');
+        $('#q-pf-ext-err').text('External port overlaps active rule "' + (conflict.description || conflict.extPort) + '" (' + conflict.protocol + '/' + conflict.extPort + ').').removeAttr('hidden');
+        return;
+      }
+
+      var wgCfg = Hive.store && Hive.store.getState().vpn && Hive.store.getState().vpn.wireguard;
+      var wgPort = Number((wgCfg && wgCfg.listenPort) || 51820);
+      if (wgCfg && wgCfg.enabled && protosOverlap(protocol, 'UDP') && nextRange[0] <= wgPort && wgPort <= nextRange[1]) {
+        Hive.ui.notify({
+          title: 'WireGuard Port Conflict',
+          message: 'Forwarding WAN UDP/' + wgPort + ' intercepts traffic before NetBee\'s own WireGuard server (wg0). Use a different external port or change wg0\'s listen port.',
+          type: 'warning',
+          displayTime: 7000
+        });
+      }
+    }
+
     Hive.services.nat
       .savePortForward({
         id: state.editingPfId,
@@ -424,8 +463,19 @@
     });
 
     $container.on('click.qNat', '.q-pf-del-btn', function () {
-      Hive.services.nat.deletePortForward($(this).attr('data-id')).then(function () {
-        Hive.ui.notify({ title: 'Port Forward Removed', message: 'Rule deletion staged.', type: 'warning' });
+      var id = $(this).attr('data-id');
+      var rule = (state.nat && state.nat.portForwards || []).find(function (r) { return r.id === id; });
+      var label = (rule && (rule.description || (rule.protocol + '/' + rule.extPort))) || 'this port forward';
+      Hive.ui.confirm({
+        title: 'Delete Port Forward',
+        message: 'Stage deletion of "' + label + '"? Click Apply to remove it from WAN.',
+        confirmText: 'Stage Deletion',
+        danger: true,
+        onConfirm: function () {
+          Hive.services.nat.deletePortForward(id).then(function () {
+            Hive.ui.notify({ title: 'Port Forward Removed', message: 'Rule deletion staged — click Apply to activate.', type: 'warning' });
+          });
+        }
       });
     });
 

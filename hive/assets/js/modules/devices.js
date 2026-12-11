@@ -98,7 +98,7 @@
       var statusBadge = '';
       if (d.paused) {
         statusBadge = d.hasSchedule
-          ? '<span class="ui mini label q-status-warning"><span class="q-status-dot is-warning"></span>Bedtime Rule</span>'
+          ? '<span class="ui mini label q-status-danger"><span class="q-status-dot is-danger"></span>Bedtime Active</span>'
           : '<span class="ui mini label q-status-danger"><span class="q-status-dot is-danger"></span>Paused</span>';
       } else if (d.online) {
         statusBadge = '<span class="ui mini label q-status-success"><span class="q-status-dot is-success"></span>Online</span>';
@@ -109,6 +109,9 @@
       }
 
       var tags = [];
+      if (d.hasSchedule && d.pauseRule && d.pauseRule.start_time && d.pauseRule.stop_time) {
+        tags.push('<span class="ui mini label q-status-warning q-badge-square" title="Recurring bedtime quiet hours">Bedtime ' + esc(d.pauseRule.start_time) + '–' + esc(d.pauseRule.stop_time) + '</span>');
+      }
       if (d.kind === 'vpn') tags.push('<span class="ui mini label q-badge-square">WireGuard</span>');
       if (d.profile) {
         if (d.profile.parental_enabled) tags.push('<span class="ui mini label q-status-warning q-badge-square">Parental</span>');
@@ -206,9 +209,21 @@
       '        </div>' +
       '        <div id="q-dev-sched-wrap" hidden>' +
       '          <div class="ui toggle checkbox" id="q-dev-sched-chk" style="margin-bottom:10px;"><input type="checkbox" id="q-dev-sched"><label for="q-dev-sched">Limit pause to a recurring Bedtime / Quiet Hours window</label></div>' +
-      '          <div class="two fields" id="q-dev-sched-times" hidden style="margin-bottom:0;">' +
+      '          <div class="two fields" id="q-dev-sched-times" hidden style="margin-bottom:8px;">' +
       '            <div class="field"><label for="q-dev-sched-start">Pause From (24h HH:MM)</label><input id="q-dev-sched-start" type="time" class="q-mono" value="22:00"></div>' +
       '            <div class="field"><label for="q-dev-sched-stop">Resume At (24h HH:MM)</label><input id="q-dev-sched-stop" type="time" class="q-mono" value="07:00"></div>' +
+      '          </div>' +
+      '          <div class="field" id="q-dev-sched-days-wrap" hidden style="margin-bottom:0;">' +
+      '            <label>Active Days <span class="q-text-muted">(Leave all unchecked for every day)</span></label>' +
+      '            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:4px;">' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Monday"><label>Mon</label></div>' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Tuesday"><label>Tue</label></div>' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Wednesday"><label>Wed</label></div>' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Thursday"><label>Thu</label></div>' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Friday"><label>Fri</label></div>' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Saturday"><label>Sat</label></div>' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Sunday"><label>Sun</label></div>' +
+      '            </div>' +
       '          </div>' +
       '        </div>' +
       '      </div>' +
@@ -251,13 +266,20 @@
     $('#q-dev-parental-chk').checkbox(parentalOn ? 'set checked' : 'set unchecked');
     $('#q-dev-safesearch-chk').checkbox(safeSearchOn ? 'set checked' : 'set unchecked');
 
-    $('#q-dev-pause-chk').checkbox(d.paused ? 'set checked' : 'set unchecked');
-    $('#q-dev-sched-wrap').prop('hidden', !d.paused);
+    var hasPauseRule = Boolean(d.paused || d.hasSchedule || d.pauseRule);
+    $('#q-dev-pause-chk').checkbox(hasPauseRule ? 'set checked' : 'set unchecked');
+    $('#q-dev-sched-wrap').prop('hidden', !hasPauseRule);
     var hasSched = Boolean(d.pauseRule && d.pauseRule.start_time && d.pauseRule.stop_time);
     $('#q-dev-sched-chk').checkbox(hasSched ? 'set checked' : 'set unchecked');
     $('#q-dev-sched-times').prop('hidden', !hasSched);
+    $('#q-dev-sched-days-wrap').prop('hidden', !hasSched);
     $('#q-dev-sched-start').val((d.pauseRule && d.pauseRule.start_time) || '22:00');
     $('#q-dev-sched-stop').val((d.pauseRule && d.pauseRule.stop_time) || '07:00');
+    var savedDays = (d.pauseRule && Array.isArray(d.pauseRule.weekdays)) ? d.pauseRule.weekdays : [];
+    $('#q-dev-sched-days-wrap .q-dev-day-chk').each(function () {
+      var checked = savedDays.indexOf($(this).val()) !== -1;
+      $(this).closest('.ui.checkbox').checkbox(checked ? 'set checked' : 'set unchecked');
+    });
     $('#q-dev-wol-btn').prop('hidden', !d.mac || d.kind === 'vpn');
 
     Hive.ui.openModal('#q-dev-modal');
@@ -325,7 +347,7 @@
         var ids = existing && Array.isArray(existing.ids) ? existing.ids.slice() : [];
         var macLow = d.mac ? d.mac.toLowerCase() : '';
         if (macLow && ids.indexOf(macLow) === -1) ids.push(macLow);
-        if (ip && ids.indexOf(ip) === -1) ids.push(ip);
+        if ((!macLow || wantStatic) && ip && ids.indexOf(ip) === -1) ids.push(ip);
         var customPolicy = (adblockOn !== globalAdblock) || (parentalOn !== globalParental) || (safeSearchOn !== globalSafeSearch);
         var safeSearchObj = (existing && existing.safe_search && typeof existing.safe_search === 'object')
           ? Object.assign({}, existing.safe_search, { enabled: safeSearchOn })
@@ -352,11 +374,19 @@
       });
     }
 
-    // 3. Internet Pause / Bedtime Schedule (preserve existing weekdays)
+    // 3. Internet Pause / Bedtime Schedule
+    var prevPauseRuleExists = Boolean(d.paused || d.hasSchedule || d.pauseRule);
     var prevStart = (d.pauseRule && d.pauseRule.start_time) || '';
     var prevStop = (d.pauseRule && d.pauseRule.stop_time) || '';
     var prevWeekdays = (d.pauseRule && Array.isArray(d.pauseRule.weekdays)) ? d.pauseRule.weekdays : [];
-    if (wantPaused !== d.paused || startTime !== prevStart || stopTime !== prevStop) {
+    var selectedWeekdays = [];
+    if (wantSched) {
+      $('#q-dev-sched-days-wrap .q-dev-day-chk:checked').each(function () {
+        selectedWeekdays.push($(this).val());
+      });
+    }
+    var daysChanged = JSON.stringify(selectedWeekdays) !== JSON.stringify(prevWeekdays);
+    if (wantPaused !== prevPauseRuleExists || startTime !== prevStart || stopTime !== prevStop || daysChanged) {
       ops.push(function () {
         return Hive.services.devices.setPause({
           mac: d.mac || '',
@@ -365,7 +395,7 @@
           paused: wantPaused,
           start_time: startTime,
           stop_time: stopTime,
-          weekdays: wantSched ? prevWeekdays : []
+          weekdays: wantSched ? selectedWeekdays : []
         });
       });
     }
@@ -543,6 +573,7 @@
     });
     $(document).on('change.qDevicesModal', '#q-dev-sched', function () {
       $('#q-dev-sched-times').prop('hidden', !this.checked);
+      $('#q-dev-sched-days-wrap').prop('hidden', !this.checked);
     });
     $(document).on('click.qDevicesModal', '#q-dev-wol-btn', function () {
       var d = state.editingDevice;

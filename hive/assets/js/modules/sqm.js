@@ -246,18 +246,18 @@
         '          <input type="checkbox" id="q-sqm-enabled">' +
         '          <label for="q-sqm-enabled">Enable Smart Queue (QoS)</label>' +
         '        </div>' +
-        '        <button type="button" class="ui primary small button" id="q-sqm-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Save Queue Settings</span></button>' +
+        '        <button type="button" class="ui primary small button" id="q-sqm-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Stage Queue Settings</span></button>' +
         '      </div>' +
         '    </div>' +
 
         '    <div class="two fields">' +
         '      <div class="field required">' +
-        '        <label>WAN Uplink Interface</label>' +
-        '        <div class="ui fluid selection dropdown" id="q-sqm-iface-dd" data-q-manual-init>' +
+        '        <label>WAN Uplink Interface <span class="q-text-muted">(Auto-Detected)</span></label>' +
+        '        <div class="ui fluid disabled selection dropdown" id="q-sqm-iface-dd" data-q-manual-init title="Automatically matched to your active WAN uplink (PPP / VLAN / Ethernet)">' +
         '          <input type="hidden" id="q-sqm-iface" value="eth1"><i class="dropdown icon"></i><div class="text">eth1</div>' +
         '          <div class="menu"></div>' +
         '        </div>' +
-        '        <span class="q-field-hint">Automatically targets <code>ppp0</code> in PPPoE / Fiber ONT mode and <code>eth1</code> in DHCP mode.</span>' +
+        '        <span class="q-field-hint">Automatically targets your active WAN uplink (<code>ppp0</code> for PPPoE/ONT, VLAN subinterface, or primary WAN port).</span>' +
         '      </div>' +
         '      <div class="field required" id="q-sqm-overhead-field">' +
         '        <label for="q-sqm-overhead">Link Layer Overhead (0 – 128 bytes)</label>' +

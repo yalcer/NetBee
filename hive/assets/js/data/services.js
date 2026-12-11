@@ -452,8 +452,12 @@
     var proto = p === 'TCP+UDP' || p === 'BOTH' ? 'both' : p.toLowerCase();
     var extPort = String(pf.extPort || '').trim();
     var intPort = 0;
-    if (extPort.indexOf('-') === -1 && pf.targetPort && String(pf.targetPort).trim() !== '' && String(pf.targetPort).indexOf('-') === -1) {
-      intPort = Number(pf.targetPort) || 0;
+    if (extPort.indexOf('-') === -1) {
+      if (pf.intPortRaw !== undefined && pf.intPortRaw !== null) {
+        intPort = Number(pf.intPortRaw) || 0;
+      } else if (pf.targetPort && String(pf.targetPort).trim() !== '' && String(pf.targetPort).indexOf('-') === -1 && String(pf.targetPort).trim() !== extPort) {
+        intPort = Number(pf.targetPort) || 0;
+      }
     }
     return {
       id: String(pf.id || nextId('pf')).replace(/[^a-zA-Z0-9_-]/g, ''),
@@ -2482,7 +2486,12 @@
         return Hive.api
           .request('/network/ethtool/' + encodeURIComponent(iface), { method: 'PUT', body: payload })
           .then(function (res) {
-            return bootstrapAll().then(function () { return res; });
+            return bootstrapAll().then(function () {
+              if (res && res.pending_commit && window.dispatchEvent) {
+                window.dispatchEvent(new CustomEvent('hive:pendingcommit', { detail: res.pending_commit }));
+              }
+              return res;
+            });
           });
       }
     },
@@ -3570,7 +3579,11 @@
         var wg = Hive.store.getState().vpn.wireguard;
         var peer = wg.peers.find(function (p) { return p.id === peerId; });
         if (!peer) return '';
-        var ep = wg.endpointHost ? (wg.endpointHost + ':' + wg.listenPort) : ('<YOUR_PUBLIC_IP_OR_DDNS>:' + wg.listenPort);
+        var rawEp = String(wg.endpointHost || '').trim();
+        var epHost = rawEp
+          ? (rawEp.indexOf(':') !== -1 && rawEp.charAt(0) !== '[' ? ('[' + rawEp + ']') : rawEp)
+          : '<YOUR_PUBLIC_IP_OR_DDNS>';
+        var ep = epHost + ':' + wg.listenPort;
         return [
           '# NetBee OS WireGuard Client Profile — ' + peer.name,
           '[Interface]',
@@ -4558,14 +4571,16 @@
 
     devices: {
       getOverview: function () {
-        return Promise.all([
-          safeGet('/network/neighbors'),
-          safeGet('/dhcp/status'),
-          safeGet('/firewall/conntrack'),
-          safeGet('/firewall/config'),
-          safeGet('/dns/clients'),
-          safeGet('/vpn/wireguard')
-        ]).then(function (arr) {
+        return ensureDomain('adblock').catch(function () {}).then(function () {
+          return Promise.all([
+            safeGet('/network/neighbors'),
+            safeGet('/dhcp/status'),
+            safeGet('/firewall/conntrack'),
+            safeGet('/firewall/config'),
+            safeGet('/dns/clients'),
+            safeGet('/vpn/wireguard')
+          ]);
+        }).then(function (arr) {
           var neighRes = arr[0] || {};
           var dhcpRes = arr[1] || {};
           var ctRes = arr[2] || {};
@@ -4734,6 +4749,26 @@
             }
           });
 
+          function isPauseScheduleActiveNow(rule) {
+            if (!rule) return false;
+            var hasTimes = Boolean(rule.start_time && rule.stop_time);
+            var hasDays = Array.isArray(rule.weekdays) && rule.weekdays.length > 0;
+            if (!hasTimes && !hasDays) return true;
+            var now = new Date();
+            var dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+            if (hasDays && rule.weekdays.indexOf(dayNames[now.getDay()]) === -1) return false;
+            if (!hasTimes) return true;
+            var toMins = function (hhmm) {
+              var p = String(hhmm || '').split(':');
+              return (Number(p[0]) || 0) * 60 + (Number(p[1]) || 0);
+            };
+            var curM = now.getHours() * 60 + now.getMinutes();
+            var startM = toMins(rule.start_time);
+            var stopM = toMins(rule.stop_time);
+            if (startM < stopM) return curM >= startM && curM < stopM;
+            return curM >= startM || curM < stopM;
+          }
+
           // 7. Active Firewall Device Pause rules (strictly dev_pause_* managed rules)
           var fwCfgObj = (fwRes && fwRes.config && typeof fwRes.config === 'object') ? fwRes.config : (fwRes || {});
           var customRules = Array.isArray(fwCfgObj.custom_rules) ? fwCfgObj.custom_rules : [];
@@ -4747,8 +4782,8 @@
             else if (rIp && ipToKey[rIp] && byKey[ipToKey[rIp]]) matched = byKey[ipToKey[rIp]];
             else matched = ensureDev(rMac, rIp, 'lan');
             if (matched) {
-              matched.paused = true;
               matched.pauseRule = r;
+              matched.paused = isPauseScheduleActiveNow(r);
             }
           });
 

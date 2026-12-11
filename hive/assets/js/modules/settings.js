@@ -206,12 +206,16 @@
   function syncDdnsProviderFields(provider) {
     var p = String(provider || $('#q-ddns-provider').val() || 'duckdns').toLowerCase();
     var isCustom = p === 'custom';
-    $('#q-ddns-host-wrap').prop('hidden', isCustom);
-    $('#q-ddns-token-wrap').prop('hidden', isCustom);
+    $('#q-ddns-host-wrap').prop('hidden', false);
+    $('#q-ddns-token-wrap').prop('hidden', false);
     $('#q-ddns-zone-wrap').prop('hidden', p !== 'cloudflare');
     $('#q-ddns-user-wrap').prop('hidden', p !== 'noip');
     $('#q-ddns-custom-wrap').prop('hidden', !isCustom);
-    var tokenLbl = p === 'noip' ? 'No-IP Password / Key' : (p === 'cloudflare' ? 'Cloudflare API Token (Zone.DNS:Edit)' : 'DuckDNS Account Token');
+    var tokenLbl = p === 'noip'
+      ? 'No-IP Password / Key'
+      : (p === 'cloudflare'
+        ? 'Cloudflare API Token (Zone.DNS:Edit)'
+        : (isCustom ? 'Bearer Auth Token (Optional — Authorization Header)' : 'DuckDNS Account Token'));
     $('#q-ddns-token-label').text(tokenLbl);
   }
 
@@ -467,10 +471,13 @@
 
     state.$root.find('#q-wd-kpi-state').html(wdc.enabled ? '<span class="q-text-success">Monitoring</span>' : '<span class="q-text-muted">Disabled</span>');
     state.$root.find('#q-wd-kpi-intv').text('Every ' + (wdc.intervalSec || 30) + 's · Fail @ ' + (wdc.failThreshold || 6));
+    var hasProbed = Boolean(wds.lastTarget || wds.consecutiveFailures > 0 || wds.lastCheckedAt);
     state.$root.find('#q-wd-kpi-health').html(
-      wds.online !== false
-        ? '<span class="q-text-success">Online</span>'
-        : '<span class="q-text-danger">Unreachable</span>'
+      !hasProbed && !wdc.enabled
+        ? '<span class="q-text-muted">Idle</span>'
+        : (wds.online !== false
+          ? '<span class="q-text-success">Online</span>'
+          : '<span class="q-text-danger">Unreachable</span>')
     );
     state.$root.find('#q-wd-kpi-probe').text(
       wds.lastTarget
@@ -505,11 +512,11 @@
     var scEditing = $scForm.length && $scForm[0].contains(document.activeElement);
     if (!scEditing) {
       $('#q-sc-ctmax').val(sc.conntrackMax || 131072);
-      $('#q-sc-rpf-dd').dropdown('set selected', String(sc.rpFilter !== undefined ? sc.rpFilter : 1));
+      $('#q-sc-rpf-dd').dropdown('set selected', String(sc.rpFilter !== undefined ? sc.rpFilter : 2));
       $('#q-sc-psteer-dd').dropdown('set selected', sc.packetSteering || 'enabled');
       $('#q-sc-syncookies-chk').checkbox(sc.tcpSyncookies !== false ? 'set checked' : 'set unchecked');
       $('#q-sc-bcast-chk').checkbox(sc.icmpEchoIgnoreBroadcasts !== false ? 'set checked' : 'set unchecked');
-      $('#q-sc-v4fwd-chk').checkbox(sc.ipv4Forwarding !== false ? 'set checked' : 'set unchecked');
+      $('#q-sc-v4fwd-chk').checkbox('set checked');
       $('#q-sc-v6fwd-chk').checkbox(sc.ipv6Forwarding !== false ? 'set checked' : 'set unchecked');
     }
 
@@ -1092,7 +1099,7 @@
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
         '          <div style="display:flex;gap:24px;flex-wrap:wrap;">' +
-        '            <div class="ui toggle checkbox" id="q-sc-v4fwd-chk"><input type="checkbox" id="q-sc-v4fwd"><label for="q-sc-v4fwd">IPv4 Packet Forwarding</label></div>' +
+        '            <div class="ui toggle disabled checkbox" id="q-sc-v4fwd-chk" title="Required for router LAN-to-WAN forwarding"><input type="checkbox" id="q-sc-v4fwd" checked disabled><label for="q-sc-v4fwd">IPv4 Packet Forwarding <span class="q-text-muted">(Required)</span></label></div>' +
         '            <div class="ui toggle checkbox" id="q-sc-v6fwd-chk"><input type="checkbox" id="q-sc-v6fwd"><label for="q-sc-v6fwd">IPv6 Packet Forwarding</label></div>' +
         '          </div>' +
         '          <button type="submit" class="ui primary small button" id="q-sc-save-btn">Apply Kernel Parameters</button>' +
