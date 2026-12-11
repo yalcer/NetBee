@@ -7,4 +7,6 @@
 
  NetBee OS - Hardened Raspberry Pi 5 Firewall & Router
  Kernel: \s \r (\m) on \l
+ Hive Web UI : https://192.168.10.1  (or https://netbee.lan)
+ First Login : admin / netbee   |   Ports: eth0 = LAN, eth1 = WAN
 

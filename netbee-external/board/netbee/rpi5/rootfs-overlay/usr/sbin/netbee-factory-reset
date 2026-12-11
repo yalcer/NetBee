@@ -74,13 +74,22 @@ rm -f \
 	/etc/radvd.conf \
 	/etc/ppp/pap-secrets \
 	/etc/ppp/chap-secrets \
-	/root/.ssh/authorized_keys
+	/root/.ssh/authorized_keys \
+	/home/netbee/.ssh/authorized_keys
 rm -rf /etc/wireguard/* /var/lib/adguardhome/data/* /var/lib/vnstat/* 2>/dev/null || true
 rm -f /data/ota/*.raucb 2>/dev/null || true
 
 echo "Restoring hardened NetBee OS factory defaults..."
 printf "netbee\n" > /etc/hostname
 hostname netbee 2>/dev/null || true
+
+if [ -f /usr/share/zoneinfo/Europe/Istanbul ]; then
+	printf "Europe/Istanbul\n" > /etc/timezone
+	ln -snf /usr/share/zoneinfo/Europe/Istanbul /etc/localtime 2>/dev/null || true
+elif [ -f /usr/share/zoneinfo/UTC ]; then
+	printf "UTC\n" > /etc/timezone
+	ln -snf /usr/share/zoneinfo/UTC /etc/localtime 2>/dev/null || true
+fi
 
 cat > /etc/hosts <<'EOF'
 127.0.0.1	localhost

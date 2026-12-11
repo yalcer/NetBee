@@ -176,12 +176,12 @@
           },
           {
             id: 'system-firmware',
-            label: 'System & Backup',
+            label: 'Firmware & Backup',
             icon: 'hard-drive',
             route: '/system/firmware',
             group: 'System',
             status: 'active',
-            description: 'NetBee OS build & kernel metadata, full .tar.gz system configuration backup, and verified restore.'
+            description: 'RAUC A/B OTA firmware updates, encrypted .nbak / .tar.gz configuration backup & restore, and factory reset.'
           },
           {
             id: 'system-logs',
