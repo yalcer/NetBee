@@ -358,6 +358,8 @@
       $('#q-set-ntp-list').val(((d.general && d.general.ntpServers) || ['0.pool.ntp.org']).join(', '));
       $('#q-set-ntp-lan-chk').checkbox(d.general && d.general.ntpServeLan ? 'set checked' : 'set unchecked');
     }
+    var clockStr = (d.general && d.general.routerTime) || (new Date().toLocaleString());
+    state.$root.find('#q-set-clock-now').text(clockStr);
     var stLan = Hive.store ? Hive.store.getState().lanConfig : null;
     var lanSubnetLbl = stLan && stLan.ip ? (stLan.ip.split('.').slice(0, 3).join('.') + '.0/24') : '192.168.10.0/24';
     if (stLan && stLan.netmask && stLan.netmask !== '255.255.255.0') {
@@ -822,11 +824,11 @@
         // Tab 1: General Identity & Time
         '  <div class="ui tab active q-tab-plain" data-tab="general">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>Hostname, Timezone &amp; Chrony NTP</span></h2><p class="q-card-subtitle">Configure router identity, local time zone, and authoritative NTP time servers.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>Hostname, Timezone &amp; Chrony NTP</span></h2><p class="q-card-subtitle">Configure router identity, local time zone, and authoritative NTP time servers.</p></div><span class="ui small label q-mono" title="Current router system clock"><i data-lucide="clock" class="q-icon q-icon-xs" style="margin-right:4px;"></i><span id="q-set-clock-now">—</span></span></div>' +
         '      <form class="ui form" id="q-set-general-form" novalidate>' +
         '        <div class="two fields">' +
         '          <div class="field required" id="q-set-host-field"><label for="q-set-host">Router Hostname</label><input id="q-set-host" type="text" class="q-mono" placeholder="netbee"><span class="q-field-error" id="q-set-host-err" hidden>Enter a valid single-label RFC hostname (letters, digits, hyphens).</span></div>' +
-        '          <div class="field"><label>Installed Timezone</label><div class="ui fluid search selection dropdown" id="q-set-tz-dd"><input type="hidden" id="q-set-tz" value="UTC"><i class="dropdown icon"></i><div class="text">UTC</div><div class="menu"></div></div></div>' +
+        '          <div class="field"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;"><label style="margin:0;">Installed Timezone</label><button type="button" class="ui mini button q-btn-ghost" id="q-set-browser-tz-btn" style="padding:2px 6px;font-size:11px;">Match Browser TZ</button></div><div class="ui fluid search selection dropdown" id="q-set-tz-dd"><input type="hidden" id="q-set-tz" value="UTC"><i class="dropdown icon"></i><div class="text">UTC</div><div class="menu"></div></div></div>' +
         '        </div>' +
         '        <div class="field required" id="q-set-ntp-field">' +
         '          <label for="q-set-ntp-list">Upstream NTP Servers (Comma-Separated)</label>' +
@@ -1128,6 +1130,22 @@
     });
 
     // Tab 1 Submit
+    $container.on('click.qSettings', '#q-set-browser-tz-btn', function () {
+      var bTz = '';
+      try { bTz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+      if (!bTz) {
+        Hive.ui.notify({ title: 'Timezone Unavailable', message: 'Browser did not report a local timezone.', type: 'warning' });
+        return;
+      }
+      var avail = (state.data && state.data.general && state.data.general.availableTimezones) || [];
+      if (avail.length && avail.indexOf(bTz) === -1) {
+        Hive.ui.notify({ title: 'Timezone Not Installed', message: 'Browser timezone "' + bTz + '" is not installed on this device.', type: 'warning' });
+        return;
+      }
+      $('#q-set-tz-dd').dropdown('set selected', bTz);
+      Hive.ui.notify({ title: 'Timezone Selected', message: 'Selected ' + bTz + ' — click Stage Identity & NTP to save.', type: 'info', displayTime: 3000 });
+    });
+
     $container.on('submit.qSettings', '#q-set-general-form', function (e) {
       e.preventDefault();
       var v = Hive.validators;
