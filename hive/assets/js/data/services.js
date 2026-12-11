@@ -276,11 +276,19 @@
     var proc = m ? m[5] : 'syslog';
     var msg = m ? m[7] : raw;
 
-    if (lvl === 'err' || lvl === 'crit' || lvl === 'alert' || lvl === 'emerg' || /error|failed|fatal/i.test(msg)) {
+    if (lvl === 'err' || lvl === 'crit' || lvl === 'alert' || lvl === 'emerg') {
       sev = 'error';
-    } else if (lvl === 'warn' || lvl === 'warning' || /warn|reject|drop|invalid/i.test(msg)) {
+    } else if (lvl === 'warn' || lvl === 'warning') {
       sev = 'warning';
-    } else if (/started|confirmed|active|reloaded|listening/i.test(msg)) {
+    } else if (!lvl) {
+      if (/\b(?:fatal|panic|error:|failed)\b/i.test(msg) && !/\bno error\b|\bfailed=0\b/i.test(msg)) {
+        sev = 'error';
+      } else if (/\b(?:warn|warning|reject|drop|invalid)\b/i.test(msg)) {
+        sev = 'warning';
+      } else if (/\b(?:started|confirmed|active|reloaded|listening)\b/i.test(msg)) {
+        sev = 'success';
+      }
+    } else if (/\b(?:started|confirmed|active|reloaded|listening)\b/i.test(msg)) {
       sev = 'success';
     }
 
@@ -970,6 +978,7 @@
         }
         if (tzRes) {
           if (tzRes.current) st.general.timezone = tzRes.current;
+          if (tzRes.now) st.general.routerTime = tzRes.now;
           if (Array.isArray(tzRes.timezones) && tzRes.timezones.length) {
             st.general.availableTimezones = tzRes.timezones;
           }
@@ -1827,7 +1836,8 @@
     (next.dhcp.reservations || []).forEach(function (r) { nextResMap[r.id] = r; });
 
     (base.dhcp.reservations || []).forEach(function (r) {
-      if (!nextResMap[r.id] || JSON.stringify(nextResMap[r.id]) !== JSON.stringify(r)) {
+      var nxt = nextResMap[r.id];
+      if (!nxt || String(nxt.mac || '').toLowerCase() !== String(r.mac || '').toLowerCase()) {
         enqueue(function () {
           return Hive.api.request('/dhcp/leases/static', {
             method: 'DELETE',
@@ -1837,10 +1847,18 @@
       }
     });
     (next.dhcp.reservations || []).forEach(function (r) {
-      if (!baseResMap[r.id] || JSON.stringify(baseResMap[r.id]) !== JSON.stringify(r)) {
+      var prev = baseResMap[r.id];
+      if (!prev || String(prev.mac || '').toLowerCase() !== String(r.mac || '').toLowerCase()) {
         enqueue(function () {
           return Hive.api.request('/dhcp/leases/static', {
             method: 'POST',
+            body: { mac: r.mac.toLowerCase(), ip: r.ip, hostname: r.hostname }
+          });
+        });
+      } else if (JSON.stringify(prev) !== JSON.stringify(r)) {
+        enqueue(function () {
+          return Hive.api.request('/dhcp/leases/static', {
+            method: 'PUT',
             body: { mac: r.mac.toLowerCase(), ip: r.ip, hostname: r.hostname }
           });
         });
@@ -4309,7 +4327,7 @@
     access: {
       getOverview: function () {
         var alreadyHydrated = Boolean(domainHydrated.access);
-        return ensureDomain('access').then(function () {
+        return Promise.all([ensureDomain('core'), ensureDomain('access')]).then(function () {
           if (!alreadyHydrated) {
             return clone(Hive.store.getState().access);
           }
@@ -5019,8 +5037,6 @@
 
       toDmesgText: function (rows) {
         return (rows || [])
-          .slice()
-          .reverse()
           .map(function (r) {
             return r.raw || ('[' + r.bootTime + '] ' + r.subsystem + ': ' + r.message);
           })

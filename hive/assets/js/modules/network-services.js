@@ -502,7 +502,8 @@
       state.$root.find('#q-dns-blocking-ipv4').val(state.dns.blockingIpv4 || '');
       state.$root.find('#q-dns-blocking-ipv6').val(state.dns.blockingIpv6 || '');
       state.$root.find('#q-dns-ratelimit').val(state.dns.ratelimit !== undefined ? state.dns.ratelimit : 0);
-      state.$root.find('#q-dns-cache').val(state.dns.cacheSize !== undefined ? state.dns.cacheSize : 4194304);
+      var cacheMb = state.dns.cacheSize !== undefined ? Number((Number(state.dns.cacheSize) / 1048576).toFixed(2)) : 4;
+      state.$root.find('#q-dns-cache').val(cacheMb);
       state.$root.find('#q-dns-cache-enabled-chk').checkbox(state.dns.cacheEnabled !== false ? 'set checked' : 'set unchecked');
       state.$root.find('#q-dns-cache-ttl-min').val(state.dns.cacheTtlMin || 0);
       state.$root.find('#q-dns-cache-ttl-max').val(state.dns.cacheTtlMax || 0);
@@ -962,9 +963,9 @@
         '          </div>' +
         '          <div class="four fields">' +
         '            <div class="field">' +
-        '              <label for="q-dns-cache">Cache Size</label>' +
-        '              <input id="q-dns-cache" type="number" class="q-mono" min="0" max="67108864">' +
-        '              <div class="q-field-hint">Bytes (max 67,108,864).</div>' +
+        '              <label for="q-dns-cache">Cache Size (MB)</label>' +
+        '              <input id="q-dns-cache" type="number" class="q-mono" min="0" max="64" step="1">' +
+        '              <div class="q-field-hint">RAM cache in Megabytes (max 64 MB).</div>' +
         '            </div>' +
         '            <div class="field">' +
         '              <label for="q-dns-cache-ttl-min">Cache TTL Min</label>' +
@@ -1649,7 +1650,8 @@
         return;
       }
       var cacheRaw = $.trim($('#q-dns-cache').val());
-      var cacheSize = cacheRaw === '' ? 4194304 : Math.max(0, Math.min(67108864, Math.round(Number(cacheRaw) || 0)));
+      var cacheMbVal = cacheRaw === '' ? 4 : Math.max(0, Math.min(64, Number(cacheRaw) || 0));
+      var cacheSize = Math.round(cacheMbVal * 1048576);
       var cacheEnabled = $('#q-dns-cache-enabled').is(':checked');
       var cacheTtlMin = Math.max(0, Math.round(Number($('#q-dns-cache-ttl-min').val()) || 0));
       var cacheTtlMax = Math.max(0, Math.round(Number($('#q-dns-cache-ttl-max').val()) || 0));

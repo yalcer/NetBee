@@ -12,6 +12,7 @@
     mountToken: 0,
     access: null,
     targetOsUser: 'root',
+    syncingSshSvc: false,
     stateListener: null
   };
 
@@ -93,34 +94,53 @@
           { username: 'root', uid: 0, gid: 0, role: 'superuser', home: '/root', shell: '/bin/sh', login_enabled: true, groups: ['root', 'wheel'], ssh_keys_count: 0 }
         ];
 
-    state.$root.find('[data-acc-count="users"]').text(users.length);
+    var interactiveUsers = users.filter(function (u) { return u.login_enabled || u.username === 'root'; });
+    var daemonUsers = users.filter(function (u) { return !u.login_enabled && u.username !== 'root'; });
+
+    state.$root.find('[data-acc-count="users"]').text(interactiveUsers.length);
     state.$root.find('[data-acc-count="keys"]').text((ssh.sshKeys || []).length);
 
-    // Tab 1: Pre-Created NetBee OS Accounts
-    var userRows = users
-      .map(function (u) {
-        var canSetPw = u.username === 'root';
-        var roleCls = u.role === 'superuser' ? 'q-net-firewall' : u.role === 'admin' ? 'q-net-wan' : 'q-badge-square';
-        return (
-          '<tr>' +
-          '  <td><strong class="q-mono">' + esc(u.username) + '</strong><span class="q-rule-desc q-mono">UID ' + Number(u.uid || 0) + ':' + Number(u.gid || 0) + ' · ' + esc(u.home) + '</span></td>' +
-          '  <td><span class="ui label ' + roleCls + ' q-badge-square">' + esc(u.role || 'service') + '</span></td>' +
-          '  <td class="q-mono q-text-secondary">' + esc(u.shell || '/sbin/nologin') + '<span class="q-rule-desc">' + esc((u.groups || []).join(', ') || '—') + '</span></td>' +
-          '  <td class="q-mono">' + (canSetPw ? (Number(u.ssh_keys_count || 0) + ' keys') : '<span class="q-text-muted">Isolated</span>') + '</td>' +
-          '  <td>' + (u.login_enabled ? '<span class="ui label q-status-success">Interactive</span>' : '<span class="ui label q-badge-square">Locked Daemon</span>') + '</td>' +
-          '  <td>' + (canSetPw ? '<button type="button" class="ui mini secondary button q-os-pw-btn" data-user="' + esc(u.username) + '">Set Password</button>' : '<span class="q-text-muted" style="font-size:11px;">System</span>') + '</td>' +
-          '</tr>'
-        );
-      })
-      .join('');
-    state.$root.find('#q-os-users-tbody').html(userRows);
+    // Tab 1: Administrator OS Accounts (hide non-interactive Linux daemons behind collapsible details)
+    function renderUserRow(u) {
+      var canSetPw = u.username === 'root';
+      var roleCls = u.role === 'superuser' ? 'q-net-firewall' : u.role === 'admin' ? 'q-net-wan' : 'q-badge-square';
+      return (
+        '<tr>' +
+        '  <td><strong class="q-mono">' + esc(u.username) + '</strong><span class="q-rule-desc q-mono">UID ' + Number(u.uid || 0) + ':' + Number(u.gid || 0) + ' · ' + esc(u.home) + '</span></td>' +
+        '  <td><span class="ui label ' + roleCls + ' q-badge-square">' + esc(u.role || 'service') + '</span></td>' +
+        '  <td class="q-mono q-text-secondary">' + esc(u.shell || '/sbin/nologin') + '<span class="q-rule-desc">' + esc((u.groups || []).join(', ') || '—') + '</span></td>' +
+        '  <td class="q-mono">' + (canSetPw ? (Number(u.ssh_keys_count || 0) + ' keys') : '<span class="q-text-muted">Isolated</span>') + '</td>' +
+        '  <td>' + (u.login_enabled ? '<span class="ui label q-status-success">Interactive</span>' : '<span class="ui label q-badge-square">Locked Daemon</span>') + '</td>' +
+        '  <td>' + (canSetPw ? '<button type="button" class="ui mini secondary button q-os-pw-btn" data-user="' + esc(u.username) + '">Set Password</button>' : '<span class="q-text-muted" style="font-size:11px;">System</span>') + '</td>' +
+        '</tr>'
+      );
+    }
+    state.$root.find('#q-os-users-tbody').html(interactiveUsers.map(renderUserRow).join(''));
+    var $daemonDetails = state.$root.find('#q-os-daemons-details');
+    if (daemonUsers.length) {
+      state.$root.find('#q-os-daemons-count').text(daemonUsers.length);
+      state.$root.find('#q-os-daemons-tbody').html(daemonUsers.map(renderUserRow).join(''));
+      $daemonDetails.removeAttr('hidden');
+    } else {
+      $daemonDetails.attr('hidden', true);
+    }
 
     // Tab 2: Dropbear SSH Policy & Authorized Keys
+    var stDaemons = (Hive.store && Hive.store.getState().daemons) || [];
+    var dropbearSvc = stDaemons.find(function (d) { return d && String(d.name || '').toLowerCase() === 'dropbear'; });
+    var sshRunning = dropbearSvc ? Boolean(dropbearSvc.running) : true;
+    state.syncingSshSvc = true;
+    $('#q-ssh-svc-chk').checkbox(sshRunning ? 'set checked' : 'set unchecked');
+    state.syncingSshSvc = false;
+    state.$root.find('#q-ssh-svc-badge')
+      .attr('class', 'ui label ' + (sshRunning ? 'q-status-success' : 'q-badge-square'))
+      .text(sshRunning ? 'SSH Running' : 'SSH Stopped');
+
     var $sshForm = state.$root.find('#q-ssh-pol-form');
     var sshEditing = $sshForm.length && $sshForm[0].contains(document.activeElement);
     if (!sshEditing) {
       $('#q-ssh-pwauth-chk').checkbox(ssh.passwordAuth ? 'set checked' : 'set unchecked');
-      $('#q-ssh-timeout').val(ssh.idleTimeout !== undefined ? ssh.idleTimeout : 300);
+      $('#q-ssh-timeout').val(ssh.idleTimeout !== undefined ? ssh.idleTimeout : 600);
     }
 
     var keys = ssh.sshKeys || [];
@@ -196,7 +216,7 @@
         // Tab 1: Web Password & Pre-Created OS Accounts
         '  <div class="ui tab active q-tab-plain" data-tab="accounts">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Change Web Control Plane Password (<code>admin</code>)</span></h2><p class="q-card-subtitle">Protected with salted cryptographic hashing. Optionally synchronize credentials with local console and SSH accounts.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Change Web Control Plane Password (<code>admin</code>)</span></h2><p class="q-card-subtitle">Protected with salted cryptographic hashing. Optionally synchronize with the local <code>root</code> SSH &amp; console password.</p></div></div>' +
         '      <form class="ui form" id="q-web-pw-form" novalidate>' +
         '        <div class="three fields">' +
         '          <div class="field required"><label for="q-wpw-cur">Current Web Password</label><input id="q-wpw-cur" type="password" autocomplete="current-password" placeholder="Enter current password"></div>' +
@@ -213,27 +233,31 @@
         '    </div>' +
 
         '    <div class="q-card">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="users" class="q-icon q-text-accent"></i><span>System &amp; Administrator Accounts</span></h2><p class="q-card-subtitle">Pre-provisioned administrative accounts and isolated non-interactive service identities.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="users" class="q-icon q-text-accent"></i><span>Administrator OS Account</span></h2><p class="q-card-subtitle">Interactive shell &amp; SSH administrator account on NetBee OS.</p></div></div>' +
         '      <div class="q-table-wrap">' +
         '        <table class="ui selectable striped table">' +
         '          <thead><tr><th>Account &amp; Home</th><th>Role</th><th>Shell &amp; Groups</th><th>SSH Keys</th><th>Login Posture</th><th style="width:136px;">Password</th></tr></thead>' +
         '          <tbody id="q-os-users-tbody"></tbody>' +
         '        </table>' +
         '      </div>' +
+        '      <details id="q-os-daemons-details" style="margin-top:var(--q-space-3);" hidden>' +
+        '        <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">Internal Locked System Daemons (<span id="q-os-daemons-count">0</span>)</summary>' +
+        '        <div class="q-table-wrap" style="margin-top:8px;"><table class="ui striped table"><thead><tr><th>Daemon Account</th><th>Role</th><th>Shell &amp; Groups</th><th>SSH Keys</th><th>Posture</th><th>Action</th></tr></thead><tbody id="q-os-daemons-tbody"></tbody></table></div>' +
+        '      </details>' +
         '    </div>' +
         '  </div>' +
 
         // Tab 2: Dropbear SSH Policy & Authorized Keys
         '  <div class="ui tab q-tab-plain" data-tab="ssh">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>SSH Access Policy (LAN :22)</span></h2><p class="q-card-subtitle">Bound strictly to the trusted LAN interface with anti-lockout public-key verification.</p></div><span class="ui label q-status-success">Server-Only Hardened</span></div>' +
+        '      <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>SSH Access Policy (:22)</span></h2><p class="q-card-subtitle">Bound to your router LAN IP (accessible from LAN and WireGuard VPN, never WAN).</p></div><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;"><div class="ui toggle checkbox" id="q-ssh-svc-chk"><input type="checkbox" id="q-ssh-svc-toggle"><label for="q-ssh-svc-toggle">Enable SSH Server</label></div><span class="ui label q-status-success" id="q-ssh-svc-badge">SSH Running</span></div></div>' +
         '      <form class="ui form" id="q-ssh-pol-form" novalidate>' +
         '        <div style="display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:16px 24px;">' +
         '          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:16px 24px;padding-bottom:8px;">' +
         '            <div class="ui toggle checkbox" id="q-ssh-pwauth-chk"><input type="checkbox" id="q-ssh-pwauth"><label for="q-ssh-pwauth">Allow SSH Password Login (disable once an SSH key is added)</label></div>' +
         '          </div>' +
         '          <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">' +
-        '            <div class="field" style="margin:0;width:210px;"><label for="q-ssh-timeout">Idle Timeout (sec, 0 = none)</label><input id="q-ssh-timeout" type="number" class="q-mono" min="0" max="86400" value="300"></div>' +
+        '            <div class="field" style="margin:0;width:210px;"><label for="q-ssh-timeout">Idle Timeout (sec, 0 = none)</label><input id="q-ssh-timeout" type="number" class="q-mono" min="0" max="86400" value="600"></div>' +
         '            <button type="submit" class="ui primary small button" style="height:38px;">Stage SSH Policy</button>' +
         '          </div>' +
         '        </div>' +
@@ -336,6 +360,34 @@
       $('#q-ospw-p1-field').removeClass('error');
       $('#q-ospw-err').attr('hidden', true);
       Hive.ui.openModal('#q-os-pw-modal');
+    });
+
+    // Immediate Dropbear SSH Server Enable / Disable toggle (runtime + boot autostart)
+    $container.on('change.qAccess', '#q-ssh-svc-toggle', function () {
+      if (state.syncingSshSvc) return;
+      var wantStart = this.checked;
+      var req = wantStart
+        ? Hive.services.settings.toggleServiceAutostart('dropbear', true).then(function () {
+            return Hive.services.settings.serviceAction('dropbear', 'start');
+          })
+        : Hive.services.settings.serviceAction('dropbear', 'stop').then(function () {
+            return Hive.services.settings.toggleServiceAutostart('dropbear', false);
+          });
+      req
+        .then(function () {
+          Hive.ui.notify({
+            title: wantStart ? 'SSH Server Enabled' : 'SSH Server Disabled',
+            message: wantStart
+              ? 'Dropbear SSH daemon is now running on LAN :22 and enabled on boot.'
+              : 'Dropbear SSH daemon has been stopped and disabled on boot.',
+            type: wantStart ? 'success' : 'warning'
+          });
+          loadAndRender();
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'SSH Toggle Failed', message: (err && err.message) || 'Could not toggle Dropbear SSH service.', type: 'error' });
+          loadAndRender();
+        });
     });
 
     // Stage Dropbear SSH Policy

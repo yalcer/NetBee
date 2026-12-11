@@ -16,7 +16,7 @@
 
     serviceLoaded: false,
     serviceLogs: [],
-    serviceLimit: 300,
+    serviceLimit: 1000,
     serviceVisible: 25,
     serviceSortKey: 'timestamp',
     serviceSortDir: 'desc',
@@ -28,7 +28,7 @@
 
     kernelLoaded: false,
     kernelLogs: [],
-    kernelLimit: 400,
+    kernelLimit: 1000,
     kernelVisible: 25,
     kernelSortKey: 'bootTime',
     kernelSortDir: 'desc',
@@ -492,12 +492,12 @@
       '      <a class="item' + (isSvc ? ' active' : '') + '" data-tab="service">' +
       '        <i data-lucide="scroll-text" class="q-icon q-icon-sm"></i>' +
       '        <span>Service Logs</span>' +
-      '        <span class="ui label q-mono" data-log-count="service">0</span>' +
+      '        <span class="ui label q-mono" data-log-count="service">—</span>' +
       '      </a>' +
       '      <a class="item' + (!isSvc ? ' active' : '') + '" data-tab="kernel">' +
       '        <i data-lucide="cpu" class="q-icon q-icon-sm"></i>' +
       '        <span>Kernel Logs</span>' +
-      '        <span class="ui label q-mono" data-log-count="kernel">0</span>' +
+      '        <span class="ui label q-mono" data-log-count="kernel">—</span>' +
       '      </a>' +
       '    </div>' +
       '  </div>' +
