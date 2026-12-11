@@ -554,6 +554,7 @@ func listInstalledTimezones(root string) []string {
 func (s *Server) handleGetTimezones(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"current":   sys.ReadTimezone(),
+		"now":       time.Now().Format("2006-01-02 15:04:05 MST"),
 		"timezones": listInstalledTimezones("/usr/share/zoneinfo"),
 	})
 }
@@ -587,6 +588,14 @@ func (s *Server) handleSetTimezone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = config.AtomicWriteFile("/etc/timezone", []byte(req.Timezone+"\n"), 0644)
+	if os.Geteuid() == 0 {
+		if initCron, _, ok := sys.ResolveServiceInitScript("/etc/init.d/S50crond"); ok {
+			_, _ = sys.Run(5*time.Second, initCron, "restart")
+		}
+		if initSyslog, _, ok := sys.ResolveServiceInitScript("/etc/init.d/S01syslogd"); ok {
+			_, _ = sys.Run(5*time.Second, initSyslog, "restart")
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "timezone": req.Timezone})
 }
 

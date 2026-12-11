@@ -57,7 +57,7 @@ func (s *Server) handleGetNTP(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func RenderChronyConf(servers []string, serveLAN bool, lan config.LANState) (string, error) {
+func RenderChronyConf(servers []string, serveLAN bool, lan config.LANState, wgSubnet ...string) (string, error) {
 	if len(servers) == 0 || len(servers) > 16 {
 		return "", fmt.Errorf("provide between 1 and 16 NTP servers")
 	}
@@ -76,7 +76,13 @@ func RenderChronyConf(servers []string, serveLAN bool, lan config.LANState) (str
 	}
 	b.WriteString("driftfile /var/lib/chrony/drift\nmakestep 1.0 -1\nrtcsync\n")
 	if serveLAN {
-		fmt.Fprintf(&b, "allow %s\nallow 10.66.66.0/24\nlocal stratum 10\n", lanCIDR(lan))
+		wgAllow := "10.66.66.0/24"
+		if len(wgSubnet) > 0 && strings.TrimSpace(wgSubnet[0]) != "" {
+			if _, ipNet, err := net.ParseCIDR(strings.TrimSpace(wgSubnet[0])); err == nil && ipNet != nil {
+				wgAllow = ipNet.String()
+			}
+		}
+		fmt.Fprintf(&b, "allow %s\nallow %s\nlocal stratum 10\n", lanCIDR(lan), wgAllow)
 	}
 	return b.String(), nil
 }
@@ -90,7 +96,8 @@ func (s *Server) handleSetNTP(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
-	rendered, err := RenderChronyConf(req.Servers, req.ServeLAN, s.Store.Get().LAN)
+	st := s.Store.Get()
+	rendered, err := RenderChronyConf(req.Servers, req.ServeLAN, st.LAN, st.WireGuard.Address)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
