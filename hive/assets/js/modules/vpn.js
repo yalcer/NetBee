@@ -51,12 +51,16 @@
     return host + ':' + defaultPort;
   }
 
-  function applyConfigOverrides(baseConfig, privKeyOverride, endpointOverride) {
+  function applyConfigOverrides(baseConfig, privKeyOverride, endpointOverride, pskOverride) {
     var text = String(baseConfig || '');
     var port = (state.vpn && state.vpn.wireguard && state.vpn.wireguard.listenPort) || 51820;
     var cleanPriv = String(privKeyOverride || '').trim();
     if (cleanPriv) {
       text = text.replace(/^PrivateKey\s*=\s*.*$/m, 'PrivateKey = ' + cleanPriv);
+    }
+    var cleanPsk = String(pskOverride || '').trim();
+    if (cleanPsk) {
+      text = text.replace(/^PresharedKey\s*=\s*.*$/m, 'PresharedKey = ' + cleanPsk);
     }
     var cleanEp = formatEndpointValue(endpointOverride, port);
     if (cleanEp) {
@@ -67,27 +71,38 @@
 
   function refreshExportModalPreview() {
     var privInput = $.trim($('#q-wg-exp-privkey').val());
+    var pskInput = $.trim($('#q-wg-exp-psk').val());
     var epInput = $.trim($('#q-wg-exp-endpoint').val());
     var validPriv = !privInput || (Hive.validators && Hive.validators.isWireGuardKey(privInput));
-    var effective = applyConfigOverrides(state.exportBaseConfig, validPriv ? privInput : '', epInput);
+    var validPsk = !pskInput || (Hive.validators && Hive.validators.isWireGuardKey(pskInput));
+    var effective = applyConfigOverrides(
+      state.exportBaseConfig,
+      validPriv ? privInput : '',
+      epInput,
+      validPsk ? pskInput : ''
+    );
     state.exportActiveConfig = effective;
     $('#q-wg-exp-code').text(effective);
 
     var baseMissingEndpoint = state.exportBaseConfig.indexOf('<YOUR_PUBLIC_IP_OR_DDNS>') !== -1;
+    var baseMissingPsk = state.exportBaseConfig.indexOf('<CONFIGURED_AT_CREATION>') !== -1;
     var missingPriv = effective.indexOf('<CLIENT_PRIVATE_KEY>') !== -1;
+    var missingPsk = effective.indexOf('<CONFIGURED_AT_CREATION>') !== -1;
     var missingSrvKey = effective.indexOf('<ENABLE_SERVER_FIRST>') !== -1;
     var missingEndpoint = effective.indexOf('<YOUR_PUBLIC_IP_OR_DDNS>') !== -1;
 
     $('#q-wg-exp-ep-warn').prop('hidden', !baseMissingEndpoint);
     $('#q-wg-exp-priv-wrap').prop('hidden', state.exportIsOneTime);
     $('#q-wg-exp-priv-wrap').toggleClass('error', Boolean(privInput && !validPriv));
+    $('#q-wg-exp-psk-wrap').prop('hidden', state.exportIsOneTime || !baseMissingPsk);
+    $('#q-wg-exp-psk-wrap').toggleClass('error', Boolean(pskInput && !validPsk));
 
     var $qrBox = $('#q-wg-qr-box');
     var $qrEmpty = $('#q-wg-qr-empty');
     var $qrCaption = $('#q-wg-qr-caption');
     var $dlSvgBtn = $('#q-wg-exp-download-qr');
 
-    if (missingPriv || missingSrvKey) {
+    if (missingPriv || missingPsk || missingSrvKey) {
       state.exportQrSvg = '';
       $qrBox.empty().prop('hidden', true);
       $qrEmpty.prop('hidden', false);
@@ -96,7 +111,11 @@
           ? 'Enable & Apply the WireGuard server first to generate its server key.'
           : (privInput && !validPriv)
             ? 'Enter a valid 44-character Base64 WireGuard PrivateKey to render the QR code.'
-            : 'Client private keys are never stored on disk. Paste the client PrivateKey or create a new peer to generate a scannable QR code.'
+            : (pskInput && !validPsk)
+              ? 'Enter a valid 44-character Base64 PresharedKey to render the QR code.'
+              : missingPsk
+                ? 'This peer uses a PresharedKey. Paste both the client PrivateKey and saved PresharedKey (or create a new peer) to generate a valid scannable QR code.'
+                : 'Client private keys are never stored on disk. Paste the client PrivateKey or create a new peer to generate a scannable QR code.'
       );
       $dlSvgBtn.addClass('disabled').prop('disabled', true);
       return;
@@ -254,6 +273,11 @@
       '            <label for="q-wg-exp-privkey">Paste Client PrivateKey (Local Browser Only)</label>' +
       '            <input id="q-wg-exp-privkey" type="password" class="q-mono" autocomplete="off" placeholder="Optional: paste 44-char key to render live QR">' +
       '            <div class="q-field-hint">Processed solely in your browser to generate a scannable QR code; never sent to the router.</div>' +
+      '          </div>' +
+      '          <div class="field" id="q-wg-exp-psk-wrap" hidden>' +
+      '            <label for="q-wg-exp-psk">Paste Peer PresharedKey (Local Browser Only)</label>' +
+      '            <input id="q-wg-exp-psk" type="password" class="q-mono" autocomplete="off" placeholder="Paste saved 44-char PSK to render valid QR">' +
+      '            <div class="q-field-hint">Required for PSK-protected peers so the mobile QR code contains a valid PresharedKey instead of a placeholder.</div>' +
       '          </div>' +
       '        </div>' +
       '        <pre class="q-code-block" id="q-wg-exp-code" style="margin:0;"></pre>' +
@@ -447,6 +471,7 @@
     state.exportIsOneTime = Boolean(isOneTimeKey);
     $('#q-wg-exp-name').text(state.exportPeerName);
     $('#q-wg-exp-privkey').val('');
+    $('#q-wg-exp-psk').val('');
     $('#q-wg-exp-endpoint').val((state.vpn && state.vpn.wireguard && state.vpn.wireguard.endpointHost) || '');
     $('#q-wg-exp-notice').html(
       isOneTimeKey
@@ -637,6 +662,7 @@
       $('#q-wgc-psk').val('').attr('placeholder', cfg.has_psk ? 'Saved PresharedKey on router — leave blank to keep' : 'Optional 44-character Base64 PresharedKey');
       $('#q-wgc-mtu').val(cfg.mtu || 1420);
       $('#q-wgc-keepalive').val(cfg.persistent_keepalive !== undefined ? cfg.persistent_keepalive : 25);
+      $('#q-wgc-dns').val(cfg.dns || '');
       $('#q-wgc-route-mode-dd').dropdown('set selected', cfg.route_mode || 'all_lan');
       $('#q-wgc-routed-ips').val((cfg.routed_devices || []).join(', '));
       $('#q-wgc-killswitch-chk').checkbox(cfg.kill_switch ? 'set checked' : 'set unchecked');
@@ -778,6 +804,11 @@
         '          <div class="field"><label for="q-wgc-mtu">Tunnel MTU (1280–1500)</label><input id="q-wgc-mtu" type="number" class="q-mono" min="1280" max="1500" value="1420"></div>' +
         '          <div class="field"><label for="q-wgc-keepalive">Persistent Keepalive (sec)</label><input id="q-wgc-keepalive" type="number" class="q-mono" min="0" max="65535" value="25"></div>' +
         '        </div>' +
+        '        <div class="field">' +
+        '          <label for="q-wgc-dns">VPN Tunnel DNS Server (Optional — Anti-DNS Leak)</label>' +
+        '          <input id="q-wgc-dns" type="text" class="q-mono" placeholder="e.g. 10.64.0.1 (Mullvad) or leave blank to use local AdGuardHome DoH">' +
+        '          <div class="q-field-hint">When set, DNS queries (:53) from VPN-routed devices are forced through <code>wg1</code> to this server (zero ISP DNS leak; bypasses local AdBlock for routed devices). Leave blank to keep AdGuardHome encrypted DoH filtering.</div>' +
+        '        </div>' +
 
         '        <div class="q-setup-subpanel" style="margin-top:4px;margin-bottom:var(--q-space-4);">' +
         '          <div style="font-weight:600;color:var(--q-text);margin-bottom:10px;display:flex;align-items:center;gap:8px;"><i data-lucide="git-fork" class="q-icon q-icon-sm q-text-accent"></i><span>Split Tunneling &amp; Kill Switch Policy</span></div>' +
@@ -894,9 +925,19 @@
 
     $container.on('click.qVpn', '.q-wg-del-btn', function () {
       var id = $(this).attr('data-id');
-      if (id && sessionPeerConfigs[id]) delete sessionPeerConfigs[id];
-      Hive.services.vpn.deleteWgPeer(id).then(function () {
-        Hive.ui.notify({ title: 'Peer Removal Staged', message: 'WireGuard peer queued for removal.', type: 'warning' });
+      var peer = state.vpn && state.vpn.wireguard && (state.vpn.wireguard.peers || []).find(function (x) { return x.id === id; });
+      var label = (peer && peer.name) || id || 'this peer';
+      Hive.ui.confirm({
+        title: 'Remove WireGuard Peer',
+        message: 'Stage removal of peer "' + label + '"? Click Apply to revoke its tunnel access.',
+        confirmText: 'Stage Removal',
+        danger: true,
+        onConfirm: function () {
+          if (id && sessionPeerConfigs[id]) delete sessionPeerConfigs[id];
+          Hive.services.vpn.deleteWgPeer(id).then(function () {
+            Hive.ui.notify({ title: 'Peer Removal Staged', message: 'WireGuard peer queued for removal.', type: 'warning' });
+          });
+        }
       });
     });
 
@@ -925,7 +966,7 @@
           }
           if (p.mtu) $('#q-wgc-mtu').val(p.mtu);
           if (p.persistent_keepalive !== undefined) $('#q-wgc-keepalive').val(p.persistent_keepalive);
-          state.importedClientDns = p.dns || '';
+          $('#q-wgc-dns').val(p.dns || '');
           state.importedClientAllowedIps = p.allowed_ips || '';
           $('#q-wgc-paste-wrap').attr('hidden', true);
           $('#q-wgc-paste-text').val('');
@@ -1032,7 +1073,7 @@
         preshared_key: rawPsk,
         has_psk: Boolean(rawPsk) || keepExistingPsk,
         allowed_ips: state.importedClientAllowedIps || curCfg.allowed_ips || '0.0.0.0/0, ::/0',
-        dns: state.importedClientDns || curCfg.dns || '',
+        dns: $.trim($('#q-wgc-dns').val()),
         mtu: Number($('#q-wgc-mtu').val() || 1420),
         persistent_keepalive: Number($('#q-wgc-keepalive').val() || 25),
         route_mode: routeMode,
@@ -1069,7 +1110,7 @@
     $(document).on('click.qVpnModal', '#q-wg-save-btn', saveWgPeerModal);
     $(document).on('submit.qVpnModal', '#q-wg-peer-form', function (e) { e.preventDefault(); saveWgPeerModal(); });
 
-    $(document).on('input.qVpnModal', '#q-wg-exp-privkey, #q-wg-exp-endpoint', refreshExportModalPreview);
+    $(document).on('input.qVpnModal', '#q-wg-exp-privkey, #q-wg-exp-psk, #q-wg-exp-endpoint', refreshExportModalPreview);
 
     $(document).on('click.qVpnModal', '#q-wg-exp-new-peer', function () {
       $('#q-wg-export-modal').modal('hide');
