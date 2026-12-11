@@ -231,8 +231,10 @@
   }
 
   function renderReviewSummary() {
-    var pwDesc = state.form.newPass
-      ? ('New Admin Password' + (state.form.syncRootSsh ? ' + root SSH Sync' : ' (Web Only)'))
+    var pwDescHtml = state.form.newPass
+      ? (state.form.syncRootSsh
+        ? 'New Admin Password + <code class="q-mono">root</code> SSH Sync'
+        : 'New Web Password <span class="q-text-warning">(root SSH remains default!)</span>')
       : 'Keep Existing Password';
 
     var wanDesc = 'Keep Current (' + String((state.initial.wan && state.initial.wan.mode) || 'DHCP').toUpperCase() + ')';
@@ -249,7 +251,7 @@
     $('#q-wiz-summary').html(
       '<div class="q-setup-summary-item">' +
       '  <div class="q-setup-summary-k">Administrator Access</div>' +
-      '  <div class="q-setup-summary-v">' + esc(pwDesc) + '</div>' +
+      '  <div class="q-setup-summary-v">' + pwDescHtml + '</div>' +
       '</div>' +
       '<div class="q-setup-summary-item">' +
       '  <div class="q-setup-summary-k">Appliance Identity &amp; Clock</div>' +
@@ -377,6 +379,12 @@
           }).then(function (res) {
             if (Hive.auth && typeof Hive.auth.clearMustChangePassword === 'function') {
               Hive.auth.clearMustChangePassword();
+            }
+            if (Hive.auth && typeof Hive.auth.setRootPasswordDefault === 'function') {
+              var stillDef = (res && res.root_password_default !== undefined)
+                ? Boolean(res.root_password_default)
+                : (!state.form.syncRootSsh || Boolean(res && res.ssh_warning));
+              Hive.auth.setRootPasswordDefault(stillDef);
             }
             if (Hive.shell && typeof Hive.shell.syncRouterHealthIndicators === 'function') {
               Hive.shell.syncRouterHealthIndicators();
@@ -637,6 +645,10 @@
       '              <input type="checkbox" id="q-wiz-sync-root" checked>' +
       '              <label for="q-wiz-sync-root">Also synchronize <code class="q-mono">root</code> SSH &amp; console password (recommended)</label>' +
       '            </div>' +
+      '            <div class="ui warning message" id="q-wiz-root-warn" style="margin-top:10px;margin-bottom:0;font-size:12.5px;" hidden>' +
+      '              <i data-lucide="alert-triangle" class="q-icon q-icon-sm q-message-icon"></i>' +
+      '              <div class="q-message-body">Leaving this unchecked keeps Linux <code class="q-mono">root</code> SSH &amp; console on the factory password (<code class="q-mono">netbee</code>). Remember to update it or disable SSH in <strong>Users &amp; Access</strong>.</div>' +
+      '            </div>' +
       '          </div>' +
       '        </div>' +
       '      </div>' +
@@ -665,10 +677,14 @@
       '              <small class="q-text-muted" id="q-wiz-tz-hint">Loading installed timezones...</small>' +
       '            </div>' +
       '          </div>' +
-      '          <div class="q-setup-info-box" style="margin-bottom:0;">' +
+      '          <div class="q-setup-info-box" style="margin-bottom:0;flex-direction:column;align-items:flex-start;gap:6px;">' +
       '            <div style="display:flex;align-items:center;gap:10px;">' +
       '              <i data-lucide="network" class="q-icon q-icon-sm q-text-accent"></i>' +
-      '              <span style="font-size:12.5px;color:var(--q-text-secondary);">LAN Management Gateway: <strong class="q-mono" style="color:var(--q-text);">' + esc(((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1')) + '/24</strong> · DHCP &amp; DNS managed locally by AdGuardHome</span>' +
+      '              <span style="font-size:12.5px;color:var(--q-text-secondary);"><strong>LAN (<code class="q-mono">eth0</code> built-in port):</strong> <strong class="q-mono" style="color:var(--q-text);">' + esc(((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1')) + '/24</strong> — connect your PC, Ethernet switch, or Wi-Fi Access Point.</span>' +
+      '            </div>' +
+      '            <div style="display:flex;align-items:center;gap:10px;">' +
+      '              <i data-lucide="cable" class="q-icon q-icon-sm q-text-accent"></i>' +
+      '              <span style="font-size:12.5px;color:var(--q-text-secondary);"><strong>WAN (<code class="q-mono">eth1</code> USB 3.0 / PCIe NIC):</strong> connect your ISP cable modem or Fiber ONT.</span>' +
       '            </div>' +
       '          </div>' +
       '        </div>' +
@@ -705,11 +721,15 @@
       '            <div class="field" id="q-wiz-vlan-id-wrap" style="margin:0;max-width:160px;" hidden><input id="q-wiz-vlan-id" type="number" class="q-mono" min="1" max="4094" value="35" placeholder="VLAN ID (e.g. 35)"></div>' +
       '          </div>' +
       '        </div>' +
-      '        <div class="q-setup-subpanel" style="margin-bottom:0;">' +
+      '        <div class="q-setup-subpanel" style="margin-bottom:12px;">' +
       '          <div class="ui toggle checkbox" id="q-wiz-wanping-chk">' +
       '            <input type="checkbox" id="q-wiz-wanping">' +
       '            <label for="q-wiz-wanping"><strong>Stealth WAN</strong> — Drop unsolicited external ICMP/ICMPv6 ping requests on WAN</label>' +
       '          </div>' +
+      '        </div>' +
+      '        <div class="q-setup-info-box" style="margin-bottom:0;align-items:flex-start;gap:10px;">' +
+      '          <i data-lucide="wifi-off" class="q-icon q-icon-sm q-text-accent" style="margin-top:2px;flex-shrink:0;"></i>' +
+      '          <span style="font-size:12.5px;color:var(--q-text-secondary);line-height:1.45;"><strong>Need Home Wi-Fi?</strong> Raspberry Pi 5 onboard Wi-Fi &amp; Bluetooth are disabled by design for dedicated wired routing and security. Plug any dedicated Access Point or existing Wi-Fi router (set to <strong>AP / Bridge Mode</strong>) into the LAN port (<code class="q-mono">eth0</code>) or a LAN switch.</span>' +
       '        </div>' +
       '      </div>' +
 
@@ -939,6 +959,12 @@
     $container.on('click.qSetup', '.q-setup-mode-card', function () {
       state.form.wanChoice = $(this).attr('data-wan-choice') || 'keep';
       syncWanChoiceUI();
+    });
+
+    $container.on('change.qSetup', '#q-wiz-sync-root', function () {
+      var syncOn = this.checked;
+      $('#q-wiz-root-warn').prop('hidden', syncOn);
+      if (!syncOn && Hive.icons) Hive.icons.render($('#q-wiz-root-warn')[0]);
     });
 
     $container.on('change.qSetup', '#q-wiz-vlan-en', function () {
