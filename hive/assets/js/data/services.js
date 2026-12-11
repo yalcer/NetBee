@@ -3299,6 +3299,21 @@
           });
         }
         var wgIf = (st.vpn && st.vpn.wireguard && st.vpn.wireguard.iface) || 'wg0';
+        if (chain === 'input' && inIface === wgIf) {
+          var pNum = Number(port) || 0;
+          var wgAllowed =
+            (proto === 'ICMP' || proto === 'ICMPV6') ||
+            (proto === 'UDP' && (pNum === 53 || pNum === 123)) ||
+            (proto === 'TCP' && (pNum === 22 || pNum === 53 || pNum === 80 || pNum === 443));
+          return Promise.resolve({
+            matched: false,
+            rule: null,
+            action: wgAllowed ? 'pass' : 'block',
+            defaultPolicy: wgAllowed
+              ? 'allow (WireGuard input_wg router services)'
+              : 'drop (WireGuard input_wg default)'
+          });
+        }
         var isTrustedIn = inIface === st.lanConfig.interface || (chain === 'forward' && inIface === wgIf);
         return Promise.resolve({
           matched: false,
@@ -3342,8 +3357,9 @@
         });
       },
 
-      getRuleset: function () {
-        return Hive.api.request('/firewall/ruleset', { method: 'GET' });
+      getRuleset: function (format) {
+        var qs = format === 'text' ? '?format=text' : '';
+        return Hive.api.request('/firewall/ruleset' + qs, { method: 'GET' });
       },
 
       reload: function () {

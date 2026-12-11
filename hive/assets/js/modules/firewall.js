@@ -302,12 +302,20 @@
       '          </div>' +
       '        </div>' +
       '      </div>' +
+      '      <div class="field">' +
+      '        <label>Quick-Pick Connected Device (Optional — fills Source IP)</label>' +
+      '        <div class="ui fluid search selection dropdown" id="q-fw-dev-dd" data-q-manual-init>' +
+      '          <input type="hidden" id="q-fw-dev" value=""><i class="dropdown icon"></i>' +
+      '          <div class="default text">Select a connected or reserved LAN device...</div>' +
+      '          <div class="menu"></div>' +
+      '        </div>' +
+      '      </div>' +
       '      <div class="two fields">' +
       '        <div class="field required" id="q-fw-src-field"><label for="q-fw-src">Source IP / CIDR / Alias</label><input id="q-fw-src" type="text" class="q-mono" value="any" placeholder="any, 192.168.10.50, LAN_NET"><span class="q-field-error" id="q-fw-src-err" hidden>Enter any, a valid IP/CIDR, or a defined alias.</span></div>' +
       '        <div class="field required" id="q-fw-dst-field"><label for="q-fw-dst">Destination IP / CIDR / Alias</label><input id="q-fw-dst" type="text" class="q-mono" value="any" placeholder="any, 1.1.1.1, 2001:db8::/32"><span class="q-field-error" id="q-fw-dst-err" hidden>Enter any, a valid IP/CIDR, or a defined alias.</span></div>' +
       '      </div>' +
       '      <div class="two fields">' +
-      '        <div class="field" id="q-fw-port-field"><label for="q-fw-port">Destination Port / Range</label><input id="q-fw-port" type="text" class="q-mono" value="443" placeholder="any, 443, 8000-8080"><span class="q-field-error" id="q-fw-port-err" hidden>Enter any, a port (1-65535), or a range (8000-8080).</span></div>' +
+      '        <div class="field" id="q-fw-port-field"><label for="q-fw-port">Destination Port / Range</label><input id="q-fw-port" type="text" class="q-mono" value="any" placeholder="any, 443, 8000-8080"><span class="q-field-error" id="q-fw-port-err" hidden>Enter any, a port (1-65535), or a range (8000-8080).</span></div>' +
       '        <div class="field"><label for="q-fw-desc">Rule Name / Description</label><input id="q-fw-desc" type="text" placeholder="Block IoT camera WAN egress"></div>' +
       '      </div>' +
       '      <div class="field" style="padding:10px 12px;border-radius:var(--q-radius-sm);border:1px solid var(--q-border-subtle);background:var(--q-elevated);">' +
@@ -385,8 +393,8 @@
       '        </div>' +
       '        <div id="q-fw-sched-body" style="margin-top:10px;" hidden>' +
       '          <div class="three fields" style="margin-bottom:6px;align-items:center;">' +
-      '            <div class="field"><label for="q-fw-start">Start Time (24h HH:MM)</label><input id="q-fw-start" type="text" class="q-mono" placeholder="22:00 (optional)"></div>' +
-      '            <div class="field"><label for="q-fw-stop">Stop Time (24h HH:MM)</label><input id="q-fw-stop" type="text" class="q-mono" placeholder="07:00 (optional)"></div>' +
+      '            <div class="field"><label for="q-fw-start">Start Time (24h)</label><input id="q-fw-start" type="time" class="q-mono"></div>' +
+      '            <div class="field"><label for="q-fw-stop">Stop Time (24h)</label><input id="q-fw-stop" type="time" class="q-mono"></div>' +
       '            <div class="field"><label>Active Days (empty = every day)</label>' +
       '              <div class="q-weekday-row" id="q-fw-weekdays">' +
       '                <span class="q-weekday-chip" data-day="Monday" tabindex="0" role="checkbox" aria-checked="false">Mon</span>' +
@@ -707,6 +715,42 @@
     }
   }
 
+  function populateRuleDevicePicker() {
+    var $dd = $('#q-fw-dev-dd');
+    if (!$dd.length || !Hive.store) return;
+    var esc = Hive.format.escapeHtml;
+    var st = Hive.store.getState();
+    var seen = {};
+    var items = ['<div class="item" data-value="">Any / Enter IP manually</div>'];
+    var addDev = function (ip, label, tag) {
+      var cleanIp = String(ip || '').trim();
+      if (!cleanIp || seen[cleanIp]) return;
+      seen[cleanIp] = true;
+      var nameTxt = label && label !== cleanIp ? (label + ' — ' + cleanIp) : cleanIp;
+      items.push('<div class="item" data-value="' + esc(cleanIp) + '">' + esc(nameTxt) + (tag ? ' <span class="ui mini label">' + esc(tag) + '</span>' : '') + '</div>');
+    };
+    ((st.dhcp && st.dhcp.reservations) || []).forEach(function (r) { addDev(r.ip, r.hostname, 'Static'); });
+    ((st.dhcp && st.dhcp.leases) || []).forEach(function (l) { addDev(l.ip, l.hostname, 'DHCP'); });
+    (st.neighbors || []).forEach(function (n) {
+      if (n.ip && n.ip.indexOf(':') === -1) addDev(n.ip, n.hostname || n.mac, 'LAN');
+    });
+    $dd.find('.menu').html(items.join(''));
+    if (!$dd.data('moduleDropdown')) {
+      $dd.dropdown({
+        fullTextSearch: true,
+        onChange: function (val) {
+          if (val) {
+            $('#q-fw-src').val(val);
+            $('#q-fw-src-field').removeClass('error');
+            $('#q-fw-src-err').attr('hidden', true);
+          }
+        }
+      });
+    } else {
+      $dd.dropdown('refresh');
+    }
+  }
+
   function openRuleModal(id) {
     state.editingId = id || null;
     var r = id ? state.rules.find(function (x) { return x.id === id; }) : null;
@@ -716,6 +760,8 @@
     var chain = r ? (r.chain || 'input') : defaultChain;
     var proto = r ? r.protocol : 'ANY';
 
+    populateRuleDevicePicker();
+    $('#q-fw-dev-dd').dropdown('clear');
     $('#q-fw-modal-heading').text(r ? 'Edit Firewall Rule (' + r.id + ')' : 'Add Firewall Rule');
     $('#q-fw-chain-dd')
       .dropdown({ onChange: function (val) { syncRuleProtoAndChain(undefined, val); } })
@@ -1069,7 +1115,7 @@
         '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);">' +
         '    <div>' +
         '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="radar" class="q-icon q-text-accent"></i><span>Packet Match Simulator</span></h2>' +
-        '      <p class="q-card-subtitle">Evaluate a synthetic IPv4 or IPv6 packet against custom <code>input</code> or <code>forward</code> rules.</p>' +
+        '      <p class="q-card-subtitle">Evaluate a synthetic IPv4 or IPv6 packet against custom <code>input</code>, <code>forward</code>, or <code>output</code> rules and zone baseline defaults (excludes raw <code>00-custom.nft</code> snippets and <code>wg1</code> kill-switch overrides).</p>' +
         '    </div>' +
         '  </div>' +
         '  <form class="ui form q-sim-grid" id="q-sim-form" novalidate>' +
@@ -1079,12 +1125,12 @@
         '      </div>' +
         '    </div>' +
         '    <div class="field" style="margin:0;"><label>In Interface</label>' +
-        '      <div class="ui fluid selection dropdown" id="q-sim-inif-dd"><input type="hidden" id="q-sim-inif" value="' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().wanConfig && Hive.store.getState().wanConfig.interface) || 'eth1') + '"><i class="dropdown icon"></i><div class="text">' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().wanConfig && Hive.store.getState().wanConfig.interface) || 'eth1') + '</div>' +
+        '      <div class="ui fluid selection dropdown" id="q-sim-inif-dd"><input type="hidden" id="q-sim-inif" value="' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.interface) || 'eth0') + '"><i class="dropdown icon"></i><div class="text">' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.interface) || 'eth0') + '</div>' +
         '        <div class="menu">' + buildInterfaceItems(false) + '</div>' +
         '      </div>' +
         '    </div>' +
         '    <div class="field" style="margin:0;"><label>Out Iface (Fwd)</label>' +
-        '      <div class="ui fluid selection dropdown" id="q-sim-outif-dd"><input type="hidden" id="q-sim-outif" value=""><i class="dropdown icon"></i><div class="text">Any Interface</div>' +
+        '      <div class="ui fluid selection dropdown" id="q-sim-outif-dd"><input type="hidden" id="q-sim-outif" value="' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().wanConfig && Hive.store.getState().wanConfig.interface) || 'eth1') + '"><i class="dropdown icon"></i><div class="text">' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().wanConfig && Hive.store.getState().wanConfig.interface) || 'eth1') + '</div>' +
         '        <div class="menu">' + buildInterfaceItems(true) + '</div>' +
         '      </div>' +
         '    </div>' +
@@ -1093,13 +1139,13 @@
         '        <div class="menu"><div class="item" data-value="TCP">TCP</div><div class="item" data-value="UDP">UDP</div><div class="item" data-value="ICMP">ICMP</div><div class="item" data-value="ICMPV6">ICMPv6</div></div>' +
         '      </div>' +
         '    </div>' +
-        '    <div class="field" style="margin:0;"><label for="q-sim-src">Source IP</label><input id="q-sim-src" type="text" class="q-mono" value="198.51.100.25"></div>' +
-        '    <div class="field" style="margin:0;"><label for="q-sim-dst">Destination IP</label><input id="q-sim-dst" type="text" class="q-mono" value="' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1') + '"></div>' +
+        '    <div class="field" style="margin:0;"><label for="q-sim-src">Source IP</label><input id="q-sim-src" type="text" class="q-mono" value="' + Hive.format.escapeHtml(((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1').split('.').slice(0, 3).join('.') + '.100') + '"></div>' +
+        '    <div class="field" style="margin:0;"><label for="q-sim-dst">Destination IP</label><input id="q-sim-dst" type="text" class="q-mono" value="1.1.1.1"></div>' +
         '    <div class="field" style="margin:0;"><label for="q-sim-port">Dest Port</label><input id="q-sim-port" type="number" class="q-mono" value="443"></div>' +
         '    <div class="field" style="margin:0;"><label for="q-sim-mac">Src MAC (Opt)</label><input id="q-sim-mac" type="text" class="q-mono" placeholder="AA:BB:..."></div>' +
         '    <div class="field" style="margin:0;"><label for="q-sim-sport">Src Port (Opt)</label><input id="q-sim-sport" type="number" class="q-mono" placeholder="any"></div>' +
         '    <div class="field" style="margin:0;"><label>Day (Opt)</label><div class="ui fluid selection dropdown" id="q-sim-day-dd"><input type="hidden" id="q-sim-day" value=""><i class="dropdown icon"></i><div class="text">Any Day</div><div class="menu"><div class="item" data-value="">Any Day</div><div class="item" data-value="Monday">Mon</div><div class="item" data-value="Tuesday">Tue</div><div class="item" data-value="Wednesday">Wed</div><div class="item" data-value="Thursday">Thu</div><div class="item" data-value="Friday">Fri</div><div class="item" data-value="Saturday">Sat</div><div class="item" data-value="Sunday">Sun</div></div></div></div>' +
-        '    <div class="field" style="margin:0;"><label for="q-sim-time">Time (Opt)</label><input id="q-sim-time" type="text" class="q-mono" placeholder="22:30"></div>' +
+        '    <div class="field" style="margin:0;"><label for="q-sim-time">Time (Opt)</label><input id="q-sim-time" type="time" class="q-mono"></div>' +
         '    <button type="submit" class="ui primary button" id="q-sim-run-btn" style="height:38px;">Evaluate</button>' +
         '  </form>' +
         '  <div class="q-sim-result" id="q-sim-result" hidden></div>' +
@@ -1495,9 +1541,10 @@
     $(document).on('click.qFirewallModal', '#q-fw-load-ruleset-tab', function () {
       $('#q-fw-ruleset-pre').text('Querying live kernel ruleset...');
       Hive.services.firewall
-        .getRuleset()
+        .getRuleset('text')
         .then(function (rs) {
-          $('#q-fw-ruleset-pre').text(JSON.stringify(rs, null, 2));
+          var out = (rs && typeof rs.ruleset === 'string') ? rs.ruleset : JSON.stringify(rs, null, 2);
+          $('#q-fw-ruleset-pre').text(out || '# (empty ruleset)');
         })
         .catch(function (err) {
           $('#q-fw-ruleset-pre').text('Error reading ruleset: ' + (err.message || err));
