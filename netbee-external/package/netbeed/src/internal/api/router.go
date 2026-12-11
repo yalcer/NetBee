@@ -231,7 +231,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/dhcp/interfaces", s.requireAuth(s.adguardEndpoint(http.MethodGet, "dhcp/interfaces", false)))
 	mux.HandleFunc("POST /api/v1/dhcp/find-active", s.requireAuth(s.adguardEndpoint(http.MethodPost, "dhcp/find_active_dhcp", true)))
 	mux.HandleFunc("PUT /api/v1/dhcp/config", s.requireAuth(s.handleDHCPSetConfig))
-	mux.HandleFunc("POST /api/v1/dhcp/reset", s.requireAuth(s.adguardEndpoint(http.MethodPost, "dhcp/reset", false)))
+	mux.HandleFunc("POST /api/v1/dhcp/reset", s.requireAuth(s.handleDHCPReset))
 	mux.HandleFunc("POST /api/v1/dhcp/leases/reset", s.requireAuth(s.adguardEndpoint(http.MethodPost, "dhcp/reset_leases", false)))
 	mux.HandleFunc("GET /api/v1/dhcp/options", s.requireAuth(s.handleDHCPOptionsGet))
 	mux.HandleFunc("PUT /api/v1/dhcp/options", s.requireAuth(s.handleDHCPOptionsSet))
@@ -378,7 +378,7 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token, X-Backup-Passphrase")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-CSRF-Token, X-Backup-Passphrase, X-Backup-Passphrase-B64")
 				if r.Method == http.MethodOptions {
 					w.WriteHeader(http.StatusNoContent)
 					return

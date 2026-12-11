@@ -79,10 +79,10 @@ type ManagedServiceDef struct {
 
 var ManagedServices = []ManagedServiceDef{
 	{"netbeed", "daemon", "Hive HTTPS Control Plane & Telemetry API", "netbeed", []string{"/var/run/netbeed.pid"}, "/etc/init.d/S90netbeed", true, true, []string{"restart", "reload"}},
-	{"adguardhome", "daemon", "DNS Resolver, AdBlock & LAN DHCPv4 Engine", "AdGuardHome", []string{"/var/run/adguardhome.pid"}, "/etc/init.d/S85adguardhome", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"adguardhome", "daemon", "DNS Resolver, AdBlock & LAN DHCPv4 Engine", "AdGuardHome", []string{"/var/run/adguardhome.pid"}, "/etc/init.d/S85adguardhome", true, true, []string{"start", "stop", "restart", "reload"}},
 	{"dropbear", "daemon", "Secure Shell (SSH) Access Server", "dropbear", []string{"/var/run/dropbear.pid"}, "/etc/init.d/S50dropbear", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"chronyd", "daemon", "Network Time Protocol (NTP) Client & Server", "chronyd", []string{"/var/run/chrony/chronyd.pid", "/var/run/chronyd.pid"}, "/etc/init.d/S49chronyd", false, false, []string{"start", "stop", "restart"}},
-	{"dhcpcd", "daemon", "WAN DHCPv4 & IPv6 Prefix Delegation Client", "dhcpcd", []string{"/var/run/dhcpcd/pid", "/var/run/dhcpcd.pid"}, "/etc/init.d/S41dhcpcd", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"dhcpcd", "daemon", "WAN DHCPv4 & IPv6 Prefix Delegation Client", "dhcpcd", []string{"/var/run/dhcpcd/pid", "/var/run/dhcpcd.pid"}, "/etc/init.d/S41dhcpcd", true, true, []string{"start", "stop", "restart", "reload"}},
 	{"pppd", "daemon", "PPPoE / Fiber ONT Session Daemon", "pppd", []string{"/var/run/ppp0.pid"}, "", false, true, []string{"start", "stop", "restart"}},
 	{"radvd", "daemon", "IPv6 Router Advertisement Daemon (SLAAC)", "radvd", []string{"/var/run/radvd.pid"}, "/etc/init.d/S50radvd", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"vnstatd", "daemon", "Persistent Interface Traffic Accounting", "vnstatd", []string{"/var/run/vnstatd.pid", "/var/run/vnstat/vnstat.pid"}, "/etc/init.d/S86vnstatd", true, false, []string{"start", "stop", "restart", "reload"}},
@@ -92,7 +92,7 @@ var ManagedServices = []ManagedServiceDef{
 	{"syslogd", "daemon", "In-Memory System Ring-Buffer Logger", "syslogd", []string{"/var/run/syslogd.pid"}, "/etc/init.d/S01syslogd", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"klogd", "daemon", "Kernel Ring-Buffer Log Collector", "klogd", []string{"/var/run/klogd.pid"}, "/etc/init.d/S02klogd", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"udevd", "daemon", "Dynamic Device & NIC Hotplug Manager", "udevd", []string{"/var/run/udevd.pid"}, "/etc/init.d/S10udevd", false, true, []string{"restart"}},
-	{"nftables", "kernel", "Stateful Packet Filter & NAT Engine", "", nil, "/etc/init.d/S35nftables", true, true, []string{"start", "stop", "restart", "reload"}},
+	{"nftables", "kernel", "Stateful Packet Filter & NAT Engine", "", nil, "/etc/init.d/S35nftables", true, true, []string{"start", "restart", "reload"}},
 	{"nft-offload", "kernel", "Fastpath Connection Flowtable Offload", "", nil, "/etc/init.d/S42nft-offload", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"packet-steering", "kernel", "Multi-Core RPS/RFS Queue Steering", "", nil, "/etc/init.d/S18packet-steering", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"sqm", "kernel", "CAKE Smart Queue Management Traffic Shaper", "", nil, "/etc/init.d/S45sqm", true, false, []string{"start", "stop", "restart", "reload"}},

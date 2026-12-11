@@ -546,6 +546,89 @@ func (s *Server) handleDHCPSetConfig(w http.ResponseWriter, r *http.Request) {
 	s.proxyAdGuardJSONPost(w, r, "dhcp/set_config")
 }
 
+// handleDHCPReset restores NetBee OS's safe default LAN DHCPv4 pool (matching active LAN subnet)
+// instead of calling AdGuardHome's raw /control/dhcp/reset which disables LAN DHCP completely.
+func (s *Server) handleDHCPReset(w http.ResponseWriter, r *http.Request) {
+	st := s.Store.Get()
+	lan := st.LAN
+	if lan.Interface == "" {
+		lan.Interface = "eth0"
+	}
+	if lan.IP == "" {
+		lan.IP = "192.168.10.1"
+	}
+	if lan.Netmask == "" {
+		lan.Netmask = "255.255.255.0"
+	}
+	startIP, endIP := deriveDHCPRange(lan.IP, lan.Netmask)
+	payload := map[string]any{
+		"enabled":        true,
+		"interface_name": lan.Interface,
+		"v4": map[string]any{
+			"gateway_ip":     lan.IP,
+			"subnet_mask":    lan.Netmask,
+			"range_start":    startIP,
+			"range_end":      endIP,
+			"lease_duration": 43200,
+		},
+		"v6": map[string]any{
+			"range_start":    "",
+			"lease_duration": 86400,
+		},
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	baseURL, err := url.Parse(s.Cfg.AdGuardURL)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "invalid configured adguard_url")
+		return
+	}
+	baseURL.Path = path.Join(baseURL.Path, "control", "dhcp/set_config")
+	ctx, cancel := context.WithTimeout(r.Context(), adguardDefaultTimeout)
+	defer cancel()
+	aghReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL.String(), bytes.NewReader(body))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if s.Cfg.AdGuardUser != "" {
+		creds := base64.StdEncoding.EncodeToString([]byte(s.Cfg.AdGuardUser + ":" + s.Cfg.AdGuardPass))
+		aghReq.Header.Set("Authorization", "Basic "+creds)
+	}
+	aghReq.Header.Set("Content-Type", "application/json")
+	resp, err := s.HTTPCli.Do(aghReq)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "AdGuardHome unreachable: "+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg := strings.TrimSpace(string(respBody))
+		if msg == "" {
+			msg = fmt.Sprintf("AdGuardHome rejected DHCP reset (HTTP %d)", resp.StatusCode)
+		}
+		writeErr(w, resp.StatusCode, msg)
+		return
+	}
+	_ = s.Store.Update(func(cur *config.State) error {
+		cur.DHCPOptions = []string{}
+		return nil
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"interface_name": lan.Interface,
+		"gateway_ip":     lan.IP,
+		"subnet_mask":    lan.Netmask,
+		"range_start":    startIP,
+		"range_end":      endIP,
+		"lease_duration": 43200,
+	})
+}
+
 func (s *Server) handleDHCPStaticAdd(w http.ResponseWriter, r *http.Request) {
 	s.proxyAdGuardJSONPost(w, r, "dhcp/add_static_lease")
 }

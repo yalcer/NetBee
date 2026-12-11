@@ -602,7 +602,7 @@ func TestAdGuardParityRoutesAndSafeProxyAllowlist(t *testing.T) {
 		{http.MethodGet, "/api/v1/dns/mobileconfig/doh?host=dns.example.net&client_id=lan-client", "", http.MethodGet, "/apple/doh.mobileconfig", "host=dns.example.net&client_id=lan-client"},
 		{http.MethodGet, "/api/v1/dns/mobileconfig/dot?host=dns.example.net", "", http.MethodGet, "/apple/dot.mobileconfig", "host=dns.example.net"},
 		{http.MethodPost, "/api/v1/dhcp/find-active", `{"interface":"eth0"}`, http.MethodPost, "/control/dhcp/find_active_dhcp", ""},
-		{http.MethodPost, "/api/v1/dhcp/reset", "", http.MethodPost, "/control/dhcp/reset", ""},
+		{http.MethodPost, "/api/v1/dhcp/reset", "", http.MethodPost, "/control/dhcp/set_config", ""},
 		{http.MethodPost, "/api/v1/dhcp/leases/reset", "", http.MethodPost, "/control/dhcp/reset_leases", ""},
 	}
 
@@ -1948,9 +1948,12 @@ func TestEncryptedBackupArchiveAndAllowlist(t *testing.T) {
 		t.Fatalf("expected plaintext archive passthrough, got err=%v", err)
 	}
 
-	// Backup allowlist accepts etc/timezone and custom udev rules
+	// Backup allowlist accepts etc/timezone and custom udev rules, while rejecting raw root crontabs (cron jobs restore via state.json)
 	if err := ValidateBackupArchiveEntries("etc/timezone\netc/udev/rules.d/11-netbee-custom-net.rules\n"); err != nil {
 		t.Fatalf("expected timezone and udev rules in backup allowlist: %v", err)
+	}
+	if err := ValidateBackupArchiveEntries("etc/cron/crontabs/root\n"); err == nil {
+		t.Fatal("expected etc/cron/crontabs/root to be rejected by backup allowlist")
 	}
 }
 
@@ -2095,6 +2098,9 @@ func TestWireGuardClientConfParseRenderAndKillSwitch(t *testing.T) {
 	nft := RenderWireGuardClientNFT(parsed)
 	for _, want := range []string{
 		`oifname "wg1" masquerade`,
+		`table ip6 netbee_wg_nat`,
+		`oifname "wg1" masquerade comment "nb-wg-client-nat6"`,
+		`dnat to 10.64.0.1:53 comment "nb-wg-client-dns"`,
 		`iifname $LAN_IF oifname "wg1" accept`,
 		`iifname $LAN_IF oifname $WAN_IFS ip saddr { 192.168.10.120, 192.168.10.135 } counter drop comment "nb-wg-killswitch"`,
 	} {
