@@ -195,9 +195,10 @@
     if (state.otaSelectedFile) {
       var f = state.otaSelectedFile;
       var inspectHtml = '';
+      var compatMismatch = false;
       if (state.otaInspectInfo && state.otaInspectInfo.info) {
         var inf = state.otaInspectInfo.info;
-        var compatMismatch = Boolean(inf.compatible && ota.compatible && inf.compatible !== ota.compatible);
+        compatMismatch = Boolean(inf.compatible && ota.compatible && inf.compatible !== ota.compatible);
         inspectHtml =
           '<div class="q-kv-list" style="margin-top:8px;">' +
           '  <div class="q-kv-row"><span class="q-kv-label">Version</span><span class="q-kv-value q-mono">' + esc(inf.version || '—') + (inf.build ? ' <span class="q-text-muted">(' + esc(inf.build) + ')</span>' : '') + '</span></div>' +
@@ -205,14 +206,17 @@
           '  <div class="q-kv-row"><span class="q-kv-label">Signature</span><span class="q-kv-value">' + (state.otaInspectInfo.verified ? '<span class="ui mini label q-status-success">Verified</span>' : '<span class="ui mini label q-status-warning">Unverified</span>') + '</span></div>' +
           '</div>';
       }
-      var canInstallFile = !isInstalling && Boolean(ota.available && ota.ab_mode && ota.keyring_present);
+      var canInstallFile = !isInstalling && !compatMismatch && Boolean(ota.available && ota.ab_mode && ota.keyring_present);
+      var installDisabledTitle = compatMismatch
+        ? 'Bundle hardware compatibility does not match this device'
+        : 'Requires A/B SD image and verification keyring';
       $fileInfo
         .html(
           '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
           '  <span class="q-mono" style="font-size:12px;"><strong>' + esc(f.name) + '</strong> (' + esc(formatBytesShort(f.size)) + ')</span>' +
           '  <div style="display:flex;gap:6px;flex-wrap:wrap;">' +
           '    <button type="button" class="ui mini secondary button" id="q-ota-inspect-btn"' + (isInstalling ? ' disabled' : '') + '><i data-lucide="shield-check" class="q-icon q-icon-sm"></i><span>Verify</span></button>' +
-          '    <button type="button" class="ui mini primary button" id="q-ota-install-file-btn"' + (!canInstallFile ? ' disabled title="Requires A/B SD image and verification keyring"' : '') + '><i data-lucide="rocket" class="q-icon q-icon-sm"></i><span>Install</span></button>' +
+          '    <button type="button" class="ui mini primary button" id="q-ota-install-file-btn"' + (!canInstallFile ? ' disabled title="' + esc(installDisabledTitle) + '"' : '') + '><i data-lucide="rocket" class="q-icon q-icon-sm"></i><span>Install</span></button>' +
           '  </div>' +
           '</div>' +
           inspectHtml
@@ -225,11 +229,13 @@
     var $progWrap = state.$root.find('#q-ota-progress-wrap');
     if (state.otaUploading || (job && job.state && job.state !== 'idle')) {
       var pct = state.otaUploading ? state.otaUploadPct : Math.max(0, Math.min(100, Number(job.percent || 0)));
-      var barCls = job.state === 'failed' ? 'error' : job.state === 'completed' ? 'success' : 'info';
+      var barCls = state.otaUploading ? 'info' : (job.state === 'failed' ? 'error' : job.state === 'completed' ? 'success' : 'info');
       var statusText = state.otaUploading
         ? ('Phase 1/2: Uploading bundle (' + pct + '%)...')
         : (job.state === 'installing' ? ('Phase 2/2: ' + (job.message || 'Flashing standby slot...')) : (job.message || ('State: ' + job.state)));
-      var logLines = Array.isArray(job.logs) && job.logs.length ? job.logs.join('\n') : statusText;
+      var logLines = state.otaUploading
+        ? statusText
+        : (Array.isArray(job.logs) && job.logs.length ? job.logs.join('\n') : statusText);
       $progWrap
         .html(
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12.5px;">' +
@@ -237,7 +243,7 @@
           '  <strong class="q-mono">' + pct + '%</strong>' +
           '</div>' +
           '<div class="ui small ' + barCls + ' progress" data-percent="' + pct + '" style="margin-bottom:8px;"><div class="bar" style="width:' + pct + '%;"></div></div>' +
-          '<details' + (job.state === 'failed' ? ' open' : '') + '>' +
+          '<details' + (!state.otaUploading && job.state === 'failed' ? ' open' : '') + '>' +
           '  <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">Installer Log</summary>' +
           '  <pre class="q-code-block q-ota-log-term">' + esc(logLines) + '</pre>' +
           '</details>'
@@ -247,6 +253,8 @@
       $progWrap.attr('hidden', true).empty();
     }
 
+    var bootedSlot = rootfsSlots.find(function (s) { return s.state === 'booted'; });
+    var bootedAlreadyGood = Boolean(bootedSlot && String(bootedSlot.boot_status || '').toLowerCase() === 'good');
     var standbySlot = rootfsSlots.find(function (s) { return s.state !== 'booted'; });
     var canRollback = Boolean(ota.available && ota.ab_mode && !isInstalling && !hasPendingReboot && standbySlot && standbySlot.boot_status !== 'bad');
     var $rbBtn = state.$root.find('#q-ota-rollback-btn');
@@ -254,7 +262,11 @@
     if (standbySlot && standbySlot.bootname) {
       $rbBtn.find('span').text('Switch to Slot ' + standbySlot.bootname);
     }
-    state.$root.find('#q-ota-mark-good-btn').prop('disabled', !ota.available || !ota.ab_mode || isInstalling);
+    var $mgBtn = state.$root.find('#q-ota-mark-good-btn');
+    $mgBtn
+      .prop('disabled', !ota.available || !ota.ab_mode || isInstalling || bootedAlreadyGood)
+      .attr('title', bootedAlreadyGood ? 'Booted slot is already confirmed Good' : 'Mark booted slot as Good');
+    $mgBtn.find('span').text(bootedAlreadyGood ? 'Slot Confirmed' : 'Confirm Slot');
     state.$root.find('#q-ota-install-url-btn').prop('disabled', isInstalling || !ota.available || !ota.ab_mode || !ota.keyring_present);
     if (Hive.icons) Hive.icons.render(state.$root[0]);
   }
@@ -504,7 +516,7 @@
         '    <span class="q-modal-header-title" id="q-rest-title"><i data-lucide="alert-triangle" class="q-icon q-text-warning"></i><span>Restore Backup Archive?</span></span>' +
         '  </div>' +
         '  <div class="content">' +
-        '    <p>Overwrite active router configuration with <strong class="q-mono" id="q-rest-filename"></strong> and reload firewall, network, and DNS/DHCP services?</p>' +
+        '    <p>Overwrite active router configuration with <strong class="q-mono" id="q-rest-filename"></strong>? After restoring, sign back in and reboot the router so all restored network, firewall, and DNS/DHCP settings take effect.</p>' +
         '    <div class="ui form" id="q-rest-pass-wrap" style="margin-top:10px;" hidden>' +
         '      <div class="field" style="margin-bottom:0;"><label for="q-rest-pass">Decryption Passphrase</label><input id="q-rest-pass" type="password" autocomplete="current-password" placeholder="Enter passphrase used when exporting"></div>' +
         '    </div>' +
@@ -626,7 +638,26 @@
           if (!state.$root) return;
           state.otaInspectInfo = res;
           renderOtaSection();
-          Hive.ui.notify({ title: 'Bundle Verified', message: 'Verified update package manifest for ' + ((res && res.info && res.info.version) || state.otaSelectedFile.name) + '.', type: 'success' });
+          var inf = (res && res.info) || {};
+          var devCompat = (state.ota && state.ota.compatible) || '';
+          var isCompatMismatch = Boolean(inf.compatible && devCompat && inf.compatible !== devCompat);
+          if (isCompatMismatch) {
+            Hive.ui.notify({
+              title: 'Incompatible Hardware Bundle',
+              message: 'Bundle targets "' + inf.compatible + '" but this router requires "' + devCompat + '". Installation is blocked.',
+              type: 'error',
+              displayTime: 7000
+            });
+          } else if (res && res.verified === false) {
+            Hive.ui.notify({
+              title: 'Manifest Inspected (Unverified Signature)',
+              message: 'Read manifest for ' + (inf.version || state.otaSelectedFile.name) + ', but no trusted keyring was present to verify its cryptographic signature.',
+              type: 'warning',
+              displayTime: 6500
+            });
+          } else {
+            Hive.ui.notify({ title: 'Bundle Verified', message: 'Verified signed update package for ' + (inf.version || state.otaSelectedFile.name) + '.', type: 'success' });
+          }
         })
         .catch(function (err) {
           Hive.ui.notify({ title: 'Bundle Verification Failed', message: (err && err.message) || 'Invalid or untrusted update package.', type: 'error', displayTime: 6500 });
@@ -647,6 +678,7 @@
         onConfirm: function () {
           state.otaUploading = true;
           state.otaUploadPct = 0;
+          state.otaJob = null;
           renderOtaSection();
           Hive.services.firmware
             .installOtaBundle(file, function (pct) {
@@ -914,8 +946,17 @@
           });
           if (Hive.store && Hive.store.discardStaged) Hive.store.discardStaged();
           if (!reboot) {
-            var rehydrateReset = Hive.services && Hive.services.bootstrapAll ? Hive.services.bootstrapAll().catch(function () { }) : Promise.resolve();
-            rehydrateReset.then(loadAndRender);
+            Hive.ui.notify({
+              title: 'Reconnect Required',
+              message: 'Services and TLS certificate are restarting with factory defaults. Reload https://192.168.10.1 in ~5 seconds and sign in with admin / netbee.',
+              type: 'info',
+              displayTime: 8000
+            });
+            if (Hive.auth && typeof Hive.auth.handleUnauthorized === 'function') {
+              window.setTimeout(function () {
+                Hive.auth.handleUnauthorized(true);
+              }, 1200);
+            }
           }
         })
         .catch(function (err) {
