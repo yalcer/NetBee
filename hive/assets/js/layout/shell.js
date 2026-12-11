@@ -249,6 +249,8 @@
     }
     if (Hive.auth && Hive.auth.getSession().mustChangePassword) {
       notices.push({ sev: 'warning', title: 'Default Password Active', meta: 'Change the default admin password immediately.', route: '/system/access' });
+    } else if (Hive.auth && Hive.auth.getSession().rootPasswordDefault) {
+      notices.push({ sev: 'danger', title: 'Default Root SSH Password Active', meta: 'Linux root SSH/console still uses factory password (netbee).', route: '/system/access' });
     }
     if ($('#q-rollback-banner').hasClass('is-visible')) {
       notices.push({ sev: 'warning', title: 'Confirmation Required (60s Rollback)', meta: 'Confirm recent network/firewall changes to keep them.', route: '' });
@@ -903,11 +905,12 @@
               syncRollbackBanner(result.pendingCommit);
             }
             if (result.newUrl) {
-              Hive.ui.notify({
-                title: 'LAN IP Updated',
-                message: 'Router management moved to ' + result.newUrl + '. Open and confirm within 60s!',
-                type: 'warning',
-                displayTime: 8000
+              Hive.ui.showReconnectOverlay({
+                title: 'LAN IP Address Updated',
+                message: 'Router management moved to the new LAN address below. Open it and confirm your changes within 60 seconds to prevent automatic rollback.',
+                targetUrl: result.newUrl,
+                waitBeforePollMs: 3000,
+                maxWaitMs: 90000
               });
             } else {
               Hive.ui.notify({
@@ -1069,11 +1072,12 @@
           Hive.services.settings
             .reboot()
             .then(function () {
-              Hive.ui.notify({
-                title: 'Rebooting Router',
-                message: 'NetBee OS is restarting (~25s). Reload the page once it comes back online.',
-                type: 'warning',
-                displayTime: 8000
+              Hive.ui.showReconnectOverlay({
+                title: 'Router Is Rebooting',
+                message: 'NetBee OS is restarting (~25 seconds). This page will automatically reconnect once the router is back online.',
+                targetUrl: window.location.origin + '/',
+                waitBeforePollMs: 8000,
+                maxWaitMs: 180000
               });
             })
             .catch(function (err) {
@@ -1242,6 +1246,7 @@
     syncStagedIndicator: syncStagedIndicator,
     syncRollbackBanner: syncRollbackBanner,
     syncRouterHealthIndicators: syncRouterHealthIndicators,
+    stopTelemetryStream: stopTelemetryStream,
     pickActiveWanEntry: pickActiveWanEntry,
     isWanOnline: isWanOnline
   };

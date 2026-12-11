@@ -274,12 +274,182 @@
       $(this).closest('.ui.modal').modal('hide');
     });
 
+  var reconnectState = {
+    tickTimer: null,
+    pollTimer: null,
+    inFlight: false,
+    active: false
+  };
+
+  function clearReconnectTimers() {
+    if (reconnectState.tickTimer) {
+      window.clearInterval(reconnectState.tickTimer);
+      reconnectState.tickTimer = null;
+    }
+    if (reconnectState.pollTimer) {
+      window.clearTimeout(reconnectState.pollTimer);
+      reconnectState.pollTimer = null;
+    }
+    reconnectState.inFlight = false;
+  }
+
+  /**
+   * Show a full-screen reconnect polling overlay after reboot, OTA slot switch,
+   * factory reset, or LAN IP change, automatically redirecting once /api/v1/health responds.
+   */
+  function showReconnectOverlay(options) {
+    var opts = options || {};
+    clearReconnectTimers();
+    reconnectState.active = true;
+
+    if (Hive.shell && typeof Hive.shell.stopTelemetryStream === 'function') {
+      Hive.shell.stopTelemetryStream();
+    }
+
+    var targetUrl = String(opts.targetUrl || (window.location.origin + '/'));
+    var targetOrigin = window.location.origin;
+    try {
+      targetOrigin = new window.URL(targetUrl, window.location.origin).origin;
+    } catch (e) {}
+    var sameOrigin = targetOrigin === window.location.origin;
+
+    var title = String(opts.title || 'Reconnecting to Router');
+    var message = String(opts.message || 'NetBee OS is restarting. This page will automatically reconnect once the router is back online.');
+    var waitBeforePollMs = Math.max(0, Number(opts.waitBeforePollMs !== undefined ? opts.waitBeforePollMs : 8000));
+    var pollIntervalMs = Math.max(1500, Number(opts.pollIntervalMs || 2500));
+    var maxWaitMs = Math.max(30000, Number(opts.maxWaitMs || 180000));
+    var startedAt = Date.now();
+    var attempts = 0;
+
+    $('#q-reconnect-overlay').remove();
+    var $overlay = $(
+      '<div id="q-reconnect-overlay" role="dialog" aria-modal="true" aria-labelledby="q-recon-title" ' +
+      'style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(12,13,16,0.78);backdrop-filter:blur(6px);">' +
+      '  <div style="width:100%;max-width:460px;background:var(--q-surface,#181a1f);border:1px solid var(--q-border,rgba(255,255,255,0.12));border-radius:14px;padding:28px 26px;box-shadow:0 24px 64px rgba(0,0,0,0.45);text-align:center;">' +
+      '    <div id="q-recon-spinner" style="margin:0 auto 16px;width:44px;height:44px;display:flex;align-items:center;justify-content:center;">' +
+      '      <div class="ui active inline loader"></div>' +
+      '    </div>' +
+      '    <h2 id="q-recon-title" style="margin:0 0 8px;font-size:18px;font-weight:600;color:var(--q-text,#f4f5f7);">' + safeEscape(title) + '</h2>' +
+      '    <p id="q-recon-msg" style="margin:0 0 14px;font-size:13.5px;line-height:1.5;color:var(--q-text-secondary,#b6bcc6);">' + safeEscape(message) + '</p>' +
+      '    <div style="padding:10px 12px;border-radius:8px;background:var(--q-surface-elevated,rgba(255,255,255,0.04));border:1px solid var(--q-border,rgba(255,255,255,0.08));margin-bottom:16px;">' +
+      '      <div class="q-mono" style="font-size:12px;color:var(--q-text,#f4f5f7);margin-bottom:4px;word-break:break-all;">' + safeEscape(targetUrl) + '</div>' +
+      '      <div id="q-recon-status" style="font-size:12px;color:var(--q-text-muted,#8e96a3);">Waiting before checking router…</div>' +
+      '    </div>' +
+      '    <div id="q-recon-cert-hint" style="font-size:12px;line-height:1.45;color:var(--q-warning-text,#f0b429);margin-bottom:14px;" hidden>' +
+      '      If your browser blocks the new self-signed HTTPS certificate during background polling, click <strong>Open URL Directly</strong> below to accept it.' +
+      '    </div>' +
+      '    <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">' +
+      '      <button type="button" class="ui secondary small button" id="q-recon-retry-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Check Now</span></button>' +
+      '      <a href="' + safeEscape(targetUrl) + '" rel="noopener" class="ui primary small button" id="q-recon-open-btn"><i data-lucide="external-link" class="q-icon q-icon-sm"></i><span>Open URL Directly</span></a>' +
+      '    </div>' +
+      '  </div>' +
+      '</div>'
+    ).appendTo('body');
+
+    if (Hive.icons) Hive.icons.render($overlay[0]);
+
+    function updateStatusLine(customText) {
+      var elapsedSec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      if (customText) {
+        $('#q-recon-status').text(customText);
+        return;
+      }
+      var remGrace = Math.ceil((startedAt + waitBeforePollMs - Date.now()) / 1000);
+      if (remGrace > 0) {
+        $('#q-recon-status').text('Waiting for router restart (' + remGrace + 's before polling)…');
+      } else {
+        $('#q-recon-status').text('Checking router availability… (' + elapsedSec + 's elapsed)');
+      }
+    }
+
+    function handleOnline() {
+      clearReconnectTimers();
+      reconnectState.active = false;
+      $('#q-recon-spinner').html('<i data-lucide="check-circle-2" class="q-icon" style="width:40px;height:40px;color:var(--q-success,#22c55e);"></i>');
+      if (Hive.icons) Hive.icons.render($('#q-recon-spinner')[0]);
+      updateStatusLine('Router is back online! Reconnecting…');
+      window.setTimeout(function () {
+        if (sameOrigin && targetUrl === window.location.href) {
+          window.location.reload();
+        } else {
+          window.location.replace(targetUrl);
+        }
+      }, 700);
+    }
+
+    function scheduleNext(delayMs) {
+      if (!reconnectState.active) return;
+      if (Date.now() - startedAt >= maxWaitMs) {
+        clearReconnectTimers();
+        updateStatusLine('Still waiting after ' + Math.round(maxWaitMs / 1000) + 's. Check cables or click Open URL Directly.');
+        if (!sameOrigin) $('#q-recon-cert-hint').removeAttr('hidden');
+        return;
+      }
+      reconnectState.pollTimer = window.setTimeout(probeOnce, delayMs);
+    }
+
+    function probeOnce() {
+      if (!reconnectState.active || reconnectState.inFlight) return;
+      reconnectState.inFlight = true;
+      attempts += 1;
+      updateStatusLine();
+
+      var controller = typeof window.AbortController === 'function' ? new window.AbortController() : null;
+      var abortTimer = controller ? window.setTimeout(function () { controller.abort(); }, 3500) : null;
+      var probeUrl = (sameOrigin ? '/api/v1/health' : (targetOrigin + '/api/v1/health')) + '?_=' + Date.now();
+      var fetchOpts = sameOrigin
+        ? { method: 'GET', cache: 'no-store', credentials: 'same-origin' }
+        : { method: 'GET', mode: 'no-cors', cache: 'no-store' };
+      if (controller) fetchOpts.signal = controller.signal;
+
+      window
+        .fetch(probeUrl, fetchOpts)
+        .then(function (resp) {
+          if (abortTimer) window.clearTimeout(abortTimer);
+          reconnectState.inFlight = false;
+          if (!sameOrigin || (resp && resp.ok)) {
+            handleOnline();
+            return;
+          }
+          scheduleNext(pollIntervalMs);
+        })
+        .catch(function () {
+          if (abortTimer) window.clearTimeout(abortTimer);
+          reconnectState.inFlight = false;
+          if (!sameOrigin && attempts >= 3) {
+            $('#q-recon-cert-hint').removeAttr('hidden');
+          }
+          scheduleNext(pollIntervalMs);
+        });
+    }
+
+    $overlay.on('click', '#q-recon-retry-btn', function () {
+      startedAt = Math.min(startedAt, Date.now() - waitBeforePollMs);
+      if (Date.now() - startedAt >= maxWaitMs) {
+        startedAt = Date.now() - waitBeforePollMs;
+      }
+      if (reconnectState.pollTimer) {
+        window.clearTimeout(reconnectState.pollTimer);
+        reconnectState.pollTimer = null;
+      }
+      reconnectState.active = true;
+      probeOnce();
+    });
+
+    updateStatusLine();
+    reconnectState.tickTimer = window.setInterval(function () {
+      if (reconnectState.active) updateStatusLine();
+    }, 1000);
+    reconnectState.pollTimer = window.setTimeout(probeOnce, waitBeforePollMs);
+  }
+
   Hive.ui = {
     init: init,
     notify: notify,
     openModal: openModal,
     confirm: confirm,
-    downloadBlob: downloadBlob
+    downloadBlob: downloadBlob,
+    showReconnectOverlay: showReconnectOverlay
   };
 })(window, window.jQuery);
 
