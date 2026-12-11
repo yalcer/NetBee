@@ -463,8 +463,8 @@ func (s *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "unknown or non-controllable service")
 		return
 	}
-	if name == "udevd" && action == "stop" {
-		writeErr(w, http.StatusBadRequest, "stopping udevd is disallowed; use restart")
+	if (name == "udevd" || name == "nftables") && action == "stop" {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("stopping %s is disallowed; use reload or restart", name))
 		return
 	}
 	execAction := action
@@ -1220,6 +1220,10 @@ func (s *Server) handleGetBackupFiles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for rel := range allowedBackupExactFiles {
+		// Keep legacy restore paths out of the active "View Files" inventory when netbee-backup does not archive them.
+		if rel == "etc/nftables.conf" || rel == "home/netbee/.ssh/authorized_keys" {
+			continue
+		}
 		addIfRegular("/" + rel)
 	}
 	for _, prefix := range allowedBackupTreePrefixes {

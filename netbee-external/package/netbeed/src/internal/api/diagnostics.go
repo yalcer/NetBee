@@ -587,7 +587,21 @@ func (s *Server) handleDiagWoL(w http.ResponseWriter, r *http.Request) {
 
 	sentTo := []string{}
 	var lastErr error
-	conn, listenErr := net.ListenPacket("udp4", ":0")
+	lc := net.ListenConfig{
+		Control: func(network, address string, c syscall.RawConn) error {
+			var sockErr error
+			if err := c.Control(func(fd uintptr) {
+				_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_BROADCAST, 1)
+				if os.Geteuid() == 0 && iface != "" {
+					_ = syscall.SetsockoptString(int(fd), syscall.SOL_SOCKET, syscall.SO_BINDTODEVICE, iface)
+				}
+			}); err != nil {
+				return err
+			}
+			return sockErr
+		},
+	}
+	conn, listenErr := lc.ListenPacket(r.Context(), "udp4", ":0")
 	if listenErr != nil {
 		writeErr(w, http.StatusInternalServerError, listenErr.Error())
 		return
