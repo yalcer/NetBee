@@ -19,11 +19,14 @@
     stateListener: null
   };
 
-  function buildGatewaysHtml(gateways) {
+  function buildGatewaysHtml(gateways, wanEntry, wanCfg) {
     var esc = Hive.format.escapeHtml;
     if (!gateways || !gateways.length) {
-      return '<div class="q-text-muted" style="font-size:12px;">No WAN gateway detected yet.</div>';
+      return '<div class="q-gateway-item"><div class="q-text-muted" style="font-size:12px;">No WAN gateway detected yet.</div></div>';
     }
+    var wanIp = wanEntry && wanEntry.ipv4 && wanEntry.ipv4 !== '—' ? String(wanEntry.ipv4).split('/')[0] : '—';
+    var wanMtu = wanEntry && wanEntry.mtu ? ('MTU ' + wanEntry.mtu) : '';
+    var modeLabel = formatWanModeLabel(wanCfg) + (wanMtu ? (' · ' + wanMtu) : '');
     return gateways
       .map(function (gw) {
         var isOnline = gw.status === 'online';
@@ -32,14 +35,18 @@
         var statusText = isOnline ? 'Online' : 'Waiting';
         return (
           '<div class="q-gateway-item">' +
-          '  <div class="q-gateway-top">' +
-          '    <span class="q-gateway-name"><span class="q-status-dot ' + dotCls + '"></span><span class="q-mono">' + esc(gw.name) + '</span></span>' +
-          '    <span class="ui label ' + badgeCls + '">' + statusText + '</span>' +
+          '  <div>' +
+          '    <div class="q-gateway-top">' +
+          '      <span class="q-gateway-name"><span class="q-status-dot ' + dotCls + '"></span><span class="q-mono">' + esc(gw.name) + '</span></span>' +
+          '      <span class="ui label ' + badgeCls + '">' + statusText + '</span>' +
+          '    </div>' +
+          '    <div class="q-text-muted" style="font-size:12px;margin-top:6px;">' + esc(gw.role || 'Primary WAN') + ' · Dev <span class="q-mono">' + esc(gw.iface) + '</span></div>' +
           '  </div>' +
-          '  <div class="q-text-muted" style="font-size:12px;">' + esc(gw.role || 'Primary WAN') + ' · Dev <span class="q-mono">' + esc(gw.iface) + '</span></div>' +
           '  <div class="q-gateway-metrics">' +
+          '    <div><span class="q-gateway-metric-label">WAN IPv4</span><span class="q-gateway-metric-val q-mono">' + esc(wanIp) + '</span></div>' +
           '    <div><span class="q-gateway-metric-label">Next Hop</span><span class="q-gateway-metric-val q-mono">' + esc(gw.address || '—') + '</span></div>' +
           '    <div><span class="q-gateway-metric-label">Interface</span><span class="q-gateway-metric-val q-mono">' + esc(gw.iface || 'eth1') + '</span></div>' +
+          '    <div><span class="q-gateway-metric-label">Link Mode</span><span class="q-gateway-metric-val q-mono">' + esc(modeLabel) + '</span></div>' +
           '  </div>' +
           '</div>'
         );
@@ -326,7 +333,7 @@
       '  </div>' +
 
       '  <div class="q-span-4">' +
-      '    <div class="q-card" style="height:100%;display:flex;flex-direction:column;gap:var(--q-space-4);">' +
+      '    <div class="q-card q-overview-uplink-card">' +
       '      <div class="q-card-header" style="margin-bottom:0;">' +
       '        <div>' +
       '          <h2 class="q-card-title"><i data-lucide="git-fork" class="q-icon q-text-accent"></i><span>WAN Uplink</span></h2>' +
@@ -334,7 +341,7 @@
       '        </div>' +
       '      </div>' +
       '      <div class="q-gateway-list" id="q-ov-gateways"></div>' +
-      '      <div class="q-kv-list" style="margin-top:auto;padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
+      '      <div class="q-kv-list q-overview-uplink-meta">' +
       '        <div class="q-kv-row"><span class="q-kv-label">OS Release</span><span class="q-kv-value q-mono" id="q-ov-fw-ver">' + esc(sys.firmware) + '</span></div>' +
       '        <div class="q-kv-row"><span class="q-kv-label">Kernel</span><span class="q-kv-value q-mono" id="q-ov-kern-ver">' + esc(sys.kernel) + '</span></div>' +
       '        <div class="q-kv-row"><span class="q-kv-label">Fastpath Offload</span><span class="q-kv-value" id="q-ov-offload-badge"></span></div>' +
@@ -535,7 +542,7 @@
       }
     }
 
-    state.$root.find('#q-ov-gateways').html(buildGatewaysHtml(sys.gateways));
+    state.$root.find('#q-ov-gateways').html(buildGatewaysHtml(sys.gateways, wanEntry, wanCfg));
     state.$root.find('#q-ov-ifaces-mini').html(buildIfacesMiniHtml(ifaces));
     var svcView = buildServicesMiniHtml(snapshot.daemons, fwCfg, wanCfg);
     state.$root.find('#q-ov-services-mini').html(svcView.html);
