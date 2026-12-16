@@ -710,6 +710,7 @@ func RenderRouterSysctlConf(c RouterSysctlConfig) string {
 			"net.core.default_qdisc = fq_codel\n"+
 			"net.core.netdev_max_backlog = 4096\n"+
 			"net.ipv4.ip_forward = %d\n"+
+			"net.ipv4.ip_nonlocal_bind = 1\n"+
 			"net.ipv6.conf.all.forwarding = %d\n"+
 			"net.ipv6.conf.default.forwarding = %d\n"+
 			"net.ipv4.conf.all.rp_filter = %d\n"+

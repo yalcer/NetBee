@@ -466,6 +466,13 @@ func (s *Server) RestoreRuntimeOnBoot() {
 			log.Printf("boot restore WireGuard failed: %v", err)
 		} else {
 			log.Printf("boot restore WireGuard (%s) active", st.WireGuard.Interface)
+			// Ensure AdGuardHome is running and listening on wg0 if it exited before wg0 came up
+			if _, pErr := sys.Run(2*time.Second, "pidof", "AdGuardHome"); pErr != nil {
+				aghInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S85adguardhome")
+				if _, sErr := os.Stat(aghInit); sErr == nil {
+					_, _ = sys.Run(8*time.Second, aghInit, "start")
+				}
+			}
 		}
 	}
 	if st.WireGuardClient.Enabled && st.WireGuardClient.PrivateKey != "" {

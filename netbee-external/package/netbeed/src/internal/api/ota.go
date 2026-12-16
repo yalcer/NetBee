@@ -407,12 +407,13 @@ func gracefulShutdownBeforeTryboot() {
 		"/etc/init.d/S85adguardhome",
 		"/etc/init.d/S86vnstatd",
 		"/etc/init.d/S50crond",
-		"/etc/init.d/S49chrony",
+		"/etc/init.d/S49chronyd",
 		"/etc/init.d/S41dhcpcd",
 		"/etc/init.d/S00netbee-data",
 	} {
-		if _, err := os.Stat(script); err == nil {
-			_, _ = sys.Run(5*time.Second, script, "stop")
+		resolved, _, _ := sys.ResolveServiceInitScript(script)
+		if _, err := os.Stat(resolved); err == nil {
+			_, _ = sys.Run(5*time.Second, resolved, "stop")
 		}
 	}
 	syscall.Sync()

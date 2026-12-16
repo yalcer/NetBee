@@ -129,8 +129,19 @@ start() {
 	expand_data_offline_if_needed
 
 	if ! mountpoint -q "$DATA_MNT" 2>/dev/null; then
-		mount -t ext4 -o rw,noatime,commit=30 LABEL=netbee-data "$DATA_MNT" 2>/dev/null || \
-			{ [ -b /dev/mmcblk0p6 ] && mount -t ext4 -o rw,noatime,commit=30 /dev/mmcblk0p6 "$DATA_MNT" 2>/dev/null; } || true
+		data_dev=""
+		if command -v findfs >/dev/null 2>&1; then
+			data_dev="$(findfs LABEL=netbee-data 2>/dev/null || true)"
+		fi
+		if [ -z "$data_dev" ] && command -v blkid >/dev/null 2>&1; then
+			data_dev="$(blkid -L netbee-data 2>/dev/null || true)"
+		fi
+		if [ -z "$data_dev" ] && [ -b /dev/mmcblk0p6 ]; then
+			data_dev="/dev/mmcblk0p6"
+		fi
+		if [ -n "$data_dev" ] && [ -b "$data_dev" ]; then
+			mount -t ext4 -o rw,noatime,commit=30 "$data_dev" "$DATA_MNT" 2>/dev/null || true
+		fi
 	fi
 
 	check_headless_factory_reset
@@ -206,8 +217,12 @@ case "$1" in
 	start)
 		start
 		;;
-	stop|restart)
+	stop)
 		stop
+		;;
+	restart)
+		stop
+		start
 		;;
 	*)
 		echo "Usage: $0 {start|stop|restart}"
