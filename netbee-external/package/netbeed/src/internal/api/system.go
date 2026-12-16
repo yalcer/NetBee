@@ -434,7 +434,7 @@ func (s *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": targetAction + "ing netbeed in 400ms"})
 		go func(act string) {
 			time.Sleep(400 * time.Millisecond)
-			_, _ = sys.Run(10*time.Second, "/etc/init.d/S90netbeed", act)
+			_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S90netbeed", act)
 		}(targetAction)
 		return
 	}
@@ -493,7 +493,7 @@ func (s *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 	if name == "nftables" && (action == "reload" || action == "restart" || action == "start") {
 		st := s.Store.Get()
 		if st.Firewall.FlowOffload && !st.WireGuardClient.Enabled {
-			_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
 		s.iperfSrv.ReapplyFirewallRules()
 	}
@@ -1010,7 +1010,7 @@ func (s *Server) handleSetTLS(w http.ResponseWriter, r *http.Request) {
 	if req.Reload {
 		go func() {
 			time.Sleep(400 * time.Millisecond)
-			_, _ = sys.Run(10*time.Second, "/etc/init.d/S90netbeed", "restart")
+			_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S90netbeed", "restart")
 		}()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reloading": req.Reload})
@@ -1203,7 +1203,7 @@ func (s *Server) handleDeleteTLS(w http.ResponseWriter, r *http.Request) {
 	if _, err := os.Stat("/etc/init.d/S90netbeed"); err == nil {
 		go func() {
 			time.Sleep(400 * time.Millisecond)
-			_, _ = sys.Run(10*time.Second, "/etc/init.d/S90netbeed", "restart")
+			_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S90netbeed", "restart")
 		}()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

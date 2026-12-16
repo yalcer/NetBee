@@ -129,6 +129,12 @@ func ResolveServiceInitScript(sPath string) (actualPath string, enabledOnDisk bo
 	return sPath, true, false
 }
 
+// RunInitScript resolves S??* vs boot-disabled K??* before invoking the init script.
+func RunInitScript(timeout time.Duration, canonicalPath string, args ...string) (CmdResult, error) {
+	resolved, _, _ := ResolveServiceInitScript(canonicalPath)
+	return Run(timeout, resolved, args...)
+}
+
 func ReadOSInfo() OSInfo {
 	info := OSInfo{Name: "NetBee OS", Arch: "aarch64", Board: "rpi5"}
 	if data, err := os.ReadFile("/etc/os-release"); err == nil {

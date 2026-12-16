@@ -582,10 +582,10 @@ func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.Firew
 	files := []string{uiNftDropInPath, s.Cfg.StatePath}
 	s.Rollback.Begin(reason, time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
 		_ = s.Store.Reload()
-		_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
+		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
 		stRev := s.Store.Get()
 		if stRev.Firewall.FlowOffload && !stRev.WireGuardClient.Enabled {
-			_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
 	})
 
@@ -612,12 +612,12 @@ func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.Firew
 		abortAttempt()
 		return fmt.Errorf("nftables validation failed: %w", err)
 	}
-	if _, err := sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
+	if _, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
 		abortAttempt()
 		return err
 	}
 	if fw.FlowOffload && !s.Store.Get().WireGuardClient.Enabled {
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 	}
 	s.iperfSrv.ReapplyFirewallRules()
 	flushBlockedConntrack(fw)
@@ -1102,10 +1102,10 @@ func (s *Server) handleSetFirewallRaw(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.Rollback.Begin("Custom raw nftables update", time.Duration(s.Cfg.RollbackSeconds)*time.Second, []string{customNftDropInPath}, func() {
-		_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
+		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
 		stRev := s.Store.Get()
 		if stRev.Firewall.FlowOffload && !stRev.WireGuardClient.Enabled {
-			_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
 	})
 	if err := config.AtomicWriteFile(customNftDropInPath, []byte(req.Content), 0644); err != nil {
@@ -1118,14 +1118,14 @@ func (s *Server) handleSetFirewallRaw(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "nftables syntax check failed: "+err.Error())
 		return
 	}
-	if _, err := sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
+	if _, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
 		abortRaw()
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	stNow := s.Store.Get()
 	if stNow.Firewall.FlowOffload && !stNow.WireGuardClient.Enabled {
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 	}
 	s.iperfSrv.ReapplyFirewallRules()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pending_commit": s.Rollback.Status()})
@@ -1150,7 +1150,7 @@ func (s *Server) handleSetFlowOffload(w http.ResponseWriter, r *http.Request) {
 	if req.Enabled {
 		act = "start"
 	}
-	res, err := sys.Run(10*time.Second, "/etc/init.d/S42nft-offload", act)
+	res, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S42nft-offload", act)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1163,13 +1163,13 @@ func (s *Server) handleSetFlowOffload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleReloadFirewall(w http.ResponseWriter, r *http.Request) {
-	if _, err := sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
+	if _, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	stCur := s.Store.Get()
 	if stCur.Firewall.FlowOffload && !stCur.WireGuardClient.Enabled {
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 	}
 	s.iperfSrv.ReapplyFirewallRules()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -1478,13 +1478,13 @@ func (s *Server) handleSetDevicePause(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, fmt.Sprintf("nftables validation failed: %v", err))
 		return
 	}
-	if _, err := sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
+	if _, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
 		revert()
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if fw.FlowOffload && !s.Store.Get().WireGuardClient.Enabled {
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 	}
 	s.iperfSrv.ReapplyFirewallRules()
 	if req.Paused && isPauseRuleCurrentlyActive(rule, time.Now()) {

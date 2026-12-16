@@ -30,7 +30,7 @@ start() {
 		echo "SKIP (PPPoE/ONT VLAN active)"
 		return 0
 	fi
-	if [ -r "$SQM_CONF" ]; then
+	if [ -r "$SQM_CONF" ] && [ ! -f /run/netbee-sqm.stopped ]; then
 		ENABLED=0
 		. "$SQM_CONF"
 		if [ "$ENABLED" = "1" ]; then

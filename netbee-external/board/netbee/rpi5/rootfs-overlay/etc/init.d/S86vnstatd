@@ -8,13 +8,14 @@ PIDFILE="/var/run/$DAEMON.pid"
 DBDIR="/var/lib/vnstat"
 LAN_IF="eth0"
 WAN_IF="eth1"
+WAN_LOGICAL_IF=""
 [ -r /etc/netbee/netif.env ] && . /etc/netbee/netif.env
 
 start() {
 	printf "Starting %s: " "$DAEMON"
 	mkdir -p "$DBDIR"
-	# Register primary LAN/WAN interfaces if database is fresh
-	for iface in "$LAN_IF" "$WAN_IF"; do
+	# Register primary LAN/WAN (and VLAN subinterface if configured) when database is fresh
+	for iface in "$LAN_IF" "$WAN_IF" "$WAN_LOGICAL_IF"; do
 		if [ -n "$iface" ] && [ -d "/sys/class/net/$iface" ]; then
 			/usr/bin/vnstat --add -i "$iface" >/dev/null 2>&1 || true
 		fi

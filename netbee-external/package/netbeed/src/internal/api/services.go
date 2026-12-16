@@ -110,7 +110,7 @@ func (s *Server) handleSetNTP(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	_, _ = sys.Run(10*time.Second, "/etc/init.d/S49chronyd", "restart")
+	_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S49chronyd", "restart")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -171,16 +171,20 @@ func (s *Server) handleSetIPv6(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+	if wanNeedsDHCPCD(st.WAN) {
+		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+	} else {
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
+	}
 
 	if req.RadvdEnabled {
 		if err := config.AtomicWriteFile("/etc/radvd.conf", []byte(RenderRadvdConf(st.LAN.Interface)), 0644); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		_, _ = sys.Run(10*time.Second, "/etc/init.d/S50radvd", "restart")
+		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S50radvd", "restart")
 	} else {
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S50radvd", "stop")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50radvd", "stop")
 		_ = os.Remove("/etc/radvd.conf")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -434,7 +438,7 @@ func (s *Server) handleSetSSH(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	_, _ = sys.Run(5*time.Second, "/etc/init.d/S50dropbear", "restart")
+	_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50dropbear", "restart")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,
 		"password_auth":    req.PasswordAuth,
@@ -524,7 +528,7 @@ func (s *Server) handleDelSSHKey(w http.ResponseWriter, r *http.Request) {
 
 const (
 	rootCrontabPath   = "/etc/cron/crontabs/root"
-	systemLogrotateJob = "0 * * * * /usr/sbin/logrotate /etc/logrotate.conf >/dev/null 2>&1"
+	systemLogrotateJob = "0 * * * * /usr/sbin/logrotate -s /run/logrotate.status /etc/logrotate.conf >/dev/null 2>&1"
 )
 
 type CronActionSpec struct {
@@ -613,13 +617,13 @@ func ResolveCronActionCommand(action, target string) (string, error) {
 	case "wan_reconnect":
 		return `/bin/sh -c '. /etc/netbee/netif.env 2>/dev/null; if [ "$WAN_MODE" = "pppoe" ] || [ "$WAN_MODE" = "ont_vlan" ]; then killall pppd 2>/dev/null; sleep 1; ifup -f "${WAN_IF:-eth1}"; elif [ "$WAN_MODE" = "static" ]; then ifdown -f "${WAN_IF:-eth1}" 2>/dev/null; ifup -f "${WAN_IF:-eth1}"; else /etc/init.d/S41dhcpcd restart; fi'`, nil
 	case "firewall_reload":
-		return "/etc/init.d/S35nftables reload", nil
+		return "/bin/sh -c '[ -x /etc/init.d/S35nftables ] && /etc/init.d/S35nftables reload || /etc/init.d/K35nftables reload'", nil
 	case "sqm_start":
-		return "/usr/sbin/netbee-sqm restart", nil
+		return "/usr/sbin/netbee-sqm restart --force", nil
 	case "sqm_stop":
-		return "/bin/sh -c '/usr/sbin/netbee-sqm stop && /etc/init.d/S42nft-offload start'", nil
+		return "/bin/sh -c '/usr/sbin/netbee-sqm stop && ([ -x /etc/init.d/S42nft-offload ] && /etc/init.d/S42nft-offload start || /etc/init.d/K42nft-offload start)'", nil
 	case "logs_rotate":
-		return "/usr/sbin/logrotate -f /etc/logrotate.conf", nil
+		return "/usr/sbin/logrotate -f -s /run/logrotate.status /etc/logrotate.conf", nil
 	case "conntrack_flush":
 		return "/usr/sbin/conntrack -F", nil
 	case "service_restart":
@@ -627,7 +631,8 @@ func ResolveCronActionCommand(action, target string) (string, error) {
 		if !ok {
 			return "", fmt.Errorf("unsupported service target %q for service_restart", target)
 		}
-		return script + " restart", nil
+		kScript := sys.DisabledInitPath(script)
+		return fmt.Sprintf("/bin/sh -c '[ -x %s ] && %s restart || %s restart'", script, script, kScript), nil
 	default:
 		return "", fmt.Errorf("unsupported cron action %q", action)
 	}
@@ -690,8 +695,8 @@ func (s *Server) syncRootCrontab(jobs []config.CronJob) error {
 	if err := config.AtomicWriteFile(s.crontabPath(), []byte(rendered), 0600); err != nil {
 		return err
 	}
-	if _, err := os.Stat("/etc/init.d/S50crond"); err == nil {
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S50crond", "reload")
+	if crondInit, _, found := sys.ResolveServiceInitScript("/etc/init.d/S50crond"); found {
+		_, _ = sys.Run(5*time.Second, crondInit, "reload")
 	}
 	return nil
 }

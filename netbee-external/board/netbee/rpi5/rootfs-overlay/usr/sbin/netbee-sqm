@@ -115,10 +115,12 @@ stop_sqm() {
 }
 
 start_sqm() {
-	if [ "$ENABLED" != "1" ]; then
+	force="${1:-0}"
+	if [ "$ENABLED" != "1" ] && [ "$force" != "1" ]; then
 		echo "SQM disabled in $CONF (set ENABLED=1 to activate)."
 		return 0
 	fi
+	rm -f /run/netbee-sqm.stopped 2>/dev/null || true
 	if [ ! -d "/sys/class/net/$EFF_WAN_IF" ]; then
 		echo "SQM deferred: WAN interface '$EFF_WAN_IF' not up yet (will activate on link/ip-up)."
 		return 0
@@ -128,7 +130,11 @@ start_sqm() {
 
 	# Disable nftables software flow offload so packets traverse CAKE queues
 	if /usr/sbin/nft list flowtable inet netbee_fw fastpath >/dev/null 2>&1; then
-		/etc/init.d/S42nft-offload stop >/dev/null 2>&1 || true
+		if [ -x /etc/init.d/S42nft-offload ]; then
+			/etc/init.d/S42nft-offload stop >/dev/null 2>&1 || true
+		elif [ -x /etc/init.d/K42nft-offload ]; then
+			/etc/init.d/K42nft-offload stop >/dev/null 2>&1 || true
+		fi
 	fi
 
 	# shellcheck disable=SC2086
@@ -155,23 +161,27 @@ status_sqm() {
 	tc -s qdisc show dev "$IFB" 2>/dev/null || echo "  (inactive)"
 }
 
+FORCE=0
+[ "${2:-}" = "--force" ] && FORCE=1
+
 case "$1" in
 	start)
-		start_sqm
+		start_sqm "$FORCE"
 		;;
 	stop)
 		stop_sqm
+		touch /run/netbee-sqm.stopped 2>/dev/null || true
 		echo "SQM stopped."
 		;;
 	restart)
 		stop_sqm
-		start_sqm
+		start_sqm "$FORCE"
 		;;
 	status)
 		status_sqm
 		;;
 	*)
-		echo "Usage: $0 {start|stop|restart|status}"
+		echo "Usage: $0 {start|stop|restart|status} [--force]"
 		exit 1
 		;;
 esac

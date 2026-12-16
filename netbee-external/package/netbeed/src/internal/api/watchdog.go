@@ -168,7 +168,7 @@ func (s *Server) reconnectWANInternal() error {
 		if wanUsesVLAN(wan) {
 			_, _ = sys.Run(10*time.Second, "ifup", "-f", wanIf)
 		}
-		_, err := sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+		_, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
 		return err
 	}
 }

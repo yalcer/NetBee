@@ -622,6 +622,21 @@ func (s *Server) handleDHCPReset(w http.ResponseWriter, r *http.Request) {
 		cur.DHCPOptions = []string{}
 		return nil
 	})
+	// Clear any custom dhcp.dhcpv4.options from AdGuardHome.yaml (AdGuardHome's /control/dhcp/set_config does not clear them)
+	s.aghMu.Lock()
+	if rawAG, rErr := os.ReadFile(adguardYAMLPath); rErr == nil {
+		if UpdateAdGuardDHCPOptionsYAML(string(rawAG), nil) != string(rawAG) {
+			aghInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S85adguardhome")
+			_, _ = sys.Run(8*time.Second, aghInit, "stop")
+			if freshAG, fErr := os.ReadFile(adguardYAMLPath); fErr == nil {
+				updatedAG := UpdateAdGuardDHCPOptionsYAML(string(freshAG), nil)
+				_ = config.AtomicWriteFile(adguardYAMLPath, []byte(updatedAG), 0600)
+			}
+			_, _ = sys.Run(8*time.Second, aghInit, "start")
+			s.waitForAdGuardReady(8 * time.Second)
+		}
+	}
+	s.aghMu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
 		"interface_name": lan.Interface,

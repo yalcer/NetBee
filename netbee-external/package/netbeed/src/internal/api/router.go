@@ -555,7 +555,7 @@ func (s *Server) StartLinkMonitor(ctx context.Context) {
 					}
 					if _, err := os.Stat("/etc/radvd.conf"); err == nil {
 						if _, pErr := sys.Run(2*time.Second, "pidof", "radvd"); pErr == nil {
-							_, _ = sys.Run(5*time.Second, "/etc/init.d/S50radvd", "reload")
+							_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50radvd", "reload")
 						}
 					}
 					restorePersistedRoutes(st.StaticRoutes)

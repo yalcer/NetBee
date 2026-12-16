@@ -582,6 +582,7 @@ func RenderInterfacesFile(lan config.LANState, wan config.WANState) string {
 
 	fmt.Fprintf(&b, "allow-hotplug %s\nauto %s\niface %s inet manual\n", iface, iface, iface)
 	if wan.MACClone != "" {
+		fmt.Fprintf(&b, "    pre-up ip link set dev %s down || true\n", iface)
 		fmt.Fprintf(&b, "    pre-up ip link set dev %s address %s\n", iface, wan.MACClone)
 	}
 
@@ -894,15 +895,15 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 		_, _ = sys.Run(10*time.Second, "ifup", "-f", oldIf)
 		_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
 		if wanNeedsDHCPCD(s.Store.Get().WAN) {
-			_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+			_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
 		} else {
-			_, _ = sys.Run(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
 		}
-		_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
+		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
 		if sqmRaw, err := os.ReadFile(sqmConfPath); err == nil && ParseSQMConf(string(sqmRaw)).Enabled {
 			_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "restart")
 		} else if s.Store.Get().Firewall.FlowOffload {
-			_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
 		restorePersistedRoutes(s.Store.Get().StaticRoutes)
 	})
@@ -964,18 +965,21 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 
 	// Stop dhcpcd BEFORE ifup when leaving DHCP/IPv6-PD so it never races with a newly started PPPoE carrier
 	if !wanNeedsDHCPCD(req) {
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
 	}
 	_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", req.Interface)
+	if logDev := wanLogicalDev(req); logDev != "" && logDev != req.Interface {
+		_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", logDev)
+	}
 	_, _ = sys.Run(10*time.Second, "ifup", "-f", req.Interface)
 	if wanNeedsDHCPCD(req) {
-		_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
 	}
 	_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
 	if etCfg, ok := st.Ethtool[req.Interface]; ok {
 		_ = applyEthtoolConfig(req.Interface, etCfg)
 	}
-	_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
+	_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
 	if sqmRaw, err := os.ReadFile(sqmConfPath); err == nil {
 		sqmCfg := ParseSQMConf(string(sqmRaw))
 		sqmCfg.WANInterface = EffectiveSQMInterfaceForLAN(sqmCfg.WANInterface, req, st.LAN.Interface)
@@ -983,10 +987,10 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 		if sqmCfg.Enabled {
 			_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "restart")
 		} else if st.Firewall.FlowOffload && !st.WireGuardClient.Enabled {
-			_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
 	} else if st.Firewall.FlowOffload && !st.WireGuardClient.Enabled {
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 	}
 	s.iperfSrv.ReapplyFirewallRules()
 	restorePersistedRoutes(st.StaticRoutes)
@@ -1020,7 +1024,7 @@ func (s *Server) handleWANReconnect(w http.ResponseWriter, r *http.Request) {
 		if wanUsesVLAN(wan) {
 			_, _ = sys.Run(10*time.Second, "ifup", "-f", wanIf)
 		}
-		if _, err := sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart"); err != nil {
+		if _, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart"); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -1225,24 +1229,28 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 		_ = s.Store.Reload()
 		reverted := s.Store.Get()
 		s.aghMu.Lock()
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S85adguardhome", "stop")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85adguardhome", "stop")
 		_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", req.Interface)
 		_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", reverted.LAN.Interface)
 		_, _ = sys.Run(10*time.Second, "ifup", "-f", reverted.LAN.Interface)
 		_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
-		_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
-		if _, statErr := os.Stat("/etc/radvd.conf"); statErr == nil {
-			_, _ = sys.Run(5*time.Second, "/etc/init.d/S50radvd", "restart")
+		if wanNeedsDHCPCD(reverted.WAN) {
+			_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+		} else {
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
 		}
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S49chronyd", "restart")
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S50dropbear", "restart")
-		_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
+		if _, statErr := os.Stat("/etc/radvd.conf"); statErr == nil {
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50radvd", "restart")
+		}
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S49chronyd", "restart")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50dropbear", "restart")
+		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
 		if reverted.WireGuardClient.Enabled {
 			_ = applyWireGuardClient(reverted.WireGuardClient, reverted.LAN, reverted)
 		} else if reverted.Firewall.FlowOffload {
-			_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S85adguardhome", "start")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85adguardhome", "start")
 		s.aghMu.Unlock()
 		s.iperfSrv.ReapplyFirewallRules()
 		restorePersistedRoutes(reverted.StaticRoutes)
@@ -1296,7 +1304,7 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 			time.Sleep(400 * time.Millisecond)
 			if updateAGH {
 				s.aghMu.Lock()
-				_, _ = sys.Run(10*time.Second, "/etc/init.d/S85adguardhome", "stop")
+				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S85adguardhome", "stop")
 				if freshYAML, rErr := os.ReadFile(adguardYAMLPath); rErr == nil {
 					_ = config.AtomicWriteFile(adguardYAMLPath, []byte(UpdateAdGuardLANConfig(string(freshYAML), prevLAN, nextLAN)), 0600)
 				}
@@ -1308,25 +1316,29 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 			if etCfg, ok := stateSnap.Ethtool[nextLAN.Interface]; ok {
 				_ = applyEthtoolConfig(nextLAN.Interface, etCfg)
 			}
-			_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+			if wanNeedsDHCPCD(stateSnap.WAN) {
+				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+			} else {
+				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
+			}
 			if _, statErr := os.Stat("/etc/radvd.conf"); statErr == nil {
 				_ = config.AtomicWriteFile("/etc/radvd.conf", []byte(RenderRadvdConf(nextLAN.Interface)), 0644)
-				_, _ = sys.Run(5*time.Second, "/etc/init.d/S50radvd", "restart")
+				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50radvd", "restart")
 			}
 			if rawChrony, cErr := os.ReadFile("/etc/chrony.conf"); cErr == nil {
 				updatedChrony := strings.ReplaceAll(string(rawChrony), "allow "+lanCIDR(prevLAN), "allow "+lanCIDR(nextLAN))
 				_ = config.AtomicWriteFile("/etc/chrony.conf", []byte(updatedChrony), 0644)
-				_, _ = sys.Run(5*time.Second, "/etc/init.d/S49chronyd", "restart")
+				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S49chronyd", "restart")
 			}
-			_, _ = sys.Run(5*time.Second, "/etc/init.d/S50dropbear", "restart")
-			_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50dropbear", "restart")
+			_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
 			if stateSnap.WireGuardClient.Enabled {
 				_ = applyWireGuardClient(stateSnap.WireGuardClient, nextLAN, stateSnap)
 			} else if stateSnap.Firewall.FlowOffload {
-				_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 			}
 			if updateAGH {
-				_, _ = sys.Run(10*time.Second, "/etc/init.d/S85adguardhome", "start")
+				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S85adguardhome", "start")
 				s.waitForAdGuardReady(8 * time.Second)
 				s.aghMu.Unlock()
 			}
@@ -1409,7 +1421,7 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		_ = s.Store.Reload()
 		reverted := s.Store.Get()
 		s.aghMu.Lock()
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S85adguardhome", "stop")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85adguardhome", "stop")
 		_, _ = sys.Run(5*time.Second, "killall", "pppd")
 		if wanUsesVLAN(nextWAN) {
 			_, _ = sys.Run(3*time.Second, "ip", "link", "del", wanLogicalDev(nextWAN))
@@ -1419,21 +1431,28 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		_, _ = sys.Run(10*time.Second, "ifup", "-f", reverted.LAN.Interface)
 		_, _ = sys.Run(10*time.Second, "ifup", "-f", reverted.WAN.Interface)
 		_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
-		_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
-		if _, statErr := os.Stat("/etc/radvd.conf"); statErr == nil {
-			_, _ = sys.Run(5*time.Second, "/etc/init.d/S50radvd", "restart")
+		if wanNeedsDHCPCD(reverted.WAN) {
+			_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+		} else {
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
 		}
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S49chronyd", "restart")
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S50dropbear", "restart")
-		_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
+		if _, statErr := os.Stat("/etc/radvd.conf"); statErr == nil {
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50radvd", "restart")
+		}
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S49chronyd", "restart")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50dropbear", "restart")
+		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
+		revSQM := false
+		if sqmRaw, err := os.ReadFile(sqmConfPath); err == nil && ParseSQMConf(string(sqmRaw)).Enabled {
+			revSQM = true
+			_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "restart")
+		}
 		if reverted.WireGuardClient.Enabled {
 			_ = applyWireGuardClient(reverted.WireGuardClient, reverted.LAN, reverted)
-		} else if sqmRaw, err := os.ReadFile(sqmConfPath); err == nil && ParseSQMConf(string(sqmRaw)).Enabled {
-			_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "restart")
-		} else if reverted.Firewall.FlowOffload {
-			_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+		} else if !revSQM && reverted.Firewall.FlowOffload {
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
-		_, _ = sys.Run(5*time.Second, "/etc/init.d/S85adguardhome", "start")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85adguardhome", "start")
 		s.aghMu.Unlock()
 		s.iperfSrv.ReapplyFirewallRules()
 		restorePersistedRoutes(reverted.StaticRoutes)
@@ -1507,7 +1526,7 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 			time.Sleep(400 * time.Millisecond)
 			if updateAGH {
 				s.aghMu.Lock()
-				_, _ = sys.Run(10*time.Second, "/etc/init.d/S85adguardhome", "stop")
+				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S85adguardhome", "stop")
 				if freshYAML, rErr := os.ReadFile(adguardYAMLPath); rErr == nil {
 					_ = config.AtomicWriteFile(adguardYAMLPath, []byte(UpdateAdGuardLANConfig(string(freshYAML), prevLAN, curLAN)), 0600)
 				}
@@ -1529,27 +1548,32 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 			if etCfg, ok := stateSnap.Ethtool[nextWAN.Interface]; ok {
 				_ = applyEthtoolConfig(nextWAN.Interface, etCfg)
 			}
-			_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+			if wanNeedsDHCPCD(stateSnap.WAN) {
+				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+			} else {
+				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
+			}
 			if _, statErr := os.Stat("/etc/radvd.conf"); statErr == nil {
 				_ = config.AtomicWriteFile("/etc/radvd.conf", []byte(RenderRadvdConf(curLAN.Interface)), 0644)
-				_, _ = sys.Run(5*time.Second, "/etc/init.d/S50radvd", "restart")
+				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50radvd", "restart")
 			}
 			if rawChrony, cErr := os.ReadFile("/etc/chrony.conf"); cErr == nil {
 				updatedChrony := strings.ReplaceAll(string(rawChrony), "allow "+lanCIDR(prevLAN), "allow "+lanCIDR(curLAN))
 				_ = config.AtomicWriteFile("/etc/chrony.conf", []byte(updatedChrony), 0644)
-				_, _ = sys.Run(5*time.Second, "/etc/init.d/S49chronyd", "restart")
+				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S49chronyd", "restart")
 			}
-			_, _ = sys.Run(5*time.Second, "/etc/init.d/S50dropbear", "restart")
-			_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50dropbear", "restart")
+			_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
+			if runSQM {
+				_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "restart")
+			}
 			if stateSnap.WireGuardClient.Enabled {
 				_ = applyWireGuardClient(stateSnap.WireGuardClient, curLAN, stateSnap)
-			} else if runSQM {
-				_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "restart")
-			} else if stateSnap.Firewall.FlowOffload {
-				_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+			} else if !runSQM && stateSnap.Firewall.FlowOffload {
+				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 			}
 			if updateAGH {
-				_, _ = sys.Run(10*time.Second, "/etc/init.d/S85adguardhome", "start")
+				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S85adguardhome", "start")
 				s.waitForAdGuardReady(8 * time.Second)
 				s.aghMu.Unlock()
 			}
