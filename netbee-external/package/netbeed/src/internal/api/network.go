@@ -587,12 +587,14 @@ func RenderInterfacesFile(lan config.LANState, wan config.WANState) string {
 			carrierMTU := wan.MTU + 8
 			fmt.Fprintf(&b, "    up ip link set dev %s mtu %d || true\n", iface, carrierMTU)
 		}
+		fmt.Fprintf(&b, "    up ip -4 addr flush dev %s || true\n", iface)
 		fmt.Fprintf(&b, "    up ip link set %s up\n", iface)
 		if useVLAN {
 			fmt.Fprintf(&b, "    up ip link add link %s name %s type vlan id %d || true\n", iface, vlanIf, wan.VLANID)
 			if wan.MTU > 1492 {
 				fmt.Fprintf(&b, "    up ip link set dev %s mtu %d || true\n", vlanIf, wan.MTU+8)
 			}
+			fmt.Fprintf(&b, "    up ip -4 addr flush dev %s || true\n", vlanIf)
 			fmt.Fprintf(&b, "    up ip link set %s up\n", vlanIf)
 		}
 		b.WriteString("    up pppd call wan-pppoe\n")
@@ -667,8 +669,21 @@ func RenderDHCPCDConf(lan config.LANState, wan config.WANState) string {
 	if !(wanUsesPPPoE(wan) && wan.IPv6PD) {
 		deny = append(deny, "ppp*")
 	}
-	fmt.Fprintf(&b, "denyinterfaces %s\n\n", strings.Join(deny, " "))
-	b.WriteString("duid\npersistent\nvendorclassid\n")
+	fmt.Fprintf(&b, "denyinterfaces %s\n", strings.Join(deny, " "))
+	// Restrict dhcpcd strictly to the active WAN target so spare/unassigned NICs never acquire leases or competing default routes
+	switch {
+	case wan.Mode == "dhcp" || wan.Mode == "":
+		fmt.Fprintf(&b, "allowinterfaces %s\n", wanLogicalDev(wan))
+	case wan.IPv6PD:
+		if wanUsesPPPoE(wan) {
+			b.WriteString("allowinterfaces ppp0\n")
+		} else {
+			fmt.Fprintf(&b, "allowinterfaces %s\n", wanLogicalDev(wan))
+		}
+	default:
+		b.WriteString("denyinterfaces *\n")
+	}
+	b.WriteString("\nnoipv4ll\nduid\npersistent\nvendorclassid\n")
 	if wanPeerDNS(wan) {
 		b.WriteString("option domain_name_servers, domain_name, domain_search\n")
 	}
@@ -704,11 +719,30 @@ func RenderPPPoEPeer(wan config.WANState) string {
 		"# Managed by NetBee OS (netbeed)\n"+
 			"plugin pppoe.so %s\n"+
 			"user %q\n"+
-			"noauth\nnoaccomp\nnopcomp\ndefaultroute\nreplacedefaultroute\n%spersist\n"+
+			"noauth\nnoaccomp\nnopcomp\ndefaultroute\ndefaultroute-metric 10\n%spersist\n"+
 			"maxfail 0\nholdoff 5\nlcp-echo-interval 5\nlcp-echo-failure 3\nlcp-echo-adaptive\n"+
 			"mtu %d\nmru %d\nnoipdefault\nhide-password\n",
 		phys, wan.PPPoEUser, peerDNSLine, mtu, mtu,
 	)
+}
+
+// stopPPPDAndWait terminates any running pppd session and waits briefly for PADT/PID teardown
+// so an immediate subsequent "pppd call wan-pppoe" never races with the exiting daemon.
+func stopPPPDAndWait() {
+	_, _ = sys.Run(3*time.Second, "killall", "pppd")
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := sys.Run(1*time.Second, "pidof", "pppd"); err != nil {
+			return
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	_, _ = sys.Run(2*time.Second, "killall", "-9", "pppd")
+	time.Sleep(150 * time.Millisecond)
+}
+
+func wanNeedsDHCPCD(wan config.WANState) bool {
+	return wan.Mode == "" || wan.Mode == "dhcp" || wan.IPv6PD
 }
 
 func normalizeAndValidateWAN(req *config.WANState, prevWAN config.WANState) error {
@@ -845,14 +879,21 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Rollback.Begin("WAN configuration update", time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
 		_ = s.Store.Reload()
-		_, _ = sys.Run(5*time.Second, "killall", "pppd")
+		stopPPPDAndWait()
 		if wanUsesVLAN(req) {
 			_, _ = sys.Run(3*time.Second, "ip", "link", "del", wanLogicalDev(req))
 		}
-		_, _ = sys.Run(5*time.Second, "ifdown", "--force", req.Interface)
-		_, _ = sys.Run(5*time.Second, "ifup", oldIf)
+		_, _ = sys.Run(5*time.Second, "ifdown", "-f", req.Interface)
+		if req.Interface != oldIf {
+			_, _ = sys.Run(3*time.Second, "ip", "-4", "addr", "flush", "dev", req.Interface)
+		}
+		_, _ = sys.Run(10*time.Second, "ifup", "-f", oldIf)
 		_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
-		_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+		if wanNeedsDHCPCD(s.Store.Get().WAN) {
+			_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+		} else {
+			_, _ = sys.Run(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
+		}
 		_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
 		if sqmRaw, err := os.ReadFile(sqmConfPath); err == nil && ParseSQMConf(string(sqmRaw)).Enabled {
 			_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "restart")
@@ -863,10 +904,13 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 	})
 
 	// Bring down ONLY the old WAN interface BEFORE overwriting /etc/network/interfaces (never drops LAN!)
-	_, _ = sys.Run(5*time.Second, "ifdown", "--force", oldIf)
-	_, _ = sys.Run(5*time.Second, "killall", "pppd")
+	stopPPPDAndWait()
+	_, _ = sys.Run(5*time.Second, "ifdown", "-f", oldIf)
 	if wanUsesVLAN(oldWAN) {
 		_, _ = sys.Run(3*time.Second, "ip", "link", "del", wanLogicalDev(oldWAN))
+	}
+	if oldIf != req.Interface {
+		_, _ = sys.Run(3*time.Second, "ip", "-4", "addr", "flush", "dev", oldIf)
 	}
 
 	if err := s.Store.Update(func(st *config.State) error {
@@ -914,13 +958,19 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 	}
 	syncCustomWANDNS(req)
 
+	// Stop dhcpcd BEFORE ifup when leaving DHCP/IPv6-PD so it never races with a newly started PPPoE carrier
+	if !wanNeedsDHCPCD(req) {
+		_, _ = sys.Run(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
+	}
 	_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", req.Interface)
-	_, _ = sys.Run(10*time.Second, "ifup", req.Interface)
+	_, _ = sys.Run(10*time.Second, "ifup", "-f", req.Interface)
+	if wanNeedsDHCPCD(req) {
+		_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+	}
 	_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
 	if etCfg, ok := st.Ethtool[req.Interface]; ok {
 		_ = applyEthtoolConfig(req.Interface, etCfg)
 	}
-	_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
 	_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
 	if sqmRaw, err := os.ReadFile(sqmConfPath); err == nil {
 		sqmCfg := ParseSQMConf(string(sqmRaw))
@@ -945,29 +995,26 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleWANReconnect(w http.ResponseWriter, r *http.Request) {
 	wan := s.Store.Get().WAN
+	wanIf := wan.Interface
+	if wanIf == "" {
+		wanIf = "eth1"
+	}
 	switch {
 	case wanUsesPPPoE(wan):
-		_, _ = sys.Run(5*time.Second, "killall", "pppd")
-		if wanUsesVLAN(wan) {
-			_, _ = sys.Run(10*time.Second, "ifup", "--force", wanLogicalDev(wan))
-		}
-		if _, err := sys.Run(10*time.Second, "pppd", "call", "wan-pppoe"); err != nil {
+		stopPPPDAndWait()
+		if _, err := sys.Run(10*time.Second, "ifup", "-f", wanIf); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 	case wan.Mode == "static":
-		if wanUsesVLAN(wan) {
-			_, _ = sys.Run(5*time.Second, "ifdown", "--force", wanLogicalDev(wan))
-			_, _ = sys.Run(10*time.Second, "ifup", "--force", wanLogicalDev(wan))
-		}
-		_, _ = sys.Run(5*time.Second, "ifdown", "--force", wan.Interface)
-		if _, err := sys.Run(10*time.Second, "ifup", "--force", wan.Interface); err != nil {
+		_, _ = sys.Run(5*time.Second, "ifdown", "-f", wanIf)
+		if _, err := sys.Run(10*time.Second, "ifup", "-f", wanIf); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 	default:
 		if wanUsesVLAN(wan) {
-			_, _ = sys.Run(10*time.Second, "ifup", "--force", wanLogicalDev(wan))
+			_, _ = sys.Run(10*time.Second, "ifup", "-f", wanIf)
 		}
 		if _, err := sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart"); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
@@ -1165,7 +1212,7 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 		_, _ = sys.Run(5*time.Second, "/etc/init.d/S85adguardhome", "stop")
 		_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", req.Interface)
 		_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", reverted.LAN.Interface)
-		_, _ = sys.Run(10*time.Second, "ifup", "--force", reverted.LAN.Interface)
+		_, _ = sys.Run(10*time.Second, "ifup", "-f", reverted.LAN.Interface)
 		_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
 		_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
 		if _, statErr := os.Stat("/etc/radvd.conf"); statErr == nil {
@@ -1240,7 +1287,7 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 			}
 			_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", nextLAN.Interface)
 			_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", prevLAN.Interface)
-			_, _ = sys.Run(10*time.Second, "ifup", "--force", nextLAN.Interface)
+			_, _ = sys.Run(10*time.Second, "ifup", "-f", nextLAN.Interface)
 			_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
 			if etCfg, ok := stateSnap.Ethtool[nextLAN.Interface]; ok {
 				_ = applyEthtoolConfig(nextLAN.Interface, etCfg)
@@ -1353,8 +1400,8 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		}
 		_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", nextLAN.Interface)
 		_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", nextWAN.Interface)
-		_, _ = sys.Run(10*time.Second, "ifup", "--force", reverted.LAN.Interface)
-		_, _ = sys.Run(10*time.Second, "ifup", "--force", reverted.WAN.Interface)
+		_, _ = sys.Run(10*time.Second, "ifup", "-f", reverted.LAN.Interface)
+		_, _ = sys.Run(10*time.Second, "ifup", "-f", reverted.WAN.Interface)
 		_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
 		_, _ = sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
 		if _, statErr := os.Stat("/etc/radvd.conf"); statErr == nil {
@@ -1457,8 +1504,8 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 			_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", oldWAN.Interface)
 			_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", curLAN.Interface)
 			_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", nextWAN.Interface)
-			_, _ = sys.Run(10*time.Second, "ifup", "--force", curLAN.Interface)
-			_, _ = sys.Run(10*time.Second, "ifup", "--force", nextWAN.Interface)
+			_, _ = sys.Run(10*time.Second, "ifup", "-f", curLAN.Interface)
+			_, _ = sys.Run(10*time.Second, "ifup", "-f", nextWAN.Interface)
 			_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
 			if etCfg, ok := stateSnap.Ethtool[curLAN.Interface]; ok {
 				_ = applyEthtoolConfig(curLAN.Interface, etCfg)

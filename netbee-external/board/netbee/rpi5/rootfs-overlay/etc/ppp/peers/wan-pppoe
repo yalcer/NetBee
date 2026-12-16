@@ -6,7 +6,7 @@ noauth
 noaccomp
 nopcomp
 defaultroute
-replacedefaultroute
+defaultroute-metric 10
 persist
 maxfail 0
 holdoff 5

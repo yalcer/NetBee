@@ -439,7 +439,7 @@ func (s *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 	if name == "pppd" {
 		wan := s.Store.Get().WAN
 		if action == "stop" {
-			_, _ = sys.Run(5*time.Second, "killall", "pppd")
+			stopPPPDAndWait()
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": "pppd stopped"})
 			return
 		}
@@ -447,8 +447,12 @@ func (s *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "WAN mode is not pppoe or ont_vlan")
 			return
 		}
-		_, _ = sys.Run(5*time.Second, "killall", "pppd")
-		res, err := sys.Run(10*time.Second, "pppd", "call", "wan-pppoe")
+		stopPPPDAndWait()
+		wanIf := wan.Interface
+		if wanIf == "" {
+			wanIf = "eth1"
+		}
+		res, err := sys.Run(10*time.Second, "ifup", "-f", wanIf)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return

@@ -255,7 +255,7 @@ cat > /etc/ppp/peers/wan-pppoe <<'EOF'
 plugin pppoe.so eth1
 noipdefault
 defaultroute
-replacedefaultroute
+defaultroute-metric 10
 noauth
 persist
 maxfail 0

@@ -553,10 +553,7 @@ func (s *Server) StartLinkMonitor(ctx context.Context) {
 						}
 					} else if st.WAN.Mode == "pppoe" || st.WAN.Mode == "ont_vlan" {
 						if _, pErr := sys.Run(2*time.Second, "pidof", "pppd"); pErr != nil {
-							if wanUsesVLAN(st.WAN) {
-								_, _ = sys.Run(10*time.Second, "ifup", "--force", wanLogicalDev(st.WAN))
-							}
-							_, _ = sys.Run(10*time.Second, "ifup", "--force", wanIf)
+							_, _ = sys.Run(10*time.Second, "ifup", "-f", wanIf)
 						}
 					}
 					if len(st.StaticRoutes) > 0 {

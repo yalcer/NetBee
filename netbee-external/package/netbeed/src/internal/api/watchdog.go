@@ -147,22 +147,22 @@ func (s *Server) runWatchdogCheck(triggerRecovery bool) WatchdogRuntimeStatus {
 
 func (s *Server) reconnectWANInternal() error {
 	wan := s.Store.Get().WAN
-	wanDev := wanLogicalDev(wan)
+	wanIf := wan.Interface
+	if wanIf == "" {
+		wanIf = "eth1"
+	}
 	switch {
 	case wanUsesPPPoE(wan):
-		_, _ = sys.Run(5*time.Second, "killall", "pppd")
-		if wanUsesVLAN(wan) {
-			_, _ = sys.Run(10*time.Second, "ifup", "--force", wanDev)
-		}
-		_, err := sys.Run(10*time.Second, "pppd", "call", "wan-pppoe")
+		stopPPPDAndWait()
+		_, err := sys.Run(10*time.Second, "ifup", "-f", wanIf)
 		return err
 	case wan.Mode == "static":
-		_, _ = sys.Run(5*time.Second, "ifdown", "--force", wanDev)
-		_, err := sys.Run(10*time.Second, "ifup", "--force", wanDev)
+		_, _ = sys.Run(5*time.Second, "ifdown", "-f", wanIf)
+		_, err := sys.Run(10*time.Second, "ifup", "-f", wanIf)
 		return err
 	default:
 		if wanUsesVLAN(wan) {
-			_, _ = sys.Run(10*time.Second, "ifup", "--force", wanDev)
+			_, _ = sys.Run(10*time.Second, "ifup", "-f", wanIf)
 		}
 		_, err := sys.Run(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
 		return err

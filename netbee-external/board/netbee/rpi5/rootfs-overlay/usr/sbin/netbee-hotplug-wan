@@ -14,9 +14,9 @@ EFF_WAN_IF="${WAN_LOGICAL_IF:-$WAN_IF}"
 	sleep 2
 	[ -d "/sys/class/net/$WAN_IF" ] || exit 0
 
-	# Recreate configured VLAN subinterface if physical WAN NIC was replugged
+	# Recreate configured VLAN subinterface / PPPoE session if physical WAN NIC was replugged
 	if [ "$EFF_WAN_IF" != "$WAN_IF" ] && [ ! -d "/sys/class/net/$EFF_WAN_IF" ]; then
-		/sbin/ifup --force "$EFF_WAN_IF" >/dev/null 2>&1 || true
+		/sbin/ifup -f "$WAN_IF" >/dev/null 2>&1 || true
 	fi
 
 	if [ -x /usr/sbin/netbee-packet-steering ]; then

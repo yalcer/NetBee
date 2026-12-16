@@ -607,7 +607,7 @@ func ResolveCronActionCommand(action, target string) (string, error) {
 	case "reboot":
 		return "/sbin/reboot", nil
 	case "wan_reconnect":
-		return `/bin/sh -c '. /etc/netbee/netif.env 2>/dev/null; if [ "$WAN_MODE" = "pppoe" ] || [ "$WAN_MODE" = "ont_vlan" ]; then killall pppd 2>/dev/null; pppd call wan-pppoe; elif [ "$WAN_MODE" = "static" ]; then ifdown --force "${WAN_IF:-eth1}" 2>/dev/null; ifup "${WAN_IF:-eth1}"; else /etc/init.d/S41dhcpcd restart; fi'`, nil
+		return `/bin/sh -c '. /etc/netbee/netif.env 2>/dev/null; if [ "$WAN_MODE" = "pppoe" ] || [ "$WAN_MODE" = "ont_vlan" ]; then killall pppd 2>/dev/null; sleep 1; ifup -f "${WAN_IF:-eth1}"; elif [ "$WAN_MODE" = "static" ]; then ifdown -f "${WAN_IF:-eth1}" 2>/dev/null; ifup -f "${WAN_IF:-eth1}"; else /etc/init.d/S41dhcpcd restart; fi'`, nil
 	case "firewall_reload":
 		return "/etc/init.d/S35nftables reload", nil
 	case "sqm_start":

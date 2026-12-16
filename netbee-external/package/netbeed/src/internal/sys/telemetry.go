@@ -83,7 +83,7 @@ var ManagedServices = []ManagedServiceDef{
 	{"dropbear", "daemon", "Secure Shell (SSH) Access Server", "dropbear", []string{"/var/run/dropbear.pid"}, "/etc/init.d/S50dropbear", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"chronyd", "daemon", "Network Time Protocol (NTP) Client & Server", "chronyd", []string{"/var/run/chrony/chronyd.pid", "/var/run/chronyd.pid"}, "/etc/init.d/S49chronyd", false, false, []string{"start", "stop", "restart"}},
 	{"dhcpcd", "daemon", "WAN DHCPv4 & IPv6 Prefix Delegation Client", "dhcpcd", []string{"/var/run/dhcpcd/pid", "/var/run/dhcpcd.pid"}, "/etc/init.d/S41dhcpcd", true, true, []string{"start", "stop", "restart", "reload"}},
-	{"pppd", "daemon", "PPPoE / Fiber ONT Session Daemon", "pppd", []string{"/var/run/ppp0.pid"}, "", false, true, []string{"start", "stop", "restart"}},
+	{"pppd", "daemon", "PPPoE / Fiber ONT Session Daemon", "pppd", []string{"/var/run/pppd/ppp0.pid", "/var/run/ppp0.pid"}, "", false, true, []string{"start", "stop", "restart"}},
 	{"radvd", "daemon", "IPv6 Router Advertisement Daemon (SLAAC)", "radvd", []string{"/var/run/radvd.pid"}, "/etc/init.d/S50radvd", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"vnstatd", "daemon", "Persistent Interface Traffic Accounting", "vnstatd", []string{"/var/run/vnstatd.pid", "/var/run/vnstat/vnstat.pid"}, "/etc/init.d/S86vnstatd", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"watchdog", "daemon", "Hardware Watchdog Keepalive Daemon", "watchdog", []string{"/var/run/watchdog.pid"}, "/etc/init.d/S15watchdog", true, false, []string{"start", "stop", "restart", "reload"}},

@@ -1009,12 +1009,15 @@ func TestApplianceHardeningRejectSyntaxVirtualEthtoolAndRollbackIsolation(t *tes
 		t.Fatalf("expected EffectiveSQMInterface to map ppp0 -> eth1 in dhcp mode, got %q", got)
 	}
 
-	// RenderPPPoEPeer includes pppd 2.5.5 pppoe.so, fast LCP echo (5s x 3 + lcp-echo-adaptive), and header compression disables
+	// RenderPPPoEPeer includes pppd 2.5.5 pppoe.so, defaultroute-metric, fast LCP echo (5s x 3 + lcp-echo-adaptive), and header compression disables
 	pppConf := RenderPPPoEPeer(config.WANState{Mode: "ont_vlan", Interface: "eth1", VLANID: 35, PPPoEUser: "u@isp", MTU: 1492})
-	for _, want := range []string{"plugin pppoe.so eth1.35", "noaccomp", "nopcomp", "lcp-echo-interval 5", "lcp-echo-adaptive"} {
+	for _, want := range []string{"plugin pppoe.so eth1.35", "defaultroute-metric 10", "noaccomp", "nopcomp", "lcp-echo-interval 5", "lcp-echo-adaptive"} {
 		if !strings.Contains(pppConf, want) {
 			t.Fatalf("RenderPPPoEPeer missing %q in:\n%s", want, pppConf)
 		}
+	}
+	if strings.Contains(pppConf, "replacedefaultroute") {
+		t.Fatalf("RenderPPPoEPeer should not emit deprecated replacedefaultroute:\n%s", pppConf)
 	}
 
 	// RenderRouterSysctlConf preserves fq_codel default qdisc, backlog, conntrack timeouts, and kernel.panic
@@ -1062,9 +1065,15 @@ func TestDynamicInterfacesRoleSwapOrthogonalVLANAndStaticWAN(t *testing.T) {
 		}
 	}
 	dhcpConf := RenderDHCPCDConf(lanJumbo, wanVlanDHCP)
-	for _, want := range []string{"denyinterfaces eth1 eth0", "nohook resolv.conf", "interface eth0.35", "ia_pd 2 eth1/0"} {
+	for _, want := range []string{"denyinterfaces eth1 eth0", "allowinterfaces eth0.35", "noipv4ll", "nohook resolv.conf", "interface eth0.35", "ia_pd 2 eth1/0"} {
 		if !strings.Contains(dhcpConf, want) {
 			t.Fatalf("RenderDHCPCDConf (VLAN DHCP + peerdns=false) missing %q in:\n%s", want, dhcpConf)
+		}
+	}
+	dhcpPPPoE := RenderDHCPCDConf(config.DefaultState().LAN, config.WANState{Mode: "pppoe", Interface: "eth1"})
+	for _, want := range []string{"denyinterfaces eth0 eth1", "denyinterfaces *", "noipv4ll"} {
+		if !strings.Contains(dhcpPPPoE, want) {
+			t.Fatalf("RenderDHCPCDConf (PPPoE without IPv6-PD) missing %q in:\n%s", want, dhcpPPPoE)
 		}
 	}
 	udevRules := RenderNetUdevRules(lanJumbo, wanVlanDHCP)
@@ -1094,8 +1103,8 @@ func TestDynamicInterfacesRoleSwapOrthogonalVLANAndStaticWAN(t *testing.T) {
 	babyJumboIf := RenderInterfacesFile(config.DefaultState().LAN, config.WANState{
 		Mode: "ont_vlan", Interface: "eth1", VLANID: 35, PPPoEUser: "u@isp", PPPoEPassword: "p", MTU: 1500,
 	})
-	if !strings.Contains(babyJumboIf, "mtu 1508") {
-		t.Fatalf("expected RFC 4638 carrier mtu 1508 for 1500 PPPoE MTU, got:\n%s", babyJumboIf)
+	if !strings.Contains(babyJumboIf, "mtu 1508") || !strings.Contains(babyJumboIf, "ip -4 addr flush dev eth1") {
+		t.Fatalf("expected RFC 4638 carrier mtu 1508 and IPv4 flush for PPPoE, got:\n%s", babyJumboIf)
 	}
 
 	// 3. Interface label persistence & active-LAN link-down lockout guard
