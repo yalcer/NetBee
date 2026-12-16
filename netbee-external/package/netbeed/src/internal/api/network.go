@@ -967,11 +967,11 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 	if !wanNeedsDHCPCD(req) {
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
 	}
+	_, _ = sys.Run(10*time.Second, "ifup", "-f", req.Interface)
 	_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", req.Interface)
 	if logDev := wanLogicalDev(req); logDev != "" && logDev != req.Interface {
 		_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", logDev)
 	}
-	_, _ = sys.Run(10*time.Second, "ifup", "-f", req.Interface)
 	if wanNeedsDHCPCD(req) {
 		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
 	}
