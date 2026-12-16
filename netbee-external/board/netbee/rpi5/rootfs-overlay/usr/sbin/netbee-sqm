@@ -86,11 +86,6 @@ if [ "$ACK_FILTER" = "1" ] || [ "$ACK_FILTER" = "true" ]; then
 	EGRESS_ACK="ack-filter"
 fi
 
-IN_ECN_OPT="ecn"
-if [ "$INGRESS_ECN" = "0" ] || [ "$INGRESS_ECN" = "false" ]; then
-	IN_ECN_OPT="noecn"
-fi
-
 IN_WASH_OPT="wash"
 if [ "$WASH_DSCP" = "0" ] || [ "$WASH_DSCP" = "false" ]; then
 	IN_WASH_OPT="nowash"
@@ -134,17 +129,17 @@ start_sqm() {
 
 	# shellcheck disable=SC2086
 	tc qdisc replace dev "$EFF_WAN_IF" root cake \
-		bandwidth "${UPLOAD_KBIT}kbit" "$DIFFSERV" "$EGRESS_ISO" nat nowash "$EGRESS_ACK" split-gso overhead "$OVERHEAD" $EXTRA_CAKE
+		bandwidth "${UPLOAD_KBIT}kbit" "$DIFFSERV" "$EGRESS_ISO" nat nowash "$EGRESS_ACK" split-gso overhead "$OVERHEAD" $EXTRA_CAKE || exit 1
 
-	# Ingress (Download) shaping via IFB + CAKE
+	# Ingress (Download) shaping via IFB + CAKE (COBALT ECN is built into sch_cake)
 	ip link add name "$IFB" type ifb 2>/dev/null || true
-	ip link set dev "$IFB" up
-	tc qdisc add dev "$EFF_WAN_IF" handle ffff: ingress
+	ip link set dev "$IFB" up || exit 1
+	tc qdisc add dev "$EFF_WAN_IF" handle ffff: ingress || exit 1
 	tc filter add dev "$EFF_WAN_IF" parent ffff: protocol all u32 match u32 0 0 \
-		action mirred egress redirect dev "$IFB"
+		action mirred egress redirect dev "$IFB" || exit 1
 	# shellcheck disable=SC2086
 	tc qdisc replace dev "$IFB" root cake \
-		bandwidth "${DOWNLOAD_KBIT}kbit" "$DIFFSERV" "$INGRESS_ISO" nat "$IN_WASH_OPT" "$IN_ECN_OPT" ingress split-gso overhead "$OVERHEAD" $EXTRA_CAKE
+		bandwidth "${DOWNLOAD_KBIT}kbit" "$DIFFSERV" "$INGRESS_ISO" nat "$IN_WASH_OPT" ingress split-gso overhead "$OVERHEAD" $EXTRA_CAKE || exit 1
 
 	echo "SQM (CAKE) active on $EFF_WAN_IF (down=${DOWNLOAD_KBIT}kbit, up=${UPLOAD_KBIT}kbit, diffserv=$DIFFSERV, isolation=$ISOLATION, overhead=${OVERHEAD})."
 }

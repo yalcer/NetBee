@@ -42,7 +42,7 @@
       diffserv: $('#q-sqm-diffserv').val() || 'diffserv4',
       isolation: $('#q-sqm-isolation').val() || 'dual_host',
       ackFilter: $('#q-sqm-ack').is(':checked'),
-      ingressEcn: $('#q-sqm-ecn').is(':checked'),
+      ingressEcn: true,
       washDscp: $('#q-sqm-wash').is(':checked'),
       mpu: Number($.trim($('#q-sqm-mpu').val()) || 0),
       rttMs: Number($.trim($('#q-sqm-rtt').val()) || 100)
@@ -66,7 +66,6 @@
     var rttArg = rttVal !== 100 ? (' rtt ' + rttVal + 'ms') : '';
     var ackArg = cfg.ackFilter ? ' ack-filter' : ' no-ack-filter';
     var washArg = cfg.washDscp !== false ? ' wash' : ' nowash';
-    var ecnArg = cfg.ingressEcn !== false ? ' ecn' : ' noecn';
 
     state.$root.find('#q-sqm-down-hint').text(formatKbpsHint(cfg.downloadKbps));
     state.$root.find('#q-sqm-up-hint').text(formatKbpsHint(cfg.uploadKbps));
@@ -91,7 +90,7 @@
       '# Active CAKE Traffic Shaping Policy',
       'STATE=' + (cfg.enabled ? 'ACTIVE' : 'STANDBY') + '  UPLINK="' + cfg.iface + '"  DIFFSERV="' + diffserv + '"  ISOLATION="' + (cfg.isolation || 'dual_host') + '"  RTT=' + rttVal + 'ms',
       'tc qdisc replace dev ' + cfg.iface + ' root cake bandwidth ' + cfg.uploadKbps + 'kbit ' + diffserv + ' ' + iso.eg + ' nat nowash' + ackArg + ' split-gso overhead ' + cfg.overheadBytes + mpuArg + rttArg,
-      'tc qdisc replace dev ifb0 root cake bandwidth ' + cfg.downloadKbps + 'kbit ' + diffserv + ' ' + iso.ig + ' nat' + washArg + ' ingress' + ecnArg + ' split-gso overhead ' + cfg.overheadBytes + mpuArg + rttArg
+      'tc qdisc replace dev ifb0 root cake bandwidth ' + cfg.downloadKbps + 'kbit ' + diffserv + ' ' + iso.ig + ' nat' + washArg + ' ingress split-gso overhead ' + cfg.overheadBytes + mpuArg + rttArg
     ];
     if (state.sqm && state.sqm.statusOutput) {
       preview.push('', '# Live kernel qdisc status:', state.sqm.statusOutput.trim());
@@ -144,7 +143,6 @@
     $('#q-sqm-mpu').val(s.mpu !== undefined ? s.mpu : 0);
     $('#q-sqm-rtt').val(s.rttMs !== undefined ? s.rttMs : 100);
     $('#q-sqm-ack-chk').checkbox(s.ackFilter ? 'set checked' : 'set unchecked');
-    $('#q-sqm-ecn-chk').checkbox(s.ingressEcn !== false ? 'set checked' : 'set unchecked');
     $('#q-sqm-wash-chk').checkbox(s.washDscp !== false ? 'set checked' : 'set unchecked');
 
     $('#q-sqm-down-field, #q-sqm-up-field, #q-sqm-overhead-field, #q-sqm-mpu-field, #q-sqm-rtt-field').removeClass('error');
@@ -344,7 +342,6 @@
         '    </div>' +
         '    <div style="display:flex;gap:24px;flex-wrap:wrap;margin-top:4px;">' +
         '      <div class="ui toggle checkbox" id="q-sqm-ack-chk"><input type="checkbox" id="q-sqm-ack"><label for="q-sqm-ack">Egress TCP ACK-Filter (<code>ack-filter</code>)</label></div>' +
-        '      <div class="ui toggle checkbox" id="q-sqm-ecn-chk"><input type="checkbox" id="q-sqm-ecn" checked><label for="q-sqm-ecn">Ingress ECN Marking (<code>ecn</code>)</label></div>' +
         '      <div class="ui toggle checkbox" id="q-sqm-wash-chk"><input type="checkbox" id="q-sqm-wash" checked><label for="q-sqm-wash">Wash Inbound ISP DSCP (<code>wash</code>)</label></div>' +
         '    </div>' +
         '    </div>' +
@@ -373,7 +370,7 @@
       updateLivePreviewAndKpis(readDraftFromForm());
     });
 
-    $container.on('change.qSqm', '#q-sqm-ack, #q-sqm-ecn, #q-sqm-wash', function () {
+    $container.on('change.qSqm', '#q-sqm-ack, #q-sqm-wash', function () {
       updateLivePreviewAndKpis(readDraftFromForm());
     });
 
