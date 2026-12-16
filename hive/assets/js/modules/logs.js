@@ -38,6 +38,7 @@
     kernelViewMode: 'table',
     kernelWrap: false,
 
+    pollTimer: null,
     stateListener: null
   };
 
@@ -421,12 +422,12 @@
 
   /* ---- Data Loaders (Lazy per-tab hydration) ---- */
 
-  function loadServiceLogs(scrollBottom) {
+  function loadServiceLogs(scrollBottom, resetVisible) {
     var token = state.mountToken;
     return Hive.services.logs.listService(state.serviceLimit).then(function (list) {
       if (!state.$root || token !== state.mountToken) return;
       state.serviceLoaded = true;
-      state.serviceVisible = 25;
+      if (resetVisible !== false) state.serviceVisible = 25;
       state.serviceLogs = (list || []).map(function (item, idx) {
         item._orderIdx = idx;
         return item;
@@ -442,12 +443,12 @@
     });
   }
 
-  function loadKernelLogs(scrollBottom) {
+  function loadKernelLogs(scrollBottom, resetVisible) {
     var token = state.mountToken;
     return Hive.services.logs.listKernel(state.kernelLimit).then(function (list) {
       if (!state.$root || token !== state.mountToken) return;
       state.kernelLoaded = true;
-      state.kernelVisible = 25;
+      if (resetVisible !== false) state.kernelVisible = 25;
       state.kernelLogs = (list || []).map(function (item, idx) {
         item._orderIdx = idx;
         return item;
@@ -466,10 +467,12 @@
   function activateLogTab(tabName) {
     state.activeTab = tabName === 'kernel' ? 'kernel' : 'service';
 
-    if (state.activeTab === 'service' && !state.serviceLoaded) {
-      loadServiceLogs(true);
-    } else if (state.activeTab === 'kernel' && !state.kernelLoaded) {
-      loadKernelLogs(true);
+    if (state.activeTab === 'service') {
+      if (!state.serviceLoaded) loadServiceLogs(true, true);
+      else renderServiceView(false);
+    } else if (state.activeTab === 'kernel') {
+      if (!state.kernelLoaded) loadKernelLogs(true, true);
+      else renderKernelView(false);
     }
   }
 
@@ -749,7 +752,7 @@
       onChange: function (v) { state.kernelLvlFilter = v || 'all'; state.kernelVisible = 25; renderKernelView(false); }
     });
 
-    // Load active tab immediately; keep inactive tab lazy until opened (and update badge count from store if cached)
+    // Eagerly hydrate BOTH service and kernel logs on mount so both tab badges show real counts immediately
     var cached = Hive.store ? Hive.store.getState() : null;
     if (cached && Array.isArray(cached.auditLogs) && cached.auditLogs.length) {
       $container.find('[data-log-count="service"]').text(cached.auditLogs.length);
@@ -757,7 +760,17 @@
     if (cached && Array.isArray(cached.kernelLogs) && cached.kernelLogs.length) {
       $container.find('[data-log-count="kernel"]').text(cached.kernelLogs.length);
     }
-    activateLogTab(state.activeTab);
+    loadServiceLogs(state.activeTab === 'service', true);
+    loadKernelLogs(state.activeTab === 'kernel', true);
+
+    var mountTok = state.mountToken;
+    if (state.pollTimer) window.clearInterval(state.pollTimer);
+    state.pollTimer = window.setInterval(function () {
+      if (!state.$root || mountTok !== state.mountToken) return;
+      if ($('#q-svc-log-modal.active, #q-kern-log-modal.active').length) return;
+      loadServiceLogs(false, false);
+      loadKernelLogs(false, false);
+    }, 15000);
 
     // ---- Service Logs Events ----
     $container.on('input.qLogs', '#q-slog-search', function () {
@@ -973,14 +986,18 @@
     state.stateListener = function (e) {
       var reason = e && e.detail ? e.detail.reason : '';
       if (Hive.store.isRuntimeOnlyReason(reason)) return;
-      if (state.activeTab === 'service') loadServiceLogs(false);
-      else loadKernelLogs(false);
+      loadServiceLogs(false, false);
+      loadKernelLogs(false, false);
     };
     window.addEventListener('hive:statechange', state.stateListener);
   }
 
   function unmount() {
     state.mountToken += 1;
+    if (state.pollTimer) {
+      window.clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
     cleanupDetachedModals();
     if (state.stateListener) {
       window.removeEventListener('hive:statechange', state.stateListener);
