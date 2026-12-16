@@ -1238,7 +1238,7 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 		_, _ = sys.Run(5*time.Second, "/etc/init.d/S50dropbear", "restart")
 		_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
 		if reverted.WireGuardClient.Enabled {
-			_ = applyWireGuardClient(reverted.WireGuardClient, reverted.LAN)
+			_ = applyWireGuardClient(reverted.WireGuardClient, reverted.LAN, reverted)
 		} else if reverted.Firewall.FlowOffload {
 			_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
@@ -1321,7 +1321,7 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 			_, _ = sys.Run(5*time.Second, "/etc/init.d/S50dropbear", "restart")
 			_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
 			if stateSnap.WireGuardClient.Enabled {
-				_ = applyWireGuardClient(stateSnap.WireGuardClient, nextLAN)
+				_ = applyWireGuardClient(stateSnap.WireGuardClient, nextLAN, stateSnap)
 			} else if stateSnap.Firewall.FlowOffload {
 				_, _ = sys.Run(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 			}
@@ -1427,7 +1427,7 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		_, _ = sys.Run(5*time.Second, "/etc/init.d/S50dropbear", "restart")
 		_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
 		if reverted.WireGuardClient.Enabled {
-			_ = applyWireGuardClient(reverted.WireGuardClient, reverted.LAN)
+			_ = applyWireGuardClient(reverted.WireGuardClient, reverted.LAN, reverted)
 		} else if sqmRaw, err := os.ReadFile(sqmConfPath); err == nil && ParseSQMConf(string(sqmRaw)).Enabled {
 			_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "restart")
 		} else if reverted.Firewall.FlowOffload {
@@ -1542,7 +1542,7 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 			_, _ = sys.Run(5*time.Second, "/etc/init.d/S50dropbear", "restart")
 			_, _ = sys.Run(10*time.Second, "/etc/init.d/S35nftables", "reload")
 			if stateSnap.WireGuardClient.Enabled {
-				_ = applyWireGuardClient(stateSnap.WireGuardClient, curLAN)
+				_ = applyWireGuardClient(stateSnap.WireGuardClient, curLAN, stateSnap)
 			} else if runSQM {
 				_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "restart")
 			} else if stateSnap.Firewall.FlowOffload {

@@ -22,7 +22,7 @@ start() {
 		echo "SKIP (disabled in firewall config)"
 		return 0
 	fi
-	if [ -d /sys/class/net/wg1 ]; then
+	if [ -d /sys/class/net/wg1 ] || grep -q 'nb-wg-client-nat' /etc/nftables.d/15-wg-client.nft 2>/dev/null; then
 		echo "SKIP (WireGuard client wg1 active)"
 		return 0
 	fi

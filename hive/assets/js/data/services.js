@@ -3479,7 +3479,10 @@
 
       saveClient: function (cfg) {
         return Hive.api.request('/vpn/wireguard-client', { method: 'PUT', body: cfg }).then(function (res) {
-          return bootstrapCore().catch(function () { }).then(function () { return res; });
+          if (res && res.pending_commit && (res.pending_commit.active || res.pending_commit.pending)) {
+            window.dispatchEvent(new CustomEvent('hive:pendingcommit', { detail: res.pending_commit }));
+          }
+          return res;
         });
       },
 

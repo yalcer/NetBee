@@ -476,8 +476,22 @@ func (s *Server) RestoreRuntimeOnBoot() {
 		}
 	}
 	if st.WireGuardClient.Enabled && st.WireGuardClient.PrivateKey != "" {
-		if err := applyWireGuardClient(st.WireGuardClient, st.LAN); err != nil {
-			log.Printf("boot restore WireGuard Client failed: %v", err)
+		if err := applyWireGuardClient(st.WireGuardClient, st.LAN, st); err != nil {
+			log.Printf("boot restore WireGuard Client failed (%v) — retrying asynchronously once WAN/DNS settles", err)
+			go func() {
+				for _, wait := range []time.Duration{3 * time.Second, 5 * time.Second, 8 * time.Second, 12 * time.Second, 20 * time.Second} {
+					time.Sleep(wait)
+					cur := s.Store.Get()
+					if !cur.WireGuardClient.Enabled || cur.WireGuardClient.PrivateKey == "" {
+						return
+					}
+					if err := applyWireGuardClient(cur.WireGuardClient, cur.LAN, cur); err == nil {
+						log.Printf("boot restore WireGuard Client (%s) active after retry", cur.WireGuardClient.Interface)
+						return
+					}
+				}
+				log.Printf("boot restore WireGuard Client retries exhausted")
+			}()
 		} else {
 			log.Printf("boot restore WireGuard Client (%s) active", st.WireGuardClient.Interface)
 		}
@@ -567,10 +581,24 @@ func (s *Server) StartLinkMonitor(ctx context.Context) {
 							_, _ = sys.Run(10*time.Second, "ifup", "-f", wanIf)
 						}
 					}
-					if len(st.StaticRoutes) > 0 {
+					if len(st.StaticRoutes) > 0 || (st.WireGuardClient.Enabled && st.WireGuardClient.PrivateKey != "") {
 						go func() {
 							time.Sleep(3 * time.Second)
-							restorePersistedRoutes(s.Store.Get().StaticRoutes)
+							cur := s.Store.Get()
+							if len(cur.StaticRoutes) > 0 {
+								restorePersistedRoutes(cur.StaticRoutes)
+							}
+							if cur.WireGuardClient.Enabled && cur.WireGuardClient.PrivateKey != "" {
+								wgIf := cur.WireGuardClient.Interface
+								if wgIf == "" {
+									wgIf = "wg1"
+								}
+								if _, sErr := os.Stat("/sys/class/net/" + wgIf); sErr != nil {
+									if err := applyWireGuardClient(cur.WireGuardClient, cur.LAN, cur); err == nil {
+										log.Printf("link monitor: restored WireGuard Client (%s) after WAN recovery", wgIf)
+									}
+								}
+							}
 						}()
 					}
 				}
