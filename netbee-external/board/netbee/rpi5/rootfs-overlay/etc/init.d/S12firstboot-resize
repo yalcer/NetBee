@@ -1,4 +1,8 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
 # NetBee OS - First-Boot Partition Expansion (Raspberry Pi 5 microSD)
 # On A/B GPT OTA images, expands persistent /data (p6) to fill remaining SD space.
 # On legacy 2-partition images, expands rootfs (p2) as before.

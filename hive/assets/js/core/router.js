@@ -1,4 +1,8 @@
 /* ==========================================================================
+   SPDX-License-Identifier: AGPL-3.0-only
+   Copyright (C) 2026 Y.A.C. (yalcer)
+   Project: NetBee OS (https://github.com/yalcer/NetBee)
+
    Hive — Modular Client-Side Hash Router (with On-Demand Lazy Module Loading)
    Manages route registry, async lazy script loading, mount()/unmount()
    lifecycle, breadcrumbs, hover prefetching & fallback placeholder.

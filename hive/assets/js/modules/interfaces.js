@@ -1,4 +1,8 @@
 /* ==========================================================================
+   SPDX-License-Identifier: AGPL-3.0-only
+   Copyright (C) 2026 Y.A.C. (yalcer)
+   Project: NetBee OS (https://github.com/yalcer/NetBee)
+
    Hive — Dynamic Network Interfaces (#/network/interfaces)
    NetBee OS Dynamic LAN/WAN Role Assignment, Role Swap, Orthogonal 802.1Q VLAN,
    DHCP / Static IP / PPPoE WAN, Custom WAN DNS, MAC Pinning, Link State & Ethtool.

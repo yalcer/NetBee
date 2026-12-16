@@ -1,4 +1,8 @@
 /* ==========================================================================
+   SPDX-License-Identifier: AGPL-3.0-only
+   Copyright (C) 2026 Y.A.C. (yalcer)
+   Project: NetBee OS (https://github.com/yalcer/NetBee)
+
    Hive — DHCP & DNS Services (#/network/services)
    AdGuardHome Single-LAN DHCP Pool, Static Leases, Upstreams, Cache & Rewrites.
    ========================================================================== */

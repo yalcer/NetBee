@@ -1,4 +1,8 @@
 /* ==========================================================================
+   SPDX-License-Identifier: AGPL-3.0-only
+   Copyright (C) 2026 Y.A.C. (yalcer)
+   Project: NetBee OS (https://github.com/yalcer/NetBee)
+
    Hive — Pure-SVG Fluid Telemetry Charts (Zero External Dependencies)
    - Monotone cubic Hermite splines (zero overshoot below baseline)
    - Auto-ranging Y-axis from sub-Mbps (Kbps) up to multi-Gbps

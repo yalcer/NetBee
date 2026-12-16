@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
+  <!-- SPDX-License-Identifier: AGPL-3.0-only | Copyright (C) 2026 Y.A.C. (yalcer) | NetBee OS (https://github.com/yalcer/NetBee) -->
   <rect width="36" height="36" rx="9" fill="#111315"/>
   <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="8.25" stroke="#353A40" stroke-width="1.5"/>
   <!-- Hive honeycomb network cells -->

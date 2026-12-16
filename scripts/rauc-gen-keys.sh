@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
 # NetBee OS - Generate RAUC OTA Signing Keypair & Public Verification Keyring
 # Private key is stored in gitignored rauc-keys/ca.key.pem (chmod 600).
 # Public CA certificate is written to netbee-external/board/netbee/rpi5/rauc/keyring.pem

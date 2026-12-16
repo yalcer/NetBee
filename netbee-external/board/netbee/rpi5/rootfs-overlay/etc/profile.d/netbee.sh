@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
 # NetBee OS - Interactive Shell Profile, Router Aliases & Login Summary
 export PATH="/bin:/sbin:/usr/bin:/usr/sbin"
 

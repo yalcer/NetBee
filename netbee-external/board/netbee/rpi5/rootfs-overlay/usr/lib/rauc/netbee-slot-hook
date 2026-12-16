@@ -1,4 +1,8 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
 # NetBee OS - RAUC Slot Post-Install Hook
 # Preserves slot-specific kernel cmdline.txt on boot slots and migrates
 # live router /etc/* configuration files, root password hash, and service states

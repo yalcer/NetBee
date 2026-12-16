@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
 # NetBee OS - Modular Custom Firewall Rules
 # Managed by future NetBee Web UI / API (netbeed) or manual admin overrides.
 # Files in /etc/nftables.d/*.nft are loaded automatically by /etc/nftables.conf.

@@ -1,4 +1,8 @@
 /* ==========================================================================
+   SPDX-License-Identifier: AGPL-3.0-only
+   Copyright (C) 2026 Y.A.C. (yalcer)
+   Project: NetBee OS (https://github.com/yalcer/NetBee)
+
    Hive — System Module: Unified System Logs (#/system/logs)
    Combines Service Logs (/var/log/messages) & Kernel Logs (dmesg) under a
    single navigation view with an internal menu, live terminal-style raw output,

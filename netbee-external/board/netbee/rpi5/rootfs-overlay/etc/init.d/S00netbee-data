@@ -1,4 +1,8 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
 # NetBee OS - Persistent /data Partition Binder (A/B OTA Config Preservation)
 # Runs before network, firewall, AdGuardHome, SSH, and netbeed so all router
 # state lives on /data (LABEL=netbee-data / /dev/mmcblk0p6) and survives A <-> B RAUC upgrades.

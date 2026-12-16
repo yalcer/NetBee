@@ -1,4 +1,8 @@
 /* ==========================================================================
+   SPDX-License-Identifier: AGPL-3.0-only
+   Copyright (C) 2026 Y.A.C. (yalcer)
+   Project: NetBee OS (https://github.com/yalcer/NetBee)
+
    Hive — System Module: General & Services (#/system/settings)
    Hostname/Timezone/Chrony NTP, 18 System Daemons (Boot Autostart + rc.local),
    Connectivity Watchdog, Crond Scheduler, Packet Steering & Kernel Sysctl

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+
 include $(sort $(wildcard $(BR2_EXTERNAL_NETBEE_PATH)/package/*/*.mk))
 
 # Disable RAUC's deprecated OpenSSL PKCS#11 ENGINE path (OpenSSL 3.x deprecates

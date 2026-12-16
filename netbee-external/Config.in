@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+
 menu "NetBee OS Packages"
 source "$BR2_EXTERNAL_NETBEE_PATH/package/adguardhome/Config.in"
 source "$BR2_EXTERNAL_NETBEE_PATH/package/netbeed/Config.in"

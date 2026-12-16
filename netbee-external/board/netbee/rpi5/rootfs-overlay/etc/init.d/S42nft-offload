@@ -1,4 +1,8 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
 # NetBee OS - Enable nftables software flow offload when LAN+WAN exist and SQM/PPPoE are inactive
 
 SQM_CONF="/etc/netbee/sqm.conf"

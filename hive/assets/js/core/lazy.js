@@ -1,4 +1,8 @@
 /* ==========================================================================
+   SPDX-License-Identifier: AGPL-3.0-only
+   Copyright (C) 2026 Y.A.C. (yalcer)
+   Project: NetBee OS (https://github.com/yalcer/NetBee)
+
    Hive — Route Script Lazy Loader & Viewport Progressive DOM Renderer
    1. Deduplicated on-demand <script> loading + hover-intent prefetching
    2. IntersectionObserver chunked table/grid rendering for large datasets

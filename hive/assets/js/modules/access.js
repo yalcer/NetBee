@@ -1,4 +1,8 @@
 /* ==========================================================================
+   SPDX-License-Identifier: AGPL-3.0-only
+   Copyright (C) 2026 Y.A.C. (yalcer)
+   Project: NetBee OS (https://github.com/yalcer/NetBee)
+
    Hive — System Module: Users & Access (#/system/access)
    Web Admin & OS Passwords, Dropbear SSH Policy, Authorized Keys & TLS Certs
    ========================================================================== */

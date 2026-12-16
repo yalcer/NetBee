@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
 # NetBee OS - Build Signed RAUC A/B OTA Bundle (.raucb)
 # Packs rootfs.ext4 + boot-files.tar + netbee-slot-hook into a verity-protected
 # RAUC bundle signed with ECDSA/RSA credentials.
