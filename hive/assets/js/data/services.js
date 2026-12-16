@@ -1084,7 +1084,11 @@
             notAfter: tlsRes.not_after || '—',
             dnsNames: Array.isArray(tlsRes.dns_names) ? tlsRes.dns_names : [],
             ipAddresses: Array.isArray(tlsRes.ip_addresses) ? tlsRes.ip_addresses : [],
-            autoSelfSigned: Boolean(tlsRes.auto_self_signed)
+            autoSelfSigned: Boolean(tlsRes.auto_self_signed),
+            caPresent: Boolean(tlsRes.ca_present),
+            caSubject: tlsRes.ca_subject || '',
+            caFingerprint: tlsRes.ca_fingerprint_sha256 || '',
+            caNotAfter: tlsRes.ca_not_after || ''
           };
         }
 
@@ -4382,7 +4386,11 @@
                   notAfter: arr[2].not_after || '—',
                   dnsNames: Array.isArray(arr[2].dns_names) ? arr[2].dns_names : [],
                   ipAddresses: Array.isArray(arr[2].ip_addresses) ? arr[2].ip_addresses : [],
-                  autoSelfSigned: Boolean(arr[2].auto_self_signed)
+                  autoSelfSigned: Boolean(arr[2].auto_self_signed),
+                  caPresent: Boolean(arr[2].ca_present),
+                  caSubject: arr[2].ca_subject || '',
+                  caFingerprint: arr[2].ca_fingerprint_sha256 || '',
+                  caNotAfter: arr[2].ca_not_after || ''
                 };
               }
             }, 'access-refresh');
@@ -4438,6 +4446,10 @@
           .then(function (res) {
             return Hive.services.access.getOverview().then(function () { return res; });
           });
+      },
+
+      downloadLocalCa: function () {
+        return Hive.api.request('/system/tls/ca.crt', { method: 'GET', responseType: 'blob' });
       },
 
       saveTls: function (payload) {

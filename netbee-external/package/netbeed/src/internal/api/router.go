@@ -113,6 +113,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/system/watchdog", s.requireAuth(s.handleSetWatchdog))
 	mux.HandleFunc("POST /api/v1/system/watchdog/probe", s.requireAuth(s.handleProbeWatchdog))
 	mux.HandleFunc("GET /api/v1/system/tls", s.requireAuth(s.handleGetTLS))
+	mux.HandleFunc("GET /api/v1/system/tls/ca.crt", s.requireAuth(s.handleDownloadLocalCA))
 	mux.HandleFunc("PUT /api/v1/system/tls", s.requireAuth(s.handleSetTLS))
 	mux.HandleFunc("DELETE /api/v1/system/tls", s.requireAuth(s.handleDeleteTLS))
 	mux.HandleFunc("POST /api/v1/system/reboot", s.requireAuth(s.handleReboot))

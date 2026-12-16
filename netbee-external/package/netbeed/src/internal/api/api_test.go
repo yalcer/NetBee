@@ -8,6 +8,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
@@ -232,6 +233,59 @@ func TestAuthCORSOriginAndCSRFProtection(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401 after Auth.Reload(), got %d", rec.Code)
+	}
+}
+
+func TestLocalRootCAAndLeafChainVerification(t *testing.T) {
+	tlsDir := t.TempDir()
+	certPath, keyPath, err := GenerateSelfSignedTLS(tlsDir, "192.168.10.1")
+	if err != nil {
+		t.Fatalf("GenerateSelfSignedTLS failed: %v", err)
+	}
+	if _, err := tls.LoadX509KeyPair(certPath, keyPath); err != nil {
+		t.Fatalf("LoadX509KeyPair failed: %v", err)
+	}
+	caPEM, err := os.ReadFile(filepath.Join(tlsDir, "ca.crt"))
+	if err != nil {
+		t.Fatalf("ca.crt missing: %v", err)
+	}
+	caPool := x509.NewCertPool()
+	if !caPool.AppendCertsFromPEM(caPEM) {
+		t.Fatalf("failed to parse ca.crt")
+	}
+	chainPEM, err := os.ReadFile(certPath)
+	if err != nil {
+		t.Fatalf("read server.crt: %v", err)
+	}
+	leafBlk, _ := pem.Decode(chainPEM)
+	leaf, err := x509.ParseCertificate(leafBlk.Bytes)
+	if err != nil {
+		t.Fatalf("parse leaf: %v", err)
+	}
+	if leaf.IsCA {
+		t.Fatalf("leaf cert must not have IsCA=true")
+	}
+	if leaf.NotAfter.Sub(leaf.NotBefore) > 825*24*time.Hour {
+		t.Fatalf("leaf validity exceeds 825 days: %v", leaf.NotAfter.Sub(leaf.NotBefore))
+	}
+	for _, host := range []string{"netbee.lan", "192.168.10.1", "127.0.0.1"} {
+		if _, err := leaf.Verify(x509.VerifyOptions{Roots: caPool, DNSName: host}); err != nil {
+			t.Fatalf("leaf verify against local CA failed for %s: %v", host, err)
+		}
+	}
+	// Re-issuing for a new LAN IP must reuse the exact same Local Root CA
+	if _, _, err := GenerateSelfSignedTLS(tlsDir, "192.168.50.1"); err != nil {
+		t.Fatalf("re-issue GenerateSelfSignedTLS failed: %v", err)
+	}
+	caPEM2, _ := os.ReadFile(filepath.Join(tlsDir, "ca.crt"))
+	if !bytes.Equal(caPEM, caPEM2) {
+		t.Fatalf("expected Local Root CA to be preserved across leaf re-issuance")
+	}
+	chainPEM2, _ := os.ReadFile(certPath)
+	leafBlk2, _ := pem.Decode(chainPEM2)
+	leaf2, _ := x509.ParseCertificate(leafBlk2.Bytes)
+	if _, err := leaf2.Verify(x509.VerifyOptions{Roots: caPool, DNSName: "192.168.50.1"}); err != nil {
+		t.Fatalf("re-issued leaf failed verification for new LAN IP 192.168.50.1: %v", err)
 	}
 }
 

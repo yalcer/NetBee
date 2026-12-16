@@ -878,6 +878,27 @@ func (s *Server) handleSetRCLocal(w http.ResponseWriter, r *http.Request) {
 
 // --- HTTPS TLS Certificate Inspection & Upload ---
 
+func readLocalCAMetadata(tlsDir string) (present bool, subject, fingerprint, notAfter string) {
+	caBytes, err := os.ReadFile(filepath.Join(tlsDir, "ca.crt"))
+	if err != nil {
+		return false, "", "", ""
+	}
+	block, _ := pem.Decode(caBytes)
+	if block == nil {
+		return false, "", "", ""
+	}
+	caCert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil || !caCert.IsCA {
+		return false, "", "", ""
+	}
+	sum := sha256.Sum256(caCert.Raw)
+	parts := make([]string, len(sum))
+	for i, b := range sum {
+		parts[i] = fmt.Sprintf("%02X", b)
+	}
+	return true, caCert.Subject.String(), strings.Join(parts, ":"), caCert.NotAfter.Format(time.RFC3339)
+}
+
 func (s *Server) handleGetTLS(w http.ResponseWriter, r *http.Request) {
 	certPath := filepath.Join(s.Cfg.TLSDIR, "server.crt")
 	pemBytes, err := os.ReadFile(certPath)
@@ -904,16 +925,44 @@ func (s *Server) handleGetTLS(w http.ResponseWriter, r *http.Request) {
 		dnsNames = []string{}
 	}
 	isAuto := len(cert.Issuer.Organization) == 1 && cert.Issuer.Organization[0] == "NetBee OS" && cert.Subject.CommonName == "netbee.lan"
+	caPresent, caSubject, caFp, caNotAfter := readLocalCAMetadata(s.Cfg.TLSDIR)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"present":       true,
-		"subject":       cert.Subject.String(),
-		"issuer":        cert.Issuer.String(),
-		"not_before":    cert.NotBefore.Format(time.RFC3339),
-		"not_after":     cert.NotAfter.Format(time.RFC3339),
-		"dns_names":     dnsNames,
-		"ip_addresses":  ips,
-		"auto_self_signed": isAuto,
+		"present":               true,
+		"subject":               cert.Subject.String(),
+		"issuer":                cert.Issuer.String(),
+		"not_before":            cert.NotBefore.Format(time.RFC3339),
+		"not_after":             cert.NotAfter.Format(time.RFC3339),
+		"dns_names":             dnsNames,
+		"ip_addresses":          ips,
+		"auto_self_signed":      isAuto,
+		"ca_present":            caPresent,
+		"ca_subject":            caSubject,
+		"ca_fingerprint_sha256": caFp,
+		"ca_not_after":          caNotAfter,
 	})
+}
+
+func (s *Server) handleDownloadLocalCA(w http.ResponseWriter, r *http.Request) {
+	caPath := filepath.Join(s.Cfg.TLSDIR, "ca.crt")
+	pemBytes, err := os.ReadFile(caPath)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "local root CA certificate not found")
+		return
+	}
+	block, _ := pem.Decode(pemBytes)
+	if block == nil {
+		writeErr(w, http.StatusInternalServerError, "invalid local CA PEM")
+		return
+	}
+	if caCert, err := x509.ParseCertificate(block.Bytes); err != nil || !caCert.IsCA {
+		writeErr(w, http.StatusInternalServerError, "invalid local CA certificate")
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-x509-ca-cert")
+	w.Header().Set("Content-Disposition", `attachment; filename="netbee-local-ca.crt"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(pemBytes)
 }
 
 func (s *Server) handleSetTLS(w http.ResponseWriter, r *http.Request) {
@@ -957,7 +1006,89 @@ func (s *Server) handleSetTLS(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reloading": req.Reload})
 }
 
-// GenerateSelfSignedTLS generates and atomically writes NetBee OS's ECDSA P-256 self-signed TLS certificate.
+func ensureLocalRootCA(tlsDir string) (*x509.Certificate, *ecdsa.PrivateKey, []byte, error) {
+	caCertPath := filepath.Join(tlsDir, "ca.crt")
+	caKeyPath := filepath.Join(tlsDir, "ca.key")
+
+	if certBytes, err1 := os.ReadFile(caCertPath); err1 == nil {
+		if keyBytes, err2 := os.ReadFile(caKeyPath); err2 == nil {
+			cb, _ := pem.Decode(certBytes)
+			kb, _ := pem.Decode(keyBytes)
+			if cb != nil && kb != nil {
+				caCert, errC := x509.ParseCertificate(cb.Bytes)
+				caKey, errK := x509.ParseECPrivateKey(kb.Bytes)
+				if errC == nil && errK == nil && caCert.IsCA && time.Now().Before(caCert.NotAfter.AddDate(0, -1, 0)) {
+					return caCert, caKey, certBytes, nil
+				}
+			}
+		}
+	}
+
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	pubDER, err := x509.MarshalPKIXPublicKey(&caKey.PublicKey)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	pubHash := sha256.Sum256(pubDER)
+	ski := pubHash[:20]
+	shortID := fmt.Sprintf("%02X%02X%02X%02X", pubHash[0], pubHash[1], pubHash[2], pubHash[3])
+
+	now := time.Now().UTC()
+	if now.Year() < 2025 {
+		now = time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	notBefore := now.Add(-24 * time.Hour)
+	notAfter := notBefore.AddDate(10, 0, 0)
+
+	caTpl := x509.Certificate{
+		SerialNumber: serial,
+		Subject: pkix.Name{
+			CommonName:   "NetBee OS Local Root CA (" + shortID + ")",
+			Organization: []string{"NetBee OS"},
+		},
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		MaxPathLen:            0,
+		MaxPathLenZero:        true,
+		SubjectKeyId:          ski,
+	}
+
+	caDER, err := x509.CreateCertificate(rand.Reader, &caTpl, &caTpl, &caKey.PublicKey, caKey)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	caKeyDER, err := x509.MarshalECPrivateKey(caKey)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	caCertPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
+	caKeyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: caKeyDER})
+	if err := config.AtomicWriteFile(caCertPath, caCertPEM, 0644); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := config.AtomicWriteFile(caKeyPath, caKeyPEM, 0600); err != nil {
+		return nil, nil, nil, err
+	}
+	return caCert, caKey, caCertPEM, nil
+}
+
+// GenerateSelfSignedTLS generates a per-device Local Root CA (if absent) and signs an
+// ECDSA P-256 SAN server leaf certificate (820-day validity) + full PEM chain.
 func GenerateSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
 	if err := os.MkdirAll(tlsDir, 0700); err != nil {
 		return "", "", err
@@ -966,11 +1097,30 @@ func GenerateSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
 	certPath := filepath.Join(tlsDir, "server.crt")
 	keyPath := filepath.Join(tlsDir, "server.key")
 
+	caCert, caKey, caCertPEM, err := ensureLocalRootCA(tlsDir)
+	if err != nil {
+		return "", "", err
+	}
+
 	parsedLAN := net.ParseIP(lanIP)
 	if parsedLAN == nil {
 		parsedLAN = net.ParseIP("192.168.10.1")
 	}
 	ips := []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1"), parsedLAN}
+
+	dnsSet := map[string]bool{"netbee": true, "netbee.lan": true, "localhost": true}
+	dnsNames := []string{"netbee", "netbee.lan", "localhost"}
+	if hn, err := os.Hostname(); err == nil {
+		hn = strings.ToLower(strings.TrimSpace(hn))
+		if hn != "" && sys.ValidHost(hn) {
+			for _, candidate := range []string{hn, hn + ".lan"} {
+				if !dnsSet[candidate] {
+					dnsSet[candidate] = true
+					dnsNames = append(dnsNames, candidate)
+				}
+			}
+		}
+	}
 
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -980,12 +1130,18 @@ func GenerateSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	now := time.Now()
-	notBefore := time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)
-	notAfter := now.AddDate(10, 0, 0)
-	if notAfter.Year() < 2040 {
-		notAfter = time.Date(2040, 1, 1, 0, 0, 0, 0, time.UTC)
+	pubDER, err := x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	if err != nil {
+		return "", "", err
 	}
+	pubHash := sha256.Sum256(pubDER)
+
+	now := time.Now().UTC()
+	if now.Year() < 2025 {
+		now = time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	notBefore := now.Add(-24 * time.Hour)
+	notAfter := notBefore.AddDate(0, 0, 820) // <= 825 days for Chrome/Safari/Firefox compliance
 
 	tpl := x509.Certificate{
 		SerialNumber: serial,
@@ -998,11 +1154,14 @@ func GenerateSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
-		DNSNames:              []string{"netbee", "netbee.lan", "localhost"},
+		IsCA:                  false,
+		SubjectKeyId:          pubHash[:20],
+		AuthorityKeyId:        caCert.SubjectKeyId,
+		DNSNames:              dnsNames,
 		IPAddresses:           ips,
 	}
 
-	derBytes, err := x509.CreateCertificate(rand.Reader, &tpl, &tpl, &priv.PublicKey, priv)
+	derBytes, err := x509.CreateCertificate(rand.Reader, &tpl, caCert, &priv.PublicKey, caKey)
 	if err != nil {
 		return "", "", err
 	}
@@ -1011,10 +1170,12 @@ func GenerateSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
 		return "", "", err
 	}
 
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: derBytes})
+	// Write full chain (leaf + local Root CA) so clients see issuer metadata cleanly
+	leafPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: derBytes})
+	chainPEM := append(leafPEM, caCertPEM...)
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyBytes})
 
-	if err := config.AtomicWriteFile(certPath, certPEM, 0644); err != nil {
+	if err := config.AtomicWriteFile(certPath, chainPEM, 0644); err != nil {
 		return "", "", err
 	}
 	if err := config.AtomicWriteFile(keyPath, keyPEM, 0600); err != nil {

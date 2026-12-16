@@ -166,15 +166,26 @@
     var sanList = [].concat(tls.dnsNames || [], tls.ipAddresses || []);
     state.$root.find('#q-tls-badge')
       .attr('class', 'ui label q-mono ' + (tls.autoSelfSigned ? 'q-status-info' : 'q-status-success'))
-      .text(tls.autoSelfSigned ? 'Auto Self-Signed ECDSA' : 'Custom X.509 Certificate');
+      .text(tls.autoSelfSigned ? (tls.caPresent ? 'Per-Device Local CA (ECDSA)' : 'Auto Self-Signed ECDSA') : 'Custom X.509 Certificate');
 
     state.$root.find('#q-tls-meta').html(
       '<div class="q-kv-row"><span class="q-kv-label">Subject</span><span class="q-kv-value q-mono">' + esc(tls.subject || 'CN=netbee.lan') + '</span></div>' +
-      '<div class="q-kv-row"><span class="q-kv-label">Issuer</span><span class="q-kv-value q-mono">' + esc(tls.issuer || 'NetBee OS Self-Signed') + '</span></div>' +
+      '<div class="q-kv-row"><span class="q-kv-label">Issuer</span><span class="q-kv-value q-mono">' + esc(tls.issuer || 'NetBee OS Local Root CA') + '</span></div>' +
       '<div class="q-kv-row"><span class="q-kv-label">Valid From → Until</span><span class="q-kv-value q-mono">' + esc(tls.notBefore || '—') + ' → ' + esc(tls.notAfter || '—') + '</span></div>' +
       '<div class="q-kv-row"><span class="q-kv-label">SAN (DNS &amp; IPs)</span><span class="q-kv-value q-mono">' + esc(sanList.join(', ') || 'netbee.lan, 192.168.10.1') + '</span></div>'
     );
     $('#q-tls-reset-btn').toggle(!tls.autoSelfSigned);
+
+    var $caCard = state.$root.find('#q-tls-ca-card');
+    if (tls.caPresent) {
+      state.$root.find('#q-tls-ca-subj').text(tls.caSubject || 'NetBee OS Local Root CA');
+      state.$root.find('#q-tls-ca-fp').text(tls.caFingerprint || '—');
+      state.$root.find('#q-tls-ca-fp-copy').attr('data-q-copy', tls.caFingerprint || '');
+      state.$root.find('#q-tls-ca-exp').text(tls.caNotAfter || '—');
+      $caCard.removeAttr('hidden');
+    } else {
+      $caCard.attr('hidden', true);
+    }
 
     if (Hive.icons) Hive.icons.render();
   }
@@ -283,8 +294,30 @@
         '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="lock" class="q-icon q-text-accent"></i><span>Active HTTPS Listener Certificate</span></h2><p class="q-card-subtitle">Active TLS 1.2+ X.509 certificate securing HTTPS management on TCP/443.</p></div><span class="ui label q-mono" id="q-tls-badge">—</span></div>' +
         '      <div class="q-kv-list" id="q-tls-meta"></div>' +
         '      <div style="display:flex;justify-content:flex-end;margin-top:var(--q-space-3);">' +
-        '        <button type="button" class="ui basic negative small button" id="q-tls-reset-btn" style="display:none;">Revert to Auto Self-Signed Certificate</button>' +
+        '        <button type="button" class="ui basic negative small button" id="q-tls-reset-btn" style="display:none;">Revert to Local CA Certificate</button>' +
         '      </div>' +
+        '    </div>' +
+
+        '    <div class="q-card" id="q-tls-ca-card" style="margin-bottom:var(--q-space-4);" hidden>' +
+        '      <div class="q-card-header">' +
+        '        <div><h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Device Local Root CA (Browser Trust Setup)</span></h2><p class="q-card-subtitle">Generated uniquely on this router at first boot (never shared). Install this public CA certificate once on your devices to remove HTTPS warnings for <code>https://netbee.lan</code> and your LAN IP.</p></div>' +
+        '        <button type="button" class="ui primary small button" id="q-tls-dl-ca-btn"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Download Local CA (.crt)</span></button>' +
+        '      </div>' +
+        '      <div class="q-kv-list" style="margin-bottom:14px;">' +
+        '        <div class="q-kv-row"><span class="q-kv-label">CA Subject</span><span class="q-kv-value q-mono" id="q-tls-ca-subj">—</span></div>' +
+        '        <div class="q-kv-row"><span class="q-kv-label">SHA-256 Fingerprint</span><span class="q-kv-value" style="display:inline-flex;align-items:center;gap:6px;"><span class="q-mono" id="q-tls-ca-fp" style="font-size:11.5px;word-break:break-all;">—</span><button type="button" class="ui mini icon button q-btn-ghost" id="q-tls-ca-fp-copy" data-q-copy="" data-q-copy-label="CA SHA-256 fingerprint" aria-label="Copy CA fingerprint"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button></span></div>' +
+        '        <div class="q-kv-row"><span class="q-kv-label">CA Valid Until</span><span class="q-kv-value q-mono" id="q-tls-ca-exp">—</span></div>' +
+        '      </div>' +
+        '      <details>' +
+        '        <summary class="q-text-secondary" style="cursor:pointer;font-size:12.5px;font-weight:500;">How to trust this Local CA on Linux, macOS, Windows &amp; Browsers</summary>' +
+        '        <div style="margin-top:10px;display:grid;gap:8px;font-size:12px;">' +
+        '          <div><strong>Linux (Fedora / RHEL / Arch):</strong> <code class="q-mono">sudo trust anchor netbee-local-ca.crt</code></div>' +
+        '          <div><strong>Linux (Ubuntu / Debian):</strong> <code class="q-mono">sudo cp netbee-local-ca.crt /usr/local/share/ca-certificates/ &amp;&amp; sudo update-ca-certificates</code></div>' +
+        '          <div><strong>Chrome / Chromium on Linux (NSS):</strong> <code class="q-mono">certutil -d sql:$HOME/.pki/nssdb -A -t "CT,C,C" -n "NetBee Local CA" -i netbee-local-ca.crt</code></div>' +
+        '          <div><strong>macOS:</strong> <code class="q-mono">sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain netbee-local-ca.crt</code></div>' +
+        '          <div><strong>Windows (Admin PowerShell):</strong> <code class="q-mono">certutil -addstore -f Root netbee-local-ca.crt</code></div>' +
+        '        </div>' +
+        '      </details>' +
         '    </div>' +
 
         '    <div class="q-card">' +
@@ -481,6 +514,24 @@
         })
         .catch(function (err) {
           Hive.ui.notify({ title: 'Certificate Validation Failed', message: err.message || 'Mismatched or malformed PEM.', type: 'error', displayTime: 4800 });
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
+    });
+
+    $container.on('click.qAccess', '#q-tls-dl-ca-btn', function () {
+      var $btn = $(this).addClass('loading disabled');
+      Hive.services.access
+        .downloadLocalCa()
+        .then(function (res) {
+          var blob = (res && res.blob) || res;
+          var fname = (res && res.filename) || 'netbee-local-ca.crt';
+          Hive.ui.downloadBlob(fname, blob, 'application/x-x509-ca-cert');
+          Hive.ui.notify({ title: 'Local CA Downloaded', message: 'Saved ' + fname + '. Install it as a trusted Root CA on your device.', type: 'success' });
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'CA Download Failed', message: (err && err.message) || 'Local Root CA certificate is not available.', type: 'error' });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');

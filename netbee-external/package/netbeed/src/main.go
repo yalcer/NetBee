@@ -49,6 +49,16 @@ func certCoversAutoLANIP(certPath string, targetIP net.IP) bool {
 	if !isAutoCert {
 		return true
 	}
+	// Upgrade legacy pre-CA self-signed certs or >825-day leaf certs to per-device Local Root CA chain
+	if cert.Issuer.CommonName == cert.Subject.CommonName || cert.NotAfter.Sub(cert.NotBefore) > 826*24*time.Hour {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(certPath), "ca.crt")); err != nil {
+		return false
+	}
+	if time.Now().After(cert.NotAfter.AddDate(0, 0, -30)) {
+		return false
+	}
 	if targetIP == nil {
 		return true
 	}
