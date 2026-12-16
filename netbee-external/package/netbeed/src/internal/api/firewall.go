@@ -1214,13 +1214,29 @@ func (s *Server) handleGetConntrack(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func parseConntrackDeletedCount(out string) int {
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "flow entries have been deleted") {
+			fields := strings.Fields(line)
+			for i := 0; i < len(fields)-1; i++ {
+				if fields[i+1] == "flow" {
+					if n, err := strconv.Atoi(fields[i]); err == nil {
+						return n
+					}
+				}
+			}
+		}
+	}
+	return 0
+}
+
 func (s *Server) handleFlushConntrack(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	proto := q.Get("proto")
-	src := q.Get("src")
-	dst := q.Get("dst")
-	sport := q.Get("sport")
-	dport := q.Get("dport")
+	proto := strings.ToLower(strings.TrimSpace(q.Get("proto")))
+	src := strings.TrimSpace(q.Get("src"))
+	dst := strings.TrimSpace(q.Get("dst"))
+	sport := strings.TrimSpace(q.Get("sport"))
+	dport := strings.TrimSpace(q.Get("dport"))
 
 	if proto != "" || src != "" || dst != "" {
 		if (proto != "tcp" && proto != "udp" && proto != "icmp" && proto != "icmpv6") || net.ParseIP(src) == nil || net.ParseIP(dst) == nil {
@@ -1238,19 +1254,53 @@ func (s *Server) handleFlushConntrack(w http.ResponseWriter, r *http.Request) {
 			}
 			args = append(args, "--sport", sport, "--dport", dport)
 		}
-		if _, err := sys.Run(5*time.Second, "conntrack", args...); err != nil {
+		res, err := sys.Run(5*time.Second, "conntrack", args...)
+		combined := res.Stdout + "\n" + res.Stderr
+		deleted := parseConntrackDeletedCount(combined)
+		if err != nil {
+			// Treat already-expired conntrack flows cleanly instead of returning an error
+			if strings.Contains(combined, "0 flow entries") {
+				writeJSON(w, http.StatusOK, map[string]any{
+					"ok":        true,
+					"mode":      "single",
+					"proto":     proto,
+					"deleted":   0,
+					"stateless": proto == "icmp" || proto == "icmpv6" || proto == "udp",
+				})
+				return
+			}
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mode": "single"})
+		if deleted == 0 {
+			deleted = 1
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":        true,
+			"mode":      "single",
+			"proto":     proto,
+			"deleted":   deleted,
+			"stateless": proto == "icmp" || proto == "icmpv6" || proto == "udp",
+		})
 		return
 	}
 
-	if _, err := sys.Run(5*time.Second, "conntrack", "-F"); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+	beforeCount, _ := sys.ReadConntrackCounts()
+	// Close the HTTP keep-alive socket and flush 200 OK before clearing nf_conntrack so
+	// strict TCP tracking (nf_conntrack_tcp_loose=0) never stalls the browser's next request.
+	w.Header().Set("Connection", "close")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"mode":           "flush_all",
+		"flushed_before": beforeCount,
+	})
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mode": "flush_all"})
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		_, _ = sys.Run(5*time.Second, "conntrack", "-F")
+	}()
 }
 
 func devicePauseRuleID(mac, ip string) (string, error) {

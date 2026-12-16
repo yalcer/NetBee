@@ -135,7 +135,8 @@
       '  </div>' +
       '  <div class="content"><div class="q-kv-list" id="q-fi-details"></div></div>' +
       '  <div class="actions">' +
-      '    <button type="button" class="ui basic negative button" id="q-fi-kill-btn"><i data-lucide="circle-x" class="q-icon q-icon-sm"></i><span>Terminate Flow</span></button>' +
+      '    <button type="button" class="ui basic negative button" id="q-fi-kill-btn"><i data-lucide="circle-x" class="q-icon q-icon-sm"></i><span id="q-fi-kill-label">Terminate Flow</span></button>' +
+      '    <button type="button" class="ui negative button" id="q-fi-block-btn"><i data-lucide="shield-ban" class="q-icon q-icon-sm"></i><span>Block in Firewall</span></button>' +
       '    <button type="button" class="ui primary cancel button">Close</button>' +
       '  </div>' +
       '</div>'
@@ -231,6 +232,11 @@
       var srcHost = resolveHostLabel(f.srcIp, localMap);
       var dstHost = resolveHostLabel(f.dstIp, localMap);
 
+      var isStateless = f.rawProto === 'icmp' || f.rawProto === 'icmpv6' || f.rawProto === 'udp';
+      var killTitle = isStateless
+        ? 'Reset conntrack state (ICMP/UDP are connectionless; open Inspector to block in Firewall)'
+        : 'Terminate TCP session (drop conntrack state)';
+
       return (
         '<tr>' +
         '  <td><span class="ui label q-badge-square q-mono">' + esc(f.protocol) + '</span></td>' +
@@ -242,7 +248,7 @@
         '  <td class="q-mono q-text-secondary" title="Remaining connection tracking TTL">Expires ' + formatDuration(f.timeoutSec) + '</td>' +
         '  <td><div class="q-row-actions">' +
         '    <button type="button" class="ui mini icon button q-btn-ghost q-fl-inspect-btn" data-id="' + esc(f.id) + '" title="Inspect flow" aria-label="Inspect flow ' + esc(srcEndpoint + ' to ' + dstEndpoint) + '"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button>' +
-        '    <button type="button" class="ui mini icon button q-btn-ghost q-fl-kill-btn" data-id="' + esc(f.id) + '" title="Terminate state" aria-label="Terminate flow ' + esc(srcEndpoint + ' to ' + dstEndpoint) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
+        '    <button type="button" class="ui mini icon button q-btn-ghost q-fl-kill-btn" data-id="' + esc(f.id) + '" title="' + esc(killTitle) + '" aria-label="Terminate flow ' + esc(srcEndpoint + ' to ' + dstEndpoint) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
         '  </div></td>' +
         '</tr>'
       );
@@ -269,13 +275,19 @@
     var localMap = buildLocalHostMap();
     var srcHost = resolveHostLabel(f.srcIp, localMap);
     var dstHost = resolveHostLabel(f.dstIp, localMap);
+    var isStateless = f.rawProto === 'icmp' || f.rawProto === 'icmpv6' || f.rawProto === 'udp';
     $('#q-fi-kill-btn').attr('data-id', f.id);
+    $('#q-fi-block-btn').attr('data-id', f.id);
+    $('#q-fi-kill-label').text(isStateless ? 'Reset State Only' : 'Terminate TCP Session');
     $('#q-fi-details').html(
-      '<div class="q-kv-row"><span class="q-kv-label">Protocol</span><span class="q-kv-value q-mono">' + esc(f.protocol) + '</span></div>' +
+      '<div class="q-kv-row"><span class="q-kv-label">Protocol</span><span class="q-kv-value q-mono">' + esc(f.protocol) + (isStateless ? ' <span class="q-text-muted">(connectionless)</span>' : ' <span class="q-text-muted">(stateful)</span>') + '</span></div>' +
       '<div class="q-kv-row"><span class="q-kv-label">Source</span><span class="q-kv-value q-mono">' + esc(f.srcIp + (f.srcPort !== '—' ? ':' + f.srcPort : '')) + (srcHost ? ' <span class="q-text-muted">(' + esc(srcHost) + ')</span>' : '') + '</span></div>' +
       '<div class="q-kv-row"><span class="q-kv-label">Destination</span><span class="q-kv-value q-mono">' + esc(f.dstIp + (f.dstPort !== '—' ? ':' + f.dstPort : '')) + (dstHost ? ' <span class="q-text-muted">(' + esc(dstHost) + ')</span>' : '') + '</span></div>' +
       '<div class="q-kv-row"><span class="q-kv-label">State / Timeout</span><span class="q-kv-value q-mono">' + esc(f.state) + ' · ' + formatDuration(f.timeoutSec) + '</span></div>' +
       '<div class="q-kv-row"><span class="q-kv-label">Counters</span><span class="q-kv-value q-mono">' + formatTransferMb(f.bytesMb) + ' · ' + Hive.format.number(f.packets) + ' pkts</span></div>' +
+      (isStateless
+        ? '<div class="ui info message" style="margin-top:10px;margin-bottom:0;font-size:12px;">Resetting state clears the kernel conntrack/NAT entry. Because ' + esc(f.protocol) + ' is connectionless, active senders (like a running ping) will recreate a flow unless blocked via <strong>Block in Firewall</strong>.</div>'
+        : '') +
       '<div style="margin-top:8px;"><span class="q-kv-label" style="display:block;margin-bottom:4px;">Kernel Entry</span><pre class="q-code-block" style="white-space:pre-wrap;word-break:break-all;font-size:11px;">' + esc(f.raw) + '</pre></div>'
     );
     Hive.ui.openModal('#q-flow-inspect-modal');
@@ -432,10 +444,17 @@
         onConfirm: function () {
           Hive.services.flows
             .flushAll()
-            .then(function (list) {
+            .then(function (res) {
+              var list = Array.isArray(res) ? res : ((res && res.flows) || []);
+              var prevCount = (res && res.meta && res.meta.flushed_before !== undefined) ? Number(res.meta.flushed_before) : 0;
               state.flows = list;
               updateSummaryAndTable();
-              Hive.ui.notify({ title: 'Conntrack Flushed', message: 'Cleared kernel connection tracking table.', type: 'warning' });
+              Hive.ui.notify({
+                title: 'Conntrack Table Flushed',
+                message: 'Cleared ' + (prevCount || 'active') + ' kernel tracking entries. Ongoing connectionless or newly initiated traffic will create fresh flows.',
+                type: 'warning',
+                displayTime: 5000
+              });
             })
             .catch(function (err) {
               Hive.ui.notify({ title: 'Flush Failed', message: err.message, type: 'error' });
@@ -448,21 +467,88 @@
       openInspectModal($(this).attr('data-id'));
     });
 
-    function executeKillFlow(target) {
+    function executeKillFlow(target, $btn) {
+      if ($btn && $btn.length) $btn.addClass('loading disabled').prop('disabled', true);
       Hive.services.flows
         .terminate(target)
-        .then(function () {
+        .then(function (res) {
           $('#q-flow-inspect-modal').modal('hide');
           state.flows = Hive.store.getState().flows || [];
           updateSummaryAndTable();
-          Hive.ui.notify({ title: 'Flow Terminated', message: 'Removed ' + target.srcIp + ' -> ' + target.dstIp + ' from conntrack.', type: 'warning' });
+          var deleted = res && res.deleted !== undefined ? Number(res.deleted) : 1;
+          var stateless = Boolean(res && res.stateless);
+          if (deleted === 0) {
+            Hive.ui.notify({
+              title: 'Flow Already Expired',
+              message: target.srcIp + ' → ' + target.dstIp + ' had already expired from kernel conntrack.',
+              type: 'info'
+            });
+          } else if (stateless) {
+            Hive.ui.notify({
+              title: 'Conntrack State Reset (' + target.protocol + ')',
+              message: 'Cleared ' + deleted + ' ' + target.protocol + ' state entry. Because ' + target.protocol + ' is connectionless, active senders will recreate a flow unless blocked in Firewall.',
+              type: 'warning',
+              displayTime: 6000
+            });
+          } else {
+            Hive.ui.notify({
+              title: 'TCP Session Terminated',
+              message: 'Dropped ' + target.srcIp + ' → ' + target.dstIp + ' (' + deleted + ' state removed; strict conntrack blocks mid-stream packets).',
+              type: 'warning',
+              displayTime: 4500
+            });
+          }
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Terminate Failed', message: err.message, type: 'error' });
+          Hive.ui.notify({ title: 'Terminate Failed', message: (err && err.message) || 'Could not remove conntrack entry.', type: 'error' });
+        })
+        .finally(function () {
+          if ($btn && $btn.length) $btn.removeClass('loading disabled').prop('disabled', false);
         });
     }
 
-    function killFlowById(id) {
+    function blockFlowInFirewall(id, $btn) {
+      var target = state.flows.find(function (x) { return x.id === id; });
+      if (!target) return;
+      var proto = target.rawProto === 'icmp' ? 'icmp' : (target.rawProto === 'icmpv6' ? 'icmpv6' : (target.rawProto === 'udp' ? 'udp' : 'tcp'));
+      var hasPort = (proto === 'tcp' || proto === 'udp') && target.dstPort && target.dstPort !== '—';
+      var rulePayload = {
+        name: 'Block ' + target.protocol + ' ' + target.srcIp + ' -> ' + target.dstIp + (hasPort ? ':' + target.dstPort : ''),
+        chain: 'outbound',
+        action: 'drop',
+        protocol: proto,
+        src_addr: target.srcIp,
+        dst_addr: target.dstIp,
+        dst_port: hasPort ? String(target.dstPort) : '',
+        enabled: true,
+        log: false
+      };
+      if ($btn && $btn.length) $btn.addClass('loading disabled').prop('disabled', true);
+      Hive.api
+        .request('/firewall/rules', { method: 'POST', body: rulePayload })
+        .then(function () {
+          return Hive.services.flows.list();
+        })
+        .then(function (list) {
+          $('#q-flow-inspect-modal').modal('hide');
+          state.flows = list || [];
+          updateSummaryAndTable();
+          Hive.ui.notify({
+            title: 'Flow Blocked in Firewall',
+            message: 'Added outbound DROP rule for ' + target.protocol + ' ' + target.srcIp + ' → ' + target.dstIp + (hasPort ? ':' + target.dstPort : '') + ' and flushed active state.',
+            type: 'success',
+            displayTime: 5500
+          });
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'Block Failed', message: (err && err.message) || 'Could not create firewall block rule.', type: 'error' });
+        })
+        .finally(function () {
+          if ($btn && $btn.length) $btn.removeClass('loading disabled').prop('disabled', false);
+        });
+    }
+
+    function killFlowById(id, $btn) {
       var target = state.flows.find(function (x) { return x.id === id; });
       if (!target) return;
       var lanIp = (Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1';
@@ -476,20 +562,24 @@
           confirmText: 'Terminate Flow',
           danger: true,
           onConfirm: function () {
-            executeKillFlow(target);
+            executeKillFlow(target, $btn);
           }
         });
         return;
       }
-      executeKillFlow(target);
+      executeKillFlow(target, $btn);
     }
 
     $container.on('click.qFlows', '.q-fl-kill-btn', function () {
-      killFlowById($(this).attr('data-id'));
+      killFlowById($(this).attr('data-id'), $(this));
     });
 
     $(document).on('click.qFlowsModal', '#q-fi-kill-btn', function () {
-      killFlowById($(this).attr('data-id'));
+      killFlowById($(this).attr('data-id'), $(this));
+    });
+
+    $(document).on('click.qFlowsModal', '#q-fi-block-btn', function () {
+      blockFlowInFirewall($(this).attr('data-id'), $(this));
     });
   }
 

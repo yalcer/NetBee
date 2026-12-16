@@ -723,6 +723,7 @@ func RenderRouterSysctlConf(c RouterSysctlConfig) string {
 			"net.ipv4.icmp_ignore_bogus_error_responses = 1\n"+
 			"net.netfilter.nf_conntrack_max = %d\n"+
 			"net.netfilter.nf_conntrack_acct = 1\n"+
+			"net.netfilter.nf_conntrack_tcp_loose = 0\n"+
 			"net.netfilter.nf_conntrack_tcp_timeout_established = 7440\n"+
 			"net.netfilter.nf_conntrack_udp_timeout = 60\n"+
 			"net.netfilter.nf_conntrack_udp_timeout_stream = 180\n"+

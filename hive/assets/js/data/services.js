@@ -3706,14 +3706,20 @@
         if (flow.srcPort && flow.srcPort !== '—' && flow.dstPort && flow.dstPort !== '—') {
           q += '&sport=' + encodeURIComponent(flow.srcPort) + '&dport=' + encodeURIComponent(flow.dstPort);
         }
-        return Hive.api.request('/firewall/conntrack' + q, { method: 'DELETE' }).then(function () {
-          return Hive.services.flows.list().then(function () { return flow; });
+        return Hive.api.request('/firewall/conntrack' + q, { method: 'DELETE' }).then(function (res) {
+          return Hive.services.flows.list().then(function () {
+            return Object.assign({ flow: flow }, res || {});
+          });
         });
       },
 
       flushAll: function () {
-        return Hive.api.request('/firewall/conntrack', { method: 'DELETE' }).then(function () {
-          return Hive.services.flows.list();
+        return Hive.api.request('/firewall/conntrack', { method: 'DELETE' }).then(function (res) {
+          return new Promise(function (resolve) { window.setTimeout(resolve, 350); }).then(function () {
+            return Hive.services.flows.list().then(function (list) {
+              return { flows: list, meta: res || {} };
+            });
+          });
         });
       }
     },
