@@ -365,12 +365,17 @@ func deleteStaticRoute(rt config.StaticRoute) error {
 	return err
 }
 
-func restorePersistedRoutes(routes []config.StaticRoute) {
+func restorePersistedRoutes(routes []config.StaticRoute) int {
+	failed := 0
 	for _, rt := range routes {
-		if rt.Enabled {
-			_ = applyStaticRoute(rt)
+		if !rt.Enabled {
+			continue
+		}
+		if err := applyStaticRoute(rt); err != nil {
+			failed++
 		}
 	}
+	return failed
 }
 
 func (s *Server) handleRoutes(w http.ResponseWriter, r *http.Request) {

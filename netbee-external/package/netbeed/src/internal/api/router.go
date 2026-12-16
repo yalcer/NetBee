@@ -470,7 +470,17 @@ func (s *Server) RestoreRuntimeOnBoot() {
 			log.Printf("boot restore WireGuard Client (%s) active", st.WireGuardClient.Interface)
 		}
 	}
-	restorePersistedRoutes(st.StaticRoutes)
+	if failed := restorePersistedRoutes(st.StaticRoutes); failed > 0 {
+		go func() {
+			for _, wait := range []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 15 * time.Second} {
+				time.Sleep(wait)
+				if restorePersistedRoutes(s.Store.Get().StaticRoutes) == 0 {
+					log.Printf("boot restore static routes: all persisted routes active")
+					return
+				}
+			}
+		}()
+	}
 }
 
 func readSysfsCarrier(iface string) (int, bool) {
@@ -522,6 +532,7 @@ func (s *Server) StartLinkMonitor(ctx context.Context) {
 							_, _ = sys.Run(5*time.Second, "/etc/init.d/S50radvd", "reload")
 						}
 					}
+					restorePersistedRoutes(st.StaticRoutes)
 				}
 			}
 
@@ -546,6 +557,12 @@ func (s *Server) StartLinkMonitor(ctx context.Context) {
 							}
 							_, _ = sys.Run(10*time.Second, "ifup", "--force", wanIf)
 						}
+					}
+					if len(st.StaticRoutes) > 0 {
+						go func() {
+							time.Sleep(3 * time.Second)
+							restorePersistedRoutes(s.Store.Get().StaticRoutes)
+						}()
 					}
 				}
 			}
