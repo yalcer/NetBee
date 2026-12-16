@@ -711,6 +711,7 @@ func RenderRouterSysctlConf(c RouterSysctlConfig) string {
 			"net.ipv4.conf.all.rp_filter = %d\n"+
 			"net.ipv4.conf.default.rp_filter = %d\n"+
 			"net.ipv4.tcp_syncookies = %d\n"+
+			"net.ipv4.tcp_mtu_probing = 1\n"+
 			"net.ipv4.tcp_fin_timeout = 30\n"+
 			"net.ipv4.tcp_keepalive_time = 120\n"+
 			"net.ipv4.conf.all.accept_redirects = 0\n"+
@@ -1112,8 +1113,8 @@ func GenerateSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
 	}
 	ips := []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1"), parsedLAN}
 
-	dnsSet := map[string]bool{"netbee": true, "netbee.lan": true, "localhost": true}
-	dnsNames := []string{"netbee", "netbee.lan", "localhost"}
+	dnsSet := map[string]bool{"netbee": true, "netbee.lan": true, "hive.lan": true, "localhost": true}
+	dnsNames := []string{"netbee", "netbee.lan", "hive.lan", "localhost"}
 	if hn, err := os.Hostname(); err == nil {
 		hn = strings.ToLower(strings.TrimSpace(hn))
 		if hn != "" && sys.ValidHost(hn) {
