@@ -696,24 +696,36 @@
         st.daemons = sysOv.services.map(mapServiceDaemon);
       }
 
-      // 3. Routes & Upstream Gateway Detection
+      // 3. Routes & Upstream Gateway Detection (supports both gatewayed DHCP/Static and Point-to-Point PPPoE default routes)
       var existingGw = (st.system.gateways && st.system.gateways[0]) || null;
       var defaultGw = existingGw && existingGw.address && existingGw.address.indexOf('Awaiting') === -1 ? existingGw.address : '';
       var defaultGwDev = (existingGw && existingGw.iface) || wanIf;
       var defaultGwMetric = (existingGw && existingGw.metric !== undefined) ? existingGw.metric : 100;
+      var peerRouteByDev = {};
       if (routesRes) {
         defaultGw = '';
-        defaultGwDev = wanIf;
+        defaultGwDev = (st.wanConfig.mode === 'pppoe' || st.wanConfig.mode === 'ont_vlan') ? 'ppp0' : wanIf;
         defaultGwMetric = 100;
         var v4List = Array.isArray(routesRes.ipv4) ? routesRes.ipv4 : [];
         var v6List = Array.isArray(routesRes.ipv6) ? routesRes.ipv6 : [];
         var conn = [];
+        var bestDefault = null;
         v4List.forEach(function (r, idx) {
-          if (r.dst === 'default' && r.gateway) {
-            defaultGw = r.gateway;
-            defaultGwDev = r.dev || wanIf;
-            defaultGwMetric = Number(r.metric !== undefined ? r.metric : 100);
+          if (r.dst === 'default' && (r.gateway || r.dev)) {
+            var m = Number(r.metric !== undefined ? r.metric : 0);
+            var isPpp = r.dev === 'ppp0';
+            var preferPpp = st.wanConfig.mode === 'pppoe' || st.wanConfig.mode === 'ont_vlan';
+            if (
+              !bestDefault ||
+              (preferPpp && isPpp && bestDefault.dev !== 'ppp0') ||
+              ((!preferPpp || isPpp === (bestDefault.dev === 'ppp0')) && m < bestDefault.metric)
+            ) {
+              bestDefault = { gateway: r.gateway || '', dev: r.dev || wanIf, metric: m };
+            }
           } else if (r.dst && r.dst !== 'default' && (!r.gateway || r.protocol === 'kernel')) {
+            if (r.dev && r.protocol === 'kernel' && String(r.dst).indexOf('/') === -1 && !peerRouteByDev[r.dev]) {
+              peerRouteByDev[r.dev] = String(r.dst);
+            }
             conn.push({
               id: 'conn-v4-' + idx,
               destination: r.dst,
@@ -726,6 +738,11 @@
             });
           }
         });
+        if (bestDefault) {
+          defaultGwDev = bestDefault.dev;
+          defaultGwMetric = bestDefault.metric;
+          defaultGw = bestDefault.gateway || peerRouteByDev[bestDefault.dev] || '';
+        }
         v6List.forEach(function (r, idx) {
           if (r.dst && r.dst !== 'default' && String(r.dst).indexOf('ff') !== 0 && String(r.dst).indexOf('fe80') !== 0) {
             conn.push({
@@ -784,6 +801,9 @@
           var type = isWg ? 'wireguard' : dev === 'ppp0' ? 'pppoe' : dev.indexOf('.') !== -1 ? 'vlan' : 'physical';
 
           var ipv4Str = v4 ? (v4.local + '/' + v4.prefixlen) : (isLan ? st.lanConfig.ip + '/' + netmaskToPrefix(st.lanConfig.netmask) : '—');
+          if (!defaultGw && dev === defaultGwDev && v4 && v4.address && v4.address !== v4.local) {
+            defaultGw = String(v4.address);
+          }
           var ipv6Str = v6 ? (v6.local + '/' + v6.prefixlen) : '—';
           var hasUpFlag = Array.isArray(raw.flags) && raw.flags.indexOf('UP') !== -1;
           var operUp = String(raw.operstate || '').toUpperCase() === 'UP' || raw.link_detected === true || (hasUpFlag && Boolean(v4));
