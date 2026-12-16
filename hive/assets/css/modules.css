@@ -80,9 +80,9 @@
 
 .q-iface-mini-row {
   display: grid;
-  grid-template-columns: 110px 76px 1fr auto;
+  grid-template-columns: 82px 60px minmax(112px, 1fr) auto;
   align-items: center;
-  gap: var(--q-space-3);
+  gap: var(--q-space-2);
   padding: 9px 12px;
   border-radius: var(--q-radius-md);
   background-color: var(--q-elevated);

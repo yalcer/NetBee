@@ -771,7 +771,7 @@
         var mappedIfs = [];
         netIfs.interfaces.forEach(function (raw) {
           var dev = raw.ifname;
-          if (!dev || dev === 'lo' || dev === 'ifb0') return;
+          if (!dev || dev === 'lo' || dev.indexOf('ifb') === 0) return;
           var addrInfo = Array.isArray(raw.addr_info) ? raw.addr_info : [];
           var v4 = addrInfo.find(function (a) { return a.family === 'inet'; });
           var v6 = addrInfo.find(function (a) { return a.family === 'inet6' && a.scope !== 'link'; }) ||
@@ -824,6 +824,12 @@
                     ? 'WireGuard VPN'
                     : 'Spare NIC';
 
+          var cleanSpeed = raw.speed && !/unknown/i.test(raw.speed) ? raw.speed : '';
+          var cleanDuplex = raw.duplex && !/unknown/i.test(raw.duplex) ? raw.duplex : '';
+          var speedLabel = cleanSpeed
+            ? (cleanSpeed + (cleanDuplex ? ' ' + cleanDuplex : ''))
+            : (isWg ? ('UDP/' + (wgCfg.listen_port || 51820)) : (raw.driver === 'virtio_net' ? 'Virtual' : 'Auto'));
+
           mappedIfs.push({
             id: 'if-' + dev,
             device: dev,
@@ -840,8 +846,8 @@
             gateway: isWan && defaultGw ? defaultGw : '—',
             mac: raw.address || '—',
             mtu: Number(raw.mtu || 1500),
-            speed: raw.speed ? (raw.speed + (raw.duplex ? ' ' + raw.duplex : '')) : (isWg ? 'UDP/' + (wgCfg.listen_port || 51820) : 'Virtual'),
-            duplex: raw.duplex || '',
+            speed: speedLabel,
+            duplex: cleanDuplex,
             linkDetected: Boolean(raw.link_detected),
             adminUp: hasUpFlag,
             enabled: hasUpFlag,
@@ -853,6 +859,13 @@
           });
         });
         if (mappedIfs.length) {
+          var zoneRank = { lan: 0, wan: 1, vpn: 2, unassigned: 3 };
+          mappedIfs.sort(function (a, b) {
+            var za = zoneRank[a.zone] !== undefined ? zoneRank[a.zone] : 9;
+            var zb = zoneRank[b.zone] !== undefined ? zoneRank[b.zone] : 9;
+            if (za !== zb) return za - zb;
+            return String(a.device).localeCompare(String(b.device));
+          });
           st.interfaces = mappedIfs;
         }
       }

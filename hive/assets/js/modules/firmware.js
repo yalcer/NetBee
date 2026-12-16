@@ -390,7 +390,7 @@
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
-        '    <h1 class="q-page-title">System &amp; Backup</h1>' +
+        '    <h1 class="q-page-title">Firmware &amp; Backup</h1>' +
         '    <p class="q-page-subtitle">Firmware updates, configuration backup, storage health, and appliance reset.</p>' +
         '  </div>' +
         '</div>' +
