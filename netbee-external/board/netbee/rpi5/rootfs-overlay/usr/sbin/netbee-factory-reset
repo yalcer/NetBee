@@ -93,7 +93,7 @@ fi
 
 cat > /etc/hosts <<'EOF'
 127.0.0.1	localhost
-192.168.10.1	netbee.lan netbee
+192.168.10.1	netbee.lan netbee hive.lan
 ::1		localhost ip6-localhost ip6-loopback
 EOF
 
@@ -128,6 +128,7 @@ cat > /etc/dhcpcd.conf <<'EOF'
 # NetBee OS - WAN DHCPv4 / DHCPv6-PD Client Configuration
 denyinterfaces eth0 lo wg* ifb* ppp*
 nohook resolv.conf
+noipv4ll
 
 duid
 persistent

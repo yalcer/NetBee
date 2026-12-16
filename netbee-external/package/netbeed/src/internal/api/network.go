@@ -1065,6 +1065,7 @@ func UpdateAdGuardLANConfig(raw string, oldLAN, newLAN config.LANState) string {
 	section := ""
 	inBindHosts := false
 	inDHCPv4 := false
+	inRewrites := false
 
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
@@ -1076,6 +1077,7 @@ func UpdateAdGuardLANConfig(raw string, oldLAN, newLAN config.LANState) string {
 				section = strings.TrimSuffix(trimmed, ":")
 				inBindHosts = false
 				inDHCPv4 = false
+				inRewrites = false
 				continue
 			}
 			if section == "dns" && leading == 2 {
@@ -1083,6 +1085,14 @@ func UpdateAdGuardLANConfig(raw string, oldLAN, newLAN config.LANState) string {
 					// yaml/v4 SetIndent(2) aligns sequence items with key indent
 				} else {
 					inBindHosts = strings.HasPrefix(trimmed, "bind_hosts:")
+					continue
+				}
+			}
+			if section == "filtering" && leading == 2 {
+				if inRewrites && strings.HasPrefix(trimmed, "-") {
+					// yaml/v4 SetIndent(2) aligns sequence items with key indent
+				} else {
+					inRewrites = strings.HasPrefix(trimmed, "rewrites:")
 					continue
 				}
 			}
@@ -1098,6 +1108,8 @@ func UpdateAdGuardLANConfig(raw string, oldLAN, newLAN config.LANState) string {
 		switch {
 		case inBindHosts && oldLAN.IP != "" && trimmed == "- "+oldLAN.IP:
 			lines[i] = indent + "- " + newLAN.IP
+		case inRewrites && oldLAN.IP != "" && trimmed == "answer: "+oldLAN.IP:
+			lines[i] = indent + "answer: " + newLAN.IP
 		case inDHCPv4 && strings.HasPrefix(trimmed, "gateway_ip:"):
 			lines[i] = indent + "gateway_ip: " + newLAN.IP
 		case inDHCPv4 && strings.HasPrefix(trimmed, "subnet_mask:"):

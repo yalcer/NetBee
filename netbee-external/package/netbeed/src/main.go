@@ -98,7 +98,7 @@ func isAllowedRedirectHost(host, fallbackHost string) bool {
 		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
 	}
 	lower := strings.ToLower(host)
-	if lower == "localhost" || lower == "netbee" || lower == "netbee.lan" {
+	if lower == "localhost" || lower == "netbee" || lower == "netbee.lan" || lower == "hive.lan" {
 		return true
 	}
 	if hn, err := os.Hostname(); err == nil && hn != "" {

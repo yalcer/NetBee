@@ -22,6 +22,11 @@ cat > "${TARGET_DIR}/etc/netbee-release" <<EOF
 NetBee OS ${NETBEE_VER} (ARM64 / Raspberry Pi 5 Hardened Firewall & Router)
 EOF
 
+# Record UTC build epoch so RTC-less first boot never starts at 1970 (protects DoH TLS, Local CA & WireGuard)
+mkdir -p "${TARGET_DIR}/etc/netbee"
+date -u +%s > "${TARGET_DIR}/etc/netbee/build-epoch"
+chmod 0644 "${TARGET_DIR}/etc/netbee/build-epoch"
+
 # Replace Buildroot skeleton /var/log -> ../tmp symlink with a dedicated mountpoint
 # so /etc/fstab mounts /var/log (0755,32M) separately without overriding /tmp (1777)
 if [ -L "${TARGET_DIR}/var/log" ]; then

@@ -17,9 +17,36 @@ PERSIST_DIRS="
 /etc/cron/crontabs
 /root/.ssh
 /var/lib/adguardhome
+/var/lib/chrony
 /var/lib/vnstat
 /var/lib/netbee
 "
+
+restore_clock_floor() {
+	now_s="$(date -u +%s 2>/dev/null || echo 0)"
+	floor_s=0
+	for f in /etc/netbee/build-epoch /etc/netbee/last-clock; do
+		if [ -r "$f" ]; then
+			val="$(awk '/^[0-9]+$/ {print $1; exit}' "$f" 2>/dev/null || echo 0)"
+			if [ "${val:-0}" -gt "$floor_s" ]; then
+				floor_s="$val"
+			fi
+		fi
+	done
+	if [ "$floor_s" -gt 1700000000 ] && [ "${now_s:-0}" -lt "$floor_s" ]; then
+		if date -u -s "@$floor_s" >/dev/null 2>&1; then
+			echo "Clock initialized from saved epoch ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+		fi
+	fi
+}
+
+save_clock_floor() {
+	now_s="$(date -u +%s 2>/dev/null || echo 0)"
+	if [ "${now_s:-0}" -gt 1700000000 ] && [ -d /etc/netbee ]; then
+		printf '%s\n' "$now_s" > /etc/netbee/last-clock.tmp 2>/dev/null && \
+			mv -f /etc/netbee/last-clock.tmp /etc/netbee/last-clock 2>/dev/null || true
+	fi
+}
 
 expand_data_offline_if_needed() {
 	[ -b /dev/mmcblk0 ] && [ -b /dev/mmcblk0p6 ] || return 0
@@ -106,6 +133,7 @@ start() {
 
 	# Skip cleanly when running in single-disk QEMU mode (no /data partition)
 	if ! mountpoint -q "$DATA_MNT" 2>/dev/null; then
+		restore_clock_floor
 		return 0
 	fi
 
@@ -129,6 +157,9 @@ start() {
 		if [ "$dir" = "/etc/netbee" ] && [ -f /etc/netbee/netbeed.json ] && [ ! -f "${target}/netbeed.json" ]; then
 			cp -a /etc/netbee/netbeed.json "${target}/netbeed.json" 2>/dev/null || true
 		fi
+		if [ "$dir" = "/etc/netbee" ] && [ -f /etc/netbee/build-epoch ]; then
+			cp -f /etc/netbee/build-epoch "${target}/build-epoch" 2>/dev/null || true
+		fi
 		if ! mountpoint -q "$dir" 2>/dev/null; then
 			mount --bind "$target" "$dir" 2>/dev/null || true
 		fi
@@ -140,6 +171,7 @@ start() {
 		/etc/netbee/netbeed.json \
 		/etc/netbee/auth.json \
 		/etc/netbee/state.json \
+		/etc/netbee/tls/ca.key \
 		/etc/netbee/tls/server.key \
 		/etc/ppp/pap-secrets \
 		/etc/ppp/chap-secrets \
@@ -148,10 +180,12 @@ start() {
 		/etc/dropbear/*_host_key \
 		/root/.ssh/authorized_keys 2>/dev/null || true
 
+	restore_clock_floor
 	echo "OK"
 }
 
 stop() {
+	save_clock_floor
 	sync
 }
 

@@ -34,6 +34,16 @@ filtering:
   blocking_mode: nxdomain
   filters_update_interval: 24
   rewrites_enabled: true
+  rewrites:
+    - domain: netbee.lan
+      answer: 192.168.10.1
+      enabled: true
+    - domain: netbee
+      answer: 192.168.10.1
+      enabled: true
+    - domain: hive.lan
+      answer: 192.168.10.1
+      enabled: true
   blocked_response_ttl: 10
 filters:
   - enabled: true
