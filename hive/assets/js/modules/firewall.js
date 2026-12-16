@@ -1083,30 +1083,28 @@
 
         // Global Firewall Posture & Fastpath Card
         '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);">' +
-        '    <div>' +
-        '      <h2 class="q-card-title"><i data-lucide="zap" class="q-icon q-text-accent"></i><span>Global Security Posture &amp; Fastpath Acceleration</span></h2>' +
-        '      <p class="q-card-subtitle">Line-rate session offload, transparent LAN DNS interception, and inbound VPN port access controls.</p>' +
-        '    </div>' +
+        '  <div class="q-card-header" style="margin-bottom:14px;padding-bottom:12px;">' +
+        '    <h2 class="q-card-title" style="margin:0;"><i data-lucide="zap" class="q-icon q-text-accent"></i><span>Global Security Posture &amp; Fastpath Acceleration</span></h2>' +
         '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
         '      <span class="ui label q-mono" id="q-fw-offload-badge">—</span>' +
         '      <button type="button" class="ui mini basic button" id="q-fw-raw-btn"><i data-lucide="file-code" class="q-icon q-icon-sm"></i><span>Advanced Ruleset</span></button>' +
         '      <button type="button" class="ui mini secondary button" id="q-fw-reload-btn"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i><span>Reload Policy</span></button>' +
         '    </div>' +
         '  </div>' +
-        '  <form class="ui form" id="q-fw-toggles-form" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
-        '    <div style="display:flex;align-items:center;gap:24px;flex-wrap:wrap;">' +
+        '  <form class="ui form" id="q-fw-toggles-form">' +
+        '    <div class="q-fw-posture-grid">' +
         '      <div class="ui toggle checkbox" id="q-fw-offload-chk"><input type="checkbox" id="q-fw-offload"><label for="q-fw-offload">Gigabit Flowtable Offload</label></div>' +
-        '      <div class="ui toggle checkbox" id="q-fw-tdns-chk"><input type="checkbox" id="q-fw-tdns"><label for="q-fw-tdns">Transparent LAN DNS (:53 Redirect)</label></div>' +
-        '      <div class="ui toggle checkbox" id="q-fw-wanping-chk"><input type="checkbox" id="q-fw-wanping"><label for="q-fw-wanping">Stealth WAN (Block WAN Ping)</label></div>' +
+        '      <div class="ui toggle checkbox" id="q-fw-tdns-chk"><input type="checkbox" id="q-fw-tdns"><label for="q-fw-tdns">Transparent LAN DNS (:53)</label></div>' +
+        '      <div class="ui toggle checkbox" id="q-fw-wanping-chk"><input type="checkbox" id="q-fw-wanping"><label for="q-fw-wanping">Stealth WAN (Drop Ping)</label></div>' +
         '      <div class="ui toggle checkbox" id="q-fw-wgexp-chk"><input type="checkbox" id="q-fw-wgexp"><label for="q-fw-wgexp">Allow WireGuard on WAN</label></div>' +
-        '      <div style="display:flex;align-items:center;gap:8px;" title="Opens this UDP port on the WAN firewall; must match the WireGuard Server listen port">' +
-        '        <label for="q-fw-wgport" class="q-text-secondary" style="font-size:12px;margin:0;">WG Firewall UDP Port</label>' +
-        '        <input type="number" id="q-fw-wgport" class="q-mono" min="1" max="65535" style="width:92px;padding:6px 8px;" value="51820">' +
-        '        <a href="#/security/vpn" class="q-text-muted" style="font-size:11.5px;text-decoration:underline;">VPN Server →</a>' +
-        '      </div>' +
         '    </div>' +
-        '    <button type="submit" class="ui secondary small button">Stage Toggles</button>' +
+        '    <div class="q-fw-posture-footer">' +
+        '      <div class="q-fw-wgport-inline" title="Opens this UDP port on the WAN firewall; must match the WireGuard Server listen port">' +
+        '        <label for="q-fw-wgport" class="q-text-secondary" style="font-size:12.5px;font-weight:500;margin:0;">WireGuard WAN UDP Port</label>' +
+        '        <input type="number" id="q-fw-wgport" class="q-mono" min="1" max="65535" style="width:92px;padding:6px 8px;" value="51820">' +
+        '      </div>' +
+        '      <button type="submit" class="ui secondary small button" style="margin:0;">Stage Toggles</button>' +
+        '    </div>' +
         '  </form>' +
         '</div>' +
 

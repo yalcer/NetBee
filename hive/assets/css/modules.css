@@ -774,6 +774,66 @@
 }
 
 
+/* ---- Firewall Global Security Posture Grid (Task 8a) ---- */
+.q-fw-posture-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 20px;
+  align-items: center;
+}
+
+.q-fw-posture-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--q-border-subtle);
+}
+
+.q-fw-wgport-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---- AdBlock Compact Global Filtering Bar (Task 11a) ---- */
+.q-ab-global-card {
+  padding: 14px 18px !important;
+  margin-bottom: var(--q-space-4);
+}
+
+.q-ab-global-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.q-ab-global-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+}
+
+.q-ab-global-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.q-ab-interval-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* ---- AdBlock DNS Statistics Ranked Panels & Query Log Footer ---- */
 .q-ab-stats-grid {
   display: grid;

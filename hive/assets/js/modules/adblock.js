@@ -1382,9 +1382,21 @@
 
         // Tab 1: Blocklist Feeds
         '  <div class="ui tab active q-tab-plain" data-tab="feeds">' +
-        '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title">Global Filtering</h2><p class="q-card-subtitle">Control DNS blocklist filtering and automatic list refresh interval.</p></div><button type="submit" form="q-ab-filtering-form" class="ui mini primary button">Stage Filtering Settings</button></div>' +
-        '      <form class="ui form" id="q-ab-filtering-form"><div class="two fields"><div class="field"><div class="ui toggle checkbox" id="q-ab-filtering-enabled-chk"><input type="checkbox" id="q-ab-filtering-enabled"><label for="q-ab-filtering-enabled">Enable global filtering</label></div></div><div class="field"><label for="q-ab-filter-interval">Filter update interval (hours)</label><input type="number" min="1" max="720" id="q-ab-filter-interval" class="q-mono" value="24"></div></div></form>' +
+        '    <div class="q-card q-ab-global-card">' +
+        '      <form class="ui form q-ab-global-bar" id="q-ab-filtering-form">' +
+        '        <div class="q-ab-global-left">' +
+        '          <h2 class="q-card-title" style="margin:0;font-size:14px;">Global Filtering</h2>' +
+        '          <div class="ui toggle checkbox" id="q-ab-filtering-enabled-chk"><input type="checkbox" id="q-ab-filtering-enabled"><label for="q-ab-filtering-enabled">Enable global filtering</label></div>' +
+        '        </div>' +
+        '        <div class="q-ab-global-right">' +
+        '          <div class="q-ab-interval-group">' +
+        '            <label for="q-ab-filter-interval" class="q-text-secondary" style="font-size:12.5px;margin:0;white-space:nowrap;">Update interval</label>' +
+        '            <input type="number" min="1" max="720" id="q-ab-filter-interval" class="q-mono" value="24" style="width:76px;padding:6px 8px;">' +
+        '            <span class="q-text-muted" style="font-size:12px;">hrs</span>' +
+        '          </div>' +
+        '          <button type="submit" class="ui mini primary button" style="margin:0;">Stage Filtering Settings</button>' +
+        '        </div>' +
+        '      </form>' +
         '    </div>' +
         '    <div class="q-card">' +
         '      <div class="q-card-header">' +
