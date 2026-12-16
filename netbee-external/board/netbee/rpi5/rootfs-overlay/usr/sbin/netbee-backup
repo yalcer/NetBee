@@ -123,6 +123,7 @@ EOF
 			/etc/netbee/state.json \
 			/etc/netbee/auth.json \
 			/etc/netbee/netbeed.json \
+			/etc/netbee/tls/ca.key \
 			/etc/netbee/tls/server.key \
 			/etc/adguardhome/AdGuardHome.yaml \
 			/etc/wireguard/*.conf \

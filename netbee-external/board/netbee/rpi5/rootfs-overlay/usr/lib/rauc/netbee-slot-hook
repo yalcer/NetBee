@@ -19,6 +19,7 @@ etc/hosts
 etc/rc.local
 etc/localtime
 etc/timezone
+etc/TZ
 etc/network/interfaces
 etc/nftables.vars
 etc/dhcpcd.conf
@@ -81,6 +82,7 @@ case "$EVENT" in
 					cp -a "$src" "$dst"
 				fi
 			done
+			[ -f "${SLOT_MNT}/etc/rc.local" ] && chmod 0755 "${SLOT_MNT}/etc/rc.local" 2>/dev/null || true
 
 			# 2. Merge root password hash cleanly without clobbering new system accounts
 			merge_shadow_hashes

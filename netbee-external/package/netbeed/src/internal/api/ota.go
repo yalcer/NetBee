@@ -393,11 +393,35 @@ func CleanupStaleOTAFiles() {
 	}
 }
 
+// gracefulShutdownBeforeTryboot stops stateful daemons (sending PPPoE PADT to ISP,
+// flushing AdGuardHome/vnStat SQLite DBs, saving clock floor) and remounts /data
+// read-only before invoking LINUX_REBOOT_CMD_RESTART2("0 tryboot").
+func gracefulShutdownBeforeTryboot() {
+	// Send clean PPPoE PADT so ISP BRAS releases session immediately
+	stopPPPDAndWait()
+	for _, script := range []string{
+		"/etc/init.d/S85adguardhome",
+		"/etc/init.d/S86vnstatd",
+		"/etc/init.d/S50crond",
+		"/etc/init.d/S49chrony",
+		"/etc/init.d/S41dhcpcd",
+		"/etc/init.d/S00netbee-data",
+	} {
+		if _, err := os.Stat(script); err == nil {
+			_, _ = sys.Run(5*time.Second, script, "stop")
+		}
+	}
+	syscall.Sync()
+	// Flush and quiesce persistent /data filesystem to prevent dirty ext4 journals across OTA reboots
+	_, _ = sys.Run(3*time.Second, "mount", "-o", "remount,ro", "/data")
+	syscall.Sync()
+}
+
 // TrybootReboot performs a Raspberry Pi 5 native one-shot tryboot reboot via
 // LINUX_REBOOT_CMD_RESTART2("0 tryboot"), falling back to standard reboot if
 // the kernel does not support RESTART2 parameters (e.g. QEMU).
 func TrybootReboot() error {
-	syscall.Sync()
+	gracefulShutdownBeforeTryboot()
 	arg := append([]byte("0 tryboot"), 0)
 	_, _, errno := syscall.Syscall6(
 		syscall.SYS_REBOOT,

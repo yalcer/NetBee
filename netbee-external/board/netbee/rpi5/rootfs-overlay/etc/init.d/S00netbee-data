@@ -160,6 +160,15 @@ start() {
 		if [ "$dir" = "/etc/netbee" ] && [ -f /etc/netbee/build-epoch ]; then
 			cp -f /etc/netbee/build-epoch "${target}/build-epoch" 2>/dev/null || true
 		fi
+		# Keep OS-managed PPP hook scripts updated across A/B OTA while preserving user peers & secrets
+		if [ "$dir" = "/etc/ppp" ]; then
+			for hook in ip-up ip-down; do
+				if [ -f "/etc/ppp/${hook}" ]; then
+					cp -f "/etc/ppp/${hook}" "${target}/${hook}" 2>/dev/null || true
+					chmod 0755 "${target}/${hook}" 2>/dev/null || true
+				fi
+			done
+		fi
 		if ! mountpoint -q "$dir" 2>/dev/null; then
 			mount --bind "$target" "$dir" 2>/dev/null || true
 		fi

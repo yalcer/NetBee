@@ -206,6 +206,13 @@ run_cmd() {
 				PRIMARY="$slot"
 				PENDING_TRYBOOT=""
 				write_autoboot "$slot" "$(other_slot "$slot")"
+			elif [ "$st" = "good" ] && [ -n "$PENDING_TRYBOOT" ] && [ "$PENDING_TRYBOOT" != "$slot" ]; then
+				# Fell back to original working slot after a kernel panic / watchdog reset on PENDING_TRYBOOT:
+				# mark the failed tryboot slot bad and clear PENDING_TRYBOOT so future reboots stay on healthy slot.
+				set_slot_state_var "$PENDING_TRYBOOT" "bad" || true
+				PRIMARY="$slot"
+				PENDING_TRYBOOT=""
+				write_autoboot "$slot" "$(other_slot "$slot")" || true
 			elif [ "$st" = "bad" ] && [ "$PENDING_TRYBOOT" = "$slot" ]; then
 				# Tryboot slot marked bad -> cancel pending tryboot so [all] remains primary
 				PENDING_TRYBOOT=""
