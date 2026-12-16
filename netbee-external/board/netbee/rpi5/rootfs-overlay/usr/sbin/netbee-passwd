@@ -132,6 +132,13 @@ fi
 case "$TARGET" in
 	all|os|root)
 		set_os_password root
+		if [ -x /usr/bin/netbeed ]; then
+			/usr/bin/netbeed -config /etc/netbee/netbeed.json -clear-root-default >/dev/null 2>&1 || true
+			if pid="$(pidof netbeed 2>/dev/null)"; then
+				# shellcheck disable=SC2086
+				kill -HUP $pid 2>/dev/null || true
+			fi
+		fi
 		;;
 esac
 

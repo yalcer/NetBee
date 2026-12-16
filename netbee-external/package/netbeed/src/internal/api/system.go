@@ -62,25 +62,30 @@ var allowedBackupExactFiles = map[string]bool{
 	"etc/ppp/pap-secrets":                       true,
 	"etc/ppp/chap-secrets":                      true,
 	"etc/adguardhome/AdGuardHome.yaml":          true,
+	"var/lib/adguardhome/data/leases.json":      true,
 	"etc/default/dropbear":                      true,
 	"root/.ssh/authorized_keys":                 true,
 	"home/netbee/.ssh/authorized_keys":          true,
 }
 
 var allowedBackupDirs = map[string]bool{
-	"etc":              true,
-	"etc/network":      true,
-	"etc/sysctl.d":     true,
-	"etc/udev":         true,
-	"etc/udev/rules.d": true,
-	"etc/ppp":          true,
-	"etc/adguardhome":  true,
-	"etc/default":      true,
-	"root":             true,
-	"root/.ssh":        true,
-	"home":             true,
-	"home/netbee":      true,
-	"home/netbee/.ssh": true,
+	"etc":                      true,
+	"etc/network":              true,
+	"etc/sysctl.d":             true,
+	"etc/udev":                 true,
+	"etc/udev/rules.d":         true,
+	"etc/ppp":                  true,
+	"etc/adguardhome":          true,
+	"etc/default":              true,
+	"var":                      true,
+	"var/lib":                  true,
+	"var/lib/adguardhome":      true,
+	"var/lib/adguardhome/data": true,
+	"root":                   true,
+	"root/.ssh":              true,
+	"home":                   true,
+	"home/netbee":            true,
+	"home/netbee/.ssh":       true,
 }
 
 var allowedBackupTreePrefixes = []string{
@@ -507,9 +512,9 @@ func renderHostsFile(lanIP, hostname string) string {
 	if hostname == "" || !sys.ValidHostname(hostname) {
 		hostname = "netbee"
 	}
-	names := "netbee.lan netbee"
+	names := "netbee.lan netbee hive.lan"
 	if !strings.EqualFold(hostname, "netbee") {
-		names = fmt.Sprintf("%s.lan %s netbee.lan netbee", hostname, hostname)
+		names = fmt.Sprintf("%s.lan %s netbee.lan netbee hive.lan", hostname, hostname)
 	}
 	return fmt.Sprintf("127.0.0.1       localhost\n%s    %s\n::1             localhost ip6-localhost ip6-loopback\n", lanIP, names)
 }
@@ -601,6 +606,10 @@ func (s *Server) handleSetTimezone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = config.AtomicWriteFile("/etc/timezone", []byte(req.Timezone+"\n"), 0644)
+	_ = os.Setenv("TZ", req.Timezone)
+	if loc, lErr := time.LoadLocation(req.Timezone); lErr == nil && loc != nil {
+		time.Local = loc
+	}
 	if os.Geteuid() == 0 {
 		if initCron, _, ok := sys.ResolveServiceInitScript("/etc/init.d/S50crond"); ok {
 			_, _ = sys.Run(5*time.Second, initCron, "restart")
@@ -1728,7 +1737,7 @@ func (s *Server) handleKernelLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogsRotate(w http.ResponseWriter, r *http.Request) {
-	if _, err := sys.Run(10*time.Second, "/usr/sbin/logrotate", "-f", "/etc/logrotate.conf"); err != nil {
+	if _, err := sys.Run(10*time.Second, "/usr/sbin/logrotate", "-f", "-s", "/run/logrotate.status", "/etc/logrotate.conf"); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}

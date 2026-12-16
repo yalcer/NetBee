@@ -38,7 +38,7 @@ case "$-" in
 		alias cli='netbee-cli'
 		alias logs='tail -n 50 /var/log/messages'
 		alias follow='tail -f /var/log/messages'
-		alias ports='netstat -tulnp 2>/dev/null'
+		alias ports='ss -tulnp 2>/dev/null'
 		alias fw='nft list ruleset'
 		alias conns='conntrack -L 2>/dev/null | head -n 50'
 

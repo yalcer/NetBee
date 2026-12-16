@@ -172,11 +172,13 @@ net.core.bpf_jit_harden = 2
 net.core.default_qdisc = fq_codel
 net.core.netdev_max_backlog = 4096
 net.ipv4.ip_forward = 1
+net.ipv4.ip_nonlocal_bind = 1
 net.ipv6.conf.all.forwarding = 1
 net.ipv6.conf.default.forwarding = 1
 net.ipv4.conf.all.rp_filter = 2
 net.ipv4.conf.default.rp_filter = 2
 net.ipv4.tcp_syncookies = 1
+net.ipv4.tcp_mtu_probing = 1
 net.ipv4.tcp_fin_timeout = 30
 net.ipv4.tcp_keepalive_time = 120
 net.ipv4.conf.all.accept_redirects = 0
@@ -193,6 +195,7 @@ net.ipv4.icmp_echo_ignore_broadcasts = 1
 net.ipv4.icmp_ignore_bogus_error_responses = 1
 net.netfilter.nf_conntrack_max = 131072
 net.netfilter.nf_conntrack_acct = 1
+net.netfilter.nf_conntrack_tcp_loose = 0
 net.netfilter.nf_conntrack_tcp_timeout_established = 7440
 net.netfilter.nf_conntrack_udp_timeout = 60
 net.netfilter.nf_conntrack_udp_timeout_stream = 180
@@ -291,10 +294,18 @@ fi
 
 if [ "$NO_REBOOT" -eq 1 ]; then
 	if [ "$NO_START" -eq 0 ]; then
+		killall pppd 2>/dev/null || true
+		/etc/init.d/S50radvd stop >/dev/null 2>&1 || true
+		/sbin/sysctl -p /etc/sysctl.d/99-netbee-router.conf >/dev/null 2>&1 || true
+		/etc/init.d/S40network restart >/dev/null 2>&1 || true
+		/etc/init.d/S41dhcpcd restart >/dev/null 2>&1 || true
 		/etc/init.d/S18packet-steering start >/dev/null 2>&1 || true
 		/etc/init.d/S35nftables reload >/dev/null 2>&1 || true
+		/etc/init.d/S42nft-offload start >/dev/null 2>&1 || true
+		/etc/init.d/S49chronyd restart >/dev/null 2>&1 || true
 		/etc/init.d/S50dropbear restart >/dev/null 2>&1 || true
 		/etc/init.d/S85adguardhome start >/dev/null 2>&1 || true
+		/etc/init.d/S86vnstatd restart >/dev/null 2>&1 || true
 		/etc/init.d/S90netbeed start >/dev/null 2>&1 || true
 	fi
 	echo "Factory reset complete (--no-reboot)."

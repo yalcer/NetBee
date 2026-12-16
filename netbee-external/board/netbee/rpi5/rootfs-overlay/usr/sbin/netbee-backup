@@ -27,6 +27,7 @@ etc/ppp/chap-secrets
 etc/netbee
 etc/wireguard
 etc/adguardhome/AdGuardHome.yaml
+var/lib/adguardhome/data/leases.json
 etc/dropbear
 etc/default/dropbear
 root/.ssh/authorized_keys
