@@ -61,10 +61,12 @@ image data.ext4 {
 image sdcard.img {
 	hdimage {
 		partition-table-type = "gpt"
+		align = 4M
 	}
 
 	partition autoboot {
 		partition-type-uuid = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+		offset = 4M
 		image = "autoboot.vfat"
 	}
 
