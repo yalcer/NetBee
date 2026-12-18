@@ -383,9 +383,33 @@ func otaTempDir(requiredBytes int64) (string, error) {
 	return "", fmt.Errorf("insufficient free space for OTA bundle (/tmp: %d MB, /data: %d MB)", tmpAvail>>20, dataAvail>>20)
 }
 
+// cleanupStaleRAUCMounts unmounts any leftover /run/rauc/* slot or bundle mounts
+// (upstream standalone RAUC can leave a target boot slot mounted when dm-verity
+// aborts tar extraction mid-install, which would otherwise block subsequent installs).
+func cleanupStaleRAUCMounts() {
+	raw, err := os.ReadFile("/proc/mounts")
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		mp := fields[1]
+		if strings.HasPrefix(mp, "/run/rauc/") {
+			if _, uErr := sys.Run(5*time.Second, "umount", mp); uErr != nil {
+				time.Sleep(250 * time.Millisecond)
+				_, _ = sys.Run(5*time.Second, "umount", mp)
+			}
+		}
+	}
+}
+
 // CleanupStaleOTAFiles removes leftover temporary .raucb files from prior
-// interrupted uploads in /data/ota and /tmp.
+// interrupted uploads in /data/ota and /tmp, and clears stale /run/rauc mounts.
 func CleanupStaleOTAFiles() {
+	cleanupStaleRAUCMounts()
 	dirs := []string{os.TempDir(), "/data/ota"}
 	for _, dir := range dirs {
 		for _, pattern := range []string{"install-*.raucb", "inspect-*.raucb"} {
@@ -678,6 +702,7 @@ func (s *Server) runRAUCInstall(sourceArg, cleanupPath string) {
 	if cleanupPath != "" {
 		defer os.Remove(cleanupPath)
 	}
+	cleanupStaleRAUCMounts()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 
@@ -716,6 +741,7 @@ func (s *Server) runRAUCInstall(sourceArg, cleanupPath string) {
 
 	waitErr := cmd.Wait()
 	if waitErr != nil {
+		cleanupStaleRAUCMounts()
 		detail := ""
 		for i := len(tailLines) - 1; i >= 0; i-- {
 			l := tailLines[i]
