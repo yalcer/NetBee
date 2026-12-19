@@ -12,3 +12,18 @@ dtparam=audio=off
 arm_boost=1
 dtparam=pciex1
 usb_max_current_enable=1
+
+# Raspberry Pi 5 PWM fan curve (auto-enabled by bootloader only when a PWM fan is connected)
+# Target ceiling: 55°C | Off <40°C (off at 36°C) | Active: 20% -> 40% -> 60% -> 80% (capped below 100%)
+dtparam=fan_temp0=40000
+dtparam=fan_temp0_hyst=4000
+dtparam=fan_temp0_speed=51
+dtparam=fan_temp1=47000
+dtparam=fan_temp1_hyst=4000
+dtparam=fan_temp1_speed=102
+dtparam=fan_temp2=52000
+dtparam=fan_temp2_hyst=3000
+dtparam=fan_temp2_speed=153
+dtparam=fan_temp3=55000
+dtparam=fan_temp3_hyst=3000
+dtparam=fan_temp3_speed=204
