@@ -19,6 +19,8 @@
     otaJob: null,
     otaUploadPct: 0,
     otaUploading: false,
+    otaLogsOpen: false,
+    otaLogsUserToggled: false,
     otaSelectedFile: null,
     otaInspectInfo: null,
     otaPollTimer: null,
@@ -238,20 +240,56 @@
       var logLines = state.otaUploading
         ? statusText
         : (Array.isArray(job.logs) && job.logs.length ? job.logs.join('\n') : statusText);
-      $progWrap
-        .html(
-          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12.5px;">' +
-          '  <span>' + esc(statusText) + '</span>' +
-          '  <strong class="q-mono">' + pct + '%</strong>' +
-          '</div>' +
-          '<div class="ui small ' + barCls + ' progress" data-percent="' + pct + '" style="margin-bottom:8px;"><div class="bar" style="width:' + pct + '%;"></div></div>' +
-          '<details' + (!state.otaUploading && job.state === 'failed' ? ' open' : '') + '>' +
-          '  <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">Installer Log</summary>' +
-          '  <pre class="q-code-block q-ota-log-term">' + esc(logLines) + '</pre>' +
-          '</details>'
-        )
-        .removeAttr('hidden');
+
+      if (!state.otaUploading && job.state === 'failed' && !state.otaLogsUserToggled) {
+        state.otaLogsOpen = true;
+      }
+
+      var $inner = $progWrap.find('#q-ota-progress-inner');
+      if (!$inner.length) {
+        $progWrap
+          .html(
+            '<div id="q-ota-progress-inner" class="q-ota-progress-panel">' +
+            '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;font-size:12.5px;">' +
+            '    <span id="q-ota-prog-status"></span>' +
+            '    <strong class="q-mono" id="q-ota-prog-pct"></strong>' +
+            '  </div>' +
+            '  <div class="ui small progress" id="q-ota-prog-bar-wrap" style="margin-bottom:10px;"><div class="bar" id="q-ota-prog-bar"></div></div>' +
+            '  <div class="q-ota-log-toggle-row">' +
+            '    <button type="button" class="ui mini secondary button" id="q-ota-logs-toggle-btn" aria-expanded="false">' +
+            '      <i data-lucide="terminal" class="q-icon q-icon-sm"></i><span id="q-ota-logs-toggle-label">Show Logs</span>' +
+            '    </button>' +
+            '  </div>' +
+            '  <pre class="q-code-block q-ota-log-term" id="q-ota-log-pre" hidden></pre>' +
+            '</div>'
+          )
+          .removeAttr('hidden');
+      } else {
+        $progWrap.removeAttr('hidden');
+      }
+
+      $progWrap.find('#q-ota-prog-status').text(statusText);
+      $progWrap.find('#q-ota-prog-pct').text(pct + '%');
+      $progWrap.find('#q-ota-prog-bar-wrap')
+        .removeClass('info success error warning')
+        .addClass(barCls)
+        .attr('data-percent', pct);
+      $progWrap.find('#q-ota-prog-bar').css('width', pct + '%');
+
+      var $toggleBtn = $progWrap.find('#q-ota-logs-toggle-btn');
+      $toggleBtn.attr('aria-expanded', state.otaLogsOpen ? 'true' : 'false');
+      $progWrap.find('#q-ota-logs-toggle-label').text(state.otaLogsOpen ? 'Hide Logs' : 'Show Logs');
+
+      var $pre = $progWrap.find('#q-ota-log-pre');
+      var preEl = $pre[0];
+      var wasAtBottom = !preEl || (preEl.scrollHeight - preEl.scrollTop - preEl.clientHeight <= 24);
+      $pre.text(logLines).prop('hidden', !state.otaLogsOpen);
+      if (state.otaLogsOpen && preEl && wasAtBottom) {
+        preEl.scrollTop = preEl.scrollHeight;
+      }
     } else {
+      state.otaLogsOpen = false;
+      state.otaLogsUserToggled = false;
       $progWrap.attr('hidden', true).empty();
     }
 
@@ -377,6 +415,8 @@
     state.otaInspectInfo = null;
     state.otaUploading = false;
     state.otaUploadPct = 0;
+    state.otaLogsOpen = false;
+    state.otaLogsUserToggled = false;
     state.backupFiles = null;
     state.backupFilesOpen = false;
     stopOtaPolling();
@@ -482,14 +522,14 @@
         '    <div id="q-fw-disks"></div>' +
         '  </div>' +
 
-        '  <div class="q-card" style="display:flex;flex-direction:column;justify-content:space-between;">' +
+        '  <div class="q-card q-fw-power-card">' +
         '    <div class="q-card-header">' +
         '      <div>' +
         '        <h2 class="q-card-title"><i data-lucide="power" class="q-icon q-text-danger"></i><span>Device Power &amp; Factory Reset</span></h2>' +
         '        <p class="q-card-subtitle">Restart or shut down the router cleanly, or erase custom settings to restore factory defaults.</p>' +
         '      </div>' +
         '    </div>' +
-        '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '    <div class="q-fw-power-actions">' +
         '      <button type="button" class="ui small secondary button" id="q-fw-reboot-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Reboot Router</span></button>' +
         '      <button type="button" class="ui small basic button" id="q-fw-poweroff-btn"><i data-lucide="power" class="q-icon q-icon-sm q-text-danger"></i><span>Power Off</span></button>' +
         '      <button type="button" class="ui small basic negative button" id="q-fw-factory-reset-btn"><i data-lucide="alert-octagon" class="q-icon q-icon-sm"></i><span>Factory Reset...</span></button>' +
@@ -558,6 +598,12 @@
       if (Hive.icons) Hive.icons.render();
       if (Hive.ui) Hive.ui.init($container);
       renderContent();
+    });
+
+    $container.on('click.qFirmware', '#q-ota-logs-toggle-btn', function () {
+      state.otaLogsOpen = !state.otaLogsOpen;
+      state.otaLogsUserToggled = true;
+      renderOtaSection();
     });
 
     $container.on('click.qFirmware', '#q-ota-refresh-btn', function () {

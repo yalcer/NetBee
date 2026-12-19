@@ -680,17 +680,31 @@
 .q-ota-slot-card {
   padding: var(--q-space-4);
   border-radius: var(--q-radius-md);
-  background-color: var(--q-elevated);
-  border: 1px solid var(--q-border-subtle);
+  background-color: var(--q-sidebar);
+  border: 1px solid var(--q-border);
 }
 
 .q-ota-slot-card.is-booted {
   border-color: var(--q-success-border);
+  box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.14);
+}
+
+.q-ota-progress-panel {
+  padding: var(--q-space-3) var(--q-space-4);
+  border-radius: var(--q-radius-md);
+  background-color: var(--q-sidebar);
+  border: 1px solid var(--q-border);
+}
+
+.q-ota-log-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
 }
 
 .q-ota-log-term {
-  margin: 8px 0 0;
-  max-height: 200px;
+  margin: 10px 0 0;
+  max-height: 220px;
   overflow: auto;
   font-size: 11.5px;
   white-space: pre-wrap;
@@ -718,8 +732,50 @@
 .q-fw-subpanel {
   padding: var(--q-space-3) var(--q-space-4);
   border-radius: var(--q-radius-md);
-  border: 1px solid var(--q-border-subtle);
-  background-color: var(--q-elevated);
+  border: 1px solid var(--q-border);
+  background-color: var(--q-sidebar);
+}
+
+.q-fw-subpanel .q-diag-result-box {
+  background-color: var(--q-surface);
+  border-color: var(--q-border);
+}
+
+.q-fw-subpanel .ui.secondary.button,
+.q-ota-progress-panel .ui.secondary.button {
+  background-color: var(--q-elevated) !important;
+  border: 1px solid var(--q-border-strong) !important;
+  color: var(--q-text) !important;
+}
+
+.q-fw-subpanel .ui.secondary.button:hover,
+.q-ota-progress-panel .ui.secondary.button:hover {
+  background-color: var(--q-surface-hover) !important;
+  border-color: var(--q-border-active) !important;
+}
+
+[data-theme="light-honey"] .q-fw-subpanel .ui.secondary.button,
+[data-theme="light-honey"] .q-ota-progress-panel .ui.secondary.button {
+  background-color: var(--q-surface) !important;
+}
+
+[data-theme="light-honey"] .q-fw-subpanel .ui.secondary.button:hover,
+[data-theme="light-honey"] .q-ota-progress-panel .ui.secondary.button:hover {
+  background-color: var(--q-surface-hover) !important;
+}
+
+.q-fw-power-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-self: start;
+}
+
+.q-fw-power-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: var(--q-space-1);
 }
 
 .q-fw-subpanel-title {
