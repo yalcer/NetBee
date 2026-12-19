@@ -136,6 +136,129 @@
     $root.off('click.qMessage').on('click.qMessage', '.ui.message .q-message-close', function () {
       $(this).closest('.ui.message').transition('fade');
     });
+
+    // Scrollable mobile tab bar: center active tab smoothly on tap
+    $root.off('click.qMobileTabScroll').on('click.qMobileTabScroll', '.ui.secondary.pointing.menu > .item', function () {
+      if (window.innerWidth > 768) return;
+      if (typeof this.scrollIntoView === 'function') {
+        try {
+          this.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        } catch (err) {
+          this.scrollIntoView(false);
+        }
+      }
+    });
+
+    enhanceMobileTables($root);
+    ensureTableObserver();
+  }
+
+  var ACTION_HEADER_RE = /^(action|actions|edit|del|delete|revoke|view|password|quick rule)$/i;
+  var tableObserverStarted = false;
+  var tableEnhanceRaf = 0;
+
+  function classifyAndLabelTable(tableEl) {
+    if (!tableEl || tableEl.nodeType !== 1) return;
+    var thead = tableEl.tHead;
+    var wrap = tableEl.closest('.q-table-wrap');
+
+    // Compact / headerless or dense raw log tables stay in clean horizontal-scroll mode
+    var id = tableEl.id || '';
+    var hasCapTbody = Boolean(tableEl.querySelector('#q-cap-tbody'));
+    var forceScroll =
+      tableEl.classList.contains('q-table-scroll') ||
+      !thead ||
+      id === 'q-slog-table' ||
+      id === 'q-klog-table' ||
+      hasCapTbody;
+
+    if (forceScroll) {
+      tableEl.classList.add('q-table-scroll');
+      tableEl.classList.remove('q-table-cards');
+      if (wrap) {
+        wrap.classList.add('is-scroll-table');
+        wrap.classList.remove('is-card-table');
+      }
+      return;
+    }
+
+    var ths = thead.querySelectorAll('tr:first-child > th');
+    if (!ths.length) return;
+
+    var labels = [];
+    for (var h = 0; h < ths.length; h++) {
+      var text = (ths[h].textContent || '').replace(/\s+/g, ' ').trim();
+      labels.push(text);
+    }
+
+    tableEl.classList.add('q-table-cards');
+    tableEl.classList.remove('q-table-scroll');
+    if (wrap) {
+      wrap.classList.add('is-card-table');
+      wrap.classList.remove('is-scroll-table');
+    }
+
+    var bodies = tableEl.tBodies;
+    for (var b = 0; b < bodies.length; b++) {
+      var rows = bodies[b].rows;
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        var cells = row.cells;
+        if (cells.length === 1 && cells[0].colSpan > 1) {
+          row.classList.add('q-row-empty');
+          continue;
+        }
+        row.classList.remove('q-row-empty');
+        for (var c = 0; c < cells.length; c++) {
+          var cell = cells[c];
+          var lbl = labels[c] || '';
+          if (cell.getAttribute('data-label') !== lbl) {
+            cell.setAttribute('data-label', lbl);
+          }
+          var isActionCol =
+            ACTION_HEADER_RE.test(lbl) ||
+            (c === cells.length - 1 && Boolean(cell.querySelector('.q-row-actions, .ui.button')));
+          cell.classList.toggle('q-td-actions', isActionCol);
+        }
+      }
+    }
+  }
+
+  function enhanceMobileTables(scope) {
+    var rootEl = scope && scope[0] ? scope[0] : (scope && scope.nodeType ? scope : document);
+    if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
+    var tables = rootEl.querySelectorAll('table.ui.table');
+    for (var i = 0; i < tables.length; i++) {
+      classifyAndLabelTable(tables[i]);
+    }
+  }
+
+  function ensureTableObserver() {
+    if (tableObserverStarted || typeof window.MutationObserver !== 'function') return;
+    var mount = document.getElementById('q-module-mount');
+    if (!mount) return;
+    tableObserverStarted = true;
+
+    var observer = new window.MutationObserver(function (mutations) {
+      var needsPass = false;
+      for (var i = 0; i < mutations.length; i++) {
+        var m = mutations[i];
+        if (m.type === 'childList' && (m.addedNodes.length || m.removedNodes.length)) {
+          var target = m.target;
+          if (target && (target.tagName === 'TBODY' || target.tagName === 'TABLE' || (target.querySelector && target.querySelector('table.ui.table')))) {
+            needsPass = true;
+            break;
+          }
+        }
+      }
+      if (!needsPass || tableEnhanceRaf) return;
+      tableEnhanceRaf = window.requestAnimationFrame(function () {
+        tableEnhanceRaf = 0;
+        enhanceMobileTables(mount);
+      });
+    });
+
+    observer.observe(mount, { childList: true, subtree: true });
   }
 
   function safeEscape(str) {
@@ -453,7 +576,8 @@
     openModal: openModal,
     confirm: confirm,
     downloadBlob: downloadBlob,
-    showReconnectOverlay: showReconnectOverlay
+    showReconnectOverlay: showReconnectOverlay,
+    enhanceMobileTables: enhanceMobileTables
   };
 })(window, window.jQuery);
 
