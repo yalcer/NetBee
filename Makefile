@@ -3,7 +3,7 @@
 # Project: NetBee OS (https://github.com/yalcer/NetBee)
 #
 # NetBee OS Top-Level Build Wrapper
-BUILDROOT_DIR := $(CURDIR)/buildroot-2026.08.2
+BUILDROOT_DIR := $(CURDIR)/buildroot-2026.11
 EXTERNAL_DIR  := $(CURDIR)/netbee-external
 OUTPUT_DIR    := $(CURDIR)/output
 DEFCONFIG     := netbee_rpi5_defconfig

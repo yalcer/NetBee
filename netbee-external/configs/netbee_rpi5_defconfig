@@ -31,7 +31,7 @@ BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/post
 # Linux Kernel (Raspberry Pi 5 + NetBee Router Fragment)
 BR2_LINUX_KERNEL=y
 BR2_LINUX_KERNEL_CUSTOM_TARBALL=y
-BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION="$(call github,raspberrypi,linux,21b410140c47ffab5668399f6f143c7d7b935c8b)/linux-21b410140c47ffab5668399f6f143c7d7b935c8b.tar.gz"
+BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION="$(call github,raspberrypi,linux,0ee8ea6879f3fb11df93ec906ccc37a7ef93fc1f)/linux-0ee8ea6879f3fb11df93ec906ccc37a7ef93fc1f.tar.gz"
 BR2_LINUX_KERNEL_DEFCONFIG="bcm2712"
 BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="board/raspberrypi/linux-4k-page-size.fragment $(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/linux-netbee.fragment"
 BR2_LINUX_KERNEL_DTS_SUPPORT=y

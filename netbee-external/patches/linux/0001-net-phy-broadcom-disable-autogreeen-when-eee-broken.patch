@@ -1,26 +1,25 @@
 From: Y.A.C. (yalcer) <https://github.com/yalcer/NetBee>
-Subject: [PATCH] net: phy: broadcom: disable BCM54213PE AutogrEEEn when EEE is broken
+Subject: [PATCH] net: phy: broadcom: disable BCM54213PE vendor LPI when EEE is disabled
 
 The Broadcom BCM54213PE PHY (used on Raspberry Pi 5 RP1 Cadence GEM / macb)
-powers on with Broadcom's proprietary AutogrEEEn engine enabled in Clause 45
-vendor register MMD 7.0x803d (LPI_FEATURE_EN | LPI_FEATURE_EN_DIG1000X).
+powers on with Broadcom's vendor LPI/EEE bits enabled in Clause 45 vendor
+register MMD 7.0x803d (LPI_FEATURE_EN | LPI_FEATURE_EN_DIG1000X).
 
-When the board Device Tree marks EEE broken (e.g. eee-broken-1000t and
-eee-broken-100tx in bcm2712-rpi-5-b.dts), phylib clears the standard IEEE
-802.3az advertisement in MMD 7.0x3c, while leaving MMD 7.0x803d enabled.
-This inconsistent state breaks 1000BASE-T receiver training with certain
-Gigabit link partners (causing repeated training failures and a ~15s
-downshift to 100Mbps/Full).
+When the board Device Tree disables EEE (e.g. via dtparam=eee=off setting
+eee-broken-1000t and eee-broken-100tx on phy1), phylib records the
+prohibited modes in phydev->eee_disabled_modes and clears the standard IEEE
+802.3az advertisement in MMD 7.0x3c, while leaving MMD 7.0x803d untouched.
 
 Call bcm_phy_set_eee(phydev, false) in bcm54213pe_config_init() whenever
-phydev->eee_broken_modes is set so vendor-level AutogrEEEn/LPI is cleanly
-disabled on boot, link bounce, and resume.
+phydev->eee_disabled_modes is non-empty so vendor-level LPI/EEE is cleanly
+disabled alongside upstream AutogrEEEn clearing on boot, link bounce, and
+resume.
 
 Signed-off-by: Y.A.C. (yalcer) <https://github.com/yalcer/NetBee>
 ---
 --- a/drivers/net/phy/broadcom.c
 +++ b/drivers/net/phy/broadcom.c
-@@ -128,7 +128,22 @@
+@@ -125,7 +125,21 @@ static int bcm54210e_config_init(struct phy_device *phydev)
  
  static int bcm54213pe_config_init(struct phy_device *phydev)
  {
@@ -31,13 +30,12 @@ Signed-off-by: Y.A.C. (yalcer) <https://github.com/yalcer/NetBee>
 +	if (err)
 +		return err;
 +
-+	/* BCM54213PE powers on with Broadcom AutogrEEEn enabled in vendor
-+	 * MMD 7.0x803d. When the board marks EEE broken (e.g. RPi 5
-+	 * eee-broken-1000t/100tx), leaving AutogrEEEn enabled while IEEE EEE
-+	 * advertisement is cleared can break 1000BASE-T link training and
-+	 * trigger a 100Mbps downshift.
++	/* BCM54213PE powers on with vendor LPI enabled in MMD 7.0x803d.
++	 * When the board disables EEE (e.g. RPi 5 dtparam=eee=off setting
++	 * eee-broken-1000t/100tx), clear vendor-level LPI alongside IEEE EEE
++	 * advertisement to prevent 1000BASE-T link training downshifts.
 +	 */
-+	if (phydev->eee_broken_modes)
++	if (!linkmode_empty(phydev->eee_disabled_modes))
 +		err = bcm_phy_set_eee(phydev, false);
 +
 +	return err;

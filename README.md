@@ -184,18 +184,18 @@ flowchart TB
 
 ### Stage 2 — Host Prerequisites & Buildroot Setup
 
-On an x86_64 or ARM64 Linux build machine (Ubuntu/Debian/Fedora/Arch), install standard Buildroot prerequisites (`git`, `make`, `gcc`, `g++`, `bc`, `bison`, `flex`, `libssl-dev`, `unzip`, `rsync`, `wget`, `cpio`, `file`, `python3`), then clone **NetBee** and unpack upstream **Buildroot 2026.08.2** right inside the repository root:
+On an x86_64 or ARM64 Linux build machine (Ubuntu/Debian/Fedora/Arch), install standard Buildroot prerequisites (`git`, `make`, `gcc`, `g++`, `bc`, `bison`, `flex`, `libssl-dev`, `unzip`, `rsync`, `wget`, `cpio`, `file`, `python3`), then clone **NetBee** and unpack upstream **Buildroot 2026.11** right inside the repository root:
 
 ```bash
 git clone git@github.com:yalcer/NetBee.git
 cd NetBee
 
-wget https://buildroot.org/downloads/buildroot-2026.08.2.tar.xz
-tar -xf buildroot-2026.08.2.tar.xz
+wget https://buildroot.org/downloads/buildroot-2026.11.tar.gz
+tar -xf buildroot-2026.11.tar.gz
 ```
 
 > [!NOTE]
-> Upstream `buildroot-2026.08.2/` is never modified; all NetBee packages, kernel fragments, overlays, and board scripts live cleanly inside `netbee-external/` (`BR2_EXTERNAL`).
+> Upstream `buildroot-2026.11/` is never modified; all NetBee packages, kernel fragments, overlays, and board scripts live cleanly inside `netbee-external/` (`BR2_EXTERNAL`).
 
 ---
 

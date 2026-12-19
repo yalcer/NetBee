@@ -10,21 +10,21 @@ Signed-off-by: Y.A.C. (yalcer) <https://github.com/yalcer/NetBee>
 ---
 --- a/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b.dts
 +++ b/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b.dts
-@@ -174,7 +174,6 @@
+@@ -204,7 +204,6 @@
  
  	phy1: ethernet-phy@1 {
  		reg = <0x1>;
 -		brcm,powerdown-enable;
- 		eee-broken-1000t;
- 		eee-broken-100tx;
+ 		led-modes = <0 8>;
  	};
+ };
 --- a/arch/arm64/boot/dts/broadcom/bcm2712-rpi-cm5.dtsi
 +++ b/arch/arm64/boot/dts/broadcom/bcm2712-rpi-cm5.dtsi
-@@ -163,7 +163,6 @@
+@@ -164,7 +164,6 @@
  
  	phy1: ethernet-phy@0 {
  		reg = <0x0>;
 -		brcm,powerdown-enable;
  		interrupt-parent = <&rp1_gpio>;
  		interrupts = <37 IRQ_TYPE_LEVEL_LOW>;
- 		eee-broken-1000t;
+ 	};
