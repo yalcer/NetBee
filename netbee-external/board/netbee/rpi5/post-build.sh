@@ -51,6 +51,11 @@ if [ -f "${TARGET_DIR}/etc/inittab" ]; then
 	sed -i 's|mount -o remount,rw /|mount -o remount,rw,noatime,commit=30 /|' "${TARGET_DIR}/etc/inittab"
 fi
 
+# Mask eudev predictable interface renaming (enx<MAC>) so built-in RPi 5 RP1 Ethernet
+# always stays eth0 (LAN) and external USB/PCIe NICs stay eth1+ (WAN).
+mkdir -p "${TARGET_DIR}/etc/udev/rules.d"
+ln -snf /dev/null "${TARGET_DIR}/etc/udev/rules.d/80-net-name-slot.rules"
+
 # Provide top-level /usr/share/zoneinfo/UTC convenience alias when Etc/UTC is installed
 if [ -f "${TARGET_DIR}/usr/share/zoneinfo/Etc/UTC" ] && [ ! -e "${TARGET_DIR}/usr/share/zoneinfo/UTC" ]; then
 	ln -snf Etc/UTC "${TARGET_DIR}/usr/share/zoneinfo/UTC"

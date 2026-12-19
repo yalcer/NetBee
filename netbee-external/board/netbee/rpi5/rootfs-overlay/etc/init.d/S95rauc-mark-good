@@ -23,6 +23,31 @@ booted_slot() {
 	echo ""
 }
 
+dump_rollback_diag() {
+	diag_file="/data/rauc-last-fail.log"
+	[ -d /data ] || return 0
+	{
+		echo "=== RAUC Health Failure Diagnostic ($(date -u 2>/dev/null || true)) ==="
+		echo "Slot: $(booted_slot)"
+		uname -a 2>&1 || true
+		cat /proc/cmdline 2>&1 || true
+		echo "--- ip -br link ---"
+		ip -br link 2>&1 || true
+		echo "--- ip -br addr ---"
+		ip -br addr 2>&1 || true
+		echo "--- ss -tln ---"
+		ss -tln 2>&1 || true
+		echo "--- pidof netbeed ---"
+		pidof netbeed 2>&1 || true
+		echo "--- dmesg tail ---"
+		dmesg 2>&1 | tail -n 80
+		echo "--- syslog tail ---"
+		tail -n 80 /var/log/messages 2>&1 || true
+	} > "$diag_file" 2>&1 || true
+	chmod 0600 "$diag_file" 2>/dev/null || true
+	sync
+}
+
 netbeed_healthy() {
 	pidof netbeed >/dev/null 2>&1 || return 1
 	if command -v wget >/dev/null 2>&1; then
@@ -61,6 +86,7 @@ check_and_mark_good() {
 	done
 
 	logger -t rauc-health "ERROR: Boot health verification timed out on slot ${slot} (netbeed or ${LAN_IF} not ready)"
+	dump_rollback_diag
 
 	# Only auto-rollback if this boot was an unconfirmed tryboot attempt
 	PENDING_TRYBOOT=""
