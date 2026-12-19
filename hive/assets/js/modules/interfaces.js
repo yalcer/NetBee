@@ -813,6 +813,9 @@
       state.wanConfig = data.wanConfig;
       state.ipv6Config = data.ipv6Config;
 
+      var isMobileView = window.innerWidth <= 768;
+      state.viewMode = isMobileView ? 'cards' : 'table';
+
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
@@ -844,8 +847,8 @@
         '  <div class="q-toolbar-right">' +
         '    <button type="button" class="ui mini secondary button" id="q-swap-roles-btn"><i data-lucide="arrow-left-right" class="q-icon q-icon-sm"></i><span>Swap LAN ↔ WAN</span></button>' +
         '    <div class="ui mini icon buttons" id="q-if-view-btns">' +
-        '      <button type="button" class="ui button active" data-view="table" title="Table view" aria-label="Table view"><i data-lucide="list" class="q-icon q-icon-sm"></i></button>' +
-        '      <button type="button" class="ui button" data-view="cards" title="Card view" aria-label="Card view"><i data-lucide="layout-grid" class="q-icon q-icon-sm"></i></button>' +
+        '      <button type="button" class="ui button' + (state.viewMode === 'table' ? ' active' : '') + '" data-view="table" title="Table view" aria-label="Table view"><i data-lucide="list" class="q-icon q-icon-sm"></i></button>' +
+        '      <button type="button" class="ui button' + (state.viewMode === 'cards' ? ' active' : '') + '" data-view="cards" title="Card view" aria-label="Card view"><i data-lucide="layout-grid" class="q-icon q-icon-sm"></i></button>' +
         '    </div>' +
         '  </div>' +
         '</div>' +

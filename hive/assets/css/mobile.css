@@ -867,3 +867,220 @@ body.q-drawer-scroll-lock {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   Phase 5: Module-Specific Mobile Polish Across All 16 Modules & Setup Wizard
+   ========================================================================== */
+@media (max-width: 768px) {
+  /* ---- Overview ---- */
+  .q-overview-grid {
+    gap: 12px;
+  }
+
+  .q-overview-uplink-card .q-gateway-item {
+    padding: 12px;
+  }
+
+  .q-gateway-metrics {
+    gap: 10px 12px;
+  }
+
+  .q-svc-mini-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px;
+  }
+
+  .q-svc-mini-item {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+
+  /* ---- Devices ---- */
+  .q-dev-filter-pills {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .q-dev-pill {
+    min-height: 34px;
+    padding: 6px 11px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  table.ui.table.q-table-cards .q-dev-cell {
+    justify-content: flex-end;
+    text-align: right;
+  }
+
+  table.ui.table.q-table-cards .q-dev-name-row,
+  table.ui.table.q-table-cards .q-dev-tags {
+    justify-content: flex-end;
+  }
+
+  /* ---- Interfaces ---- */
+  .q-iface-card-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .q-iface-traffic {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+
+  /* ---- Firewall ---- */
+  .q-fw-posture-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .q-fw-posture-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .q-fw-wgport-inline {
+    justify-content: space-between;
+  }
+
+  .q-fw-posture-footer > .ui.button,
+  .q-fw-posture-footer > div > .ui.button {
+    width: 100%;
+    justify-content: center;
+  }
+
+  #q-fw-aliases-modal .ui.form .field[style*="min-width"] {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  /* ---- AdBlock ---- */
+  .q-ab-global-card {
+    padding: 12px 14px !important;
+  }
+
+  .q-ab-global-bar,
+  .q-ab-global-left,
+  .q-ab-global-right {
+    width: 100%;
+  }
+
+  .q-ab-global-right > .ui.button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .q-service-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .q-service-tile {
+    padding: 9px 10px !important;
+    gap: 8px;
+  }
+
+  .q-service-tile-name {
+    font-size: 12px;
+  }
+
+  table.ui.table.q-table-cards td[style*="max-width"] {
+    max-width: none !important;
+  }
+
+  /* ---- WireGuard VPN ---- */
+  .q-wg-hero {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .q-wg-qr-frame,
+  .q-wg-qr-empty {
+    width: min(220px, 100%);
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 1 / 1;
+  }
+
+  .q-wg-conf-col .q-code-block {
+    max-height: 210px;
+    font-size: 11.5px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  /* ---- Network Services & DNS ---- */
+  .q-dns-stage-bar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px;
+  }
+
+  .q-dns-stage-bar > .ui.button,
+  .q-dns-stage-bar > div {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .q-dns-stage-bar > div > .ui.button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .q-upstream-test-row {
+    align-items: flex-start;
+  }
+
+  .ui.form .field[style*="max-width"],
+  .ui.form .field[style*="width:"] {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  /* ---- Access, Settings, Diagnostics & Firmware ---- */
+  .q-console-body,
+  .q-ota-log-term,
+  .q-code-block {
+    font-size: 11.5px;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .q-ota-slots-grid,
+  .q-backup-grid,
+  .q-fw-subgrid,
+  .q-diag-grid,
+  .q-ab-rules-grid {
+    gap: 12px;
+  }
+
+  /* ---- First-Boot Setup Wizard ---- */
+  .q-setup-shell {
+    min-height: 100dvh;
+    padding: calc(14px + var(--q-safe-top)) 12px calc(24px + var(--q-safe-bottom));
+  }
+
+  .q-setup-footer > .ui.button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .q-setup-footer-note {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 380px) {
+  .q-svc-mini-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .q-service-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
