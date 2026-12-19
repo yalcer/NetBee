@@ -149,7 +149,31 @@
     var blocked = [];
     var allowlist = [];
     var passthrough = [];
-    var simpleDomainRe = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i;
+    // Matches standard domains, leading wildcards (*.example.com), inline wildcards, and underscore labels
+    var ruleDomainRe = /^(?:\*\.)?(?:[a-z0-9_*][a-z0-9_*-]*\.)+[a-z0-9*-]{2,}$/i;
+
+    function splitHostAndMods(rawPart) {
+      var s = String(rawPart || '').trim();
+      var caretIdx = s.indexOf('^');
+      var dollarIdx = s.indexOf('$');
+      var cutIdx = -1;
+      if (caretIdx !== -1 && dollarIdx !== -1) cutIdx = Math.min(caretIdx, dollarIdx);
+      else if (caretIdx !== -1) cutIdx = caretIdx;
+      else if (dollarIdx !== -1) cutIdx = dollarIdx;
+      var host = (cutIdx !== -1 ? s.slice(0, cutIdx) : s).trim().replace(/\.$/, '');
+      var mods = '';
+      if (cutIdx !== -1) {
+        mods = s.slice(cutIdx);
+        if (mods.charAt(0) === '^') mods = mods.slice(1);
+        mods = mods.trim();
+      }
+      return { host: host, mods: mods };
+    }
+
+    function isNonDomainModifier(mods) {
+      return /\$(?:.*,)?(?:dnsrewrite|badfilter)\b/i.test(String(mods || ''));
+    }
+
     (rulesArr || []).forEach(function (raw, idx) {
       var line = String(raw || '').trim();
       if (!line) return;
@@ -157,43 +181,74 @@
         passthrough.push(line);
         return;
       }
-      if (line.indexOf('@@||') === 0) {
-        var restA = line.slice(4);
-        var caretA = restA.indexOf('^');
-        var domA = (caretA !== -1 ? restA.slice(0, caretA) : restA).trim();
-        var modA = caretA !== -1 ? restA.slice(caretA + 1).trim() : '';
-        if (!modA && simpleDomainRe.test(domA)) {
-          allowlist.push({
-            id: 'alw-' + idx + '-' + domA.replace(/[^a-zA-Z0-9.-]/g, '_'),
-            domain: domA.toLowerCase(),
-            rawRule: line,
-            reason: 'AdGuard exception rule',
-            addedAt: 'Active'
-          });
-          return;
+      // Allowlist / exception rules: @@||domain^[$mods], @@||*.domain^[$mods], @@domain^[$mods]
+      if (line.indexOf('@@') === 0) {
+        var restA = line.indexOf('@@||') === 0 ? line.slice(4) : line.slice(2);
+        if (restA && restA.charAt(0) !== '/' && !/\s/.test(restA)) {
+          var parsedA = splitHostAndMods(restA);
+          if (parsedA.host && ruleDomainRe.test(parsedA.host) && !isNonDomainModifier(parsedA.mods)) {
+            allowlist.push({
+              id: 'alw-' + idx + '-' + parsedA.host.replace(/[^a-zA-Z0-9.-]/g, '_'),
+              domain: parsedA.host.toLowerCase(),
+              rawRule: line,
+              reason: parsedA.mods ? ('AdGuard exception · ' + parsedA.mods) : 'AdGuard exception rule',
+              addedAt: 'Active'
+            });
+            return;
+          }
         }
         passthrough.push(line);
         return;
       }
+      // Domain block rules: ||domain^[$mods], ||*.domain^[$mods]
       if (line.indexOf('||') === 0) {
         var restB = line.slice(2);
-        var caretB = restB.indexOf('^');
-        var domB = (caretB !== -1 ? restB.slice(0, caretB) : restB).trim();
-        var modB = caretB !== -1 ? restB.slice(caretB + 1).trim() : '';
-        if (!modB && simpleDomainRe.test(domB)) {
-          blocked.push({
-            id: 'blk-' + idx + '-' + domB.replace(/[^a-zA-Z0-9.-]/g, '_'),
-            domain: domB.toLowerCase(),
-            rawRule: line,
-            reason: 'AdGuard custom block rule',
-            addedAt: 'Active'
-          });
-          return;
+        if (restB && restB.charAt(0) !== '/' && !/\s/.test(restB)) {
+          var parsedB = splitHostAndMods(restB);
+          if (parsedB.host && ruleDomainRe.test(parsedB.host) && !isNonDomainModifier(parsedB.mods)) {
+            blocked.push({
+              id: 'blk-' + idx + '-' + parsedB.host.replace(/[^a-zA-Z0-9.-]/g, '_'),
+              domain: parsedB.host.toLowerCase(),
+              rawRule: line,
+              reason: parsedB.mods ? ('AdGuard custom block · ' + parsedB.mods) : 'AdGuard custom block rule',
+              addedAt: 'Active'
+            });
+            return;
+          }
         }
         passthrough.push(line);
         return;
       }
-      // Keep non-domain rules (regex, hosts, $dnsrewrite, etc.) intact in Advanced Rules
+      // Hosts-style block rules: 0.0.0.0 domain, 127.0.0.1 domain, :: domain
+      var hostsMatch = line.match(/^(?:0\.0\.0\.0|127\.0\.0\.1|::)\s+(\S+)(?:\s+#.*)?$/);
+      if (hostsMatch) {
+        var hDom = hostsMatch[1].trim().replace(/\.$/, '');
+        if (ruleDomainRe.test(hDom)) {
+          blocked.push({
+            id: 'blk-' + idx + '-' + hDom.replace(/[^a-zA-Z0-9.-]/g, '_'),
+            domain: hDom.toLowerCase(),
+            rawRule: line,
+            reason: 'Hosts block rule',
+            addedAt: 'Active'
+          });
+          return;
+        }
+      }
+      // Bare domain / wildcard block rules: example.com, *.example.com, example.com^$important
+      if (line.charAt(0) !== '/' && line.charAt(0) !== '|' && !/\s/.test(line)) {
+        var parsedC = splitHostAndMods(line);
+        if (parsedC.host && ruleDomainRe.test(parsedC.host) && !isNonDomainModifier(parsedC.mods)) {
+          blocked.push({
+            id: 'blk-' + idx + '-' + parsedC.host.replace(/[^a-zA-Z0-9.-]/g, '_'),
+            domain: parsedC.host.toLowerCase(),
+            rawRule: line,
+            reason: parsedC.mods ? ('AdGuard domain block · ' + parsedC.mods) : 'AdGuard domain block',
+            addedAt: 'Active'
+          });
+          return;
+        }
+      }
+      // Keep non-domain rules (regex, $dnsrewrite, $badfilter, etc.) intact in Advanced Rules
       passthrough.push(line);
     });
     return { blocked: blocked, allowlist: allowlist, passthrough: passthrough };
@@ -204,7 +259,7 @@
     (blockedList || []).forEach(function (item) {
       var d = String(item.domain || '').trim();
       if (!d) return;
-      if (item.rawRule && item.rawRule.indexOf(d) !== -1) {
+      if (item.rawRule && item.rawRule.toLowerCase().indexOf(d.toLowerCase()) !== -1) {
         out.push(item.rawRule);
       } else if (d.indexOf('||') === 0 || d.indexOf('@@') === 0 || d.indexOf('/') !== -1) {
         out.push(d);
@@ -215,7 +270,7 @@
     (allowList || []).forEach(function (item) {
       var d = String(item.domain || '').trim();
       if (!d) return;
-      if (item.rawRule && item.rawRule.indexOf(d) !== -1) {
+      if (item.rawRule && item.rawRule.toLowerCase().indexOf(d.toLowerCase()) !== -1) {
         out.push(item.rawRule);
       } else if (d.indexOf('@@') === 0) {
         out.push(d);
