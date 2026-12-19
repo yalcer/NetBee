@@ -114,8 +114,8 @@
     $mount.removeAttr('hidden').empty();
 
     var navTarget = mod.navRoute || (navItem ? navItem.route : route);
-    $('.q-nav-item').removeClass('is-active');
-    $('.q-nav-item')
+    $('.q-nav-item, .q-bottom-nav-item').removeClass('is-active');
+    $('.q-nav-item, .q-bottom-nav-item')
       .filter(function () { return $(this).attr('data-q-route') === navTarget; })
       .addClass('is-active');
 
@@ -215,7 +215,7 @@
 
     unmountCurrent();
     activeRoute = route;
-    $('.q-nav-item').removeClass('is-active');
+    $('.q-nav-item, .q-bottom-nav-item').removeClass('is-active');
 
     var mod = registry[route];
     var navItem = findNavItem(route);
@@ -231,7 +231,7 @@
       $placeholder.attr('hidden', true);
       $mount.removeAttr('hidden');
       if (navItem) {
-        $('.q-nav-item')
+        $('.q-nav-item, .q-bottom-nav-item')
           .filter(function () { return $(this).attr('data-q-route') === navItem.route; })
           .addClass('is-active');
         if (Hive.shell && Hive.shell.updateBreadcrumbs) {

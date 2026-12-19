@@ -7,7 +7,7 @@
 <html lang="en" data-theme="dark-honey">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Hive — NetBee OS Firewall &amp; Router</title>
   <meta name="description" content="Hive management interface for NetBee OS Raspberry Pi 5 router and firewall.">
   <link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg">
@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="assets/css/layout.css">
   <link rel="stylesheet" href="assets/css/components.css">
   <link rel="stylesheet" href="assets/css/modules.css">
+  <link rel="stylesheet" href="assets/css/mobile.css">
 
   <!-- Pre-paint theme & sidebar bootstrap (prevents FOUC) -->
   <script src="assets/js/core/theme-boot.js"></script>
@@ -275,6 +276,30 @@
         </section>
       </main>
     </div>
+
+    <!-- Mobile Bottom Quick Navigation Bar (<= 768px) -->
+    <nav class="q-mobile-bottom-nav" id="q-mobile-bottom-nav" aria-label="Quick mobile navigation">
+      <a href="#/overview/system" class="q-bottom-nav-item" data-q-route="/overview/system">
+        <i data-lucide="activity" class="q-icon"></i>
+        <span>Overview</span>
+      </a>
+      <a href="#/overview/devices" class="q-bottom-nav-item" data-q-route="/overview/devices">
+        <i data-lucide="monitor-smartphone" class="q-icon"></i>
+        <span>Devices</span>
+      </a>
+      <a href="#/security/firewall" class="q-bottom-nav-item" data-q-route="/security/firewall">
+        <i data-lucide="shield" class="q-icon"></i>
+        <span>Firewall</span>
+      </a>
+      <a href="#/security/adblock" class="q-bottom-nav-item" data-q-route="/security/adblock">
+        <i data-lucide="shield-ban" class="q-icon"></i>
+        <span>AdBlock</span>
+      </a>
+      <button type="button" class="q-bottom-nav-item q-bottom-nav-menu" data-q-mobile-menu aria-controls="q-sidebar" aria-expanded="false">
+        <i data-lucide="layout-grid" class="q-icon"></i>
+        <span>Menu</span>
+      </button>
+    </nav>
   </div>
 
   <!-- Floating Bottom-Right Uncommitted Changes Dock -->

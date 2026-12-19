@@ -150,8 +150,39 @@
   function setMobileDrawer(open) {
     var root = document.documentElement;
     root.classList.toggle('q-mobile-nav-open', open);
+    if (document.body) {
+      document.body.classList.toggle('q-drawer-scroll-lock', open);
+    }
     $('[data-q-mobile-menu]').attr('aria-expanded', String(open));
     $('#q-sidebar').attr('aria-hidden', window.innerWidth <= MOBILE_BREAKPOINT ? String(!open) : 'false');
+  }
+
+  function bindMobileDrawerGestures() {
+    var sidebar = document.getElementById('q-sidebar');
+    if (!sidebar || sidebar.dataset.qSwipeBound) return;
+    sidebar.dataset.qSwipeBound = '1';
+
+    var startX = 0;
+    var startY = 0;
+    var tracking = false;
+
+    sidebar.addEventListener('touchstart', function (e) {
+      if (!document.documentElement.classList.contains('q-mobile-nav-open')) return;
+      if (!e.touches || e.touches.length !== 1) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      tracking = true;
+    }, { passive: true });
+
+    sidebar.addEventListener('touchend', function (e) {
+      if (!tracking || !e.changedTouches || !e.changedTouches.length) return;
+      tracking = false;
+      var dx = e.changedTouches[0].clientX - startX;
+      var dy = e.changedTouches[0].clientY - startY;
+      if (dx < -60 && Math.abs(dy) < 60) {
+        setMobileDrawer(false);
+      }
+    }, { passive: true });
   }
 
   function syncHostnameDisplay() {
@@ -865,9 +896,11 @@
       setMobileDrawer(!isOpen);
     });
 
-    $(document).on('click', '[data-q-drawer-close], #q-sidebar-backdrop', function () {
+    $(document).on('click', '[data-q-drawer-close], #q-sidebar-backdrop, .q-bottom-nav-item[data-q-route]', function () {
       setMobileDrawer(false);
     });
+
+    bindMobileDrawerGestures();
 
     $(document).on('mouseenter focusin', '.q-nav-item', function () {
       var route = $(this).attr('data-q-route');

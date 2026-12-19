@@ -1,0 +1,352 @@
+/* ==========================================================================
+   SPDX-License-Identifier: AGPL-3.0-only
+   Copyright (C) 2026 Y.A.C. (yalcer)
+   Project: NetBee OS (https://github.com/yalcer/NetBee)
+
+   Hive — Comprehensive Mobile & Tablet Responsive Layer
+   Loaded last so mobile/touch ergonomics cleanly override desktop rules
+   without altering wide-screen desktop layouts (> 1024px).
+   ========================================================================== */
+
+:root {
+  --q-safe-top: env(safe-area-inset-top, 0px);
+  --q-safe-right: env(safe-area-inset-right, 0px);
+  --q-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --q-safe-left: env(safe-area-inset-left, 0px);
+  --q-bottom-nav-height: 60px;
+}
+
+/* Prevent unintended horizontal document scroll on all viewports */
+html,
+body {
+  overflow-x: clip;
+}
+
+body.q-drawer-scroll-lock {
+  overflow: hidden !important;
+  touch-action: none;
+}
+
+/* Hidden on desktop (> 768px) */
+.q-mobile-bottom-nav {
+  display: none;
+}
+
+/* Touch-only firewall reorder buttons hidden on desktop non-touch */
+.q-touch-reorder-btns {
+  display: none;
+  align-items: center;
+  gap: 2px;
+}
+
+/* ==========================================================================
+   Tablet & Drawer Breakpoint (<= 992px)
+   ========================================================================== */
+@media (max-width: 992px) {
+  .q-sidebar {
+    height: 100dvh;
+    max-width: min(300px, 84vw);
+    padding-top: var(--q-safe-top);
+    padding-bottom: var(--q-safe-bottom);
+    overscroll-behavior: contain;
+  }
+
+  .q-sidebar-nav {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* ==========================================================================
+   Mobile Phone & Compact Tablet Breakpoint (<= 768px)
+   ========================================================================== */
+@media (max-width: 768px) {
+  /* ---- Viewport & Safe Area ---- */
+  .q-login-screen {
+    min-height: 100dvh;
+    padding: calc(16px + var(--q-safe-top)) 16px calc(24px + var(--q-safe-bottom));
+  }
+
+  .q-login-card {
+    padding: 22px 18px;
+    width: 100%;
+    max-width: 400px;
+  }
+
+  .q-login-footer {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  /* ---- Topbar ---- */
+  .q-topbar {
+    height: calc(54px + var(--q-safe-top));
+    padding: var(--q-safe-top) calc(12px + var(--q-safe-right)) 0 calc(10px + var(--q-safe-left));
+    gap: 6px;
+  }
+
+  .q-topbar-left {
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .q-topbar-right {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  /* Keep live WAN status visible on mobile as a compact pill */
+  .q-host-chip {
+    display: inline-flex !important;
+    height: 32px;
+    padding: 0 8px;
+    gap: 5px;
+    font-size: 11.5px;
+  }
+
+  .q-topbar-cmd-btn {
+    height: 34px;
+    min-width: 34px;
+    padding: 0 8px;
+    justify-content: center;
+  }
+
+  .q-pending-btn {
+    height: 32px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+
+  .q-profile-trigger.ui.dropdown {
+    height: 34px;
+    padding: 0 6px;
+    gap: 4px;
+  }
+
+  /* Prevent topbar dropdown menus from clipping past viewport edges */
+  .q-notif-dropdown.ui.dropdown .menu,
+  .q-profile-trigger.ui.dropdown .menu {
+    position: fixed !important;
+    top: calc(56px + var(--q-safe-top)) !important;
+    right: 12px !important;
+    left: auto !important;
+    min-width: 240px !important;
+    width: min(320px, calc(100vw - 24px)) !important;
+    max-width: calc(100vw - 24px) !important;
+    max-height: calc(100dvh - 84px - var(--q-safe-top) - var(--q-safe-bottom));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* ---- Mobile Breadcrumb Bar ---- */
+  .q-mobile-breadcrumb {
+    display: block;
+    padding: 7px 14px;
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+  }
+
+  .q-mobile-breadcrumb::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* ---- Main Workspace Spacing (leaves room for bottom nav + safe area) ---- */
+  .q-main-content {
+    padding: 14px 12px calc(var(--q-bottom-nav-height) + var(--q-safe-bottom) + 92px);
+  }
+
+  /* ---- Page Header & Actions ---- */
+  .q-page-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .q-page-title {
+    font-size: 19px;
+    line-height: 1.25;
+  }
+
+  .q-page-subtitle {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .q-page-actions {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .q-page-actions > .ui.button,
+  .q-page-actions > a.ui.button {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 40px;
+  }
+
+  .q-page-actions > .ui.buttons {
+    flex: 1 1 auto;
+    display: inline-flex;
+  }
+
+  .q-page-actions > .ui.buttons > .ui.button {
+    flex: 1 1 0;
+    justify-content: center;
+    min-height: 40px;
+  }
+
+  /* ---- Card Headers & Key-Value Rows ---- */
+  .q-card {
+    padding: 14px;
+  }
+
+  .q-card-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .q-card-header > div:last-child:not(:first-child) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .q-kv-row {
+    gap: 10px;
+    align-items: flex-start;
+  }
+
+  .q-kv-label {
+    flex-shrink: 0;
+  }
+
+  .q-kv-value {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  /* ---- Mobile Bottom Quick Navigation Bar ---- */
+  .q-mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: calc(var(--q-z-backdrop) - 2);
+    height: calc(var(--q-bottom-nav-height) + var(--q-safe-bottom));
+    padding: 4px var(--q-safe-right) var(--q-safe-bottom) var(--q-safe-left);
+    background-color: var(--q-sidebar);
+    border-top: 1px solid var(--q-border);
+    box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.22);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .q-bottom-nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 5px 2px;
+    min-height: 48px;
+    border: 0;
+    background: transparent;
+    color: var(--q-text-muted);
+    font-family: var(--q-font-sans);
+    font-size: 10.5px;
+    font-weight: var(--q-weight-medium);
+    text-decoration: none;
+    cursor: pointer;
+    position: relative;
+    transition: color var(--q-transition-fast), background-color var(--q-transition-fast);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .q-bottom-nav-item .q-icon {
+    width: 19px;
+    height: 19px;
+  }
+
+  .q-bottom-nav-item.is-active,
+  .q-mobile-nav-open .q-bottom-nav-menu {
+    color: var(--q-primary-text);
+  }
+
+  .q-bottom-nav-item.is-active::before,
+  .q-mobile-nav-open .q-bottom-nav-menu::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 28px;
+    height: 2.5px;
+    border-radius: 0 0 3px 3px;
+    background-color: var(--q-primary);
+  }
+
+  /* ---- iOS Safari Auto-Zoom Prevention (>= 16px on text inputs) ---- */
+  .ui.form input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .ui.form textarea,
+  .ui.form select,
+  .ui.input > input,
+  .ui.search.dropdown > input.search {
+    font-size: 16px !important;
+  }
+
+  /* ---- Touch Ergonomics: Comfortable Tap Targets ---- */
+  .ui.button:not(.mini):not(.tiny) {
+    min-height: 40px;
+  }
+
+  .ui.mini.button,
+  .ui.tiny.button {
+    min-height: 34px;
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+
+  .ui.mini.icon.button,
+  .ui.tiny.icon.button {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .ui.toggle.checkbox {
+    min-height: 28px;
+  }
+}
+
+/* Extra-small phones (<= 400px) */
+@media (max-width: 400px) {
+  .q-topbar {
+    padding-left: 8px;
+    padding-right: 8px;
+    gap: 4px;
+  }
+
+  .q-host-chip span:not(.q-status-dot) {
+    display: none;
+  }
+
+  .q-host-chip {
+    padding: 0 7px;
+  }
+
+  .q-main-content {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .q-card {
+    padding: 12px;
+  }
+}
