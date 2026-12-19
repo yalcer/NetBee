@@ -7,7 +7,7 @@ set -u
 set -e
 
 BOARD_DIR="$(cd "$(dirname "$0")" && pwd)"
-NETBEE_VER="${NETBEE_VERSION:-0.1.0}"
+NETBEE_VER="${NETBEE_VERSION:-0.2.0}"
 
 # Stamp NetBee OS identity into /usr/lib/os-release and /etc/netbee-release
 cat > "${TARGET_DIR}/usr/lib/os-release" <<EOF
