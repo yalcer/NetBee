@@ -1,0 +1,44 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
+# NetBee OS - Maximum Router Performance (Disable Power Saving)
+
+apply_perf() {
+	# 1. Lock all CPU cores to the performance governor (max frequency)
+	for gov in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+		[ -w "$gov" ] && echo performance > "$gov" 2>/dev/null || true
+	done
+
+	# 2. Disable PCIe ASPM power saving (RP1 southbridge / eth0 uses PCIe)
+	if [ -w /sys/module/pcie_aspm/parameters/policy ]; then
+		echo performance > /sys/module/pcie_aspm/parameters/policy 2>/dev/null || true
+	fi
+
+	# 3. Disable USB autosuspend (keeps USB WAN NICs permanently awake)
+	if [ -w /sys/module/usbcore/parameters/autosuspend ]; then
+		echo -1 > /sys/module/usbcore/parameters/autosuspend 2>/dev/null || true
+	fi
+
+	# 4. Disable Runtime PM on all PCI, USB, and built-in Ethernet devices
+	for ctrl in /sys/bus/pci/devices/*/power/control \
+	            /sys/bus/usb/devices/*/power/control \
+	            /sys/bus/platform/devices/*.ethernet/power/control; do
+		[ -w "$ctrl" ] && echo on > "$ctrl" 2>/dev/null || true
+	done
+}
+
+case "$1" in
+	start|restart|reload)
+		apply_perf
+		;;
+	stop)
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac
+
+exit 0

@@ -80,6 +80,13 @@ CONFIG_IFB=y
 # --- Raspberry Pi 5 Hardware (Active Cooler Fan) ---
 CONFIG_SENSORS_PWM_FAN=y
 
+# --- Maximum Router Performance (Disable Power Saving / Throttling) ---
+CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y
+# CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND is not set
+CONFIG_PCIEASPM_PERFORMANCE=y
+# CONFIG_PCIEASPM_POWERSAVE is not set
+CONFIG_USB_AUTOSUSPEND_DELAY=-1
+
 # --- USB-Ethernet Adapters (modules so built-in RPi5 RP1 macb always probes first as eth0) ---
 CONFIG_USB_NET_DRIVERS=y
 CONFIG_USB_RTL8150=m

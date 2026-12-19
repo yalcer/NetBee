@@ -1,0 +1,29 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
+# NetBee OS - Disable Energy Efficient Ethernet (EEE) on wired NICs
+
+disable_eee() {
+	command -v ethtool >/dev/null 2>&1 || return 0
+	for dev in /sys/class/net/eth*; do
+		[ -d "$dev" ] || continue
+		iface="$(basename "$dev")"
+		ethtool --set-eee "$iface" eee off 2>/dev/null || true
+	done
+}
+
+case "$1" in
+	start|restart|reload)
+		disable_eee
+		;;
+	stop)
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac
+
+exit 0

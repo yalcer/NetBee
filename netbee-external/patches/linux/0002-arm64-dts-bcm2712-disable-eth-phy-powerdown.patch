@@ -1,0 +1,30 @@
+From: Y.A.C. (yalcer) <https://github.com/yalcer/NetBee>
+Subject: [PATCH] arm64: dts: bcm2712: disable Ethernet PHY Auto Power-Down
+
+NetBee OS is a dedicated always-on router/firewall targeting maximum link
+stability and zero power-saving latency. Remove brcm,powerdown-enable from
+the Raspberry Pi 5 / CM5 BCM54213PE PHY nodes so broadcom.c keeps both Auto
+Power-Down (SHD 0x1c[0x0a]) and DLL Auto Power-Down (SHD 0x1c[0x05]) disabled.
+
+Signed-off-by: Y.A.C. (yalcer) <https://github.com/yalcer/NetBee>
+---
+--- a/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b.dts
++++ b/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b.dts
+@@ -174,7 +174,6 @@
+ 
+ 	phy1: ethernet-phy@1 {
+ 		reg = <0x1>;
+-		brcm,powerdown-enable;
+ 		eee-broken-1000t;
+ 		eee-broken-100tx;
+ 	};
+--- a/arch/arm64/boot/dts/broadcom/bcm2712-rpi-cm5.dtsi
++++ b/arch/arm64/boot/dts/broadcom/bcm2712-rpi-cm5.dtsi
+@@ -163,7 +163,6 @@
+ 
+ 	phy1: ethernet-phy@0 {
+ 		reg = <0x0>;
+-		brcm,powerdown-enable;
+ 		interrupt-parent = <&rp1_gpio>;
+ 		interrupts = <37 IRQ_TYPE_LEVEL_LOW>;
+ 		eee-broken-1000t;
