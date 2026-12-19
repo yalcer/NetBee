@@ -27,9 +27,15 @@ body.q-drawer-scroll-lock {
   touch-action: none;
 }
 
-/* Hidden on desktop (> 768px) */
-.q-mobile-bottom-nav {
-  display: none;
+/* Hidden on desktop (> 768px) and during First-Boot Setup Wizard */
+.q-mobile-bottom-nav,
+.q-setup-mode .q-mobile-bottom-nav {
+  display: none !important;
+}
+
+/* Desktop tables remain completely transparent to .q-td-val wrapper */
+.q-td-val {
+  display: contents;
 }
 
 /* Touch-only firewall reorder buttons hidden on desktop non-touch */
@@ -233,7 +239,7 @@ body.q-drawer-scroll-lock {
 
   /* ---- Mobile Bottom Quick Navigation Bar ---- */
   .q-mobile-bottom-nav {
-    display: grid;
+    display: grid !important;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     position: fixed;
     left: 0;
@@ -356,21 +362,25 @@ body.q-drawer-scroll-lock {
    ========================================================================== */
 @media (max-width: 768px) {
   /* ---- Universal Horizontally Scrollable Tab Bars ---- */
-  .ui.secondary.pointing.menu {
+  .ui.secondary.pointing.menu,
+  .q-zone-tabs-bar .ui.secondary.pointing.menu {
     display: flex !important;
     flex-wrap: nowrap !important;
     overflow-x: auto !important;
     overflow-y: hidden !important;
     -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    scrollbar-width: none !important;
     scroll-snap-type: x proximity;
     max-width: 100%;
     gap: 2px;
     padding-bottom: 1px;
   }
 
-  .ui.secondary.pointing.menu::-webkit-scrollbar {
-    display: none;
+  .ui.secondary.pointing.menu::-webkit-scrollbar,
+  .q-zone-tabs-bar .ui.secondary.pointing.menu::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
   }
 
   .ui.secondary.pointing.menu > .item {
@@ -557,9 +567,15 @@ body.q-drawer-scroll-lock {
   }
 
   /* Constrain complex nested content inside right-side cell values */
-  table.ui.table.q-table-cards > tbody > tr > td > * {
+  table.ui.table.q-table-cards > tbody > tr > td > .q-td-val {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    flex: 1 1 auto;
     min-width: 0;
     max-width: 100%;
+    text-align: right;
   }
 
   /* Card Footer Action Row */
@@ -571,6 +587,14 @@ body.q-drawer-scroll-lock {
     margin-top: 4px !important;
     padding-top: 10px !important;
     border-top: 1px solid var(--q-border) !important;
+  }
+
+  table.ui.table.q-table-cards > tbody > tr > td.q-td-actions > .q-td-val {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 6px;
   }
 
   table.ui.table.q-table-cards > tbody > tr > td.q-td-actions .q-row-actions {
@@ -594,42 +618,47 @@ body.q-drawer-scroll-lock {
    Phase 3: Mobile Modals, Forms, Floating Docks & Toasts (<= 768px)
    ========================================================================== */
 @media (max-width: 768px) {
-  /* ---- Mobile Modals (Flex Sheet with Sticky Header & Actions) ---- */
+  /* ---- Mobile Modals (Viewport-Clamped with Scrollable Content & Visible Actions) ---- */
   .ui.dimmer.modals.page {
     padding: calc(10px + var(--q-safe-top)) 8px calc(10px + var(--q-safe-bottom)) !important;
   }
 
+  .ui.modal.visible.active,
+  .ui.small.modal.visible.active,
+  .ui.tiny.modal.visible.active,
+  .ui.mini.modal.visible.active,
+  .ui.large.modal.visible.active,
   .ui.modal.active,
   .ui.small.modal.active,
   .ui.tiny.modal.active,
   .ui.mini.modal.active,
   .ui.large.modal.active {
-    display: flex !important;
-    flex-direction: column !important;
+    position: relative !important;
+    top: auto !important;
+    bottom: auto !important;
+    left: auto !important;
+    right: auto !important;
     width: calc(100vw - 16px) !important;
     max-width: calc(100vw - 16px) !important;
-    max-height: calc(100dvh - 20px - var(--q-safe-top) - var(--q-safe-bottom)) !important;
     margin: auto !important;
     overflow: hidden !important;
   }
 
   .ui.modal > .header {
-    flex: 0 0 auto;
     padding: 13px 16px !important;
     font-size: 16px !important;
     line-height: 1.3;
   }
 
   .ui.modal > .content {
-    flex: 1 1 auto;
+    max-height: calc(100dvh - 160px - var(--q-safe-top) - var(--q-safe-bottom)) !important;
     overflow-y: auto !important;
-    overflow-x: hidden;
+    overflow-x: hidden !important;
     -webkit-overflow-scrolling: touch;
     padding: 14px 16px !important;
   }
 
   .ui.modal > .actions {
-    flex: 0 0 auto;
     flex-wrap: wrap !important;
     justify-content: flex-end !important;
     gap: 8px !important;
@@ -859,6 +888,8 @@ body.q-drawer-scroll-lock {
 
   .q-kpi-sub {
     font-size: 11px !important;
+    flex-wrap: wrap;
+    gap: 2px 8px;
   }
 }
 

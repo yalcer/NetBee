@@ -173,7 +173,7 @@
       hasCapTbody;
 
     if (forceScroll) {
-      tableEl.classList.add('q-table-scroll');
+      tableEl.classList.add('q-table-scroll', 'unstackable');
       tableEl.classList.remove('q-table-cards');
       if (wrap) {
         wrap.classList.add('is-scroll-table');
@@ -191,7 +191,7 @@
       labels.push(text);
     }
 
-    tableEl.classList.add('q-table-cards');
+    tableEl.classList.add('q-table-cards', 'unstackable');
     tableEl.classList.remove('q-table-scroll');
     if (wrap) {
       wrap.classList.add('is-card-table');
@@ -219,6 +219,16 @@
             ACTION_HEADER_RE.test(lbl) ||
             (c === cells.length - 1 && Boolean(cell.querySelector('.q-row-actions, .ui.button')));
           cell.classList.toggle('q-td-actions', isActionCol);
+
+          // Wrap cell children in .q-td-val once so flex card rows always align label left / value right
+          if (cell.childNodes.length && !(cell.childNodes.length === 1 && cell.firstChild.nodeType === 1 && cell.firstChild.classList.contains('q-td-val'))) {
+            var valWrap = document.createElement('div');
+            valWrap.className = 'q-td-val';
+            while (cell.firstChild) {
+              valWrap.appendChild(cell.firstChild);
+            }
+            cell.appendChild(valWrap);
+          }
         }
       }
     }
