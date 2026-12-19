@@ -302,9 +302,13 @@
     var $modal = $(selector);
     if (!$modal.length) return;
 
+    var isTouchViewport =
+      window.innerWidth <= 768 ||
+      (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+
     var config = Object.assign(
       {
-        autofocus: true,
+        autofocus: !isTouchViewport,
         restoreFocus: true,
         transition: 'scale',
         duration: 180,
@@ -326,6 +330,7 @@
               $chk.checkbox();
             }
           });
+          enhanceMobileTables($modal);
         }
       },
       options || {}
