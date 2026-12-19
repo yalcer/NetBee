@@ -737,3 +737,133 @@ body.q-drawer-scroll-lock {
     max-width: 100% !important;
   }
 }
+
+/* ==========================================================================
+   Phase 4: Mobile KPI Grids, Filter Toolbars, Charts & Touch Firewall Reorder
+   ========================================================================== */
+.q-chart-hit {
+  touch-action: pan-y;
+}
+
+@media (max-width: 1024px) {
+  .q-sim-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .q-touch-reorder-btns {
+    display: inline-flex;
+  }
+
+  .q-drag-handle,
+  .q-dnd-hint {
+    display: none !important;
+  }
+}
+
+@media (max-width: 768px) {
+  /* ---- Filter & Action Toolbars ---- */
+  .q-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .q-toolbar-left,
+  .q-toolbar-right {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .q-toolbar-left > .ui.input,
+  .q-toolbar-right > .ui.input {
+    flex: 1 1 100%;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .q-toolbar-left > .ui.selection.dropdown,
+  .q-toolbar-right > .ui.selection.dropdown {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0 !important;
+    width: auto !important;
+  }
+
+  .q-toolbar-right > .ui.button,
+  .q-toolbar-left > .ui.button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  /* ---- Charts ---- */
+  .q-chart-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .q-chart-tooltip {
+    max-width: calc(100% - 12px);
+    font-size: 11.5px;
+    padding: 7px 9px;
+  }
+
+  /* ---- Firewall Simulator Grid ---- */
+  .q-sim-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .q-sim-grid > button[type="submit"],
+  .q-sim-grid > .field:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .q-sim-grid > button[type="submit"] {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Keep compact 2-column KPI grid on phones to avoid excessive vertical scrolling */
+  .q-kpi-grid,
+  .q-kpi-grid-3,
+  .q-skeleton-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  /* If a 3-card KPI grid has 3 children, span the 3rd cleanly across full width */
+  .q-kpi-grid-3 > .q-kpi-card:nth-child(3):last-child {
+    grid-column: 1 / -1;
+  }
+
+  .q-kpi-card {
+    padding: 12px !important;
+    gap: 6px;
+  }
+
+  .q-kpi-value {
+    font-size: 19px !important;
+    line-height: 1.2;
+    word-break: break-word;
+  }
+
+  .q-kpi-label {
+    font-size: 11px !important;
+  }
+
+  .q-kpi-sub {
+    font-size: 11px !important;
+  }
+}
+
+@media (max-width: 360px) {
+  .q-sim-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -607,6 +607,13 @@
             '<span class="q-rule-desc q-mono">' + esc(fmtHitBytes(ctr.bytes)) + '</span>'
           : '<span class="q-mono q-text-muted">0</span>';
 
+        var touchReorderHtml = canDrag
+          ? '<span class="q-touch-reorder-btns">' +
+            '  <button type="button" class="ui mini icon button q-btn-ghost q-fw-move-btn" data-id="' + esc(r.id) + '" data-dir="up"' + (idx === 0 ? ' disabled' : '') + ' title="Move rule up" aria-label="Move rule ' + esc(r.id) + ' up"><i data-lucide="arrow-up" class="q-icon q-icon-sm"></i></button>' +
+            '  <button type="button" class="ui mini icon button q-btn-ghost q-fw-move-btn" data-id="' + esc(r.id) + '" data-dir="down"' + (idx === rules.length - 1 ? ' disabled' : '') + ' title="Move rule down" aria-label="Move rule ' + esc(r.id) + ' down"><i data-lucide="arrow-down" class="q-icon q-icon-sm"></i></button>' +
+            '</span>'
+          : '';
+
         return (
           '<tr class="' + rowClasses.join(' ') + '" data-rule-id="' + esc(r.id) + '"' + (canDrag ? ' draggable="true"' : ' draggable="false"') + '>' +
           '  <td>' +
@@ -615,6 +622,7 @@
           '        <i data-lucide="grip-vertical" class="q-icon q-icon-sm"></i>' +
           '      </span>' +
           '      <span class="q-order-badge">#' + (idx + 1) + '</span>' +
+                 touchReorderHtml +
           '    </div>' +
           '  </td>' +
           '  <td><span class="ui label ' + fmt.actionBadgeClass(r.action) + ' q-badge-square q-mono">' + esc(r.action.toUpperCase()) + '</span></td>' +
@@ -1376,6 +1384,17 @@
       Hive.services.firewall.reorderRule(id, dir, state.activeChain).then(function (res) {
         if (res && res.moved) {
           state.refocusHandleId = id;
+          scheduleReorderFlash(id);
+          renderTable();
+        }
+      });
+    });
+
+    $container.on('click.qFirewall', '.q-fw-move-btn:not(:disabled)', function () {
+      var id = $(this).attr('data-id');
+      var dir = $(this).attr('data-dir');
+      Hive.services.firewall.reorderRule(id, dir, state.activeChain).then(function (res) {
+        if (res && res.moved) {
           scheduleReorderFlash(id);
           renderTable();
         }

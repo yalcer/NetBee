@@ -224,11 +224,12 @@
         .removeAttr('hidden');
 
       var pxX = (rxP.x / W) * rect.width;
-      var tipW = $tip.outerWidth() || 170;
+      var tipW = Math.min($tip.outerWidth() || 170, Math.max(120, rect.width - 12));
       var leftPos = pxX + 14;
       if (leftPos + tipW > rect.width - 6) {
-        leftPos = Math.max(6, pxX - tipW - 14);
+        leftPos = pxX - tipW - 14;
       }
+      leftPos = Math.max(6, Math.min(rect.width - tipW - 6, leftPos));
       $tip.css('left', leftPos + 'px');
     }
 
@@ -245,7 +246,7 @@
         var touches = e.originalEvent && e.originalEvent.touches;
         if (touches && touches.length) updateAtClientX(touches[0].clientX);
       })
-      .on('mouseleave touchend', clearHover);
+      .on('mouseleave touchend touchcancel', clearHover);
   }
 
   /**
@@ -256,9 +257,11 @@
   function renderThroughput($container, points) {
     if (!$container || !$container.length || !points || !points.length) return;
 
+    var containerPxW = ($container[0] && $container[0].clientWidth) || 680;
+    var isCompact = containerPxW < 460;
     var W = 680;
-    var H = 216;
-    var pad = { top: 14, right: 18, bottom: 28, left: 52 };
+    var H = isCompact ? 256 : 216;
+    var pad = { top: 14, right: 16, bottom: 28, left: 52 };
     var plotW = W - pad.left - pad.right;
     var plotH = H - pad.top - pad.bottom;
     var baselineY = pad.top + plotH;
@@ -285,7 +288,6 @@
       txPts.push({ x: x, y: pad.top + plotH - (txClamped / yMax) * plotH, raw: points[i] });
     }
 
-    var containerPxW = ($container[0] && $container[0].clientWidth) || W;
     var gridHtml = buildGridMarkup(pad, W, plotH, yMax);
     var xLabelsHtml = buildXLabelsMarkup(points, pad, W, H, stepX, containerPxW);
 
