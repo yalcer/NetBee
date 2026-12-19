@@ -8,7 +8,7 @@
 *Powered by the `netbeed` Go Control Plane & the 100% Offline **Hive** Web Interface*
 
 [![Target Hardware](https://img.shields.io/badge/Hardware-Raspberry%20Pi%205%20(BCM2712)-EAAF24?style=flat-square&logo=raspberrypi&logoColor=white)](#stage-1--hardware--physical-topology)
-[![Build System](https://img.shields.io/badge/Buildroot-2026.08.2%20(BR2__EXTERNAL)-32383E?style=flat-square&logo=linux&logoColor=F5D36B)](#repository-architecture)
+[![Build System](https://img.shields.io/badge/Buildroot-2026.11%20(BR2__EXTERNAL)-32383E?style=flat-square&logo=linux&logoColor=F5D36B)](#repository-architecture)
 [![Control Plane](https://img.shields.io/badge/Control%20Plane-netbeed%20(Go%20HTTPS%20%2B%20SSE)-EAAF24?style=flat-square&logo=go&logoColor=111315)](netbee-external/package/netbeed/API.md)
 [![Web UI](https://img.shields.io/badge/Web%20UI-Hive%20SPA%20(Offline)-22262A?style=flat-square&logoColor=EAAF24)](#meet-hive--the-integrated-web-control-plane)
 [![Data Plane](https://img.shields.io/badge/Data%20Plane-nftables%20%2B%20Flowtable%20%2B%20CAKE-22C55E?style=flat-square)](#system-architecture)
@@ -23,7 +23,7 @@
 
 ## Overview
 
-**NetBee OS** is a purpose-built, headless Linux router and stateful firewall distribution engineered specifically for the **Raspberry Pi 5**. Built cleanly on an untouched upstream **Buildroot 2026.08.2** tree (`BR2_EXTERNAL`), it pairs a lean Linux kernel data plane (`nftables`, software flowtable offloading, multi-core RPS/XPS steering, CAKE SQM, and kernel WireGuard) with **`netbeed`** — a zero-dependency Go management daemon — and **Hive**, a cohesive *Honey & Obsidian* single-page web interface served entirely offline from the appliance.
+**NetBee OS** is a purpose-built, headless Linux router and stateful firewall distribution engineered specifically for the **Raspberry Pi 5**. Built cleanly on an untouched upstream **Buildroot 2026.11** tree (`BR2_EXTERNAL`), it pairs a lean Linux kernel data plane (`nftables`, software flowtable offloading, multi-core RPS/XPS steering, CAKE SQM, and kernel WireGuard) with **`netbeed`** — a zero-dependency Go management daemon — and **Hive**, a cohesive *Honey & Obsidian* single-page web interface served entirely offline from the appliance.
 
 ### Core Design Pillars
 

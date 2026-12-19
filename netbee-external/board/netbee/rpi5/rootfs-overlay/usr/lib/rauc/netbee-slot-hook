@@ -61,14 +61,29 @@ case "$EVENT" in
 		[ -n "$SLOT_MNT" ] && [ -d "$SLOT_MNT" ] || exit 0
 
 		if [ "$SLOT_CLASS" = "boot" ]; then
+			# Preserve any user-customized kernel parameters already present in this boot slot's cmdline.txt
+			extra_args=""
+			if [ -f "${SLOT_MNT}/cmdline.txt" ]; then
+				for tok in $(cat "${SLOT_MNT}/cmdline.txt" 2>/dev/null || true); do
+					case "$tok" in
+						root=*|rootwait|console=*|rauc.slot=*|pcie_aspm=*|usbcore.autosuspend=*|cpufreq.default_governor=*)
+							continue
+							;;
+						*)
+							extra_args="${extra_args} ${tok}"
+							;;
+					esac
+				done
+			fi
+			base_perf="pcie_aspm=off usbcore.autosuspend=-1 cpufreq.default_governor=performance"
 			case "${SLOT_BOOTNAME}:${SLOT_NAME}" in
 				A:*|*:boot.0)
-					printf "root=/dev/mmcblk0p4 rootwait console=tty1 console=ttyAMA10,115200 rauc.slot=A\n" \
-						> "${SLOT_MNT}/cmdline.txt"
+					printf "root=/dev/mmcblk0p4 rootwait console=tty1 console=ttyAMA10,115200 rauc.slot=A %s%s\n" \
+						"${base_perf}" "${extra_args}" > "${SLOT_MNT}/cmdline.txt"
 					;;
 				B:*|*:boot.1)
-					printf "root=/dev/mmcblk0p5 rootwait console=tty1 console=ttyAMA10,115200 rauc.slot=B\n" \
-						> "${SLOT_MNT}/cmdline.txt"
+					printf "root=/dev/mmcblk0p5 rootwait console=tty1 console=ttyAMA10,115200 rauc.slot=B %s%s\n" \
+						"${base_perf}" "${extra_args}" > "${SLOT_MNT}/cmdline.txt"
 					;;
 			esac
 			sync

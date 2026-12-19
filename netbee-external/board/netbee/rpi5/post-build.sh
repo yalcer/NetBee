@@ -19,7 +19,7 @@ PRETTY_NAME="NetBee OS ${NETBEE_VER} (Raspberry Pi 5)"
 HOME_URL="https://github.com/yalcer/NetBee"
 BOARD="rpi5"
 ARCH="aarch64"
-BUILDROOT_VERSION="2026.08.2"
+BUILDROOT_VERSION="2026.11"
 EOF
 
 cat > "${TARGET_DIR}/etc/netbee-release" <<EOF
@@ -123,7 +123,9 @@ for script in \
 	"${TARGET_DIR}/etc/init.d/S00netbee-data" \
 	"${TARGET_DIR}/etc/init.d/S12firstboot-resize" \
 	"${TARGET_DIR}/etc/init.d/S15watchdog" \
+	"${TARGET_DIR}/etc/init.d/S17performance" \
 	"${TARGET_DIR}/etc/init.d/S18packet-steering" \
+	"${TARGET_DIR}/etc/init.d/S41eth-eee-off" \
 	"${TARGET_DIR}/etc/init.d/S42nft-offload" \
 	"${TARGET_DIR}/etc/init.d/S45sqm" \
 	"${TARGET_DIR}/etc/init.d/S86vnstatd" \
