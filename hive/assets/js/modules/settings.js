@@ -504,7 +504,7 @@
 
     state.$root.find('#q-wd-kpi-state').html(wdc.enabled ? '<span class="q-text-success">Monitoring</span>' : '<span class="q-text-muted">Disabled</span>');
     state.$root.find('#q-wd-kpi-intv').text('Every ' + (wdc.intervalSec || 30) + 's · Fail @ ' + (wdc.failThreshold || 6));
-    var hasProbed = Boolean(wds.lastTarget || wds.consecutiveFailures > 0 || wds.lastCheckedAt);
+    var hasProbed = Boolean(wds.lastTarget || wds.consecutiveFailures > 0 || wds.lastCheckAt);
     state.$root.find('#q-wd-kpi-health').html(
       !hasProbed && !wdc.enabled
         ? '<span class="q-text-muted">Idle</span>'

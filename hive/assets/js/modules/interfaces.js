@@ -644,9 +644,14 @@
     var esc = Hive.format.escapeHtml;
     var lanIf = (state.lanConfig && state.lanConfig.interface) || 'eth0';
     var wanIf = (state.wanConfig && state.wanConfig.interface) || 'eth1';
+    var pendingCount = (Hive.store && typeof Hive.store.getPendingCount === 'function') ? Hive.store.getPendingCount() : 0;
+    var pendingWarn = pendingCount > 0
+      ? '<div class="ui warning message" style="margin-top:10px;padding:10px 12px;font-size:12.5px;"><strong>Note:</strong> Swapping roles applies immediately and will discard your ' + pendingCount + ' unsaved staged ' + (pendingCount === 1 ? 'change' : 'changes') + ' in the bottom dock.</div>'
+      : '';
     $('#q-swap-preview').html(
       '<div class="q-kv-row"><span class="q-kv-label">New LAN Interface</span><span class="q-kv-value q-mono">' + esc(wanIf) + ' (' + esc((state.lanConfig && state.lanConfig.ip) || '192.168.10.1') + ')</span></div>' +
-      '<div class="q-kv-row"><span class="q-kv-label">New WAN Interface</span><span class="q-kv-value q-mono">' + esc(lanIf) + ' (' + esc(((state.wanConfig && state.wanConfig.mode) || 'dhcp').toUpperCase()) + ')</span></div>'
+      '<div class="q-kv-row"><span class="q-kv-label">New WAN Interface</span><span class="q-kv-value q-mono">' + esc(lanIf) + ' (' + esc(((state.wanConfig && state.wanConfig.mode) || 'dhcp').toUpperCase()) + ')</span></div>' +
+      pendingWarn
     );
     Hive.ui.openModal('#q-swap-modal');
   }

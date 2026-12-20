@@ -1231,9 +1231,13 @@
       renderTable();
     });
 
-    // Global Toggles Auto-Stage + Port Submit
-    $container.on('change.qFirewall', '#q-fw-offload, #q-fw-tdns, #q-fw-wanping, #q-fw-wgexp', function () {
+    // Global Toggles & WireGuard Port Auto-Stage
+    $container.on('change.qFirewall', '#q-fw-offload, #q-fw-tdns, #q-fw-wanping, #q-fw-wgexp, #q-fw-wgport', function () {
       var wgPort = Number($('#q-fw-wgport').val() || 51820);
+      if (this.id === 'q-fw-wgport' && !Hive.validators.isPortNumber(wgPort)) {
+        Hive.ui.notify({ title: 'Invalid WireGuard Port', message: 'Enter a UDP port between 1 and 65535.', type: 'warning' });
+        return;
+      }
       var wantOffload = $('#q-fw-offload').is(':checked');
       if (this.id === 'q-fw-offload' && wantOffload && Hive.store) {
         var stCur = Hive.store.getState();

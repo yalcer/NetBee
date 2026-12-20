@@ -315,6 +315,7 @@
       '        <div class="field"><label>Rule Action</label><div class="ui fluid selection dropdown" id="q-ab-rtype-dd"><input type="hidden" id="q-ab-rtype" value="block"><i class="dropdown icon"></i><div class="text">Block Domain (||domain^)</div><div class="menu"><div class="item" data-value="block">Block Domain (||domain^)</div><div class="item" data-value="allow">Allow Domain (@@||domain^)</div></div></div></div>' +
       '        <div class="field required" id="q-ab-rdom-field"><label for="q-ab-rdom">Domain</label><input id="q-ab-rdom" type="text" class="q-mono" placeholder="telemetry.example.com"><span class="q-field-error" id="q-ab-rdom-err" hidden>Enter a valid domain or *.wildcard domain.</span></div>' +
       '      </div>' +
+      '      <div class="field"><label for="q-ab-rreason">Note (Optional)</label><input id="q-ab-rreason" type="text" placeholder="e.g. Smart TV telemetry or local service exception"></div>' +
       '      <div class="q-field-hint" style="margin-bottom:0;">Blocking uses <code>||domain^</code> and allowlisting uses <code>@@||domain^</code>, automatically matching the domain and all of its subdomains.</div>' +
       '    </form>' +
       '  </div>' +
@@ -401,12 +402,13 @@
     var activeFeeds = (ab.feeds || []).filter(function (f) { return f.enabled; }).length;
     var blockedServicesCount = (ab.blockedServices || []).length;
 
+    var filterActive = Boolean(ab.enabled && ab.filteringEnabled !== false);
     state.$root.find('#q-ab-kpi-status').html(
-      ab.enabled
+      filterActive
         ? '<span class="q-text-success">Protected</span>'
-        : '<span class="q-text-warning">Paused</span>'
+        : (!ab.enabled ? '<span class="q-text-warning">Paused</span>' : '<span class="q-text-warning">Filtering Off</span>')
     );
-    state.$root.find('#q-ab-kpi-running').text(ab.running ? 'Filtering Engine Active' : 'Engine Offline');
+    state.$root.find('#q-ab-kpi-running').text(ab.running ? (filterActive ? 'Filtering Engine Active' : 'Blocklists Disabled') : 'Engine Offline');
     state.$root.find('#q-ab-kpi-blocked').text(fmt.number(ab.blockedToday || 0));
     state.$root.find('#q-ab-kpi-pct').text((ab.blockedPercent || 0) + '% of ' + fmt.number(ab.queriesToday || 0) + ' queries');
     state.$root.find('#q-ab-kpi-domains').text(fmt.number(activeRules));
@@ -414,9 +416,11 @@
     state.$root.find('#q-ab-kpi-latency').text((ab.avgLatencyMs || 0) + ' ms');
     state.$root.find('#q-ab-kpi-forcedns').html(ab.forceDns ? '<span class="q-text-success">Force :53 On</span>' : '<span class="q-text-muted">Force :53 Off</span>');
     state.$root.find('#q-ab-header-pill').html(
-      ab.enabled
+      filterActive
         ? '<span class="ui small label q-status-success"><span class="q-status-dot is-success"></span>Protection Active</span>'
-        : '<span class="ui small label q-status-warning"><span class="q-status-dot is-warning"></span>Protection Paused</span>'
+        : (!ab.enabled
+          ? '<span class="ui small label q-status-warning"><span class="q-status-dot is-warning"></span>Protection Paused</span>'
+          : '<span class="ui small label q-status-warning"><span class="q-status-dot is-warning"></span>Filtering Off</span>')
     );
     state.$root.find('#q-ab-quick-pause-wrap').prop('hidden', !ab.enabled);
     state.$root.find('#q-ab-resume-now-btn').prop('hidden', Boolean(ab.enabled));
@@ -1728,13 +1732,21 @@
 
     $container.on('submit.qAdblock', '#q-ab-schedule-form', function (e) {
       e.preventDefault();
+      var $rawWrap = state.$root.find('#q-ab-blocked-schedule').closest('details');
+      var rawOpen = Boolean($rawWrap.length && $rawWrap.prop('open'));
       var schedule;
-      try {
-        schedule = JSON.parse(state.$root.find('#q-ab-blocked-schedule').val() || '{}');
-        if (!schedule || typeof schedule !== 'object' || Array.isArray(schedule)) throw new Error('Schedule must be a JSON object.');
-      } catch (err) {
-        Hive.ui.notify({ title: 'Invalid Schedule', message: err.message || 'Enter valid schedule JSON.', type: 'error' });
-        return;
+      if (!rawOpen) {
+        schedule = buildScheduleObjFromVisual(false);
+        if (!schedule) return;
+        state.$root.find('#q-ab-blocked-schedule').val(JSON.stringify(schedule, null, 2));
+      } else {
+        try {
+          schedule = JSON.parse(state.$root.find('#q-ab-blocked-schedule').val() || '{}');
+          if (!schedule || typeof schedule !== 'object' || Array.isArray(schedule)) throw new Error('Schedule must be a JSON object.');
+        } catch (err) {
+          Hive.ui.notify({ title: 'Invalid Schedule', message: err.message || 'Enter valid schedule JSON.', type: 'error' });
+          return;
+        }
       }
       Hive.services.adblock.saveBlockedServicesSchedule(schedule).then(function () {
         Hive.ui.notify({ title: 'Schedule Staged', message: 'Blocked-service schedule queued for Apply.', type: 'success' });
@@ -2195,7 +2207,6 @@
           state.$root.find('[data-ab-count="feeds"]').text((state.adblock.feeds || []).length);
           state.$root.find('[data-ab-count="services"]').text((state.adblock.blockedServices || []).length);
           state.$root.find('[data-ab-count="clients"]').text((state.adblock.clients || []).length);
-          $('#q-ab-enabled-chk').checkbox(state.adblock.enabled ? 'set checked' : 'set unchecked');
           $('#q-ab-force-chk').checkbox(state.adblock.forceDns ? 'set checked' : 'set unchecked');
           updateKpis();
         }

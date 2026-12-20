@@ -1883,8 +1883,12 @@
     }
 
     // 6. DHCP Scope, Custom DHCPv4 Options & Static Reservations
-    // Skip PUT /dhcp/config when only LAN IP/interface changed (Step 11 PUT /network/lan or /network/swap
-    // atomically rewrites AdGuardHome.yaml gateway/subnet/interface/range after moving the LAN interface).
+    // Only skip PUT /dhcp/config when LAN IP/netmask/port actually moved (Step 12 PUT /network/lan or /network/swap
+    // rewrites AdGuardHome.yaml gateway/subnet/interface/range). If only LAN MTU or MAC pinning changed, still apply DHCP edits.
+    var lanIpOrPortChanged =
+      base.lanConfig.ip !== next.lanConfig.ip ||
+      base.lanConfig.netmask !== next.lanConfig.netmask ||
+      base.lanConfig.interface !== next.lanConfig.interface;
     var baseSc = (base.dhcp.scopes && base.dhcp.scopes[0]) || {};
     var nextSc = (next.dhcp.scopes && next.dhcp.scopes[0]) || {};
     var dhcpScopeExplicitlyChanged =
@@ -1893,7 +1897,7 @@
       baseSc.leaseHours !== nextSc.leaseHours ||
       Boolean(baseSc.enabled) !== Boolean(nextSc.enabled) ||
       JSON.stringify(base.dhcp.v6 || {}) !== JSON.stringify(next.dhcp.v6 || {});
-    if (dhcpScopeExplicitlyChanged && !(lanChanged || portsCrossed)) {
+    if (dhcpScopeExplicitlyChanged && !(lanIpOrPortChanged || portsCrossed)) {
       enqueue(function () {
         var sc = next.dhcp.scopes[0];
         return Hive.api.request('/dhcp/config', {
@@ -2304,7 +2308,20 @@
       });
     }
 
-    // 11. LAN IP / Port Assignment or Atomic LAN <-> WAN Swap (runs last so AdGuardHome & firewall updates commit before LAN IP moves)
+    // 11. IPv6 SLAAC / DHCPv6-PD (runs BEFORE LAN IP move/swap so it never races into the 400ms LAN teardown window)
+    if (JSON.stringify(base.ipv6Config) !== JSON.stringify(next.ipv6Config)) {
+      enqueue(function () {
+        return Hive.api.request('/services/ipv6', {
+          method: 'PUT',
+          body: {
+            radvd_enabled: Boolean(next.ipv6Config.radvdEnabled),
+            ipv6_pd: Boolean(next.ipv6Config.ipv6Pd)
+          }
+        });
+      });
+    }
+
+    // 12. LAN IP / Port Assignment or Atomic LAN <-> WAN Swap (runs strictly last so all API calls finish before LAN IP moves)
     if (portsCrossed) {
       enqueue(function () {
         return Hive.api.request('/network/swap', {
@@ -2321,19 +2338,6 @@
           method: 'PUT',
           body: buildLanPayload(next.lanConfig)
         }).then(capturePending);
-      });
-    }
-
-    // 12. IPv6 SLAAC / DHCPv6-PD (runs after LAN move/swap so radvd.conf binds the new LAN interface)
-    if (JSON.stringify(base.ipv6Config) !== JSON.stringify(next.ipv6Config)) {
-      enqueue(function () {
-        return Hive.api.request('/services/ipv6', {
-          method: 'PUT',
-          body: {
-            radvd_enabled: Boolean(next.ipv6Config.radvdEnabled),
-            ipv6_pd: Boolean(next.ipv6Config.ipv6Pd)
-          }
-        });
       });
     }
 
@@ -2988,7 +2992,6 @@
         return Hive.api.request('/dhcp/reset', { method: 'POST' }).then(function (response) {
           domainHydrated.dhcpDns = false;
           Hive.store.updateRuntimeState(function (st) {
-            st.dhcp.reservations = [];
             st.dhcp.options = [];
             st.dhcp.v6 = { rangeStart: '', leaseHours: 24 };
           }, 'dhcp-refresh');
@@ -3748,24 +3751,30 @@
             var wgCidr = (stRef.vpn && stRef.vpn.wireguard && stRef.vpn.wireguard.tunnelSubnet) || '10.66.66.1/24';
             var lanIfaceEntry = (stRef.interfaces || []).find(function (i) { return i.device === stRef.lanConfig.interface; });
             var lanV6Cidr = lanIfaceEntry && lanIfaceEntry.ipv6 && lanIfaceEntry.ipv6 !== '—' ? lanIfaceEntry.ipv6 : '';
-            var mapped = res.flows.map(function (f, idx) {
+            var idCounts = {};
+            var mapped = res.flows.map(function (f) {
               var proto = String(f.proto || 'tcp').toUpperCase();
               var src = f.src || '0.0.0.0';
               var dst = f.dst || '0.0.0.0';
+              var sport = f.sport || '—';
+              var dport = f.dport || '—';
+              var baseKey = proto + '|' + src + ':' + sport + '>' + dst + ':' + dport;
+              idCounts[baseKey] = (idCounts[baseKey] || 0) + 1;
+              var stableId = idCounts[baseKey] > 1 ? (baseKey + '#' + idCounts[baseKey]) : baseKey;
               var bytesTotal = (Number(f.bytes) || 0) + (Number(f.reply_bytes) || 0);
               var pktsTotal = (Number(f.packets) || 0) + (Number(f.reply_packets) || 0);
               var zone = 'wan';
               if (v && v.ipMatchesCidr(src, wgCidr)) zone = 'vpn';
               else if (v && (v.ipMatchesCidr(src, lanCidr) || (lanV6Cidr && v.ipMatchesCidr(src, lanV6Cidr)))) zone = 'lan';
               return {
-                id: 'ct-' + idx,
+                id: stableId,
                 protocol: proto,
                 rawProto: String(f.proto || 'tcp').toLowerCase(),
                 zone: zone,
                 srcIp: src,
-                srcPort: f.sport || '—',
+                srcPort: sport,
                 dstIp: dst,
-                dstPort: f.dport || '—',
+                dstPort: dport,
                 state: f.state || (f.flags || 'ACTIVE').replace(/[\[\]]/g, ''),
                 bytesMb: Number((bytesTotal / 1048576).toFixed(2)),
                 packets: pktsTotal,
