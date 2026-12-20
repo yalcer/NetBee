@@ -47,8 +47,10 @@ mkdir -p "${TARGET_DIR}/etc/dropbear"
 chmod 0700 "${TARGET_DIR}/etc/dropbear"
 
 # Ensure /etc/inittab remounts / with microSD wear-leveling flags (noatime,commit=30)
+# and keep micro-HDMI (tty1) strictly as a live read-only dmesg display (no login getty).
 if [ -f "${TARGET_DIR}/etc/inittab" ]; then
 	sed -i 's|mount -o remount,rw /|mount -o remount,rw,noatime,commit=30 /|' "${TARGET_DIR}/etc/inittab"
+	sed -i '/^tty1::/d' "${TARGET_DIR}/etc/inittab"
 fi
 
 # Mask eudev predictable interface renaming (enx<MAC>) so built-in RPi 5 RP1 Ethernet
