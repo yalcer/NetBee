@@ -23,6 +23,23 @@
 .q-span-5  { grid-column: span 5; }
 .q-span-4  { grid-column: span 4; }
 
+.q-overview-throughput-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.q-overview-throughput-card #q-ov-throughput-chart {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.q-overview-throughput-card .q-chart-legend {
+  margin-top: auto;
+}
+
 .q-overview-uplink-card {
   height: 100%;
   display: flex;

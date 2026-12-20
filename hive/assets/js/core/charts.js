@@ -260,7 +260,7 @@
     var containerPxW = ($container[0] && $container[0].clientWidth) || 680;
     var isCompact = containerPxW < 460;
     var W = 680;
-    var H = isCompact ? 256 : 216;
+    var H = isCompact ? 264 : 252;
     var pad = { top: 14, right: 16, bottom: 28, left: 52 };
     var plotW = W - pad.left - pad.right;
     var plotH = H - pad.top - pad.bottom;

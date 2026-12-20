@@ -310,7 +310,7 @@
 
       '<div class="q-overview-grid">' +
       '  <div class="q-span-8">' +
-      '    <div class="q-card">' +
+      '    <div class="q-card q-overview-throughput-card">' +
       '      <div class="q-card-header">' +
       '        <div>' +
       '          <h2 class="q-card-title"><i data-lucide="waves" class="q-icon q-text-accent"></i><span id="q-ov-wan-chart-title">WAN Throughput</span></h2>' +
