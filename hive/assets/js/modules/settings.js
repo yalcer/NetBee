@@ -385,8 +385,38 @@
         var acts = Array.isArray(svc.actions) && svc.actions.length ? svc.actions : ['restart'];
         var btns = acts
           .map(function (act) {
-            var cls = act === 'stop' ? 'basic negative' : act === 'start' ? 'primary' : act === 'reload' ? 'secondary' : 'basic';
-            return '<button type="button" class="ui mini ' + cls + ' button q-svc-op-btn" data-name="' + esc(svc.name) + '" data-action="' + esc(act) + '">' + esc(act.charAt(0).toUpperCase() + act.slice(1)) + '</button>';
+            var isOneshot = kind === 'oneshot';
+            var cls = 'secondary';
+            var isDisabled = false;
+            var tip = '';
+            if (act === 'start') {
+              if (isOneshot) {
+                cls = 'secondary';
+              } else if (running) {
+                cls = 'basic';
+                isDisabled = true;
+                tip = 'Service is already running';
+              } else {
+                cls = 'primary';
+              }
+            } else if (act === 'stop') {
+              cls = 'basic negative';
+              if (!running && !isOneshot) {
+                isDisabled = true;
+                tip = 'Service is already stopped';
+              }
+            } else if (act === 'reload') {
+              cls = 'secondary';
+              if (!running && !isOneshot) {
+                isDisabled = true;
+                tip = 'Start service before reloading';
+              }
+            } else if (act === 'restart') {
+              cls = 'secondary';
+            }
+            var disAttr = isDisabled ? ' disabled aria-disabled="true"' : '';
+            var tipAttr = tip ? ' title="' + esc(tip) + '"' : '';
+            return '<button type="button" class="ui mini ' + cls + ' button q-svc-op-btn" data-name="' + esc(svc.name) + '" data-action="' + esc(act) + '"' + disAttr + tipAttr + '>' + esc(act.charAt(0).toUpperCase() + act.slice(1)) + '</button>';
           })
           .join('');
 
@@ -446,9 +476,6 @@
     state.$root.find('#q-cron-daemon-badge')
       .attr('class', 'ui label q-mono ' + (cron.crondRunning ? 'q-status-success' : 'q-status-warning'))
       .text(cron.crondRunning ? 'crond Running' : 'crond Standby');
-
-    var sysJob = (cron.systemJobs && cron.systemJobs[0]) || '0 * * * * /usr/sbin/logrotate /etc/logrotate.conf >/dev/null 2>&1';
-    state.$root.find('#q-cron-sysjob').text(sysJob);
 
     var cronRows = (cron.jobs || [])
       .map(function (j) {
@@ -876,21 +903,13 @@
 
         // Tab 3: Scheduled Tasks
         '  <div class="ui tab q-tab-plain" data-tab="cron">' +
-        '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
-        '        <div>' +
-        '          <h2 class="q-card-title" style="margin-bottom:4px;">Automatic RAM Log Rotation Safeguard</h2>' +
-        '          <p class="q-card-subtitle" style="margin-bottom:4px;">Built-in hourly maintenance task preventing volatile log partitions from exhausting system memory.</p>' +
-        '          <code id="q-cron-sysjob" style="font-size:12px;"></code>' +
-        '        </div>' +
-        '        <span class="ui label q-mono" id="q-cron-daemon-badge">—</span>' +
-        '      </div>' +
-        '    </div>' +
-
         '    <div class="q-card">' +
         '      <div class="q-card-header">' +
         '        <div><h2 class="q-card-title">Automated Maintenance Schedules</h2><p class="q-card-subtitle">Recurring router maintenance operations executed automatically on your defined schedule.</p></div>' +
-        '        <button type="button" class="ui primary small button" id="q-cron-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Task</span></button>' +
+        '        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+        '          <span class="ui label q-mono" id="q-cron-daemon-badge">—</span>' +
+        '          <button type="button" class="ui primary small button" id="q-cron-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Task</span></button>' +
+        '        </div>' +
         '      </div>' +
         '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Task Name</th><th style="width:210px;">Schedule</th><th>Action</th><th style="width:100px;">Status</th><th style="width:86px;">Edit</th></tr></thead><tbody id="q-cron-tbody"></tbody></table></div>' +
         '    </div>' +
@@ -1216,7 +1235,7 @@
 
     $container.on('click.qSettings', '.q-svc-op-btn', function () {
       var $btn = $(this);
-      if ($btn.hasClass('loading')) return;
+      if ($btn.is(':disabled') || $btn.hasClass('disabled') || $btn.hasClass('loading')) return;
       var name = $btn.attr('data-name');
       var action = $btn.attr('data-action') || 'restart';
 
