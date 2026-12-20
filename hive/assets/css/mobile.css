@@ -93,13 +93,13 @@ body.q-drawer-scroll-lock {
   }
 
   .q-topbar-left {
-    gap: 6px;
+    gap: clamp(10px, 2.8vw, 14px);
     min-width: 0;
     flex: 1 1 auto;
   }
 
   .q-topbar-right {
-    gap: 5px;
+    gap: 4px;
     flex-shrink: 0;
   }
 
@@ -128,14 +128,15 @@ body.q-drawer-scroll-lock {
     display: inline-flex !important;
     align-items: center;
     height: 30px;
-    max-width: 148px;
-    padding: 0 8px;
+    max-width: 158px;
+    padding: 0 9px;
     gap: 6px;
     font-size: 11.5px;
     min-width: 0;
   }
 
   .q-mobile-wan-chip [data-q-wan-ip-label] {
+    display: inline !important;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -577,12 +578,22 @@ body.q-drawer-scroll-lock {
     gap: 4px;
   }
 
-  .q-host-chip span:not(.q-status-dot) {
+  .q-topbar-right {
+    gap: 2px;
+  }
+
+  .q-host-chip:not(.q-mobile-wan-chip) span:not(.q-status-dot) {
     display: none;
   }
 
-  .q-host-chip {
-    padding: 0 7px;
+  .q-mobile-wan-chip {
+    max-width: 142px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .q-mobile-wan-chip [data-q-wan-ip-label] {
+    display: inline !important;
   }
 
   .q-main-content {
@@ -1375,9 +1386,9 @@ body.q-drawer-scroll-lock {
 
 @media (max-width: 380px) {
   .q-mobile-wan-chip {
-    max-width: 122px;
+    max-width: 132px;
     padding: 0 7px;
-    font-size: 11px;
+    font-size: 10.5px;
   }
 
   .q-svc-mini-grid {
