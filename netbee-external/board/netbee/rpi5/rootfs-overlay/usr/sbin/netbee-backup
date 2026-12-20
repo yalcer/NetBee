@@ -77,11 +77,11 @@ case "$cmd" in
 			echo "Error: Backup archive not found: ${IN:-<missing>}" >&2
 			exit 1
 		fi
-		# Validate archive entries before extraction (block path traversal, symlinks, and disallowed paths)
-		if tar -tvzf "$IN" | awk '$1 !~ /^[-d]/ { exit 1 }'; then
+		# Validate archive entries before extraction (block path traversal, symlinks, hardlinks, devices, FIFOs, and disallowed paths)
+		if tar -tvzf "$IN" | awk '$1 !~ /^[-d]/ || / -> / || / link to / { exit 1 }'; then
 			:
 		else
-			echo "Error: Backup archive contains disallowed non-regular entry (symlink/device/fifo)." >&2
+			echo "Error: Backup archive contains disallowed non-regular entry (symlink/hardlink/device/fifo)." >&2
 			exit 1
 		fi
 		while IFS= read -r entry; do
@@ -120,7 +120,7 @@ EOF
 					;;
 			esac
 		fi
-		[ -f /etc/rc.local ] && chmod 0755 /etc/rc.local 2>/dev/null || true
+		[ -f /etc/rc.local ] && [ ! -L /etc/rc.local ] && chmod 0755 /etc/rc.local 2>/dev/null || true
 		chmod 0700 /etc/netbee/tls /etc/wireguard /etc/dropbear /etc/cron/crontabs /root/.ssh 2>/dev/null || true
 		chmod 0600 \
 			/etc/ppp/pap-secrets \

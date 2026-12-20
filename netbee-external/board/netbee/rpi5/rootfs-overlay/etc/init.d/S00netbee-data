@@ -58,9 +58,17 @@ expand_data_offline_if_needed() {
 	mountpoint -q "$DATA_MNT" 2>/dev/null && return 0
 	command -v sfdisk >/dev/null 2>&1 && command -v resize2fs >/dev/null 2>&1 || return 0
 
-	# Check whether unallocated space (> 2048 sectors = 1 MiB) remains after p6
-	free_sectors="$(sfdisk -F /dev/mmcblk0 2>/dev/null | awk '/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+[0-9]+/ {s=$3} END{print s+0}')"
-	if [ "${free_sectors:-0}" -le 2048 ]; then
+	# Compute trailing unallocated sectors AFTER p6 directly from sysfs
+	# (avoids sfdisk -F false positives from the 3 MiB leading gap before p1)
+	disk_sectors="$(cat /sys/block/mmcblk0/size 2>/dev/null || echo 0)"
+	p6_start="$(cat /sys/block/mmcblk0/mmcblk0p6/start 2>/dev/null || echo 0)"
+	p6_size="$(cat /sys/block/mmcblk0/mmcblk0p6/size 2>/dev/null || echo 0)"
+	if [ "${disk_sectors:-0}" -le 0 ] || [ "${p6_size:-0}" -le 0 ]; then
+		return 0
+	fi
+	trailing_sectors=$((disk_sectors - p6_start - p6_size))
+	# Leave 4096 sectors (2 MiB) margin for GPT backup header & alignment
+	if [ "$trailing_sectors" -le 4096 ]; then
 		return 0
 	fi
 

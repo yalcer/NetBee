@@ -38,10 +38,13 @@ start() {
 	[ -f "$FLAG" ] && return 0
 
 	# A/B RAUC GPT layout: handled offline prior to mount in S00netbee-data;
-	# only run fallback if unallocated space still remains.
+	# only run fallback if trailing unallocated space (> 2 MiB) still remains after p6.
 	if [ -b /dev/mmcblk0p6 ] && grep -qE "root=/dev/mmcblk0p[45]" /proc/cmdline; then
-		free_sectors="$(sfdisk -F "$DISK" 2>/dev/null | awk '/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+[0-9]+/ {s=$3} END{print s+0}')"
-		if [ "${free_sectors:-0}" -le 2048 ]; then
+		disk_sectors="$(cat /sys/block/mmcblk0/size 2>/dev/null || echo 0)"
+		p6_start="$(cat /sys/block/mmcblk0/mmcblk0p6/start 2>/dev/null || echo 0)"
+		p6_size="$(cat /sys/block/mmcblk0/mmcblk0p6/size 2>/dev/null || echo 0)"
+		trailing_sectors=$((disk_sectors - p6_start - p6_size))
+		if [ "${disk_sectors:-0}" -le 0 ] || [ "${p6_size:-0}" -le 0 ] || [ "$trailing_sectors" -le 4096 ]; then
 			mkdir -p /etc/netbee
 			touch "$FLAG"
 			return 0
