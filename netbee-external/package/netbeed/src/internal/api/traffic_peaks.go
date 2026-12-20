@@ -9,31 +9,32 @@ import (
 	"math"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/yalcer/netbee/netbeed/internal/config"
 	"github.com/yalcer/netbee/netbeed/internal/sys"
 )
 
 // TrafficPeakEntry tracks live throughput plus persisted all-time and session peak speeds for an interface.
 type TrafficPeakEntry struct {
-	Interface        string  `json:"interface"`
-	LiveRxMbps       float64 `json:"live_rx_mbps"`
-	LiveTxMbps       float64 `json:"live_tx_mbps"`
-	PeakRxMbps       float64 `json:"peak_rx_mbps"`
-	PeakRxAt         string  `json:"peak_rx_at,omitempty"`
-	PeakTxMbps       float64 `json:"peak_tx_mbps"`
-	PeakTxAt         string  `json:"peak_tx_at,omitempty"`
-	SessionPeakRx    float64 `json:"session_peak_rx_mbps"`
-	SessionPeakRxAt  string  `json:"session_peak_rx_at,omitempty"`
-	SessionPeakTx    float64 `json:"session_peak_tx_mbps"`
-	SessionPeakTxAt  string  `json:"session_peak_tx_at,omitempty"`
-	RxBytes          uint64  `json:"rx_bytes"`
-	TxBytes          uint64  `json:"tx_bytes"`
-	RxPackets        uint64  `json:"rx_packets"`
-	TxPackets        uint64  `json:"tx_packets"`
-	UpdatedAt        string  `json:"updated_at,omitempty"`
+	Interface       string  `json:"interface"`
+	LiveRxMbps      float64 `json:"live_rx_mbps"`
+	LiveTxMbps      float64 `json:"live_tx_mbps"`
+	PeakRxMbps      float64 `json:"peak_rx_mbps"`
+	PeakRxAt        string  `json:"peak_rx_at,omitempty"`
+	PeakTxMbps      float64 `json:"peak_tx_mbps"`
+	PeakTxAt        string  `json:"peak_tx_at,omitempty"`
+	SessionPeakRx   float64 `json:"session_peak_rx_mbps"`
+	SessionPeakRxAt string  `json:"session_peak_rx_at,omitempty"`
+	SessionPeakTx   float64 `json:"session_peak_tx_mbps"`
+	SessionPeakTxAt string  `json:"session_peak_tx_at,omitempty"`
+	ResetAt         string  `json:"reset_at,omitempty"`
+	RxBytes         uint64  `json:"rx_bytes"`
+	TxBytes         uint64  `json:"tx_bytes"`
+	RxPackets       uint64  `json:"rx_packets"`
+	TxPackets       uint64  `json:"tx_packets"`
+	UpdatedAt       string  `json:"updated_at,omitempty"`
 }
 
 type persistedPeaksFile struct {
@@ -192,16 +193,20 @@ func (t *trafficPeakTracker) Reset(iface string) {
 	defer t.mu.Unlock()
 	nowISO := time.Now().UTC().Format(time.RFC3339)
 	if iface != "" {
-		if rec, ok := t.records[iface]; ok && rec != nil {
-			rec.PeakRxMbps = 0
-			rec.PeakRxAt = ""
-			rec.PeakTxMbps = 0
-			rec.PeakTxAt = ""
-			rec.SessionPeakRx = 0
-			rec.SessionPeakRxAt = ""
-			rec.SessionPeakTx = 0
-			rec.SessionPeakTxAt = ""
+		rec, ok := t.records[iface]
+		if !ok || rec == nil {
+			rec = &TrafficPeakEntry{Interface: iface}
+			t.records[iface] = rec
 		}
+		rec.PeakRxMbps = 0
+		rec.PeakRxAt = ""
+		rec.PeakTxMbps = 0
+		rec.PeakTxAt = ""
+		rec.SessionPeakRx = 0
+		rec.SessionPeakRxAt = ""
+		rec.SessionPeakTx = 0
+		rec.SessionPeakTxAt = ""
+		rec.ResetAt = nowISO
 	} else {
 		t.since = nowISO
 		for _, rec := range t.records {
@@ -216,6 +221,7 @@ func (t *trafficPeakTracker) Reset(iface string) {
 			rec.SessionPeakRxAt = ""
 			rec.SessionPeakTx = 0
 			rec.SessionPeakTxAt = ""
+			rec.ResetAt = nowISO
 		}
 	}
 	t.dirty = true
@@ -263,7 +269,7 @@ func (t *trafficPeakTracker) flushLocked() {
 		Interfaces: make(map[string]*TrafficPeakEntry, len(t.records)),
 	}
 	for k, v := range t.records {
-		if v == nil || (v.PeakRxMbps == 0 && v.PeakTxMbps == 0) {
+		if v == nil || (v.PeakRxMbps == 0 && v.PeakTxMbps == 0 && v.ResetAt == "") {
 			continue
 		}
 		cp := *v
@@ -275,18 +281,7 @@ func (t *trafficPeakTracker) flushLocked() {
 		cp.SessionPeakTxAt = ""
 		pf.Interfaces[k] = &cp
 	}
-	raw, err := json.MarshalIndent(pf, "", "  ")
-	if err != nil {
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(t.path), 0755); err != nil {
-		return
-	}
-	tmp := t.path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0600); err != nil {
-		return
-	}
-	if err := os.Rename(tmp, t.path); err == nil {
+	if err := config.AtomicWriteJSON(t.path, pf, 0600); err == nil {
 		t.dirty = false
 	}
 }
@@ -302,9 +297,13 @@ func (s *Server) handleGetTrafficPeaks(w http.ResponseWriter, r *http.Request) {
 	}
 	since, recs := s.peaks.Snapshot()
 	st := s.Store.Get()
-	wanIface := wanLogicalDev(st.WAN)
-	if wanIface == "" {
-		wanIface = st.WAN.Interface
+	wanIface := EffectiveSQMInterface("", st.WAN)
+	if _, ok := recs[wanIface]; !ok {
+		if logDev := wanLogicalDev(st.WAN); logDev != "" {
+			if _, okLog := recs[logDev]; okLog {
+				wanIface = logDev
+			}
+		}
 	}
 	if _, ok := recs[wanIface]; !ok && st.WAN.Interface != "" {
 		wanIface = st.WAN.Interface

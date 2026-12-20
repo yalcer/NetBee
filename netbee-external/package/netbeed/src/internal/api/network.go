@@ -1537,10 +1537,13 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 			}
 			_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", prevLAN.Interface)
 			_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", oldWAN.Interface)
-			_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", curLAN.Interface)
-			_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", nextWAN.Interface)
 			_, _ = sys.Run(10*time.Second, "ifup", "-f", curLAN.Interface)
 			_, _ = sys.Run(10*time.Second, "ifup", "-f", nextWAN.Interface)
+			_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", curLAN.Interface)
+			_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", nextWAN.Interface)
+			if logDev := wanLogicalDev(nextWAN); logDev != "" && logDev != nextWAN.Interface {
+				_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", logDev)
+			}
 			_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
 			if etCfg, ok := stateSnap.Ethtool[curLAN.Interface]; ok {
 				_ = applyEthtoolConfig(curLAN.Interface, etCfg)

@@ -2481,7 +2481,7 @@ func TestTrafficPeaksAPIAndPersistence(t *testing.T) {
 	}
 	got.Interfaces = nil
 	_ = json.Unmarshal(rec.Body.Bytes(), &got)
-	if got.Interfaces["eth1"].PeakRxMbps != 0 || got.Interfaces["eth1"].PeakTxMbps != 0 {
-		t.Fatalf("expected zeroed peaks after reset, got %+v", got.Interfaces["eth1"])
+	if got.Interfaces["eth1"].PeakRxMbps != 0 || got.Interfaces["eth1"].PeakTxMbps != 0 || got.Interfaces["eth1"].ResetAt == "" {
+		t.Fatalf("expected zeroed peaks and reset_at timestamp after reset, got %+v", got.Interfaces["eth1"])
 	}
 }
