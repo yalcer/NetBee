@@ -577,9 +577,15 @@
 
   /* ---- Login / Session Lifecycle ---- */
 
+  function resetLoginPasswordInput() {
+    $('#q-login-pass').val('').attr('type', 'password');
+    $('#q-login-toggle-pw').attr('aria-pressed', 'false').html('<i data-lucide="eye" class="q-icon q-icon-sm"></i>');
+  }
+
   function showLoginScreen(errMessage) {
     stopTelemetryStream();
     clearRollbackTimer();
+    resetLoginPasswordInput();
     $('#q-app-shell').attr('hidden', true);
     $('#q-staged-banner').removeClass('is-visible').attr('aria-hidden', 'true');
     $('#q-login-screen').removeAttr('hidden');
@@ -606,13 +612,18 @@
   function enterAuthenticatedShell(session) {
     $('#q-login-screen').attr('hidden', true);
     $('#q-login-error').attr('hidden', true);
-    $('#q-login-pass').val('');
+    resetLoginPasswordInput();
     $('#q-app-shell').removeAttr('hidden');
 
     syncHostnameDisplay();
 
-    if (session && session.mustChangePassword) {
-      window.location.hash = '#/setup';
+    var mustSetup = Boolean(session && session.mustChangePassword);
+    if (mustSetup && window.location.hash !== '#/setup') {
+      if (window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState(null, '', '#/setup');
+      } else {
+        window.location.hash = '#/setup';
+      }
     }
 
     // Start router & live SSE stream immediately (0ms, renders structured shimmer skeleton right away)
@@ -991,9 +1002,12 @@
         });
       });
 
-      // 60s Server Rollback Confirm & Revert actions
+      // 60s Server Rollback Confirm & Revert actions (mutually locked during request)
       $(document).on('click', '#q-rollback-confirm-btn', function () {
-        var $btn = $(this).addClass('loading disabled');
+        var $pair = $('#q-rollback-confirm-btn, #q-rollback-revert-btn');
+        if ($pair.filter('.loading').length) return;
+        var $btn = $(this).addClass('loading');
+        $pair.addClass('disabled').prop('disabled', true);
         var confirmedKey = activeRollbackExpiresAt;
         Hive.services.system
           .confirmCommit()
@@ -1011,12 +1025,16 @@
             Hive.ui.notify({ title: 'Confirm Failed', message: err.message, type: 'error' });
           })
           .then(function () {
-            $btn.removeClass('loading disabled');
+            $btn.removeClass('loading');
+            $pair.removeClass('disabled').prop('disabled', false);
           });
       });
 
       $(document).on('click', '#q-rollback-revert-btn', function () {
-        var $btn = $(this).addClass('loading disabled');
+        var $pair = $('#q-rollback-confirm-btn, #q-rollback-revert-btn');
+        if ($pair.filter('.loading').length) return;
+        var $btn = $(this).addClass('loading');
+        $pair.addClass('disabled').prop('disabled', true);
         var revertedKey = activeRollbackExpiresAt;
         Hive.services.system
           .rollbackNow()
@@ -1034,7 +1052,8 @@
             Hive.ui.notify({ title: 'Rollback Failed', message: err.message, type: 'error' });
           })
           .then(function () {
-            $btn.removeClass('loading disabled');
+            $btn.removeClass('loading');
+            $pair.removeClass('disabled').prop('disabled', false);
           });
       });
 
@@ -1209,6 +1228,7 @@
       if (isInput) return;
 
       if (e.key === '[' && !e.ctrlKey && !e.metaKey && !e.altKey && window.innerWidth > MOBILE_BREAKPOINT) {
+        if (!Hive.auth || !Hive.auth.isAuthenticated() || document.documentElement.classList.contains('q-setup-mode')) return;
         e.preventDefault();
         var isCollapsed = document.documentElement.classList.contains('q-sidebar-collapsed');
         setDesktopCollapsed(!isCollapsed);
@@ -1232,8 +1252,14 @@
     var resizeTimer = null;
     $(window).on('resize', function () {
       var isMobile = window.innerWidth <= MOBILE_BREAKPOINT;
-      if (!isMobile && document.documentElement.classList.contains('q-mobile-nav-open')) {
-        setMobileDrawer(false);
+      if (!isMobile) {
+        if (document.documentElement.classList.contains('q-mobile-nav-open')) {
+          setMobileDrawer(false);
+        } else {
+          $('#q-sidebar').attr('aria-hidden', 'false');
+        }
+      } else if (!document.documentElement.classList.contains('q-mobile-nav-open')) {
+        $('#q-sidebar').attr('aria-hidden', 'true');
       }
       if (isMobile !== wasMobileViewport) {
         wasMobileViewport = isMobile;
@@ -1249,6 +1275,9 @@
     var pageType = document.body.getAttribute('data-q-page') || 'shell';
 
     renderSidebarNav(pageType);
+    if (window.innerWidth <= MOBILE_BREAKPOINT) {
+      $('#q-sidebar').attr('aria-hidden', 'true');
+    }
 
     if (Hive.theme) Hive.theme.init();
     if (Hive.icons) Hive.icons.render();

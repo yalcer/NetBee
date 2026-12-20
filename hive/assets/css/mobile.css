@@ -189,7 +189,7 @@ body.q-drawer-scroll-lock {
     gap: 4px;
   }
 
-  /* Prevent topbar dropdown menus from clipping past viewport edges */
+  /* Prevent topbar dropdown menus from clipping past viewport edges & hide misaligned pointing caret */
   .q-notif-dropdown.ui.dropdown .menu,
   .q-profile-trigger.ui.dropdown .menu {
     position: fixed !important;
@@ -202,6 +202,11 @@ body.q-drawer-scroll-lock {
     max-height: calc(100dvh - 84px - var(--q-safe-top) - var(--q-safe-bottom));
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+  }
+
+  .q-notif-dropdown.ui.pointing.dropdown > .menu::after,
+  .q-profile-trigger.ui.pointing.dropdown > .menu::after {
+    display: none !important;
   }
 
   /* ---- Mobile Breadcrumb Bar ---- */
@@ -919,7 +924,11 @@ body.q-drawer-scroll-lock {
     overflow-y: auto !important;
     overflow-x: hidden !important;
     -webkit-overflow-scrolling: touch;
-    padding: 14px 16px !important;
+    padding: 14px 16px 26px !important;
+  }
+
+  .ui.modal > .content .ui.selection.dropdown .menu {
+    max-height: 180px !important;
   }
 
   .ui.modal > .actions {
@@ -929,7 +938,16 @@ body.q-drawer-scroll-lock {
     padding: 12px 16px !important;
   }
 
-  .ui.modal > .actions > .ui.button {
+  .ui.modal > .actions > .ui.button,
+  .ui.modal > .actions > div {
+    flex: 1 1 auto;
+    display: inline-flex;
+    justify-content: center;
+    gap: 8px;
+    margin: 0 !important;
+  }
+
+  .ui.modal > .actions > div > .ui.button {
     flex: 1 1 auto;
     justify-content: center;
     margin: 0 !important;
@@ -1266,17 +1284,17 @@ body.q-drawer-scroll-lock {
     justify-content: center;
   }
 
-  .q-service-grid {
+  .q-service-block-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 8px !important;
   }
 
-  .q-service-tile {
+  .q-service-block-item {
     padding: 9px 10px !important;
     gap: 8px;
   }
 
-  .q-service-tile-name {
+  .q-service-name {
     font-size: 12px;
   }
 
@@ -1359,7 +1377,7 @@ body.q-drawer-scroll-lock {
     padding: calc(14px + var(--q-safe-top)) 12px calc(24px + var(--q-safe-bottom));
   }
 
-  .q-setup-footer > .ui.button {
+  .q-setup-footer .ui.button {
     flex: 1 1 auto;
     justify-content: center;
   }
@@ -1395,7 +1413,7 @@ body.q-drawer-scroll-lock {
     grid-template-columns: 1fr !important;
   }
 
-  .q-service-grid {
+  .q-service-block-grid {
     grid-template-columns: 1fr !important;
   }
 }

@@ -363,10 +363,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 17px;
-  z-index: var(--q-z-header);
+  z-index: var(--q-z-dropdown);
   transition:
     background-color var(--q-transition-normal),
     border-color var(--q-transition-normal);
+}
+
+.q-mobile-nav-open .q-topbar {
+  z-index: var(--q-z-header);
 }
 
 .q-topbar-left {
@@ -854,6 +858,19 @@
 
   .q-sidebar-toggle-btn {
     display: none !important;
+  }
+
+  /* Prevent tablet (769px-992px) topbar horizontal overflow */
+  .q-topbar-cmd-btn .q-cmd-label,
+  .q-topbar-cmd-btn kbd,
+  .q-profile-meta {
+    display: none;
+  }
+
+  .q-topbar-cmd-btn {
+    min-width: 34px;
+    padding: 0 8px;
+    justify-content: center;
   }
 }
 

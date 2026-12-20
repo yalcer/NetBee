@@ -466,14 +466,14 @@
     $('#q-reconnect-overlay').remove();
     var $overlay = $(
       '<div id="q-reconnect-overlay" role="dialog" aria-modal="true" aria-labelledby="q-recon-title" ' +
-      'style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(12,13,16,0.78);backdrop-filter:blur(6px);">' +
+      'style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--q-overlay,rgba(12,13,16,0.78));backdrop-filter:blur(6px);">' +
       '  <div style="width:100%;max-width:460px;background:var(--q-surface,#181a1f);border:1px solid var(--q-border,rgba(255,255,255,0.12));border-radius:14px;padding:28px 26px;box-shadow:0 24px 64px rgba(0,0,0,0.45);text-align:center;">' +
       '    <div id="q-recon-spinner" style="margin:0 auto 16px;width:44px;height:44px;display:flex;align-items:center;justify-content:center;">' +
       '      <div class="ui active inline loader"></div>' +
       '    </div>' +
       '    <h2 id="q-recon-title" style="margin:0 0 8px;font-size:18px;font-weight:600;color:var(--q-text,#f4f5f7);">' + safeEscape(title) + '</h2>' +
       '    <p id="q-recon-msg" style="margin:0 0 14px;font-size:13.5px;line-height:1.5;color:var(--q-text-secondary,#b6bcc6);">' + safeEscape(message) + '</p>' +
-      '    <div style="padding:10px 12px;border-radius:8px;background:var(--q-surface-elevated,rgba(255,255,255,0.04));border:1px solid var(--q-border,rgba(255,255,255,0.08));margin-bottom:16px;">' +
+      '    <div style="padding:10px 12px;border-radius:8px;background:var(--q-elevated,rgba(255,255,255,0.04));border:1px solid var(--q-border,rgba(255,255,255,0.08));margin-bottom:16px;">' +
       '      <div class="q-mono" style="font-size:12px;color:var(--q-text,#f4f5f7);margin-bottom:4px;word-break:break-all;">' + safeEscape(targetUrl) + '</div>' +
       '      <div id="q-recon-status" style="font-size:12px;color:var(--q-text-muted,#8e96a3);">Waiting before checking router…</div>' +
       '    </div>' +
@@ -575,6 +575,11 @@
         reconnectState.pollTimer = null;
       }
       reconnectState.active = true;
+      if (!reconnectState.tickTimer) {
+        reconnectState.tickTimer = window.setInterval(function () {
+          if (reconnectState.active) updateStatusLine();
+        }, 1000);
+      }
       probeOnce();
     });
 
