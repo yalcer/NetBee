@@ -2420,3 +2420,68 @@ func TestAuditSecurityHardeningFixes(t *testing.T) {
 		t.Fatalf("expected lanOnlyGuard to reject WAN IPv6 link-local zone eth1 (403), got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestTrafficPeaksAPIAndPersistence(t *testing.T) {
+	srv, dir := newTestServer(t, "")
+	defer srv.Close()
+
+	// Feed two deterministic samples 2 seconds apart (25 MB RX = 100 Mbps, 5 MB TX = 20 Mbps)
+	t0 := time.Now().Add(-4 * time.Second)
+	t1 := t0.Add(2 * time.Second)
+	srv.peaks.sampleOnce(t0, map[string]sys.NetCounters{
+		"eth1": {RxBytes: 1_000_000, TxBytes: 500_000, RxPackets: 100, TxPackets: 50},
+	})
+	srv.peaks.sampleOnce(t1, map[string]sys.NetCounters{
+		"eth1": {RxBytes: 26_000_000, TxBytes: 5_500_000, RxPackets: 20000, TxPackets: 5000},
+	})
+
+	h := srv.Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"netbee"}`)))
+	var lr struct {
+		Token string `json:"token"`
+		CSRF  string `json:"csrf_token"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &lr); err != nil || lr.Token == "" {
+		t.Fatalf("login failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/traffic/peaks", nil)
+	req.Header.Set("Authorization", "Bearer "+lr.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/traffic/peaks failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Interfaces map[string]TrafficPeakEntry `json:"interfaces"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode peaks: %v", err)
+	}
+	eth1 := got.Interfaces["eth1"]
+	if eth1.PeakRxMbps < 99.5 || eth1.PeakRxMbps > 100.5 || eth1.PeakTxMbps < 19.5 || eth1.PeakTxMbps > 20.5 {
+		t.Fatalf("unexpected computed peaks for eth1: %+v", eth1)
+	}
+
+	// Verify persistence file written to disk
+	peaksFile := filepath.Join(dir, "traffic-peaks.json")
+	if _, err := os.Stat(peaksFile); err != nil {
+		t.Fatalf("expected persisted traffic-peaks.json at %s: %v", peaksFile, err)
+	}
+
+	// Reset peaks via API and confirm zeroed
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/traffic/peaks/reset", nil)
+	req.Header.Set("Authorization", "Bearer "+lr.Token)
+	req.Header.Set("X-CSRF-Token", lr.CSRF)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/traffic/peaks/reset failed: %d %s", rec.Code, rec.Body.String())
+	}
+	got.Interfaces = nil
+	_ = json.Unmarshal(rec.Body.Bytes(), &got)
+	if got.Interfaces["eth1"].PeakRxMbps != 0 || got.Interfaces["eth1"].PeakTxMbps != 0 {
+		t.Fatalf("expected zeroed peaks after reset, got %+v", got.Interfaces["eth1"])
+	}
+}

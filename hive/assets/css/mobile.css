@@ -1357,6 +1357,20 @@ body.q-drawer-scroll-lock {
     flex-direction: column;
     align-items: flex-start;
   }
+
+  /* ---- Statistics Module Mobile Refinements ---- */
+  .q-stat-gauges-stack {
+    grid-template-columns: 1fr;
+  }
+
+  .q-donut-layout {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .q-hbar-sub {
+    display: none;
+  }
 }
 
 @media (max-width: 380px) {

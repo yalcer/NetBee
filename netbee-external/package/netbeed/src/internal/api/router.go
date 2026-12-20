@@ -44,10 +44,15 @@ type Server struct {
 	ota       *otaManager
 	ddns      *ddnsManager
 	notifier  *notificationManager
+	peaks     *trafficPeakTracker
 	aghMu     sync.Mutex
 }
 
 func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Manager, version string) *Server {
+	peaksPath := ""
+	if cfg.StatePath != "" {
+		peaksPath = filepath.Join(filepath.Dir(cfg.StatePath), "traffic-peaks.json")
+	}
 	return &Server{
 		Cfg:       cfg,
 		Store:     store,
@@ -71,12 +76,16 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		ota:       newOTAManager(),
 		ddns:      newDDNSManager(),
 		notifier:  func() *notificationManager { if notificationsFeatureEnabled { return newNotificationManager() }; return nil }(),
+		peaks:     newTrafficPeakTracker(peaksPath),
 	}
 }
 
 func (s *Server) Close() {
 	if s.iperfSrv != nil {
 		s.iperfSrv.Stop()
+	}
+	if s.peaks != nil {
+		s.peaks.Stop()
 	}
 }
 
@@ -261,6 +270,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/traffic/vnstat", s.requireAuth(s.handleGetVnStat))
 	mux.HandleFunc("POST /api/v1/traffic/vnstat/interface", s.requireAuth(s.handleVnStatIface))
 	mux.HandleFunc("GET /api/v1/traffic/live", s.requireAuth(s.handleLiveTraffic))
+	mux.HandleFunc("GET /api/v1/traffic/peaks", s.requireAuth(s.handleGetTrafficPeaks))
+	mux.HandleFunc("POST /api/v1/traffic/peaks/reset", s.requireAuth(s.handleResetTrafficPeaks))
 
 	// NTP (Chrony), IPv6 (radvd/dhcpcd), SSH (Dropbear) & Scheduled Tasks (crond)
 	mux.HandleFunc("GET /api/v1/services/ntp", s.requireAuth(s.handleGetNTP))

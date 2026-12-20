@@ -60,6 +60,15 @@
             group: 'Overview',
             status: 'active',
             description: 'Live network sessions, protocol breakdown, hostname lookup, and selective connection termination.'
+          },
+          {
+            id: 'overview-statistics',
+            label: 'Statistics',
+            icon: 'bar-chart-3',
+            route: '/overview/statistics',
+            group: 'Overview',
+            status: 'active',
+            description: 'Daily, weekly, and monthly traffic usage, peak download/upload speed records, DNS analytics, and live hardware telemetry.'
           }
         ]
       },
@@ -204,6 +213,7 @@
       '/overview/system': 'assets/js/modules/overview.js',
       '/overview/devices': 'assets/js/modules/devices.js',
       '/overview/flows': 'assets/js/modules/flows.js',
+      '/overview/statistics': 'assets/js/modules/statistics.js',
       '/network/interfaces': 'assets/js/modules/interfaces.js',
       '/network/routing': 'assets/js/modules/routing.js',
       '/network/services': 'assets/js/modules/network-services.js',

@@ -5157,6 +5157,50 @@
       }
     },
 
+    statistics: {
+      getSnapshot: function () {
+        return Promise.all([
+          safeGet('/traffic/vnstat'),
+          safeGet('/traffic/peaks'),
+          safeGet('/system/overview'),
+          safeGet('/dns/stats'),
+          safeGet('/network/connections')
+        ]).then(function (arr) {
+          var st = Hive.store.getState();
+          return {
+            vnstat: arr[0] || { interfaces: [] },
+            peaks: arr[1] || { since: '', wan_iface: '', interfaces: {} },
+            overview: arr[2] || {},
+            dnsStats: arr[3] || {},
+            connections: arr[4] || { flows: [] },
+            state: clone({
+              system: st.system || {},
+              wanConfig: st.wanConfig || {},
+              lanConfig: st.lanConfig || {},
+              interfaces: st.interfaces || []
+            })
+          };
+        });
+      },
+
+      getLivePeaks: function () {
+        return Promise.all([
+          safeGet('/traffic/peaks'),
+          safeGet('/system/overview')
+        ]).then(function (arr) {
+          return {
+            peaks: arr[0] || { since: '', wan_iface: '', interfaces: {} },
+            overview: arr[1] || {}
+          };
+        });
+      },
+
+      resetPeaks: function (iface) {
+        var qs = iface ? ('?iface=' + encodeURIComponent(iface)) : '';
+        return Hive.api.request('/traffic/peaks/reset' + qs, { method: 'POST' });
+      }
+    },
+
     staging: {
       list: function () {
         return Hive.store.getStagedChanges();

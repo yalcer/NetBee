@@ -1753,3 +1753,267 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   Statistics Module (/overview/statistics) & Multi-Chart Visuals
+   ========================================================================== */
+
+.q-stat-fill-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.q-stat-chart-grow {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.q-stat-fill-card .q-chart-legend {
+  margin-top: auto;
+}
+
+.q-stat-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: var(--q-text-sm);
+  color: var(--q-text-muted);
+  border: 1px dashed var(--q-border);
+  border-radius: var(--q-radius-md);
+  background-color: var(--q-surface);
+}
+
+.q-stat-inline-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Semi-Circular Radial Speedometer Gauges */
+.q-stat-gauges-stack {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--q-space-3);
+  flex: 1 1 auto;
+}
+
+.q-stat-gauge-box {
+  padding: 10px 12px;
+  border-radius: var(--q-radius-md);
+  background-color: var(--q-sidebar);
+  border: 1px solid var(--q-border-subtle);
+}
+
+.q-gauge-card-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.q-gauge-svg {
+  width: 100%;
+  max-width: 215px;
+  height: auto;
+  display: block;
+}
+
+.q-gauge-val-primary {
+  font-family: var(--q-font-mono);
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.q-gauge-val-label {
+  font-family: var(--q-font-sans);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.q-gauge-val-live {
+  font-family: var(--q-font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.q-gauge-meta {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  padding-top: 4px;
+  border-top: 1px solid var(--q-border-subtle);
+}
+
+/* Donut / Ring Charts */
+.q-donut-layout {
+  display: flex;
+  align-items: center;
+  gap: var(--q-space-4);
+  flex-wrap: wrap;
+}
+
+.q-donut-svg-box {
+  width: 146px;
+  flex-shrink: 0;
+  margin: 0 auto;
+}
+
+.q-donut-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.q-donut-seg {
+  transition: opacity 150ms ease, stroke-width 150ms ease;
+}
+
+.q-donut-center-val {
+  font-family: var(--q-font-mono);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.q-donut-center-lbl {
+  font-family: var(--q-font-sans);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.q-donut-legend {
+  flex: 1 1 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.q-donut-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.q-donut-legend-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--q-text-secondary);
+  min-width: 0;
+}
+
+.q-donut-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.q-donut-legend-val {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Horizontal Ranked Comparison Bars & Hardware Meters */
+.q-hbar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.q-hbar-row,
+.q-stat-meter-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.q-stat-meter-row + .q-stat-meter-row {
+  margin-top: 12px;
+}
+
+.q-hbar-head,
+.q-stat-meter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.q-hbar-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.q-hbar-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background-color: var(--q-elevated);
+  border: 1px solid var(--q-border-subtle);
+  font-size: 11px;
+  color: var(--q-text-muted);
+  flex-shrink: 0;
+}
+
+.q-hbar-label {
+  font-weight: var(--q-weight-medium);
+  color: var(--q-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.q-hbar-sub {
+  font-size: 11px;
+  color: var(--q-text-muted);
+  white-space: nowrap;
+}
+
+.q-hbar-val {
+  font-size: 12px;
+  color: var(--q-text);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.q-hbar-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background-color: var(--q-elevated);
+  overflow: hidden;
+}
+
+.q-hbar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 320ms var(--q-ease-out);
+}
+
+.q-bar-rect {
+  transition: opacity 150ms ease;
+}
+
+@media (max-width: 1100px) and (min-width: 580px) {
+  .q-stat-gauges-stack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
