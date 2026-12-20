@@ -17,10 +17,13 @@
   var state = {
     $root: null,
     data: null,
+    domReady: false,
+    mountSeq: 0,
     selectedIface: '',
     range: '7d',
     liveEnabled: true,
     pollTimer: null,
+    pollTickCount: 0,
     refreshInFlight: false
   };
 
@@ -405,77 +408,22 @@
     };
   }
 
-  function renderAll() {
-    if (!state.$root || !state.data) return;
+  function renderLiveTelemetry() {
+    if (!state.$root || !state.domReady || !state.data) return;
     var snap = state.data;
     var ifaces = getAvailableInterfaces(snap);
-    if (!state.selectedIface || !ifaces.some(function (x) { return x.name === state.selectedIface; })) {
-      state.selectedIface = pickDefaultIface(snap);
-    }
-
-    // Sync interface dropdown menu
-    var $dd = state.$root.find('#q-stat-iface-dd');
-    var $menu = $dd.find('.menu');
-    var menuHtml = ifaces.map(function (it) {
-      return '<div class="item' + (it.name === state.selectedIface ? ' active selected' : '') + '" data-value="' + esc(it.name) + '">' + esc(it.label) + '</div>';
-    }).join('');
-    $menu.html(menuHtml || '<div class="item active selected" data-value="eth0">eth0</div>');
     var activeObj = ifaces.find(function (x) { return x.name === state.selectedIface; }) || { name: state.selectedIface, label: state.selectedIface };
-    $dd.find('.text').text(activeObj.label);
-    $dd.find('input[type="hidden"]').val(activeObj.name);
-
     var vnEntry = getVnStatInterface(snap, state.selectedIface);
     var summary = computeTrafficSummary(vnEntry);
     var peak = getPeakEntry(snap, state.selectedIface, summary);
     var ov = snap.overview || {};
-    var dns = snap.dnsStats || {};
-    var flowSum = extractProtocolCounts(snap.connections);
 
-    // 1. Top KPI Cards
-    var avgDailyWeek = summary.weekDaysCount > 0 ? (summary.week.total / summary.weekDaysCount) : 0;
-    var todayDiff = avgDailyWeek > 0 ? (((summary.today.total - avgDailyWeek) / avgDailyWeek) * 100) : 0;
-    var todayTrendTxt = avgDailyWeek > 0
-      ? ((todayDiff >= 0 ? '+' : '') + todayDiff.toFixed(0) + '% vs 7d avg')
-      : 'Collecting baseline';
-
-    state.$root.find('#q-stat-kpi-today').text(fmtBytes(summary.today.total));
-    state.$root.find('#q-stat-kpi-today-sub').html('↓ ' + esc(fmtBytes(summary.today.rx)) + ' · ↑ ' + esc(fmtBytes(summary.today.tx)));
-    state.$root.find('#q-stat-kpi-today-badge').text(todayTrendTxt);
-
-    state.$root.find('#q-stat-kpi-week').text(fmtBytes(summary.week.total));
-    state.$root.find('#q-stat-kpi-week-sub').html('↓ ' + esc(fmtBytes(summary.week.rx)) + ' · ↑ ' + esc(fmtBytes(summary.week.tx)));
-    state.$root.find('#q-stat-kpi-week-badge').text(fmtBytes(avgDailyWeek) + '/day avg');
-
-    state.$root.find('#q-stat-kpi-month').text(fmtBytes(summary.month.total));
-    state.$root.find('#q-stat-kpi-month-sub').html('↓ ' + esc(fmtBytes(summary.month.rx)) + ' · ↑ ' + esc(fmtBytes(summary.month.tx)));
-    state.$root.find('#q-stat-kpi-month-badge').text(summary.monthProjectedBytes > 0 ? ('Est. ' + fmtBytes(summary.monthProjectedBytes)) : 'This month');
-
+    // Update Peak KPI Card in-place
     state.$root.find('#q-stat-kpi-peak').text(fmtSpeed(peak.peakRx));
     state.$root.find('#q-stat-kpi-peak-sub').html('Peak ↑ ' + esc(fmtSpeed(peak.peakTx)) + ' · Live ↓ ' + esc(fmtSpeed(peak.liveRx)));
     state.$root.find('#q-stat-kpi-peak-badge').text(peak.since ? ('Since ' + peak.since.slice(5, 10)) : 'All-time');
 
-    // 2. Grouped Bar Chart (Hourly / 7d / 30d / 12m)
-    var bars = buildBarSeries(summary, state.range);
-    var periodRx = 0;
-    var periodTx = 0;
-    bars.forEach(function (b) { periodRx += b.a; periodTx += b.b; });
-
-    Hive.charts.renderGroupedBars(state.$root.find('#q-stat-usage-chart'), bars, {
-      labelA: 'Download (RX)',
-      labelB: 'Upload (TX)',
-      colorA: 'var(--q-primary)',
-      colorB: 'var(--q-lan)',
-      unit: 'bytes',
-      ariaLabel: 'Download and upload traffic usage history',
-      emptyText: 'vnStat is collecting initial samples for ' + state.selectedIface + '. Check back in a few minutes.'
-    });
-
-    state.$root.find('#q-stat-period-rx').text(fmtBytes(periodRx));
-    state.$root.find('#q-stat-period-tx').text(fmtBytes(periodTx));
-    state.$root.find('#q-stat-period-tot').text(fmtBytes(periodRx + periodTx));
-    state.$root.find('#q-stat-iface-tag').text(activeObj.label);
-
-    // 3. Dual Semi-Circular Radial Speedometer Gauges
+    // Update Dual Speedometer Gauges smoothly in-place (CSS arc + needle transitions)
     var linkMax = 1000;
     var ifaceObjs = (snap.state && snap.state.interfaces) || [];
     var matchedIf = ifaceObjs.find(function (x) { return x && x.device === state.selectedIface; });
@@ -500,15 +448,131 @@
       color: 'var(--q-lan)'
     });
 
-    // 4. Donut Charts (RX vs TX Split + Active Connection Protocols)
+    // Update Hardware & Link Counters smoothly in-place (preserving CSS bar width transitions)
+    var cpuPct = Math.min(100, Math.max(0, Number(ov.cpu_percent || (snap.state.system && snap.state.system.cpuPercent) || 0)));
+    var memPct = Math.min(100, Math.max(0, Number(ov.mem_percent || (snap.state.system && snap.state.system.memPercent) || 0)));
+    var tempC = ov.cpu_temp_c !== undefined && ov.cpu_temp_c !== null ? Number(ov.cpu_temp_c) : (snap.state.system ? snap.state.system.cpuTempC : null);
+    var tempPct = tempC !== null && tempC !== undefined ? Math.min(100, Math.max(0, (Number(tempC) / 85) * 100)) : 0;
+    var uptimeSec = Number(ov.uptime_seconds || (snap.state.system && snap.state.system.uptimeSeconds) || 0);
+    var cpuColor = cpuPct >= 80 ? 'var(--q-danger)' : 'var(--q-primary)';
+    var memColor = memPct >= 85 ? 'var(--q-warning)' : 'var(--q-lan)';
+    var tempColor = tempC >= 70 ? 'var(--q-danger)' : tempC >= 55 ? 'var(--q-warning)' : 'var(--q-success)';
+
+    var $hw = state.$root.find('#q-stat-hw-panel');
+    if (!$hw.find('[data-q-hw-cpu-val]').length) {
+      $hw.html(
+        '<div class="q-stat-meter-row">' +
+        '  <div class="q-stat-meter-head"><span>CPU Utilization</span><strong class="q-mono" data-q-hw-cpu-val></strong></div>' +
+        '  <div class="q-hbar-track"><div class="q-hbar-fill" data-q-hw-cpu-bar></div></div>' +
+        '</div>' +
+        '<div class="q-stat-meter-row">' +
+        '  <div class="q-stat-meter-head"><span>Memory Usage</span><strong class="q-mono" data-q-hw-mem-val></strong></div>' +
+        '  <div class="q-hbar-track"><div class="q-hbar-fill" data-q-hw-mem-bar></div></div>' +
+        '</div>' +
+        '<div class="q-stat-meter-row">' +
+        '  <div class="q-stat-meter-head"><span>SoC Thermal</span><strong class="q-mono" data-q-hw-temp-val></strong></div>' +
+        '  <div class="q-hbar-track"><div class="q-hbar-fill" data-q-hw-temp-bar></div></div>' +
+        '</div>' +
+        '<div class="q-kv-list" style="margin-top:var(--q-space-4);padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
+        '  <div class="q-kv-row"><span class="q-kv-label">System Uptime</span><span class="q-kv-value q-mono" data-q-hw-uptime></span></div>' +
+        '  <div class="q-kv-row"><span class="q-kv-label">Active Interface</span><span class="q-kv-value q-mono" data-q-hw-iface></span></div>' +
+        '  <div class="q-kv-row"><span class="q-kv-label">Boot RX / TX</span><span class="q-kv-value q-mono" data-q-hw-bytes></span></div>' +
+        '  <div class="q-kv-row"><span class="q-kv-label">Packets RX / TX</span><span class="q-kv-value q-mono" data-q-hw-pkts></span></div>' +
+        '</div>'
+      );
+    }
+    $hw.find('[data-q-hw-cpu-val]').text(cpuPct.toFixed(1) + '%');
+    $hw.find('[data-q-hw-cpu-bar]').css({ width: cpuPct.toFixed(1) + '%', background: cpuColor });
+    $hw.find('[data-q-hw-mem-val]').text(memPct.toFixed(1) + '%');
+    $hw.find('[data-q-hw-mem-bar]').css({ width: memPct.toFixed(1) + '%', background: memColor });
+    $hw.find('[data-q-hw-temp-val]').text(tempC !== null && tempC !== undefined ? (Number(tempC).toFixed(1) + ' °C') : 'N/A');
+    $hw.find('[data-q-hw-temp-bar]').css({ width: tempPct.toFixed(1) + '%', background: tempColor });
+    $hw.find('[data-q-hw-uptime]').text(Hive.format.uptime(uptimeSec));
+    $hw.find('[data-q-hw-iface]').text(activeObj.label);
+    $hw.find('[data-q-hw-bytes]').text('↓ ' + fmtBytes(peak.rxBytes) + ' · ↑ ' + fmtBytes(peak.txBytes));
+    $hw.find('[data-q-hw-pkts]').text(fmtCount(peak.rxPackets) + ' / ' + fmtCount(peak.txPackets));
+  }
+
+  function renderAll() {
+    if (!state.$root || !state.domReady || !state.data) return;
+    var snap = state.data;
+    var ifaces = getAvailableInterfaces(snap);
+    if (!state.selectedIface || !ifaces.some(function (x) { return x.name === state.selectedIface; })) {
+      state.selectedIface = pickDefaultIface(snap);
+    }
+
+    // Sync interface dropdown menu only when interface list changes
+    var $dd = state.$root.find('#q-stat-iface-dd');
+    var ifaceSig = ifaces.map(function (it) { return it.name + ':' + it.label; }).join('|');
+    if ($dd.attr('data-iface-sig') !== ifaceSig) {
+      $dd.attr('data-iface-sig', ifaceSig);
+      var menuHtml = ifaces.map(function (it) {
+        return '<div class="item' + (it.name === state.selectedIface ? ' active selected' : '') + '" data-value="' + esc(it.name) + '">' + esc(it.label) + '</div>';
+      }).join('');
+      $dd.find('.menu').html(menuHtml || '<div class="item active selected" data-value="eth0">eth0</div>');
+    }
+    var activeObj = ifaces.find(function (x) { return x.name === state.selectedIface; }) || { name: state.selectedIface, label: state.selectedIface };
+    $dd.find('.text').text(activeObj.label);
+    $dd.find('input[type="hidden"]').val(activeObj.name);
+
+    var vnEntry = getVnStatInterface(snap, state.selectedIface);
+    var summary = computeTrafficSummary(vnEntry);
+    var dns = snap.dnsStats || {};
+    var flowSum = extractProtocolCounts(snap.connections);
+
+    // 1. Top KPI Cards (Today / Weekly / Monthly)
+    var avgDailyWeek = summary.weekDaysCount > 0 ? (summary.week.total / summary.weekDaysCount) : 0;
+    var todayDiff = avgDailyWeek > 0 ? (((summary.today.total - avgDailyWeek) / avgDailyWeek) * 100) : 0;
+    var todayTrendTxt = avgDailyWeek > 0
+      ? ((todayDiff >= 0 ? '+' : '') + todayDiff.toFixed(0) + '% vs 7d avg')
+      : 'Collecting baseline';
+
+    state.$root.find('#q-stat-kpi-today').text(fmtBytes(summary.today.total));
+    state.$root.find('#q-stat-kpi-today-sub').html('↓ ' + esc(fmtBytes(summary.today.rx)) + ' · ↑ ' + esc(fmtBytes(summary.today.tx)));
+    state.$root.find('#q-stat-kpi-today-badge').text(todayTrendTxt);
+
+    state.$root.find('#q-stat-kpi-week').text(fmtBytes(summary.week.total));
+    state.$root.find('#q-stat-kpi-week-sub').html('↓ ' + esc(fmtBytes(summary.week.rx)) + ' · ↑ ' + esc(fmtBytes(summary.week.tx)));
+    state.$root.find('#q-stat-kpi-week-badge').text(fmtBytes(avgDailyWeek) + '/day avg');
+
+    state.$root.find('#q-stat-kpi-month').text(fmtBytes(summary.month.total));
+    state.$root.find('#q-stat-kpi-month-sub').html('↓ ' + esc(fmtBytes(summary.month.rx)) + ' · ↑ ' + esc(fmtBytes(summary.month.tx)));
+    state.$root.find('#q-stat-kpi-month-badge').text(summary.monthProjectedBytes > 0 ? ('Est. ' + fmtBytes(summary.monthProjectedBytes)) : 'This month');
+
+    // 2. Grouped Bar Chart (24h / 7 Days / 30 Days / 12 Months) — smooth in-place morph
+    var bars = buildBarSeries(summary, state.range);
+    var periodRx = 0;
+    var periodTx = 0;
+    bars.forEach(function (b) { periodRx += b.a; periodTx += b.b; });
+
+    Hive.charts.renderGroupedBars(state.$root.find('#q-stat-usage-chart'), bars, {
+      labelA: 'Download (RX)',
+      labelB: 'Upload (TX)',
+      colorA: 'var(--q-primary)',
+      colorB: 'var(--q-lan)',
+      unit: 'bytes',
+      ariaLabel: 'Download and upload traffic usage history',
+      emptyText: 'vnStat is collecting initial samples for ' + state.selectedIface + '. Check back in a few minutes.'
+    });
+
+    state.$root.find('#q-stat-period-rx').text(fmtBytes(periodRx));
+    state.$root.find('#q-stat-period-tx').text(fmtBytes(periodTx));
+    state.$root.find('#q-stat-period-tot').text(fmtBytes(periodRx + periodTx));
+    state.$root.find('#q-stat-iface-tag').text(activeObj.label);
+
+    // 3. Live Peak Gauges & Hardware Counters (smooth in-place updates)
+    renderLiveTelemetry();
+
+    // 4. Donut Charts (RX vs TX Split + Active Connection Protocols) — smooth in-place arc transitions
     var splitRx = periodRx > 0 ? periodRx : summary.allTime.rx;
     var splitTx = periodTx > 0 ? periodTx : summary.allTime.tx;
+    var rangeLblMap = { '24h': '24H TOTAL', '7d': '7D TOTAL', '30d': '30D TOTAL', '12m': '12M TOTAL' };
     Hive.charts.renderDonut(state.$root.find('#q-stat-donut-ratio'), [
       { label: 'Download (RX)', value: splitRx, color: 'var(--q-primary)', formatted: fmtBytes(splitRx) },
       { label: 'Upload (TX)', value: splitTx, color: 'var(--q-lan)', formatted: fmtBytes(splitTx) }
     ], {
       centerValue: fmtBytes(splitRx + splitTx),
-      centerLabel: state.range.toUpperCase() + ' TOTAL',
+      centerLabel: rangeLblMap[state.range] || 'TOTAL',
       formatValue: fmtBytes,
       ariaLabel: 'Download versus upload share'
     });
@@ -525,7 +589,7 @@
       emptyText: 'No active tracked network sessions.'
     });
 
-    // 5. Dual-Series Area Chart (DNS Queries vs Blocked Ads/Trackers)
+    // 5. Dual-Series Area Chart (DNS Queries vs Blocked Ads/Trackers) — smooth rAF path morph
     var totalQ = Number(dns.num_dns_queries || 0);
     var blockedQ = Number(dns.num_blocked_filtering || 0);
     var blkPct = totalQ > 0 ? ((blockedQ / totalQ) * 100).toFixed(1) : '0.0';
@@ -546,7 +610,7 @@
       emptyText: 'AdGuardHome DNS query history is empty or disabled.'
     });
 
-    // 6. Ranked Horizontal Comparison Bars (Top Busiest Days & Top Clients)
+    // 6. Ranked Horizontal Comparison Bars (Top Busiest Days & Top Clients) — smooth in-place width updates
     var topDayItems = summary.topDays.map(function (d, idx) {
       var tot = Number(d.rx || 0) + Number(d.tx || 0);
       return {
@@ -593,65 +657,55 @@
       );
     }).join('');
     state.$root.find('#q-stat-ledger-tbody').html(ledgerHtml);
-
-    // 8. Live System & Interface Telemetry Meters
-    var cpuPct = Math.min(100, Math.max(0, Number(ov.cpu_percent || (snap.state.system && snap.state.system.cpuPercent) || 0)));
-    var memPct = Math.min(100, Math.max(0, Number(ov.mem_percent || (snap.state.system && snap.state.system.memPercent) || 0)));
-    var tempC = ov.cpu_temp_c !== undefined && ov.cpu_temp_c !== null ? Number(ov.cpu_temp_c) : (snap.state.system ? snap.state.system.cpuTempC : null);
-    var tempPct = tempC !== null && tempC !== undefined ? Math.min(100, Math.max(0, (Number(tempC) / 85) * 100)) : 0;
-    var uptimeSec = Number(ov.uptime_seconds || (snap.state.system && snap.state.system.uptimeSeconds) || 0);
-
-    var hwHtml =
-      '<div class="q-stat-meter-row">' +
-      '  <div class="q-stat-meter-head"><span>CPU Utilization</span><strong class="q-mono">' + cpuPct.toFixed(1) + '%</strong></div>' +
-      '  <div class="q-hbar-track"><div class="q-hbar-fill" style="width:' + cpuPct.toFixed(1) + '%;background:' + (cpuPct >= 80 ? 'var(--q-danger)' : 'var(--q-primary)') + ';"></div></div>' +
-      '</div>' +
-      '<div class="q-stat-meter-row">' +
-      '  <div class="q-stat-meter-head"><span>Memory Usage</span><strong class="q-mono">' + memPct.toFixed(1) + '%</strong></div>' +
-      '  <div class="q-hbar-track"><div class="q-hbar-fill" style="width:' + memPct.toFixed(1) + '%;background:' + (memPct >= 85 ? 'var(--q-warning)' : 'var(--q-lan)') + ';"></div></div>' +
-      '</div>' +
-      '<div class="q-stat-meter-row">' +
-      '  <div class="q-stat-meter-head"><span>SoC Thermal</span><strong class="q-mono">' + (tempC !== null && tempC !== undefined ? (Number(tempC).toFixed(1) + ' °C') : 'N/A') + '</strong></div>' +
-      '  <div class="q-hbar-track"><div class="q-hbar-fill" style="width:' + tempPct.toFixed(1) + '%;background:' + (tempC >= 70 ? 'var(--q-danger)' : tempC >= 55 ? 'var(--q-warning)' : 'var(--q-success)') + ';"></div></div>' +
-      '</div>' +
-      '<div class="q-kv-list" style="margin-top:var(--q-space-4);padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
-      '  <div class="q-kv-row"><span class="q-kv-label">System Uptime</span><span class="q-kv-value q-mono">' + esc(Hive.format.uptime(uptimeSec)) + '</span></div>' +
-      '  <div class="q-kv-row"><span class="q-kv-label">Active Interface</span><span class="q-kv-value q-mono">' + esc(activeObj.label) + '</span></div>' +
-      '  <div class="q-kv-row"><span class="q-kv-label">Boot RX / TX</span><span class="q-kv-value q-mono">↓ ' + esc(fmtBytes(peak.rxBytes)) + ' · ↑ ' + esc(fmtBytes(peak.txBytes)) + '</span></div>' +
-      '  <div class="q-kv-row"><span class="q-kv-label">Packets RX / TX</span><span class="q-kv-value q-mono">' + esc(fmtCount(peak.rxPackets)) + ' / ' + esc(fmtCount(peak.txPackets)) + '</span></div>' +
-      '</div>';
-    state.$root.find('#q-stat-hw-panel').html(hwHtml);
   }
 
   function refreshSnapshot(silent) {
     if (!state.$root || state.refreshInFlight) return Promise.resolve();
     state.refreshInFlight = true;
-    var $btn = state.$root.find('#q-stat-refresh-btn');
-    if (!silent) $btn.addClass('loading disabled');
+    var seq = state.mountSeq;
+    var $btn = state.domReady ? state.$root.find('#q-stat-refresh-btn') : $();
+    if (!silent && $btn.length) $btn.addClass('loading disabled');
     return Hive.services.statistics
       .getSnapshot()
       .then(function (snap) {
+        if (!state.$root || state.mountSeq !== seq) return;
         state.data = snap;
-        if (state.$root) renderAll();
+        if (!state.domReady) {
+          initializeDom(state.$root);
+        }
+        renderAll();
       })
       .catch(function (err) {
+        if (!state.$root || state.mountSeq !== seq) return;
+        if (!state.domReady) {
+          initializeDom(state.$root);
+        }
         if (!silent) {
           Hive.ui.notify({ title: 'Statistics Refresh Failed', message: (err && err.message) || 'Could not load telemetry.', type: 'error' });
         }
       })
       .then(function () {
         state.refreshInFlight = false;
-        if (state.$root && !silent) $btn.removeClass('loading disabled');
+        if (state.$root && state.domReady && !silent) {
+          state.$root.find('#q-stat-refresh-btn').removeClass('loading disabled');
+        }
       });
   }
 
   function pollLiveTick() {
-    if (!state.$root || !state.liveEnabled || !state.data || state.refreshInFlight) return;
+    if (!state.$root || !state.domReady || !state.liveEnabled || !state.data || state.refreshInFlight) return;
+    state.pollTickCount += 1;
+    // Every 15 ticks (~60s), smoothly refresh full vnStat/DNS/flow snapshot in background
+    if (state.pollTickCount % 15 === 0) {
+      refreshSnapshot(true);
+      return;
+    }
+    // Every 4s, update ONLY live speed gauges, peak KPI & hardware meters smoothly in-place
     Hive.services.statistics.getLivePeaks().then(function (res) {
-      if (!state.$root || !state.data || !res) return;
+      if (!state.$root || !state.domReady || !state.data || !res) return;
       state.data.peaks = res.peaks || state.data.peaks;
       state.data.overview = res.overview || state.data.overview;
-      renderAll();
+      renderLiveTelemetry();
     }).catch(function () {
       // Ignore transient poll errors
     });
@@ -725,7 +779,7 @@
       '          <button type="button" class="ui button' + (state.range === '24h' ? ' active' : '') + '" data-range="24h">24h</button>' +
       '          <button type="button" class="ui button' + (state.range === '7d' ? ' active' : '') + '" data-range="7d">7 Days</button>' +
       '          <button type="button" class="ui button' + (state.range === '30d' ? ' active' : '') + '" data-range="30d">30 Days</button>' +
-      '          <button type="button" class="ui button' + (state.range === '12m' ? ' active' : '') + '" data-range="12m">Monthly</button>' +
+      '          <button type="button" class="ui button' + (state.range === '12m' ? ' active' : '') + '" data-range="12m">12 Months</button>' +
       '        </div>' +
       '      </div>' +
       '      <div id="q-stat-usage-chart" class="q-stat-chart-grow"></div>' +
@@ -836,9 +890,11 @@
     );
   }
 
-  function mount($container) {
-    state.$root = $container;
+  function initializeDom($container) {
+    if (!$container || !$container.length) return;
+    $container.off('.qStats');
     $container.html(buildSkeletonHtml());
+    state.domReady = true;
     if (Hive.icons) Hive.icons.render($container[0]);
     if (Hive.ui) Hive.ui.init($container);
 
@@ -882,7 +938,7 @@
         onConfirm: function () {
           Hive.services.statistics.resetPeaks(state.selectedIface).then(function (updated) {
             if (state.data && updated) state.data.peaks = updated;
-            renderAll();
+            renderLiveTelemetry();
             Hive.ui.notify({ title: 'Peak Records Reset', message: 'Speed peak counters cleared for ' + state.selectedIface + '.', type: 'info', displayTime: 2200 });
           }).catch(function (err) {
             Hive.ui.notify({ title: 'Reset Failed', message: (err && err.message) || 'Could not reset peaks.', type: 'error' });
@@ -890,14 +946,33 @@
         }
       });
     });
+  }
+
+  function mount($container) {
+    state.mountSeq += 1;
+    state.$root = $container;
+    state.domReady = false;
+    state.pollTickCount = 0;
+
+    // If we already have a recent snapshot, render immediately and refresh silently in background;
+    // otherwise preserve router/lazy.js shimmer skeleton until live data resolves (no 0-value flash).
+    if (state.data) {
+      initializeDom($container);
+      renderAll();
+      if (state.liveEnabled) startPolling();
+      refreshSnapshot(true);
+      return;
+    }
 
     refreshSnapshot(true).then(function () {
-      if (state.$root && state.liveEnabled) startPolling();
+      if (state.$root && state.domReady && state.liveEnabled) startPolling();
     });
   }
 
   function unmount() {
     stopPolling();
+    state.mountSeq += 1;
+    state.domReady = false;
     if (state.$root) {
       state.$root.off('.qStats');
       state.$root = null;

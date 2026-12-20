@@ -1821,6 +1821,16 @@
   display: block;
 }
 
+.q-gauge-arc-live,
+.q-gauge-arc-peak {
+  transition: stroke-dashoffset 450ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+
+.q-gauge-peak-needle {
+  transform-box: view-box;
+  transition: transform 450ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+
 .q-gauge-val-primary {
   font-family: var(--q-font-mono);
   font-size: 19px;
@@ -1872,7 +1882,7 @@
 }
 
 .q-donut-seg {
-  transition: opacity 150ms ease, stroke-width 150ms ease;
+  transition: stroke-dasharray 420ms cubic-bezier(0.22, 1, 0.36, 1), stroke-dashoffset 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
 }
 
 .q-donut-center-val {

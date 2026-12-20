@@ -450,7 +450,7 @@
   }
 
   /**
-   * Grouped vertical bar chart (e.g. RX Download vs TX Upload traffic over Hourly/Daily/Monthly).
+   * Grouped vertical bar chart with smooth in-place morphing (no SVG destroy/replay).
    * @param {jQuery} $container
    * @param {Array<{label:string, fullLabel?:string, a:number, b:number, meta?:string}>} items
    * @param {Object} opts
@@ -460,6 +460,11 @@
     var o = opts || {};
     var data = Array.isArray(items) ? items : [];
     if (!data.length) {
+      var $oldW = $container.find('.q-chart-wrap');
+      var oldSt = $oldW.length ? $oldW.data('qBarState') : null;
+      if (oldSt && oldSt.rafId && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(oldSt.rafId);
+      }
       $container.html('<div class="q-stat-empty">' + escHtml(o.emptyText || 'No historical samples recorded yet.') + '</div>');
       return;
     }
@@ -508,10 +513,9 @@
     var maxLabels = isCompact ? 5 : (n <= 12 ? n : 8);
     var labelStep = Math.max(1, Math.ceil(n / maxLabels));
 
-    var barsHtml = '';
+    var targets = [];
     var labelsHtml = '';
     var hitHtml = '';
-
     for (var idx = 0; idx < n; idx++) {
       var item = data[idx];
       var cx = pad.left + idx * slotW + slotW / 2;
@@ -521,29 +525,109 @@
       var bVal = Math.max(0, Number(item.b || 0));
       var hA = aVal > 0 ? Math.max(2, (aVal / yMax) * plotH) : 0;
       var hB = bVal > 0 ? Math.max(2, (bVal / yMax) * plotH) : 0;
-      var yA = baselineY - hA;
-      var yB = baselineY - hB;
-      var rxRad = Math.min(3, barW / 2);
-
-      barsHtml +=
-        '<g class="q-bar-group" data-bar-idx="' + idx + '">' +
-        '  <rect class="q-bar-hover-bg" x="' + (pad.left + idx * slotW + 1).toFixed(1) + '" y="' + pad.top + '" width="' + Math.max(2, slotW - 2).toFixed(1) + '" height="' + plotH + '" rx="4" fill="var(--q-primary)" fill-opacity="0"></rect>' +
-        (hA > 0 ? '  <rect class="q-bar-rect" x="' + xA.toFixed(1) + '" y="' + yA.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + hA.toFixed(1) + '" rx="' + rxRad.toFixed(1) + '" fill="' + colorA + '"></rect>' : '') +
-        (hB > 0 ? '  <rect class="q-bar-rect" x="' + xB.toFixed(1) + '" y="' + yB.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + hB.toFixed(1) + '" rx="' + rxRad.toFixed(1) + '" fill="' + colorB + '"></rect>' : '') +
-        '</g>';
-
+      targets.push({
+        xA: xA, xB: xB, w: barW, rx: Math.min(3, barW / 2),
+        hA: hA, hB: hB, yA: baselineY - hA, yB: baselineY - hB,
+        bgX: pad.left + idx * slotW + 1, bgW: Math.max(2, slotW - 2)
+      });
       if (idx % labelStep === 0 || idx === n - 1) {
         labelsHtml += '<text class="q-chart-axis-text" x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' + escHtml(item.label) + '</text>';
       }
-
       hitHtml += '<rect class="q-bar-hit" data-bar-idx="' + idx + '" x="' + (pad.left + idx * slotW).toFixed(1) + '" y="' + pad.top + '" width="' + slotW.toFixed(1) + '" height="' + plotH + '" fill="transparent" style="cursor:pointer;"></rect>';
+    }
+
+    function buildBarsMarkup(bars, initialFlat) {
+      var out = '';
+      for (var k = 0; k < bars.length; k++) {
+        var b = bars[k];
+        var hA0 = initialFlat ? 0 : b.hA;
+        var hB0 = initialFlat ? 0 : b.hB;
+        var yA0 = baselineY - hA0;
+        var yB0 = baselineY - hB0;
+        out +=
+          '<g class="q-bar-group" data-bar-idx="' + k + '">' +
+          '  <rect class="q-bar-hover-bg" x="' + b.bgX.toFixed(1) + '" y="' + pad.top + '" width="' + b.bgW.toFixed(1) + '" height="' + plotH + '" rx="4" fill="var(--q-primary)" fill-opacity="0"></rect>' +
+          '  <rect class="q-bar-rect" data-series="a" x="' + b.xA.toFixed(1) + '" y="' + yA0.toFixed(1) + '" width="' + b.w.toFixed(1) + '" height="' + hA0.toFixed(1) + '" rx="' + b.rx.toFixed(1) + '" fill="' + colorA + '"></rect>' +
+          '  <rect class="q-bar-rect" data-series="b" x="' + b.xB.toFixed(1) + '" y="' + yB0.toFixed(1) + '" width="' + b.w.toFixed(1) + '" height="' + hB0.toFixed(1) + '" rx="' + b.rx.toFixed(1) + '" fill="' + colorB + '"></rect>' +
+          '</g>';
+      }
+      return out;
+    }
+
+    function animateBars($wrap, fromBars, toBars, stateObj) {
+      var rectA = $wrap.find('.q-bar-rect[data-series="a"]');
+      var rectB = $wrap.find('.q-bar-rect[data-series="b"]');
+      if (typeof window.requestAnimationFrame !== 'function' || typeof window.performance === 'undefined') {
+        for (var j = 0; j < toBars.length; j++) {
+          rectA.eq(j).attr({ y: toBars[j].yA.toFixed(1), height: toBars[j].hA.toFixed(1) });
+          rectB.eq(j).attr({ y: toBars[j].yB.toFixed(1), height: toBars[j].hB.toFixed(1) });
+        }
+        return;
+      }
+      var startTs = window.performance.now();
+      var durationMs = 380;
+      stateObj.rafId = window.requestAnimationFrame(function step(nowTs) {
+        var t = Math.min(1, Math.max(0, (nowTs - startTs) / durationMs));
+        var ease = 1 - Math.pow(1 - t, 3);
+        for (var j = 0; j < toBars.length; j++) {
+          var f = fromBars[j] || { hA: 0, hB: 0 };
+          var to = toBars[j];
+          var curHA = f.hA + (to.hA - f.hA) * ease;
+          var curHB = f.hB + (to.hB - f.hB) * ease;
+          rectA.eq(j).attr({ y: (baselineY - curHA).toFixed(1), height: Math.max(0, curHA).toFixed(1) });
+          rectB.eq(j).attr({ y: (baselineY - curHB).toFixed(1), height: Math.max(0, curHB).toFixed(1) });
+        }
+        if (t < 1) {
+          stateObj.rafId = window.requestAnimationFrame(step);
+        } else {
+          stateObj.rafId = 0;
+        }
+      });
+    }
+
+    var $existingWrap = $container.find('.q-chart-wrap');
+    if ($existingWrap.length && $existingWrap.find('svg.q-chart-svg').length) {
+      var prevState = $existingWrap.data('qBarState') || null;
+      if (prevState && prevState.rafId && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(prevState.rafId);
+      }
+
+      $existingWrap.find('svg.q-chart-svg').attr('viewBox', '0 0 ' + W + ' ' + H);
+      $existingWrap.find('.q-chart-grid-group').html(gridHtml);
+      $existingWrap.find('.q-chart-xlabel-group').html(labelsHtml);
+      $existingWrap.find('.q-chart-hit-group').html(hitHtml);
+
+      var sameCount = prevState && prevState.targets && prevState.targets.length === targets.length;
+      var nextState = {
+        data: data,
+        targets: targets,
+        W: W,
+        pad: pad,
+        slotW: slotW,
+        fmtValue: fmtValue,
+        labelA: labelA,
+        labelB: labelB,
+        colorA: colorA,
+        colorB: colorB,
+        rafId: 0
+      };
+      $existingWrap.data('qBarState', nextState);
+
+      if (sameCount) {
+        animateBars($existingWrap, prevState.targets, targets, nextState);
+      } else {
+        $existingWrap.find('.q-chart-bars-group').html(buildBarsMarkup(targets, true));
+        var zeros = targets.map(function () { return { hA: 0, hB: 0 }; });
+        animateBars($existingWrap, zeros, targets, nextState);
+      }
+      return;
     }
 
     var svg =
       '<div class="q-chart-wrap">' +
       '<svg class="q-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + escHtml(o.ariaLabel || 'Grouped bar chart') + '">' +
       '<g class="q-chart-grid-group">' + gridHtml + '</g>' +
-      '<g class="q-chart-bars-group">' + barsHtml + '</g>' +
+      '<g class="q-chart-bars-group">' + buildBarsMarkup(targets, false) + '</g>' +
       '<g class="q-chart-xlabel-group">' + labelsHtml + '</g>' +
       '<g class="q-chart-hit-group">' + hitHtml + '</g>' +
       '</svg>' +
@@ -553,25 +637,40 @@
     $container.html(svg);
     var $wrap = $container.find('.q-chart-wrap');
     var $tip = $wrap.find('.q-chart-tooltip');
+    $wrap.data('qBarState', {
+      data: data,
+      targets: targets,
+      W: W,
+      pad: pad,
+      slotW: slotW,
+      fmtValue: fmtValue,
+      labelA: labelA,
+      labelB: labelB,
+      colorA: colorA,
+      colorB: colorB,
+      rafId: 0
+    });
 
-    $wrap.on('mousemove.qBars touchstart.qBars', '.q-bar-hit', function (ev) {
-      var idx = Number($(this).attr('data-bar-idx'));
-      var item = data[idx];
-      if (!item) return;
+    $wrap.on('mousemove.qBars touchstart.qBars', '.q-bar-hit', function () {
+      var st = $wrap.data('qBarState');
+      if (!st || !st.data) return;
+      var bIdx = Number($(this).attr('data-bar-idx'));
+      var bItem = st.data[bIdx];
+      if (!bItem) return;
       $wrap.find('.q-bar-hover-bg').attr('fill-opacity', '0');
-      $wrap.find('.q-bar-group[data-bar-idx="' + idx + '"] .q-bar-hover-bg').attr('fill-opacity', '0.08');
+      $wrap.find('.q-bar-group[data-bar-idx="' + bIdx + '"] .q-bar-hover-bg').attr('fill-opacity', '0.08');
 
-      var total = Number(item.a || 0) + Number(item.b || 0);
+      var total = Number(bItem.a || 0) + Number(bItem.b || 0);
       var html =
-        '<div class="q-chart-tooltip-time">' + escHtml(item.fullLabel || item.label) + '</div>' +
-        '<div class="q-chart-tooltip-row"><span style="color:' + colorA + ';">' + escHtml(labelA) + '</span><strong class="q-mono">' + escHtml(fmtValue(item.a || 0)) + '</strong></div>' +
-        '<div class="q-chart-tooltip-row"><span style="color:' + colorB + ';">' + escHtml(labelB) + '</span><strong class="q-mono">' + escHtml(fmtValue(item.b || 0)) + '</strong></div>' +
-        '<div class="q-chart-tooltip-row" style="border-top:1px solid var(--q-border-subtle);padding-top:4px;margin-top:4px;"><span>Total</span><strong class="q-mono">' + escHtml(fmtValue(total)) + '</strong></div>' +
-        (item.meta ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">Avg Rate</span><span class="q-mono q-text-secondary">' + escHtml(item.meta) + '</span></div>' : '');
+        '<div class="q-chart-tooltip-time">' + escHtml(bItem.fullLabel || bItem.label) + '</div>' +
+        '<div class="q-chart-tooltip-row"><span style="color:' + st.colorA + ';">' + escHtml(st.labelA) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(bItem.a || 0)) + '</strong></div>' +
+        '<div class="q-chart-tooltip-row"><span style="color:' + st.colorB + ';">' + escHtml(st.labelB) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(bItem.b || 0)) + '</strong></div>' +
+        '<div class="q-chart-tooltip-row" style="border-top:1px solid var(--q-border-subtle);padding-top:4px;margin-top:4px;"><span>Total</span><strong class="q-mono">' + escHtml(st.fmtValue(total)) + '</strong></div>' +
+        (bItem.meta ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">Avg Rate</span><span class="q-mono q-text-secondary">' + escHtml(bItem.meta) + '</span></div>' : '');
       $tip.html(html).removeAttr('hidden');
 
       var rect = $wrap[0].getBoundingClientRect();
-      var pctX = (pad.left + idx * slotW + slotW / 2) / W;
+      var pctX = (st.pad.left + bIdx * st.slotW + st.slotW / 2) / st.W;
       var tipW = $tip.outerWidth() || 176;
       var pxLeft = pctX * rect.width + 12;
       if (pxLeft + tipW > rect.width - 6) pxLeft = Math.max(6, pctX * rect.width - tipW - 12);
@@ -585,9 +684,9 @@
   }
 
   /**
-   * Semi-circular speedometer radial arc gauge (Live vs Recorded Peak Mbps).
+   * Semi-circular speedometer radial arc gauge with smooth in-place CSS arc & needle transitions.
    * @param {jQuery} $container
-   * @param {Object} opts { label, liveMbps, peakMbps, maxMbps, peakAt, color, accentColor }
+   * @param {Object} opts { label, liveMbps, peakMbps, maxMbps, peakAt, color }
    */
   function renderSpeedGauge($container, opts) {
     if (!$container || !$container.length) return;
@@ -605,6 +704,7 @@
     var r = 82;
     var startDeg = 150;
     var sweepDeg = 240;
+    var arcLen = (2 * Math.PI * r) * (sweepDeg / 360);
 
     function polar(deg, radius) {
       var rad = (deg * Math.PI) / 180;
@@ -619,14 +719,35 @@
       return 'M ' + p1.x.toFixed(2) + ' ' + p1.y.toFixed(2) + ' A ' + radius + ' ' + radius + ' 0 ' + largeArc + ' 1 ' + p2.x.toFixed(2) + ' ' + p2.y.toFixed(2);
     }
 
-    var liveFrac = Math.min(1, live / maxScale);
-    var peakFrac = Math.min(1, peak / maxScale);
-    var liveEnd = startDeg + sweepDeg * Math.max(0.008, liveFrac);
-    var peakDeg = startDeg + sweepDeg * peakFrac;
-    var peakInner = polar(peakDeg, r - 11);
-    var peakOuter = polar(peakDeg, r + 9);
-    var peakDot = polar(peakDeg, r);
+    var liveFrac = live > 0 ? Math.min(1, Math.max(0.012, live / maxScale)) : 0;
+    var peakFrac = peak > 0 ? Math.min(1, Math.max(0.012, peak / maxScale)) : 0;
+    var liveOffset = arcLen * (1 - liveFrac);
+    var peakOffset = arcLen * (1 - peakFrac);
+    var peakRotateDeg = startDeg + sweepDeg * peakFrac;
+    var peakCapPct = maxScale > 0 ? Math.min(100, (peak / maxScale) * 100).toFixed(0) : '0';
 
+    var $existing = $container.find('.q-gauge-card-inner');
+    if ($existing.length && $existing.find('svg.q-gauge-svg').length) {
+      $existing.find('[data-q-gauge-peak-arc]')
+        .attr('stroke-dashoffset', peakOffset.toFixed(2))
+        .css('opacity', peak > 0 ? '0.26' : '0');
+      $existing.find('[data-q-gauge-live-arc]')
+        .attr('stroke-dashoffset', liveOffset.toFixed(2))
+        .css('opacity', live > 0 ? '1' : '0');
+      $existing.find('[data-q-gauge-peak-needle]')
+        .css({
+          transform: 'rotate(' + peakRotateDeg.toFixed(1) + 'deg)',
+          opacity: peak > 0 ? '1' : '0'
+        });
+      $existing.find('[data-q-gauge-peak-val]').text(fmtSpeed(peak));
+      $existing.find('[data-q-gauge-live-val]').text('Live: ' + fmtSpeed(live));
+      $existing.find('[data-q-gauge-max-val]').text(fmtSpeed(maxScale));
+      $existing.find('[data-q-gauge-peak-at]').html(o.peakAt ? ('Reached: <strong class="q-mono">' + escHtml(o.peakAt) + '</strong>') : 'Waiting for traffic sample');
+      $existing.find('[data-q-gauge-pct]').text(peakCapPct + '% of scale');
+      return;
+    }
+
+    var fullArc = arcPath(startDeg, startDeg + sweepDeg, r);
     var ticksHtml = '';
     for (var t = 0; t <= 4; t++) {
       var td = startDeg + (sweepDeg / 4) * t;
@@ -635,28 +756,26 @@
       ticksHtml += '<line x1="' + tp1.x.toFixed(1) + '" y1="' + tp1.y.toFixed(1) + '" x2="' + tp2.x.toFixed(1) + '" y2="' + tp2.y.toFixed(1) + '" stroke="var(--q-border-strong)" stroke-width="1.5" stroke-linecap="round"></line>';
     }
 
-    var peakCapPct = maxScale > 0 ? Math.min(100, (peak / maxScale) * 100).toFixed(0) : '0';
-
     var svg =
       '<div class="q-gauge-card-inner">' +
       '  <svg class="q-gauge-svg" viewBox="0 0 220 166" role="img" aria-label="' + escHtml(label) + ' gauge">' +
-      '    <path d="' + arcPath(startDeg, startDeg + sweepDeg, r) + '" fill="none" stroke="var(--q-border)" stroke-width="12" stroke-linecap="round" opacity="0.55"></path>' +
-      (peak > 0 ? '    <path d="' + arcPath(startDeg, startDeg + sweepDeg * Math.max(0.01, peakFrac), r) + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round" opacity="0.24"></path>' : '') +
-      (live > 0 ? '    <path d="' + arcPath(startDeg, liveEnd, r) + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round"></path>' : '') +
+      '    <path d="' + fullArc + '" fill="none" stroke="var(--q-border)" stroke-width="12" stroke-linecap="round" opacity="0.55"></path>' +
+      '    <path class="q-gauge-arc-peak" data-q-gauge-peak-arc d="' + fullArc + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + arcLen.toFixed(2) + '" stroke-dashoffset="' + peakOffset.toFixed(2) + '" style="opacity:' + (peak > 0 ? '0.26' : '0') + ';"></path>' +
+      '    <path class="q-gauge-arc-live" data-q-gauge-live-arc d="' + fullArc + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + arcLen.toFixed(2) + '" stroke-dashoffset="' + liveOffset.toFixed(2) + '" style="opacity:' + (live > 0 ? '1' : '0') + ';"></path>' +
       '    ' + ticksHtml +
-      (peak > 0
-        ? '    <line x1="' + peakInner.x.toFixed(1) + '" y1="' + peakInner.y.toFixed(1) + '" x2="' + peakOuter.x.toFixed(1) + '" y2="' + peakOuter.y.toFixed(1) + '" stroke="var(--q-text)" stroke-width="2.2" stroke-linecap="round"></line>' +
-          '    <circle cx="' + peakDot.x.toFixed(1) + '" cy="' + peakDot.y.toFixed(1) + '" r="4.2" fill="' + color + '" stroke="var(--q-surface)" stroke-width="2"></circle>'
-        : '') +
-      '    <text x="' + cx + '" y="96" text-anchor="middle" class="q-gauge-val-primary" fill="var(--q-text)">' + escHtml(fmtSpeed(peak)) + '</text>' +
+      '    <g class="q-gauge-peak-needle" data-q-gauge-peak-needle style="transform-origin:' + cx + 'px ' + cy + 'px;transform:rotate(' + peakRotateDeg.toFixed(1) + 'deg);opacity:' + (peak > 0 ? '1' : '0') + ';">' +
+      '      <line x1="' + (cx + r - 11) + '" y1="' + cy + '" x2="' + (cx + r + 9) + '" y2="' + cy + '" stroke="var(--q-text)" stroke-width="2.2" stroke-linecap="round"></line>' +
+      '      <circle cx="' + (cx + r) + '" cy="' + cy + '" r="4.2" fill="' + color + '" stroke="var(--q-surface)" stroke-width="2"></circle>' +
+      '    </g>' +
+      '    <text x="' + cx + '" y="96" text-anchor="middle" class="q-gauge-val-primary" data-q-gauge-peak-val fill="var(--q-text)">' + escHtml(fmtSpeed(peak)) + '</text>' +
       '    <text x="' + cx + '" y="115" text-anchor="middle" class="q-gauge-val-label" fill="var(--q-text-muted)">PEAK ' + escHtml(label.toUpperCase()) + '</text>' +
-      '    <text x="' + cx + '" y="136" text-anchor="middle" class="q-gauge-val-live" fill="' + color + '">Live: ' + escHtml(fmtSpeed(live)) + '</text>' +
+      '    <text x="' + cx + '" y="136" text-anchor="middle" class="q-gauge-val-live" data-q-gauge-live-val fill="' + color + '">Live: ' + escHtml(fmtSpeed(live)) + '</text>' +
       '    <text x="28" y="158" text-anchor="start" class="q-chart-axis-text">0</text>' +
-      '    <text x="192" y="158" text-anchor="end" class="q-chart-axis-text">' + escHtml(fmtSpeed(maxScale)) + '</text>' +
+      '    <text x="192" y="158" text-anchor="end" class="q-chart-axis-text" data-q-gauge-max-val>' + escHtml(fmtSpeed(maxScale)) + '</text>' +
       '  </svg>' +
       '  <div class="q-gauge-meta">' +
-      '    <span class="q-text-muted">' + (o.peakAt ? ('Reached: <strong class="q-mono">' + escHtml(o.peakAt) + '</strong>') : 'Waiting for traffic sample') + '</span>' +
-      '    <span class="ui mini label q-mono">' + peakCapPct + '% of scale</span>' +
+      '    <span class="q-text-muted" data-q-gauge-peak-at>' + (o.peakAt ? ('Reached: <strong class="q-mono">' + escHtml(o.peakAt) + '</strong>') : 'Waiting for traffic sample') + '</span>' +
+      '    <span class="ui mini label q-mono" data-q-gauge-pct>' + peakCapPct + '% of scale</span>' +
       '  </div>' +
       '</div>';
 
@@ -664,7 +783,7 @@
   }
 
   /**
-   * Interactive Donut / Ring Chart with center summary and percentage legend.
+   * Interactive Donut / Ring Chart with smooth in-place arc updates.
    * @param {jQuery} $container
    * @param {Array<{label:string, value:number, color:string, formatted?:string}>} segments
    * @param {Object} opts { centerValue, centerLabel, formatValue, emptyText }
@@ -686,8 +805,31 @@
     var r = 62;
     var strokeW = 19;
     var circ = 2 * Math.PI * r;
-    var offset = 0;
+    var centerValTxt = o.centerValue !== undefined ? o.centerValue : fmt(total);
+    var centerLblTxt = o.centerLabel || 'TOTAL';
+    var keySig = segs.map(function (s) { return s.label; }).join('|');
 
+    var $existing = $container.find('.q-donut-layout');
+    if ($existing.length && $existing.attr('data-donut-sig') === keySig) {
+      var curOff = 0;
+      segs.forEach(function (s, idx) {
+        var val = Number(s.value || 0);
+        var frac = val / total;
+        var dashLen = Math.max(1.5, frac * circ - (segs.length > 1 ? 2.5 : 0));
+        var pct = (frac * 100).toFixed(1);
+        $existing.find('.q-donut-seg[data-seg-idx="' + idx + '"]')
+          .attr('stroke-dasharray', dashLen.toFixed(2) + ' ' + circ.toFixed(2))
+          .attr('stroke-dashoffset', (-curOff).toFixed(2));
+        curOff += frac * circ;
+        $existing.find('.q-donut-legend-row[data-seg-idx="' + idx + '"] .q-donut-legend-val')
+          .html('<strong>' + escHtml(s.formatted || fmt(val)) + '</strong> <span class="q-text-muted">(' + pct + '%)</span>');
+      });
+      $existing.find('.q-donut-center-val').text(centerValTxt);
+      $existing.find('.q-donut-center-lbl').text(centerLblTxt);
+      return;
+    }
+
+    var offset = 0;
     var arcsHtml = '';
     var legendHtml = '';
     segs.forEach(function (s, idx) {
@@ -707,13 +849,13 @@
     });
 
     var html =
-      '<div class="q-donut-layout">' +
+      '<div class="q-donut-layout" data-donut-sig="' + escHtml(keySig) + '">' +
       '  <div class="q-donut-svg-box">' +
       '    <svg class="q-donut-svg" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="' + escHtml(o.ariaLabel || 'Distribution donut chart') + '">' +
       '      <circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="var(--q-border)" stroke-width="' + strokeW + '" opacity="0.35"></circle>' +
       '      ' + arcsHtml +
-      '      <text x="' + cx + '" y="' + (cy - 2) + '" text-anchor="middle" class="q-donut-center-val" fill="var(--q-text)">' + escHtml(o.centerValue !== undefined ? o.centerValue : fmt(total)) + '</text>' +
-      '      <text x="' + cx + '" y="' + (cy + 16) + '" text-anchor="middle" class="q-donut-center-lbl" fill="var(--q-text-muted)">' + escHtml(o.centerLabel || 'TOTAL') + '</text>' +
+      '      <text x="' + cx + '" y="' + (cy - 2) + '" text-anchor="middle" class="q-donut-center-val" fill="var(--q-text)">' + escHtml(centerValTxt) + '</text>' +
+      '      <text x="' + cx + '" y="' + (cy + 16) + '" text-anchor="middle" class="q-donut-center-lbl" fill="var(--q-text-muted)">' + escHtml(centerLblTxt) + '</text>' +
       '    </svg>' +
       '  </div>' +
       '  <div class="q-donut-legend">' + legendHtml + '</div>' +
@@ -723,7 +865,7 @@
   }
 
   /**
-   * Generic smooth dual-series Area + Line chart (e.g. DNS Queries vs Blocked Ads).
+   * Generic smooth dual-series Area + Line chart with cubic-ease-out in-place path morphing.
    * @param {jQuery} $container
    * @param {Array<{label:string, a:number, b:number}>} points
    * @param {Object} opts
@@ -733,6 +875,11 @@
     var o = opts || {};
     var pts = Array.isArray(points) ? points : [];
     if (!pts.length) {
+      var $oldW = $container.find('.q-chart-wrap');
+      var oldSt = $oldW.length ? $oldW.data('qDualAreaState') : null;
+      if (oldSt && oldSt.rafId && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(oldSt.rafId);
+      }
       $container.html('<div class="q-stat-empty">' + escHtml(o.emptyText || 'No trend data available yet.') + '</div>');
       return;
     }
@@ -742,8 +889,6 @@
     var colorA = o.colorA || 'var(--q-lan)';
     var colorB = o.colorB || 'var(--q-danger)';
     var fmtVal = typeof o.formatValue === 'function' ? o.formatValue : formatCompactCount;
-    var gradIdA = 'q-da-grad-a-' + Math.random().toString(36).slice(2, 7);
-    var gradIdB = 'q-da-grad-b-' + Math.random().toString(36).slice(2, 7);
 
     var containerPxW = ($container[0] && $container[0].clientWidth) || 680;
     var isCompact = containerPxW < 460;
@@ -783,6 +928,75 @@
 
     var xLabelsHtml = buildXLabelsMarkup(pts, pad, W, H, stepX, containerPxW);
 
+    function applyDualGeom($w, curA, curB) {
+      $w.find('[data-da-area="a"]').attr('d', buildSmoothArea(curA, baselineY));
+      $w.find('[data-da-area="b"]').attr('d', buildSmoothArea(curB, baselineY));
+      $w.find('[data-da-line="a"]').attr('d', buildSmoothPath(curA, baselineY));
+      $w.find('[data-da-line="b"]').attr('d', buildSmoothPath(curB, baselineY));
+    }
+
+    var $existingWrap = $container.find('.q-chart-wrap');
+    if ($existingWrap.length && $existingWrap.find('[data-da-line="a"]').length) {
+      var prevState = $existingWrap.data('qDualAreaState') || null;
+      if (prevState && prevState.rafId && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(prevState.rafId);
+      }
+      $existingWrap.find('.q-chart-grid-group').html(gridHtml);
+      $existingWrap.find('.q-chart-xlabel-group').html(xLabelsHtml);
+
+      var nextState = {
+        pts: pts,
+        aPts: aPts,
+        bPts: bPts,
+        stepX: stepX,
+        W: W,
+        pad: pad,
+        plotW: plotW,
+        labelA: labelA,
+        labelB: labelB,
+        colorA: colorA,
+        colorB: colorB,
+        fmtVal: fmtVal,
+        showRatio: Boolean(o.showRatio),
+        rafId: 0
+      };
+      $existingWrap.data('qDualAreaState', nextState);
+
+      var canMorph =
+        prevState &&
+        prevState.aPts &&
+        prevState.aPts.length === aPts.length &&
+        typeof window.requestAnimationFrame === 'function' &&
+        typeof window.performance !== 'undefined';
+
+      if (!canMorph) {
+        applyDualGeom($existingWrap, aPts, bPts);
+        return;
+      }
+
+      var fromA = prevState.aPts;
+      var fromB = prevState.bPts;
+      var startTs = window.performance.now();
+      var durationMs = 420;
+      nextState.rafId = window.requestAnimationFrame(function step(nowTs) {
+        var t = Math.min(1, Math.max(0, (nowTs - startTs) / durationMs));
+        var ease = 1 - Math.pow(1 - t, 3);
+        var curA = [];
+        var curB = [];
+        for (var k = 0; k < aPts.length; k++) {
+          curA.push({ x: aPts[k].x, y: fromA[k].y + (aPts[k].y - fromA[k].y) * ease });
+          curB.push({ x: bPts[k].x, y: fromB[k].y + (bPts[k].y - fromB[k].y) * ease });
+        }
+        applyDualGeom($existingWrap, curA, curB);
+        if (t < 1) nextState.rafId = window.requestAnimationFrame(step);
+        else nextState.rafId = 0;
+      });
+      return;
+    }
+
+    var gradIdA = 'q-da-grad-a-' + Math.random().toString(36).slice(2, 7);
+    var gradIdB = 'q-da-grad-b-' + Math.random().toString(36).slice(2, 7);
+
     var svg =
       '<div class="q-chart-wrap">' +
       '<svg class="q-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + escHtml(o.ariaLabel || 'Dual area chart') + '">' +
@@ -792,10 +1006,10 @@
       '</defs>' +
       '<g class="q-chart-grid-group">' + gridHtml + '</g>' +
       '<g class="q-chart-xlabel-group">' + xLabelsHtml + '</g>' +
-      '<path d="' + buildSmoothArea(aPts, baselineY) + '" fill="url(#' + gradIdA + ')"></path>' +
-      '<path d="' + buildSmoothArea(bPts, baselineY) + '" fill="url(#' + gradIdB + ')"></path>' +
-      '<path class="q-chart-line" style="stroke:' + colorA + ';" d="' + buildSmoothPath(aPts, baselineY) + '"></path>' +
-      '<path class="q-chart-line" style="stroke:' + colorB + ';" d="' + buildSmoothPath(bPts, baselineY) + '"></path>' +
+      '<path data-da-area="a" d="' + buildSmoothArea(aPts, baselineY) + '" fill="url(#' + gradIdA + ')"></path>' +
+      '<path data-da-area="b" d="' + buildSmoothArea(bPts, baselineY) + '" fill="url(#' + gradIdB + ')"></path>' +
+      '<path data-da-line="a" class="q-chart-line" style="stroke:' + colorA + ';" d="' + buildSmoothPath(aPts, baselineY) + '"></path>' +
+      '<path data-da-line="b" class="q-chart-line" style="stroke:' + colorB + ';" d="' + buildSmoothPath(bPts, baselineY) + '"></path>' +
       '<line class="q-chart-hover-line" x1="0" y1="' + pad.top + '" x2="0" y2="' + baselineY + '" style="display:none;"></line>' +
       '<circle class="q-chart-dot" data-dot="a" r="4" fill="' + colorA + '" style="display:none;"></circle>' +
       '<circle class="q-chart-dot" data-dot="b" r="4" fill="' + colorB + '" style="display:none;"></circle>' +
@@ -812,28 +1026,48 @@
     var $dotB = $wrap.find('[data-dot="b"]');
     var $tip = $wrap.find('.q-chart-tooltip');
 
+    $wrap.data('qDualAreaState', {
+      pts: pts,
+      aPts: aPts,
+      bPts: bPts,
+      stepX: stepX,
+      W: W,
+      pad: pad,
+      plotW: plotW,
+      labelA: labelA,
+      labelB: labelB,
+      colorA: colorA,
+      colorB: colorB,
+      fmtVal: fmtVal,
+      showRatio: Boolean(o.showRatio),
+      rafId: 0
+    });
+
     $hit.on('mousemove.qDualArea', function (ev) {
+      var st = $wrap.data('qDualAreaState');
+      if (!st || !st.pts || !st.pts.length) return;
       var rect = $wrap[0].getBoundingClientRect();
-      var relX = ((ev.clientX - rect.left) / rect.width) * W;
-      var clampedX = Math.max(pad.left, Math.min(pad.left + plotW, relX));
-      var idx = n > 1 ? Math.round((clampedX - pad.left) / stepX) : 0;
-      idx = Math.max(0, Math.min(n - 1, idx));
-      var p = pts[idx];
-      var pa = aPts[idx];
-      var pb = bPts[idx];
+      var relX = ((ev.clientX - rect.left) / rect.width) * st.W;
+      var clampedX = Math.max(st.pad.left, Math.min(st.pad.left + st.plotW, relX));
+      var len = st.pts.length;
+      var idx = len > 1 ? Math.round((clampedX - st.pad.left) / st.stepX) : 0;
+      idx = Math.max(0, Math.min(len - 1, idx));
+      var p = st.pts[idx];
+      var pa = st.aPts[idx];
+      var pb = st.bPts[idx];
       $hoverLine.attr({ x1: pa.x.toFixed(1), x2: pa.x.toFixed(1) }).show();
       $dotA.attr({ cx: pa.x.toFixed(1), cy: pa.y.toFixed(1) }).show();
       $dotB.attr({ cx: pb.x.toFixed(1), cy: pb.y.toFixed(1) }).show();
       var pct = Number(p.a || 0) > 0 ? ((Number(p.b || 0) / Number(p.a || 0)) * 100).toFixed(1) + '%' : '0%';
       $tip.html(
         '<div class="q-chart-tooltip-time">' + escHtml(p.label) + '</div>' +
-        '<div class="q-chart-tooltip-row"><span style="color:' + colorA + ';">' + escHtml(labelA) + '</span><strong class="q-mono">' + escHtml(fmtVal(p.a || 0)) + '</strong></div>' +
-        '<div class="q-chart-tooltip-row"><span style="color:' + colorB + ';">' + escHtml(labelB) + '</span><strong class="q-mono">' + escHtml(fmtVal(p.b || 0)) + '</strong></div>' +
-        (o.showRatio ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">Block Ratio</span><span class="q-mono">' + pct + '</span></div>' : '')
+        '<div class="q-chart-tooltip-row"><span style="color:' + st.colorA + ';">' + escHtml(st.labelA) + '</span><strong class="q-mono">' + escHtml(st.fmtVal(p.a || 0)) + '</strong></div>' +
+        '<div class="q-chart-tooltip-row"><span style="color:' + st.colorB + ';">' + escHtml(st.labelB) + '</span><strong class="q-mono">' + escHtml(st.fmtVal(p.b || 0)) + '</strong></div>' +
+        (st.showRatio ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">Block Ratio</span><span class="q-mono">' + pct + '</span></div>' : '')
       ).removeAttr('hidden');
       var tipW = $tip.outerWidth() || 170;
-      var pxLeft = (pa.x / W) * rect.width + 12;
-      if (pxLeft + tipW > rect.width - 8) pxLeft = Math.max(8, (pa.x / W) * rect.width - tipW - 12);
+      var pxLeft = (pa.x / st.W) * rect.width + 12;
+      if (pxLeft + tipW > rect.width - 8) pxLeft = Math.max(8, (pa.x / st.W) * rect.width - tipW - 12);
       $tip.css({ left: pxLeft.toFixed(0) + 'px' });
     });
 
@@ -846,7 +1080,7 @@
   }
 
   /**
-   * Ranked Horizontal Progress Comparison Bar Chart (Busiest Days, Top Clients, etc.).
+   * Ranked Horizontal Progress Comparison Bar Chart with smooth in-place width updates.
    * @param {jQuery} $container
    * @param {Array<{label:string, sub?:string, value:number, formatted:string, color?:string}>} items
    * @param {Object} opts { emptyText, defaultColor }
@@ -866,13 +1100,26 @@
     }
     if (maxVal <= 0) maxVal = 1;
     var defColor = o.defaultColor || 'var(--q-primary)';
+    var sig = rows.map(function (r) { return r.label; }).join('|');
 
-    var html = '<div class="q-hbar-list">';
+    var $existing = $container.find('.q-hbar-list');
+    if ($existing.length && $existing.attr('data-hbar-sig') === sig) {
+      rows.forEach(function (item, idx) {
+        var pct = Math.max(2, Math.min(100, (Number(item.value || 0) / maxVal) * 100));
+        var $row = $existing.find('.q-hbar-row[data-hbar-idx="' + idx + '"]');
+        $row.find('.q-hbar-val').text(item.formatted || String(item.value || 0));
+        if (item.sub) $row.find('.q-hbar-sub').text(item.sub);
+        $row.find('.q-hbar-fill').css('width', pct.toFixed(1) + '%');
+      });
+      return;
+    }
+
+    var html = '<div class="q-hbar-list" data-hbar-sig="' + escHtml(sig) + '">';
     rows.forEach(function (item, idx) {
       var pct = Math.max(2, Math.min(100, (Number(item.value || 0) / maxVal) * 100));
       var col = item.color || defColor;
       html +=
-        '<div class="q-hbar-row">' +
+        '<div class="q-hbar-row" data-hbar-idx="' + idx + '">' +
         '  <div class="q-hbar-head">' +
         '    <span class="q-hbar-name"><span class="q-hbar-rank q-mono">' + (idx + 1) + '</span><span class="q-hbar-label">' + escHtml(item.label) + '</span>' + (item.sub ? '<span class="q-hbar-sub q-mono">' + escHtml(item.sub) + '</span>' : '') + '</span>' +
         '    <strong class="q-hbar-val q-mono">' + escHtml(item.formatted || String(item.value || 0)) + '</strong>' +

@@ -294,7 +294,7 @@
   function renderRouteSkeleton($mount, route, title) {
     if (!$mount || !$mount.length) return;
     var safeTitle = (Hive.format && Hive.format.escapeHtml) ? Hive.format.escapeHtml(title || 'Module') : 'Module';
-    var isOverview = !route || route === '/overview/system';
+    var isOverview = !route || route === '/overview/system' || route === '/overview/statistics';
 
     var kpisHtml =
       '<div class="q-skeleton-kpi-grid">' +
