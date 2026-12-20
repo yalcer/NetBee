@@ -164,13 +164,16 @@
 
     var startX = 0;
     var startY = 0;
+    var startScrollTop = 0;
     var tracking = false;
 
     sidebar.addEventListener('touchstart', function (e) {
       if (!document.documentElement.classList.contains('q-mobile-nav-open')) return;
       if (!e.touches || e.touches.length !== 1) return;
+      var navEl = sidebar.querySelector('.q-sidebar-nav');
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
+      startScrollTop = navEl ? navEl.scrollTop : 0;
       tracking = true;
     }, { passive: true });
 
@@ -179,7 +182,11 @@
       tracking = false;
       var dx = e.changedTouches[0].clientX - startX;
       var dy = e.changedTouches[0].clientY - startY;
-      if (dx < -60 && Math.abs(dy) < 60) {
+      if (window.innerWidth <= 768) {
+        if (startScrollTop <= 2 && dy > 55 && Math.abs(dx) < 60) {
+          setMobileDrawer(false);
+        }
+      } else if (dx < -60 && Math.abs(dy) < 60) {
         setMobileDrawer(false);
       }
     }, { passive: true });
