@@ -113,13 +113,39 @@ CONFIG_SQUASHFS=y
 CONFIG_SQUASHFS_XZ=y
 CONFIG_SQUASHFS_ZLIB=y
 
-# --- Disable Unnecessary Subsystems (Headless Router/Firewall Hardening & Lean Image) ---
-# CONFIG_SOUND is not set
+# --- Raspberry Pi 5 Micro-HDMI Text Console (KMS VC4 + fbcon; no 3D GPU or audio hardware) ---
+CONFIG_I2C_BRCMSTB=y
+CONFIG_DRM=y
+CONFIG_DRM_DISPLAY_CONNECTOR=y
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_DRM_CLIENT_DEFAULT_FBDEV=y
+CONFIG_DRM_VC4=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+# CONFIG_DRM_VC4_HDMI_CEC is not set
+# CONFIG_DRM_V3D is not set
+# CONFIG_DRM_RP1_DPI is not set
+# CONFIG_DRM_RP1_DSI is not set
+# CONFIG_DRM_RP1_VEC is not set
+# CONFIG_DRM_UDL is not set
+# CONFIG_DRM_GUD is not set
+# CONFIG_DRM_SSD130X is not set
+# Minimal ALSA SoC core required by CONFIG_DRM_VC4 Kconfig (runtime audio disabled via noaudio)
+CONFIG_SOUND=y
+CONFIG_SND=y
+CONFIG_SND_SOC=y
+# CONFIG_SND_DRIVERS is not set
+# CONFIG_SND_PCI is not set
+# CONFIG_SND_ARM is not set
+# CONFIG_SND_SPI is not set
+# CONFIG_SND_USB is not set
+# CONFIG_SND_BCM2835 is not set
+# CONFIG_SND_RP1_AUDIO_OUT is not set
+
+# --- Disable Unnecessary Subsystems (Lean Router/Firewall Hardening) ---
 # CONFIG_BT is not set
 # CONFIG_WIRELESS is not set
 # CONFIG_WLAN is not set
 # CONFIG_MEDIA_SUPPORT is not set
-# CONFIG_DRM is not set
 # CONFIG_XFS_FS is not set
 # CONFIG_GFS2_FS is not set
 # CONFIG_OCFS2_FS is not set

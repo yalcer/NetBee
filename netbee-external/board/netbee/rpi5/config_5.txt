@@ -8,6 +8,9 @@ dtoverlay=disable-wifi
 dtoverlay=disable-bt
 dtparam=audio=off
 
+# Enable Raspberry Pi 5 micro-HDMI KMS text console (dmesg + tty1) without HDMI audio
+dtoverlay=vc4-kms-v3d-pi5,noaudio
+
 # Enable maximum firmware-supported Cortex-A76 boost clock, PCIe lane, and full USB 3.0 current (for 2.5G USB NICs)
 arm_boost=1
 dtparam=pciex1
