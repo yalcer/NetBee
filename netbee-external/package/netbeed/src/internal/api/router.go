@@ -660,7 +660,8 @@ func (s *Server) handleStaticFrontend(w http.ResponseWriter, r *http.Request) {
 		if info, err := os.Stat(target); err == nil && !info.IsDir() {
 			if strings.HasPrefix(clean, "/assets/vendor/") {
 				w.Header().Set("Cache-Control", "public, max-age=86400")
-			} else if strings.HasSuffix(clean, ".html") {
+			} else {
+				// Always revalidate Hive JS/CSS/HTML after OTA updates (304 via Last-Modified when unchanged)
 				w.Header().Set("Cache-Control", "no-cache")
 			}
 			http.ServeFile(w, r, target)

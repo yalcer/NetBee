@@ -885,6 +885,13 @@ func TestHiveStaticWebCachingAndSingleFlowConntrackValidation(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(vendorDir, "jquery.min.js"), []byte("/*jquery*/"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	jsDir := filepath.Join(dir, "web", "assets", "js", "core")
+	if err := os.MkdirAll(jsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(jsDir, "config.js"), []byte("/*hive*/"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	h := srv.Handler()
 
@@ -900,6 +907,13 @@ func TestHiveStaticWebCachingAndSingleFlowConntrackValidation(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/vendor/jquery.min.js", nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "public, max-age=86400" {
 		t.Fatalf("expected 200 + vendor Cache-Control on /assets/vendor/jquery.min.js, got %d (%q)", rec.Code, rec.Header().Get("Cache-Control"))
+	}
+
+	// Non-vendor Hive JS/CSS assets always revalidate via Cache-Control: no-cache (prevents stale UI after OTA)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/js/core/config.js", nil))
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("expected 200 + Cache-Control: no-cache on /assets/js/core/config.js, got %d (%q)", rec.Code, rec.Header().Get("Cache-Control"))
 	}
 
 	// Authenticate and verify single-flow conntrack query parameter validation
