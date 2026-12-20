@@ -30,7 +30,7 @@ import (
 	"github.com/yalcer/netbee/netbeed/internal/sys"
 )
 
-var version = "0.2.0"
+var version = "0.2.1"
 
 func certCoversAutoLANIP(certPath string, targetIP net.IP) bool {
 	pemBytes, err := os.ReadFile(certPath)
