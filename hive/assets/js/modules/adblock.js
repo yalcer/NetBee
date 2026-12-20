@@ -745,7 +745,7 @@
     var hasMore = Boolean(state.adblock && state.adblock.queryLogHasMore);
     var $loadMoreBtn = state.$root.find('#q-ab-qlog-load-more');
     $loadMoreBtn.prop('disabled', !hasMore);
-    $loadMoreBtn.find('span').text(hasMore ? 'Load More (+25)' : 'All Loaded');
+    $loadMoreBtn.find('span').text(hasMore ? 'Load More (+20)' : 'All Loaded');
     state.$root.find('#q-ab-qlog-count').text(
       rows.length === totalLoaded
         ? ('Showing ' + rows.length + (rows.length === 1 ? ' query' : ' queries'))
@@ -1556,27 +1556,6 @@
         '      </div>' +
         '    </div>' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header">' +
-        '        <div><h2 class="q-card-title">DNS Statistics</h2><p class="q-card-subtitle">Top queried domains, blocked hosts, active clients, and upstream resolver performance.</p></div>' +
-        '        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
-        '          <div class="ui selection dropdown" id="q-ab-stats-recent-dd" style="min-width:170px;"><input type="hidden" id="q-ab-stats-recent" value=""><i class="dropdown icon"></i><div class="text">All retained history</div><div class="menu"><div class="item active selected" data-value="">All retained history</div><div class="item" data-value="86400000">Last 24 hours</div><div class="item" data-value="604800000">Last 7 days</div><div class="item" data-value="2592000000">Last 30 days</div></div></div>' +
-        '          <button type="button" class="ui mini secondary button" id="q-ab-stats-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
-        '        </div>' +
-        '      </div>' +
-        '      <div class="q-ab-stats-grid">' +
-        '        <div class="q-ab-stat-panel"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="globe" class="q-icon q-icon-sm q-text-accent"></i><span>Top Queried Domains</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-queried">0</span></div><div id="q-ab-stats-top-queried"></div></div>' +
-        '        <div class="q-ab-stat-panel"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="shield-ban" class="q-icon q-icon-sm q-text-danger"></i><span>Top Blocked Domains</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-blocked">0</span></div><div id="q-ab-stats-top-blocked"></div></div>' +
-        '        <div class="q-ab-stat-panel"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="users" class="q-icon q-icon-sm q-text-accent"></i><span>Top Clients</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-clients">0</span></div><div id="q-ab-stats-top-clients"></div></div>' +
-        '        <div class="q-ab-stat-panel"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="server" class="q-icon q-icon-sm q-text-accent"></i><span>Upstream Responses</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-upstreams">0</span></div><div id="q-ab-stats-upstreams"></div></div>' +
-        '        <div class="q-ab-stat-panel is-full"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="gauge" class="q-icon q-icon-sm q-text-warning"></i><span>Upstream Average Response Time</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-latency">0</span></div><div id="q-ab-stats-upstream-time"></div></div>' +
-        '      </div>' +
-        '    </div>' +
-        '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title">Filtering Check</h2><p class="q-card-subtitle">Check how a hostname is evaluated by DNS filtering rules (AdGuardHome). Layer-3/4 Firewall IP blocks are noted when resolved IPs match.</p></div></div>' +
-        '      <form class="ui form" id="q-ab-check-host-form"><div class="fields"><div class="six wide field"><label for="q-ab-check-host">Hostname</label><input id="q-ab-check-host" type="text" class="q-mono" placeholder="ads.example.com"></div><div class="four wide field"><label for="q-ab-check-client">Client identifier (optional)</label><input id="q-ab-check-client" type="text" class="q-mono" placeholder="192.168.10.20"></div><div class="three wide field"><label>Query type</label><div class="ui fluid selection dropdown" id="q-ab-check-qtype-dd"><input type="hidden" id="q-ab-check-qtype" value=""><i class="dropdown icon"></i><div class="text">Any</div><div class="menu"><div class="item active selected" data-value="">Any</div><div class="item" data-value="A">A</div><div class="item" data-value="AAAA">AAAA</div><div class="item" data-value="HTTPS">HTTPS</div><div class="item" data-value="CNAME">CNAME</div><div class="item" data-value="TXT">TXT</div><div class="item" data-value="MX">MX</div><div class="item" data-value="SRV">SRV</div><div class="item" data-value="PTR">PTR</div><div class="item" data-value="NS">NS</div><div class="item" data-value="CAA">CAA</div></div></div></div><div class="three wide field" style="display:flex;align-items:flex-end;"><button type="submit" class="ui mini secondary button" id="q-ab-check-host-btn">Check Host</button></div></div></form><div id="q-ab-check-host-result" style="margin:8px 14px 14px;" hidden></div>' +
-        '    </div>' +
-
-        '    <div class="q-card">' +
         '      <div class="q-toolbar">' +
         '        <div class="q-toolbar-left">' +
         '          <h2 class="q-card-title" style="margin-right:12px;">Recent DNS Queries</h2>' +
@@ -1593,8 +1572,28 @@
         '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th style="width:148px;">Time</th><th>Client</th><th>Queried Domain</th><th style="width:128px;">Status</th><th>Rule / Upstream</th><th style="width:94px;">Quick Rule</th></tr></thead><tbody id="q-ab-qlog-tbody"></tbody></table></div>' +
         '      <div class="q-ab-qlog-footer">' +
         '        <span class="q-text-muted q-mono" style="font-size:12px;" id="q-ab-qlog-count">Showing 0 queries</span>' +
-        '        <button type="button" class="ui mini secondary button" id="q-ab-qlog-load-more" disabled><i data-lucide="chevrons-down" class="q-icon q-icon-sm"></i><span>Load More (+25)</span></button>' +
+        '        <button type="button" class="ui mini secondary button" id="q-ab-qlog-load-more" disabled><i data-lucide="chevrons-down" class="q-icon q-icon-sm"></i><span>Load More (+20)</span></button>' +
         '      </div>' +
+        '    </div>' +
+        '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '      <div class="q-card-header">' +
+        '        <div><h2 class="q-card-title">DNS Statistics</h2><p class="q-card-subtitle">Top queried domains, blocked hosts, active clients, and upstream resolver performance.</p></div>' +
+        '        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
+        '          <div class="ui selection dropdown" id="q-ab-stats-recent-dd" style="min-width:170px;"><input type="hidden" id="q-ab-stats-recent" value=""><i class="dropdown icon"></i><div class="text">All retained history</div><div class="menu"><div class="item active selected" data-value="">All retained history</div><div class="item" data-value="86400000">Last 24 hours</div><div class="item" data-value="604800000">Last 7 days</div><div class="item" data-value="2592000000">Last 30 days</div></div></div>' +
+        '          <button type="button" class="ui mini secondary button" id="q-ab-stats-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
+        '        </div>' +
+        '      </div>' +
+        '      <div class="q-ab-stats-grid">' +
+        '        <div class="q-ab-stat-panel"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="globe" class="q-icon q-icon-sm q-text-accent"></i><span>Top Queried Domains</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-queried">0</span></div><div id="q-ab-stats-top-queried"></div></div>' +
+        '        <div class="q-ab-stat-panel"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="shield-ban" class="q-icon q-icon-sm q-text-danger"></i><span>Top Blocked Domains</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-blocked">0</span></div><div id="q-ab-stats-top-blocked"></div></div>' +
+        '        <div class="q-ab-stat-panel"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="users" class="q-icon q-icon-sm q-text-accent"></i><span>Top Clients</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-clients">0</span></div><div id="q-ab-stats-top-clients"></div></div>' +
+        '        <div class="q-ab-stat-panel"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="server" class="q-icon q-icon-sm q-text-accent"></i><span>Upstream Responses</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-upstreams">0</span></div><div id="q-ab-stats-upstreams"></div></div>' +
+        '        <div class="q-ab-stat-panel is-full"><div class="q-ab-stat-panel-head"><h3 class="q-ab-stat-panel-title"><i data-lucide="gauge" class="q-icon q-icon-sm q-text-warning"></i><span>Upstream Average Response Time</span></h3><span class="ui mini label q-mono" id="q-ab-stats-cnt-latency">0</span></div><div id="q-ab-stats-upstream-time"></div></div>' +
+        '      </div>' +
+        '    </div>' +
+        '    <div class="q-card">' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title">Filtering Check</h2><p class="q-card-subtitle">Check how a hostname is evaluated by DNS filtering rules (AdGuardHome). Layer-3/4 Firewall IP blocks are noted when resolved IPs match.</p></div></div>' +
+        '      <form class="ui form" id="q-ab-check-host-form"><div class="fields"><div class="six wide field"><label for="q-ab-check-host">Hostname</label><input id="q-ab-check-host" type="text" class="q-mono" placeholder="ads.example.com"></div><div class="four wide field"><label for="q-ab-check-client">Client identifier (optional)</label><input id="q-ab-check-client" type="text" class="q-mono" placeholder="192.168.10.20"></div><div class="three wide field"><label>Query type</label><div class="ui fluid selection dropdown" id="q-ab-check-qtype-dd"><input type="hidden" id="q-ab-check-qtype" value=""><i class="dropdown icon"></i><div class="text">Any</div><div class="menu"><div class="item active selected" data-value="">Any</div><div class="item" data-value="A">A</div><div class="item" data-value="AAAA">AAAA</div><div class="item" data-value="HTTPS">HTTPS</div><div class="item" data-value="CNAME">CNAME</div><div class="item" data-value="TXT">TXT</div><div class="item" data-value="MX">MX</div><div class="item" data-value="SRV">SRV</div><div class="item" data-value="PTR">PTR</div><div class="item" data-value="NS">NS</div><div class="item" data-value="CAA">CAA</div></div></div></div><div class="three wide field" style="display:flex;align-items:flex-end;"><button type="submit" class="ui mini secondary button" id="q-ab-check-host-btn">Check Host</button></div></div></form><div id="q-ab-check-host-result" style="margin:8px 14px 14px;" hidden></div>' +
         '    </div>' +
         '  </div>' +
         '</div>' +
@@ -2031,7 +2030,7 @@
       }
       var curLoaded = (state.adblock && Array.isArray(state.adblock.queryLog)) ? state.adblock.queryLog.length : 0;
       var filters = {
-        limit: (!o.append && o.preserveLoaded && curLoaded > 25) ? Math.min(curLoaded, 250) : 25,
+        limit: (!o.append && o.preserveLoaded && curLoaded > 20) ? Math.min(curLoaded, 200) : 20,
         search: state.$root ? $.trim(state.$root.find('#q-ab-qsearch').val()) : '',
         reason: reasons
       };
@@ -2056,7 +2055,7 @@
           if (!o.append) renderStatistics();
           renderQueryLog();
           if (!silent && !o.append) {
-            Hive.ui.notify({ title: 'Query Log Refreshed', message: 'Fetched latest 25 DNS queries and counters.', type: 'info', displayTime: 1600 });
+            Hive.ui.notify({ title: 'Query Log Refreshed', message: 'Fetched latest 20 DNS queries and counters.', type: 'info', displayTime: 1600 });
           }
         })
         .catch(function (err) {

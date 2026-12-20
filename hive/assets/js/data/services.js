@@ -3813,14 +3813,14 @@
     adblock: {
       getOverview: function () {
         return ensureDomain('adblock').then(function () {
-          return safeGet('/dns/querylog?limit=25');
+          return safeGet('/dns/querylog?limit=20');
         }).then(function (qlRes) {
           if (qlRes) {
             updateRuntime(function (st) {
               var rows = mapQueryLogRows(qlRes);
               st.adblock.queryLog = rows;
               st.adblock.queryLogOldest = (qlRes && qlRes.oldest) ? String(qlRes.oldest) : (rows.length ? rows[rows.length - 1].timeRaw : '');
-              st.adblock.queryLogHasMore = rows.length >= 25 && Boolean(st.adblock.queryLogOldest);
+              st.adblock.queryLogHasMore = rows.length >= 20 && Boolean(st.adblock.queryLogOldest);
             }, 'querylog-refresh');
           }
           return clone(Hive.store.getState().adblock);
@@ -3828,10 +3828,10 @@
       },
 
       refreshQueryLog: function (filters) {
-        var opts = Object.assign({ limit: 25 }, filters || {});
+        var opts = Object.assign({ limit: 20 }, filters || {});
         var appendMode = Boolean(opts.append);
         delete opts.append;
-        var reqLimit = Number(opts.limit || 25);
+        var reqLimit = Number(opts.limit || 20);
         var statsRecent = Number(opts.recent || 0);
         delete opts.recent;
         var queryParts = [];
