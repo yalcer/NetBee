@@ -269,6 +269,7 @@
     var $wanDot = $('[data-q-wan-dot]');
     $wanDot.removeClass('is-success is-warning is-danger').addClass(wanUp ? 'is-success' : 'is-warning');
     $('[data-q-wan-label]').text(wanUp ? 'WAN Online' : (wanEntry ? 'WAN Offline' : 'No WAN'));
+    $('[data-q-wan-ip-label]').text(wanUp ? (wanIp || 'Online') : (wanEntry ? 'Offline' : 'No WAN'));
     $('[data-q-wan-chip]').attr(
       'data-tooltip',
       wanUp
@@ -781,7 +782,7 @@
       icon: 'contrast',
       keywords: 'theme dark light honey switch appearance',
       run: function () {
-        if (Hive.theme) Hive.theme.toggle({ notify: true });
+        if (Hive.theme) Hive.theme.toggle({ notify: false });
       }
     });
 
@@ -1096,7 +1097,7 @@
     });
 
     $(document).on('click', '[data-q-action="toggle-theme"]', function () {
-      Hive.theme.toggle({ notify: true });
+      Hive.theme.toggle({ notify: false });
     });
 
     $(document).on('keydown', '.q-profile-trigger', function (e) {
@@ -1213,7 +1214,7 @@
         setDesktopCollapsed(!isCollapsed);
       } else if (e.altKey && (e.key === 't' || e.key === 'T')) {
         e.preventDefault();
-        Hive.theme.toggle({ notify: true });
+        Hive.theme.toggle({ notify: false });
       }
     });
 

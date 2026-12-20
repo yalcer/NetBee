@@ -29,7 +29,9 @@ body.q-drawer-scroll-lock {
 
 /* Hidden on desktop (> 768px) and during First-Boot Setup Wizard */
 .q-mobile-bottom-nav,
-.q-setup-mode .q-mobile-bottom-nav {
+.q-setup-mode .q-mobile-bottom-nav,
+.q-mobile-topbar-brand,
+.q-mobile-wan-chip {
   display: none !important;
 }
 
@@ -91,8 +93,9 @@ body.q-drawer-scroll-lock {
   }
 
   .q-topbar-left {
-    gap: 4px;
+    gap: 6px;
     min-width: 0;
+    flex: 1 1 auto;
   }
 
   .q-topbar-right {
@@ -100,20 +103,77 @@ body.q-drawer-scroll-lock {
     flex-shrink: 0;
   }
 
-  /* Keep live WAN status visible on mobile as a compact pill */
-  .q-host-chip {
+  .q-mobile-topbar-brand {
     display: inline-flex !important;
-    height: 32px;
-    padding: 0 8px;
-    gap: 5px;
-    font-size: 11.5px;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    border-radius: 7px;
   }
 
-  .q-topbar-cmd-btn {
-    height: 34px;
-    min-width: 34px;
+  .q-mobile-topbar-brand svg {
+    width: 28px;
+    height: 28px;
+    display: block;
+  }
+
+  /* Move green WAN status chip to far top-left (displaying WAN IP) and hide right-side duplicate */
+  .q-topbar-right .q-host-chip {
+    display: none !important;
+  }
+
+  .q-mobile-wan-chip {
+    display: inline-flex !important;
+    align-items: center;
+    height: 30px;
+    max-width: 148px;
     padding: 0 8px;
+    gap: 6px;
+    font-size: 11.5px;
+    min-width: 0;
+  }
+
+  .q-mobile-wan-chip [data-q-wan-ip-label] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Position Search trigger where the WAN chip previously sat */
+  .q-topbar-right .q-pending-btn {
+    order: 1;
+  }
+
+  .q-topbar-right .q-topbar-cmd-btn {
+    order: 2;
+    height: 32px;
+    min-width: 32px;
+    width: 32px;
+    padding: 0;
     justify-content: center;
+  }
+
+  .q-topbar-right .q-notif-dropdown {
+    order: 3;
+  }
+
+  .q-topbar-right .q-theme-toggle {
+    order: 4;
+  }
+
+  .q-topbar-right .q-profile-trigger {
+    order: 5;
+  }
+
+  /* Suppress Fomantic [data-tooltip] popup box on theme toggle button on mobile */
+  .q-theme-toggle[data-tooltip]::before,
+  .q-theme-toggle[data-tooltip]::after {
+    display: none !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
   }
 
   .q-pending-btn {
@@ -247,7 +307,7 @@ body.q-drawer-scroll-lock {
     -webkit-backdrop-filter: blur(2px);
   }
 
-  /* ---- Compact Bottom-Sheet Navigation Drawer (Replaces Left Slide-Over on Mobile) ---- */
+  /* ---- Compact Bottom-Sheet Navigation Drawer (+5% scaled, Replaces Left Slide-Over on Mobile) ---- */
   .q-sidebar {
     top: auto !important;
     left: 0 !important;
@@ -256,12 +316,12 @@ body.q-drawer-scroll-lock {
     width: 100% !important;
     max-width: 100% !important;
     height: auto !important;
-    max-height: min(74dvh, calc(100dvh - 54px - var(--q-bottom-nav-height) - var(--q-safe-top) - var(--q-safe-bottom) - 12px));
+    max-height: min(78dvh, calc(100dvh - 54px - var(--q-bottom-nav-height) - var(--q-safe-top) - var(--q-safe-bottom) - 10px));
     padding-top: 0;
     padding-bottom: 0;
     border-right: 0;
     border-top: 1px solid var(--q-border-strong);
-    border-radius: 18px 18px 0 0;
+    border-radius: 19px 19px 0 0;
     background-color: var(--q-sidebar);
     box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.38);
     transform: translate3d(0, calc(100% + var(--q-bottom-nav-height) + var(--q-safe-bottom)), 0) !important;
@@ -277,11 +337,11 @@ body.q-drawer-scroll-lock {
   .q-sidebar::before {
     content: "";
     display: block;
-    width: 36px;
-    height: 4px;
+    width: 38px;
+    height: 4.5px;
     border-radius: 999px;
     background-color: var(--q-border-strong);
-    margin: 7px auto 2px;
+    margin: 8px auto 3px;
     flex-shrink: 0;
   }
 
@@ -293,46 +353,46 @@ body.q-drawer-scroll-lock {
   }
 
   .q-sidebar .q-brand-area {
-    height: 44px;
-    padding: 0 14px;
-    gap: 10px;
+    height: 46px;
+    padding: 0 15px;
+    gap: 11px;
   }
 
   .q-sidebar .q-brand-link {
-    gap: 9px;
+    gap: 10px;
   }
 
   .q-sidebar .q-brand-mark,
   .q-sidebar .q-brand-mark svg {
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
   }
 
   .q-sidebar .q-brand-name {
-    font-size: 14.5px;
+    font-size: 15.25px;
   }
 
   .q-sidebar .q-brand-slogan {
-    font-size: 10.5px;
+    font-size: 11px;
     margin-top: 0;
   }
 
   .q-sidebar .q-brand-area .q-mobile-menu-btn {
     display: inline-flex !important;
-    min-width: 32px;
-    min-height: 32px;
-    width: 32px;
-    height: 32px;
+    min-width: 34px;
+    min-height: 34px;
+    width: 34px;
+    height: 34px;
     padding: 0 !important;
   }
 
   .q-sidebar .q-sidebar-nav {
-    padding: 8px 12px 10px;
+    padding: 9px 13px 11px;
     overscroll-behavior: contain;
   }
 
   .q-sidebar .q-nav-group {
-    margin-bottom: 10px;
+    margin-bottom: 11px;
     opacity: 0;
     transform: translateY(6px);
     transition: opacity 200ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -352,23 +412,23 @@ body.q-drawer-scroll-lock {
   }
 
   .q-sidebar .q-nav-group-label {
-    padding: 0 2px 4px;
-    font-size: 10.5px;
+    padding: 0 2px 5px;
+    font-size: 11px;
     letter-spacing: 0.08em;
   }
 
   .q-sidebar .q-nav-list {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
+    gap: 6.5px;
   }
 
   .q-sidebar .q-nav-item {
-    padding: 8px 10px;
-    gap: 8px;
-    min-height: 38px;
-    border-radius: 9px;
-    font-size: 12.5px;
+    padding: 8.5px 11px;
+    gap: 8.5px;
+    min-height: 40px;
+    border-radius: 9.5px;
+    font-size: 13.2px;
     background-color: var(--q-surface);
     border: 1px solid var(--q-border-subtle);
     transition:
@@ -384,8 +444,8 @@ body.q-drawer-scroll-lock {
 
   .q-sidebar .q-nav-item .q-icon,
   .q-sidebar .q-nav-item svg.lucide {
-    width: 15px;
-    height: 15px;
+    width: 16px;
+    height: 16px;
   }
 
   .q-sidebar .q-nav-item.is-active {
@@ -399,12 +459,12 @@ body.q-drawer-scroll-lock {
   }
 
   .q-sidebar .q-sidebar-footer {
-    padding: 7px 14px;
+    padding: 8px 15px;
     border-top: 1px solid var(--q-border-subtle);
   }
 
   .q-sidebar .q-sidebar-version {
-    font-size: 11px;
+    font-size: 11.6px;
   }
 
   .q-mobile-bottom-nav {
@@ -459,12 +519,12 @@ body.q-drawer-scroll-lock {
     transform: rotate(45deg) scale(1.06);
   }
 
-  .q-bottom-nav-item.is-active,
+  html:not(.q-mobile-nav-open) .q-bottom-nav-item.is-active,
   .q-mobile-nav-open .q-bottom-nav-menu {
     color: var(--q-primary-text);
   }
 
-  .q-bottom-nav-item.is-active::before,
+  html:not(.q-mobile-nav-open) .q-bottom-nav-item.is-active::before,
   .q-mobile-nav-open .q-bottom-nav-menu::before {
     content: "";
     position: absolute;
@@ -1300,11 +1360,27 @@ body.q-drawer-scroll-lock {
 }
 
 @media (max-width: 380px) {
+  .q-mobile-wan-chip {
+    max-width: 122px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
   .q-svc-mini-grid {
     grid-template-columns: 1fr !important;
   }
 
   .q-service-grid {
     grid-template-columns: 1fr !important;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .q-theme-toggle[data-tooltip]::before,
+  .q-theme-toggle[data-tooltip]::after {
+    display: none !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
   }
 }

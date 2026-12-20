@@ -139,6 +139,22 @@
             <i data-lucide="menu" class="q-icon q-icon-md"></i>
           </button>
 
+          <!-- Mobile-only NetBee Logo + Green WAN IP Indicator (<= 768px) -->
+          <a href="#/overview/system" class="q-mobile-topbar-brand" aria-label="Hive system overview">
+            <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="8.25" fill="var(--q-primary-soft)" stroke="var(--q-primary-border)" stroke-width="1.5"/>
+              <polygon points="18,7.2 23.4,10.3 23.4,16.5 18,19.6 12.6,16.5 12.6,10.3" fill="var(--q-sidebar)" stroke="var(--q-primary)" stroke-width="1.8" stroke-linejoin="round"/>
+              <polygon points="12.6,16.5 18,19.6 18,25.8 12.6,28.9 7.2,25.8 7.2,19.6" fill="var(--q-sidebar)" stroke="var(--q-accent)" stroke-width="1.6" stroke-linejoin="round" stroke-opacity="0.9"/>
+              <polygon points="23.4,16.5 28.8,19.6 28.8,25.8 23.4,28.9 18,25.8 18,19.6" fill="var(--q-sidebar)" stroke="var(--q-primary)" stroke-width="1.6" stroke-linejoin="round" stroke-opacity="0.9"/>
+              <circle cx="18" cy="13.4" r="2.1" fill="var(--q-primary)"/>
+              <circle cx="18" cy="19.6" r="1.7" fill="var(--q-accent)"/>
+            </svg>
+          </a>
+          <a href="#/network/interfaces" class="q-host-chip q-mobile-wan-chip" data-q-wan-chip-mobile aria-label="WAN internet status">
+            <span class="q-status-dot is-success" data-q-wan-dot aria-hidden="true"></span>
+            <span class="q-mono" data-q-wan-ip-label>WAN</span>
+          </a>
+
           <button type="button" class="ui small icon button q-btn-ghost q-sidebar-toggle-btn" data-q-sidebar-toggle aria-controls="q-sidebar" aria-expanded="true" aria-label="Toggle sidebar width" data-tooltip="Toggle sidebar ( [ )" data-position="bottom left">
             <i data-lucide="panel-left-close" class="q-icon q-icon-md q-icon-collapse"></i>
             <i data-lucide="panel-left-open" class="q-icon q-icon-md q-icon-expand"></i>

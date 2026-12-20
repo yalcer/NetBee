@@ -107,12 +107,15 @@
     $(document).on('click', '[data-q-theme-toggle]', function (e) {
       e.preventDefault();
       toggleTheme({ notify: false });
+      if (window.innerWidth <= 768 && typeof this.blur === 'function') {
+        this.blur();
+      }
     });
 
     $(document).on('click', '[data-q-set-theme]', function (e) {
       e.preventDefault();
       var target = $(this).attr('data-q-set-theme');
-      setTheme(target, { notify: true });
+      setTheme(target, { notify: false });
     });
   }
 
