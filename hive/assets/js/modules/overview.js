@@ -500,7 +500,9 @@
 
     var $wanAlert = state.$root.find('#q-ov-wan-alert');
     var prevAlertMode = $wanAlert.attr('data-alert-mode') || '';
-    var nextAlertMode = !wanEntry ? 'missing' : (wanEntry.status !== 'up' ? ('down:' + wanEntry.device) : 'ok');
+    var nextAlertMode = !wanEntry
+      ? 'missing'
+      : (wanEntry.status !== 'up' ? ('down:' + wanEntry.device) : (!wanUp ? ('noip:' + wanEntry.device) : 'ok'));
     if (prevAlertMode !== nextAlertMode) {
       $wanAlert.attr('data-alert-mode', nextAlertMode);
       if (!wanEntry) {
@@ -518,6 +520,15 @@
           '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="unplug" class="q-icon q-message-icon"></i>' +
           '  <div class="q-message-body"><div class="header">WAN Link Down (<code class="q-mono">' + esc(wanEntry.device) + '</code>)</div><p>No Ethernet carrier detected on the WAN uplink port. Check the cable to your ISP modem/ONT or swap LAN/WAN roles if wired in reverse.</p></div></div>' +
           '  <a href="#/network/interfaces" class="ui mini secondary button">Inspect WAN Link →</a>' +
+          '</div>'
+        ).removeAttr('hidden');
+        if (Hive.icons) Hive.icons.render($wanAlert[0]);
+      } else if (!wanUp) {
+        $wanAlert.html(
+          '<div class="ui warning message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
+          '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="wifi-off" class="q-icon q-message-icon"></i>' +
+          '  <div class="q-message-body"><div class="header">WAN Offline — No IP / Session (<code class="q-mono">' + esc(wanEntry.device) + '</code>)</div><p>Ethernet link is detected, but DHCP or PPPoE has not acquired an active internet address yet. Verify ISP credentials or modem status.</p></div></div>' +
+          '  <a href="#/network/interfaces" class="ui mini secondary button">Check WAN Settings →</a>' +
           '</div>'
         ).removeAttr('hidden');
         if (Hive.icons) Hive.icons.render($wanAlert[0]);
@@ -546,16 +557,29 @@
       }
     }
 
-    state.$root.find('#q-ov-gateways').html(buildGatewaysHtml(sys.gateways, wanEntry, wanCfg));
-    state.$root.find('#q-ov-ifaces-mini').html(buildIfacesMiniHtml(ifaces));
+    setHtmlIfChanged(state.$root.find('#q-ov-gateways'), buildGatewaysHtml(sys.gateways, wanEntry, wanCfg));
+    setHtmlIfChanged(state.$root.find('#q-ov-ifaces-mini'), buildIfacesMiniHtml(ifaces));
     var svcView = buildServicesMiniHtml(snapshot.daemons, fwCfg, wanCfg);
-    state.$root.find('#q-ov-services-mini').html(svcView.html);
+    setHtmlIfChanged(state.$root.find('#q-ov-services-mini'), svcView.html);
     state.$root
       .find('#q-ov-svc-summary')
       .removeClass('q-status-success q-status-warning')
       .addClass(svcView.requiredDown === 0 ? 'q-status-success' : 'q-status-warning')
       .text(svcView.requiredDown === 0 ? (svcView.runningCount + '/' + svcView.totalCount + ' active') : (svcView.requiredDown + ' core down'));
-    state.$root.find('#q-ov-hw-health').html(buildHardwareHtml(sys));
+    setHtmlIfChanged(state.$root.find('#q-ov-hw-health'), buildHardwareHtml(sys));
+  }
+
+  function setHtmlIfChanged($el, html) {
+    if (!$el || !$el.length) return;
+    if ($el.data('qLastHtml') === html) return;
+    if (typeof window.getSelection === 'function') {
+      var sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.anchorNode && $el[0].contains(sel.anchorNode)) {
+        return;
+      }
+    }
+    $el.data('qLastHtml', html);
+    $el.html(html);
   }
 
   function snapshotFromStore() {
@@ -571,7 +595,13 @@
     };
   }
 
-  function hydrateAuxiliaryKpis(token) {
+  function hydrateAuxiliaryKpis(token, force) {
+    var nowMs = Date.now();
+    if (!force && state.lastAuxFetchMs && (nowMs - state.lastAuxFetchMs) < 4000) {
+      return;
+    }
+    state.lastAuxFetchMs = nowMs;
+
     var cachedAb = Hive.store ? Hive.store.getState().adblock : null;
     if (cachedAb && (cachedAb.queriesToday > 0 || cachedAb.blockedToday > 0)) {
       state.adblockStats = {
@@ -580,34 +610,62 @@
       };
     }
 
-    if (Hive.services && Hive.services.devices && Hive.services.devices.getOverview) {
-      Hive.services.devices.getOverview().then(function (res) {
-        if (!state.$root || token !== state.mountToken) return;
-        var list = (res && Array.isArray(res.devices)) ? res.devices : [];
-        state.devicesSummary = {
-          total: list.length,
-          online: list.filter(function (d) { return d.online; }).length,
-          paused: list.filter(function (d) { return d.paused; }).length,
-          vpn: list.filter(function (d) { return d.kind === 'vpn'; }).length
-        };
-        patchAuxiliaryKpis(snapshotFromStore());
-      }).catch(function () {});
-    }
-
     if (Hive.api && Hive.api.request) {
       Promise.all([
+        Hive.api.request('/network/neighbors', { method: 'GET' }).catch(function () { return null; }),
+        Hive.api.request('/dhcp/status', { method: 'GET' }).catch(function () { return null; }),
         Hive.api.request('/dns/stats', { method: 'GET' }).catch(function () { return null; }),
         Hive.api.request('/dns/status', { method: 'GET' }).catch(function () { return null; })
       ]).then(function (arr) {
         if (!state.$root || token !== state.mountToken) return;
-        var stats = arr[0];
-        var dnsStatus = arr[1];
-        if (!stats && !dnsStatus) return;
-        state.adblockStats = {
-          queriesToday: Number((stats && stats.num_dns_queries) || 0),
-          blockedToday: Number((stats && stats.num_blocked_filtering) || 0),
-          protectionEnabled: dnsStatus ? Boolean(dnsStatus.protection_enabled) : true
+        var neighRes = arr[0];
+        var leasesRes = arr[1];
+        var stats = arr[2];
+        var dnsStatus = arr[3];
+
+        var seen = {};
+        var onlineCnt = 0;
+        var neighs = (neighRes && Array.isArray(neighRes.neighbors)) ? neighRes.neighbors : [];
+        neighs.forEach(function (n) {
+          if (!n || !n.ip || n.ip.indexOf(':') !== -1) return;
+          var key = (n.mac || n.ip).toLowerCase();
+          var stStr = String(n.state || '').toUpperCase();
+          var isOn = stStr === 'REACHABLE' || stStr === 'DELAY' || stStr === 'PROBE';
+          if (!seen[key]) {
+            seen[key] = isOn;
+            if (isOn) onlineCnt += 1;
+          } else if (isOn && !seen[key]) {
+            seen[key] = true;
+            onlineCnt += 1;
+          }
+        });
+        var leases = []
+          .concat((leasesRes && Array.isArray(leasesRes.leases)) ? leasesRes.leases : [])
+          .concat((leasesRes && Array.isArray(leasesRes.static_leases)) ? leasesRes.static_leases : []);
+        leases.forEach(function (l) {
+          if (!l || (!l.mac && !l.ip)) return;
+          var key = (l.mac || l.ip).toLowerCase();
+          if (seen[key] === undefined) seen[key] = false;
+        });
+        var fwRules = (Hive.store && Hive.store.getState().firewallRules) || [];
+        var pausedCnt = fwRules.filter(function (r) {
+          return r && r.enabled && String(r.action || '').toLowerCase() === 'drop' && String(r.name || '').indexOf('Pause ') === 0;
+        }).length;
+
+        state.devicesSummary = {
+          total: Object.keys(seen).length,
+          online: onlineCnt,
+          paused: pausedCnt,
+          vpn: 0
         };
+
+        if (stats || dnsStatus) {
+          state.adblockStats = {
+            queriesToday: Number((stats && stats.num_dns_queries) || 0),
+            blockedToday: Number((stats && stats.num_blocked_filtering) || 0),
+            protectionEnabled: dnsStatus ? Boolean(dnsStatus.protection_enabled) : true
+          };
+        }
         patchAuxiliaryKpis(snapshotFromStore());
       }).catch(function () {});
     }

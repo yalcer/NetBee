@@ -118,7 +118,13 @@
     var q = state.search.toLowerCase();
     return state.flows.filter(function (f) {
       if (state.zone !== 'all' && f.zone !== state.zone) return false;
-      if (state.proto !== 'all' && f.protocol !== state.proto) return false;
+      if (state.proto !== 'all') {
+        if (state.proto === 'ICMP') {
+          if (f.protocol !== 'ICMP' && f.protocol !== 'ICMPV6') return false;
+        } else if (f.protocol !== state.proto) {
+          return false;
+        }
+      }
       if (state.flowState !== 'all' && f.state.indexOf(state.flowState) === -1) return false;
       if (q) {
         var sHost = resolveHostLabel(f.srcIp, localMap);
@@ -372,7 +378,7 @@
         '  <div class="q-toolbar-left">' +
         '    <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-fl-search" placeholder="Search IP, hostname, port, state..."></div>' +
         '    <div class="ui selection dropdown" id="q-fl-zone-dd" data-q-manual-init style="min-width:130px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Zones</div><div class="menu"><div class="item" data-value="all">All Zones</div><div class="item" data-value="lan">LAN</div><div class="item" data-value="wan">WAN</div><div class="item" data-value="vpn">VPN</div></div></div>' +
-        '    <div class="ui selection dropdown" id="q-fl-proto-dd" data-q-manual-init style="min-width:120px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Protos</div><div class="menu"><div class="item" data-value="all">All Protos</div><div class="item" data-value="TCP">TCP</div><div class="item" data-value="UDP">UDP</div><div class="item" data-value="ICMP">ICMP</div></div></div>' +
+        '    <div class="ui selection dropdown" id="q-fl-proto-dd" data-q-manual-init style="min-width:120px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Protos</div><div class="menu"><div class="item" data-value="all">All Protos</div><div class="item" data-value="TCP">TCP</div><div class="item" data-value="UDP">UDP</div><div class="item" data-value="ICMP">ICMP / v6</div></div></div>' +
         '    <div class="ui selection dropdown" id="q-fl-state-dd" data-q-manual-init style="min-width:150px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All States</div><div class="menu"><div class="item" data-value="all">All States</div><div class="item" data-value="ESTABLISHED">ESTABLISHED</div><div class="item" data-value="TIME_WAIT">TIME_WAIT</div><div class="item" data-value="ASSURED">ASSURED</div></div></div>' +
         '  </div>' +
         '  <div class="q-toolbar-right">' +
@@ -417,6 +423,13 @@
           updateSummaryAndTable();
         });
       }
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      state.$root.html(
+        '<div class="ui negative message"><div class="header">Unable to Load Active Connections</div><p>' +
+        esc((err && err.message) || 'Failed to read kernel conntrack sessions.') +
+        '</p></div>'
+      );
     });
 
     $container.on('input.qFlows', '#q-fl-search', function () {
@@ -516,40 +529,61 @@
       if (!target) return;
       var proto = target.rawProto === 'icmp' ? 'icmp' : (target.rawProto === 'icmpv6' ? 'icmpv6' : (target.rawProto === 'udp' ? 'udp' : 'tcp'));
       var hasPort = (proto === 'tcp' || proto === 'udp') && target.dstPort && target.dstPort !== '—';
-      var rulePayload = {
-        name: 'Block ' + target.protocol + ' ' + target.srcIp + ' -> ' + target.dstIp + (hasPort ? ':' + target.dstPort : ''),
-        chain: 'outbound',
-        action: 'drop',
-        protocol: proto,
-        src_addr: target.srcIp,
-        dst_addr: target.dstIp,
-        dst_port: hasPort ? String(target.dstPort) : '',
-        enabled: true,
-        log: false
-      };
-      if ($btn && $btn.length) $btn.addClass('loading disabled').prop('disabled', true);
-      Hive.api
-        .request('/firewall/rules', { method: 'POST', body: rulePayload })
-        .then(function () {
-          return Hive.services.flows.list();
-        })
-        .then(function (list) {
-          $('#q-flow-inspect-modal').modal('hide');
-          state.flows = list || [];
-          updateSummaryAndTable();
-          Hive.ui.notify({
-            title: 'Flow Blocked in Firewall',
-            message: 'Added outbound DROP rule for ' + target.protocol + ' ' + target.srcIp + ' → ' + target.dstIp + (hasPort ? ':' + target.dstPort : '') + ' and flushed active state.',
-            type: 'success',
-            displayTime: 5500
-          });
-        })
-        .catch(function (err) {
-          Hive.ui.notify({ title: 'Block Failed', message: (err && err.message) || 'Could not create firewall block rule.', type: 'error' });
-        })
-        .finally(function () {
-          if ($btn && $btn.length) $btn.removeClass('loading disabled').prop('disabled', false);
-        });
+      var stNow = Hive.store ? Hive.store.getState() : {};
+      var routerIps = [];
+      if (stNow.lanConfig && stNow.lanConfig.ip) routerIps.push(stNow.lanConfig.ip);
+      (stNow.interfaces || []).forEach(function (i) {
+        if (i && i.ipv4 && i.ipv4 !== '—') routerIps.push(String(i.ipv4).split('/')[0]);
+      });
+      var isRouterTarget = routerIps.indexOf(target.dstIp) !== -1;
+      var chain = isRouterTarget ? 'input' : 'outbound';
+      var flowDesc = target.protocol + ' ' + target.srcIp + ' → ' + target.dstIp + (hasPort ? ':' + target.dstPort : '');
+
+      Hive.ui.confirm({
+        title: 'Block Connection in Firewall?',
+        message: 'Create an active ' + chain.toUpperCase() + ' DROP firewall rule for ' + flowDesc + ' and terminate its current session?',
+        confirmText: 'Block in Firewall',
+        danger: true,
+        onConfirm: function () {
+          var rulePayload = {
+            name: 'Block ' + target.protocol + ' ' + target.srcIp + ' -> ' + target.dstIp + (hasPort ? ':' + target.dstPort : ''),
+            chain: chain,
+            action: 'drop',
+            protocol: proto,
+            src_addr: target.srcIp,
+            dst_addr: target.dstIp,
+            dst_port: hasPort ? String(target.dstPort) : '',
+            enabled: true,
+            log: false
+          };
+          if ($btn && $btn.length) $btn.addClass('loading disabled').prop('disabled', true);
+          Hive.api
+            .request('/firewall/rules', { method: 'POST', body: rulePayload })
+            .then(function () {
+              var syncFw = (Hive.services && Hive.services.firewall && Hive.services.firewall.getOverview)
+                ? Hive.services.firewall.getOverview().catch(function () { return null; })
+                : Promise.resolve(null);
+              return Promise.all([Hive.services.flows.list(), syncFw]);
+            })
+            .then(function (arr) {
+              $('#q-flow-inspect-modal').modal('hide');
+              state.flows = (arr && arr[0]) || [];
+              updateSummaryAndTable();
+              Hive.ui.notify({
+                title: 'Flow Blocked in Firewall',
+                message: 'Added ' + chain + ' DROP rule for ' + flowDesc + ' and flushed active state.',
+                type: 'success',
+                displayTime: 5500
+              });
+            })
+            .catch(function (err) {
+              Hive.ui.notify({ title: 'Block Failed', message: (err && err.message) || 'Could not create firewall block rule.', type: 'error' });
+            })
+            .finally(function () {
+              if ($btn && $btn.length) $btn.removeClass('loading disabled').prop('disabled', false);
+            });
+        }
+      });
     }
 
     function killFlowById(id, $btn) {

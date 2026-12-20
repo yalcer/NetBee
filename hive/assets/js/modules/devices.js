@@ -56,7 +56,7 @@
     var q = String(state.search || '').toLowerCase().trim();
     return (state.devices || []).filter(function (d) {
       if (state.filter === 'online' && !d.online) return false;
-      if (state.filter === 'paused' && !d.paused) return false;
+      if (state.filter === 'paused' && !(d.paused || d.hasSchedule)) return false;
       if (state.filter === 'static' && !d.staticLease) return false;
       if (state.filter === 'vpn' && d.kind !== 'vpn') return false;
       if (q) {
@@ -71,7 +71,7 @@
     if (!state.$root) return;
     var all = state.devices || [];
     var onlineCount = all.filter(function (d) { return d.online; }).length;
-    var pausedCount = all.filter(function (d) { return d.paused; }).length;
+    var pausedCount = all.filter(function (d) { return d.paused || d.hasSchedule; }).length;
     var staticCount = all.filter(function (d) { return d.staticLease; }).length;
 
     state.$root.find('#q-dev-kpi-online').text(onlineCount);
@@ -309,6 +309,17 @@
       return;
     }
 
+    if (wantSched) {
+      if (!startTime || !stopTime) {
+        Hive.ui.notify({ title: 'Invalid Bedtime Schedule', message: 'Select both a start time and a stop time for quiet hours.', type: 'warning' });
+        return;
+      }
+      if (startTime === stopTime) {
+        Hive.ui.notify({ title: 'Invalid Bedtime Schedule', message: 'Start time and stop time cannot be identical (leave schedule unchecked for a 24/7 pause).', type: 'warning' });
+        return;
+      }
+    }
+
     var $btn = $('#q-dev-save-btn').addClass('loading disabled');
     var ops = [];
 
@@ -501,6 +512,13 @@
         if ($('#q-dev-modal').hasClass('active')) return;
         loadAndRender();
       }, 15000);
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      state.$root.html(
+        '<div class="ui negative message"><div class="header">Unable to Load Connected Devices</div><p>' +
+        esc((err && err.message) || 'Failed to retrieve LAN/VPN device telemetry.') +
+        '</p></div>'
+      );
     });
 
     $container.on('click.qDevices', '#q-dev-refresh-btn', loadAndRender);
@@ -554,6 +572,16 @@
           message: 'Resuming ' + d.displayName + ' will remove its recurring bedtime pause schedule (' + (d.pauseRule.start_time || '') + ' – ' + (d.pauseRule.stop_time || '') + '). Continue?',
           confirmText: 'Resume & Remove Schedule',
           danger: false,
+          onConfirm: executeToggle
+        });
+        return;
+      }
+      if (nextPaused && d.hasSchedule) {
+        Hive.ui.confirm({
+          title: 'Replace Bedtime Schedule with Permanent Pause?',
+          message: d.displayName + ' already has a recurring bedtime schedule (' + (d.pauseRule.start_time || '') + ' – ' + (d.pauseRule.stop_time || '') + '). Pausing now will replace that schedule with an immediate 24/7 pause.',
+          confirmText: 'Pause Now & Replace Schedule',
+          danger: true,
           onConfirm: executeToggle
         });
         return;

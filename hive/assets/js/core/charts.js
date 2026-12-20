@@ -298,6 +298,9 @@
         window.cancelAnimationFrame(prevState.rafId);
       }
 
+      $existingWrap.find('svg.q-chart-svg').attr('viewBox', '0 0 ' + W + ' ' + H);
+      $existingWrap.find('.q-chart-hover-line').attr({ y1: pad.top, y2: baselineY });
+      $existingWrap.find('.q-chart-hit').attr({ x: pad.left, y: pad.top, width: plotW, height: plotH });
       $existingWrap.find('.q-chart-grid-group').html(gridHtml);
       $existingWrap.find('.q-chart-xlabel-group').html(xLabelsHtml);
 
@@ -516,6 +519,8 @@
     var targets = [];
     var labelsHtml = '';
     var hitHtml = '';
+    var lastLabelIdx = -999;
+    var minEndGap = Math.max(2, Math.ceil(labelStep * 0.6));
     for (var idx = 0; idx < n; idx++) {
       var item = data[idx];
       var cx = pad.left + idx * slotW + slotW / 2;
@@ -530,7 +535,9 @@
         hA: hA, hB: hB, yA: baselineY - hA, yB: baselineY - hB,
         bgX: pad.left + idx * slotW + 1, bgW: Math.max(2, slotW - 2)
       });
-      if (idx % labelStep === 0 || idx === n - 1) {
+      var showLabel = (idx % labelStep === 0) || (idx === n - 1 && (idx - lastLabelIdx) >= minEndGap);
+      if (showLabel) {
+        lastLabelIdx = idx;
         labelsHtml += '<text class="q-chart-axis-text" x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' + escHtml(item.label) + '</text>';
       }
       hitHtml += '<rect class="q-bar-hit" data-bar-idx="' + idx + '" x="' + (pad.left + idx * slotW).toFixed(1) + '" y="' + pad.top + '" width="' + slotW.toFixed(1) + '" height="' + plotH + '" fill="transparent" style="cursor:pointer;"></rect>';
@@ -677,7 +684,7 @@
       $tip.css({ left: pxLeft.toFixed(0) + 'px' });
     });
 
-    $wrap.on('mouseleave.qBars', function () {
+    $wrap.on('mouseleave.qBars touchend.qBars touchcancel.qBars', function () {
       $wrap.find('.q-bar-hover-bg').attr('fill-opacity', '0');
       $tip.attr('hidden', true);
     });
@@ -941,6 +948,9 @@
       if (prevState && prevState.rafId && typeof window.cancelAnimationFrame === 'function') {
         window.cancelAnimationFrame(prevState.rafId);
       }
+      $existingWrap.find('svg.q-chart-svg').attr('viewBox', '0 0 ' + W + ' ' + H);
+      $existingWrap.find('.q-chart-hover-line').attr({ y1: pad.top, y2: baselineY });
+      $existingWrap.find('.q-chart-hit').attr({ x: pad.left, y: pad.top, width: plotW, height: plotH });
       $existingWrap.find('.q-chart-grid-group').html(gridHtml);
       $existingWrap.find('.q-chart-xlabel-group').html(xLabelsHtml);
 
@@ -1043,11 +1053,11 @@
       rafId: 0
     });
 
-    $hit.on('mousemove.qDualArea', function (ev) {
+    function showDualTooltipAt(clientX) {
       var st = $wrap.data('qDualAreaState');
       if (!st || !st.pts || !st.pts.length) return;
       var rect = $wrap[0].getBoundingClientRect();
-      var relX = ((ev.clientX - rect.left) / rect.width) * st.W;
+      var relX = ((clientX - rect.left) / rect.width) * st.W;
       var clampedX = Math.max(st.pad.left, Math.min(st.pad.left + st.plotW, relX));
       var len = st.pts.length;
       var idx = len > 1 ? Math.round((clampedX - st.pad.left) / st.stepX) : 0;
@@ -1069,9 +1079,20 @@
       var pxLeft = (pa.x / st.W) * rect.width + 12;
       if (pxLeft + tipW > rect.width - 8) pxLeft = Math.max(8, (pa.x / st.W) * rect.width - tipW - 12);
       $tip.css({ left: pxLeft.toFixed(0) + 'px' });
+    }
+
+    $hit.on('mousemove.qDualArea', function (ev) {
+      showDualTooltipAt(ev.clientX);
     });
 
-    $hit.on('mouseleave.qDualArea', function () {
+    $hit.on('touchstart.qDualArea touchmove.qDualArea', function (ev) {
+      var orig = ev.originalEvent || ev;
+      if (orig.touches && orig.touches.length) {
+        showDualTooltipAt(orig.touches[0].clientX);
+      }
+    });
+
+    $hit.on('mouseleave.qDualArea touchend.qDualArea touchcancel.qDualArea', function () {
       $hoverLine.hide();
       $dotA.hide();
       $dotB.hide();
