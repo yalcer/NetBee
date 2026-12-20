@@ -610,7 +610,7 @@
         var touchReorderHtml = canDrag
           ? '<span class="q-touch-reorder-btns">' +
             '  <button type="button" class="ui mini icon button q-btn-ghost q-fw-move-btn" data-id="' + esc(r.id) + '" data-dir="up"' + (idx === 0 ? ' disabled' : '') + ' title="Move rule up" aria-label="Move rule ' + esc(r.id) + ' up"><i data-lucide="arrow-up" class="q-icon q-icon-sm"></i></button>' +
-            '  <button type="button" class="ui mini icon button q-btn-ghost q-fw-move-btn" data-id="' + esc(r.id) + '" data-dir="down"' + (idx === rules.length - 1 ? ' disabled' : '') + ' title="Move rule down" aria-label="Move rule ' + esc(r.id) + ' down"><i data-lucide="arrow-down" class="q-icon q-icon-sm"></i></button>' +
+            '  <button type="button" class="ui mini icon button q-btn-ghost q-fw-move-btn" data-id="' + esc(r.id) + '" data-dir="down"' + (idx === rows.length - 1 ? ' disabled' : '') + ' title="Move rule down" aria-label="Move rule ' + esc(r.id) + ' down"><i data-lucide="arrow-down" class="q-icon q-icon-sm"></i></button>' +
             '</span>'
           : '';
 

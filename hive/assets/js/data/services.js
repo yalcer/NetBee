@@ -5164,7 +5164,7 @@
           safeGet('/traffic/peaks'),
           safeGet('/system/overview'),
           safeGet('/dns/stats'),
-          safeGet('/network/connections')
+          safeGet('/firewall/conntrack')
         ]).then(function (arr) {
           var st = Hive.store.getState();
           return {

@@ -381,6 +381,14 @@
             syncRootSsh: state.form.syncRootSsh,
             syncNetbeeSsh: false
           }).then(function (res) {
+            state.mustChangePassword = false;
+            state.form.curPass = state.form.newPass;
+            state.form.newPass = '';
+            state.form.confirmPass = '';
+            if (state.$root) {
+              state.$root.find('#q-wiz-cur-pass').val(state.form.curPass);
+              state.$root.find('#q-wiz-new-pass, #q-wiz-confirm-pass').val('');
+            }
             if (Hive.auth && typeof Hive.auth.clearMustChangePassword === 'function') {
               Hive.auth.clearMustChangePassword();
             }

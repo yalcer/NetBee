@@ -141,7 +141,7 @@
     return null;
   }
 
-  function computeTrafficSummary(vnEntry) {
+  function computeTrafficSummary(vnEntry, peakSinceMs) {
     var now = new Date();
     var todayStr = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
     var curMonthStr = now.getFullYear() + '-' + pad2(now.getMonth() + 1);
@@ -181,8 +181,12 @@
     var years = Array.isArray(tr.year) ? tr.year.slice() : [];
     var topDays = Array.isArray(tr.top) ? tr.top.slice() : [];
     var fiveMins = Array.isArray(tr.fiveminute) ? tr.fiveminute : [];
+    var cutoffMs = Number(peakSinceMs || 0);
 
     fiveMins.forEach(function (f) {
+      if (cutoffMs > 0 && f && f.timestamp && (Number(f.timestamp) * 1000) < cutoffMs) {
+        return;
+      }
       var rxM = avgMbpsForBytes(f.rx, 300);
       var txM = avgMbpsForBytes(f.tx, 300);
       if (rxM > out.fiveMinPeakRxMbps) out.fiveMinPeakRxMbps = rxM;
@@ -388,23 +392,37 @@
     return rows;
   }
 
+  function getPeakResetCutoffMs(snap, ifaceName) {
+    var recs = (snap && snap.peaks && snap.peaks.interfaces) || {};
+    var rec = recs[ifaceName] || {};
+    var raw = rec.reset_at || (snap && snap.peaks && snap.peaks.since) || '';
+    if (!raw) return 0;
+    var ms = Date.parse(raw);
+    return isNaN(ms) ? 0 : ms;
+  }
+
   function getPeakEntry(snap, ifaceName, summary) {
     var recs = (snap && snap.peaks && snap.peaks.interfaces) || {};
     var rec = recs[ifaceName] || {};
-    var peakRx = Math.max(Number(rec.peak_rx_mbps || 0), Number(summary && summary.fiveMinPeakRxMbps || 0));
-    var peakTx = Math.max(Number(rec.peak_tx_mbps || 0), Number(summary && summary.fiveMinPeakTxMbps || 0));
+    var wasReset = Boolean(rec.reset_at);
+    var recPeakRx = Number(rec.peak_rx_mbps || 0);
+    var recPeakTx = Number(rec.peak_tx_mbps || 0);
+    var vnPeakRx = wasReset ? 0 : Number(summary && summary.fiveMinPeakRxMbps || 0);
+    var vnPeakTx = wasReset ? 0 : Number(summary && summary.fiveMinPeakTxMbps || 0);
+    var peakRx = Math.max(recPeakRx, vnPeakRx);
+    var peakTx = Math.max(recPeakTx, vnPeakTx);
     return {
       liveRx: Number(rec.live_rx_mbps || 0),
       liveTx: Number(rec.live_tx_mbps || 0),
       peakRx: peakRx,
       peakTx: peakTx,
-      peakRxAt: rec.peak_rx_at ? fmtIsoShort(rec.peak_rx_at) : (peakRx > 0 ? 'vnStat 5m peak' : ''),
-      peakTxAt: rec.peak_tx_at ? fmtIsoShort(rec.peak_tx_at) : (peakTx > 0 ? 'vnStat 5m peak' : ''),
+      peakRxAt: rec.peak_rx_at ? fmtIsoShort(rec.peak_rx_at) : (peakRx > 0 && vnPeakRx >= recPeakRx ? 'vnStat 5m peak' : ''),
+      peakTxAt: rec.peak_tx_at ? fmtIsoShort(rec.peak_tx_at) : (peakTx > 0 && vnPeakTx >= recPeakTx ? 'vnStat 5m peak' : ''),
       rxBytes: Number(rec.rx_bytes || 0),
       txBytes: Number(rec.tx_bytes || 0),
       rxPackets: Number(rec.rx_packets || 0),
       txPackets: Number(rec.tx_packets || 0),
-      since: (snap && snap.peaks && snap.peaks.since) ? fmtIsoShort(snap.peaks.since) : ''
+      since: rec.reset_at ? fmtIsoShort(rec.reset_at) : ((snap && snap.peaks && snap.peaks.since) ? fmtIsoShort(snap.peaks.since) : '')
     };
   }
 
@@ -414,9 +432,11 @@
     var ifaces = getAvailableInterfaces(snap);
     var activeObj = ifaces.find(function (x) { return x.name === state.selectedIface; }) || { name: state.selectedIface, label: state.selectedIface };
     var vnEntry = getVnStatInterface(snap, state.selectedIface);
-    var summary = computeTrafficSummary(vnEntry);
+    var summary = computeTrafficSummary(vnEntry, getPeakResetCutoffMs(snap, state.selectedIface));
     var peak = getPeakEntry(snap, state.selectedIface, summary);
     var ov = snap.overview || {};
+    var ovSys = (ov && ov.system) || {};
+    var liveSys = (Hive.store && Hive.store.getState().system) || {};
 
     // Update Peak KPI Card in-place
     state.$root.find('#q-stat-kpi-peak').text(fmtSpeed(peak.peakRx));
@@ -425,10 +445,14 @@
 
     // Update Dual Speedometer Gauges smoothly in-place (CSS arc + needle transitions)
     var linkMax = 1000;
-    var ifaceObjs = (snap.state && snap.state.interfaces) || [];
+    var ifaceObjs = (Hive.store && Hive.store.getState().interfaces) || (snap.state && snap.state.interfaces) || [];
     var matchedIf = ifaceObjs.find(function (x) { return x && x.device === state.selectedIface; });
-    if (matchedIf && matchedIf.linkSpeedMbps && Number(matchedIf.linkSpeedMbps) >= 100) {
-      linkMax = Number(matchedIf.linkSpeedMbps);
+    if (matchedIf && matchedIf.speed) {
+      var spM = String(matchedIf.speed).match(/(\d+(?:\.\d+)?)\s*(Gbps|Mbps)/i);
+      if (spM) {
+        var spNum = Number(spM[1]) * (spM[2].toLowerCase() === 'gbps' ? 1000 : 1);
+        if (spNum >= 100) linkMax = spNum;
+      }
     }
 
     Hive.charts.renderSpeedGauge(state.$root.find('#q-stat-gauge-rx'), {
@@ -448,12 +472,25 @@
       color: 'var(--q-lan)'
     });
 
-    // Update Hardware & Link Counters smoothly in-place (preserving CSS bar width transitions)
-    var cpuPct = Math.min(100, Math.max(0, Number(ov.cpu_percent || (snap.state.system && snap.state.system.cpuPercent) || 0)));
-    var memPct = Math.min(100, Math.max(0, Number(ov.mem_percent || (snap.state.system && snap.state.system.memPercent) || 0)));
-    var tempC = ov.cpu_temp_c !== undefined && ov.cpu_temp_c !== null ? Number(ov.cpu_temp_c) : (snap.state.system ? snap.state.system.cpuTempC : null);
-    var tempPct = tempC !== null && tempC !== undefined ? Math.min(100, Math.max(0, (Number(tempC) / 85) * 100)) : 0;
-    var uptimeSec = Number(ov.uptime_seconds || (snap.state.system && snap.state.system.uptimeSeconds) || 0);
+    // Update Hardware & Link Counters smoothly in-place using live /system/overview + SSE store
+    var cpuPct = Math.min(100, Math.max(0, Number(
+      liveSys.cpuPercent !== undefined && liveSys.cpuPercent !== null
+        ? liveSys.cpuPercent
+        : (ovSys.load_avg && ovSys.cpu_cores ? (ovSys.load_avg[0] / ovSys.cpu_cores) * 100 : 0)
+    )));
+    var memTotalMb = Number(ovSys.mem_total_mb || 0);
+    var memUsedMb = Number(ovSys.mem_used_mb || 0);
+    var memPct = 0;
+    if (memTotalMb > 0) {
+      memPct = Math.min(100, Math.max(0, (memUsedMb / memTotalMb) * 100));
+    } else if (Number(liveSys.memoryTotalGb || 0) > 0) {
+      memPct = Math.min(100, Math.max(0, (Number(liveSys.memoryUsedGb || 0) / Number(liveSys.memoryTotalGb)) * 100));
+    }
+    var tempC = (ovSys.cpu_temp_c !== undefined && ovSys.cpu_temp_c !== null)
+      ? Number(ovSys.cpu_temp_c)
+      : ((liveSys.cpuTempC !== undefined && liveSys.cpuTempC !== null) ? Number(liveSys.cpuTempC) : null);
+    var tempPct = tempC !== null ? Math.min(100, Math.max(0, (tempC / 85) * 100)) : 0;
+    var uptimeSec = Number(ovSys.uptime_seconds || liveSys.uptimeSeconds || 0);
     var cpuColor = cpuPct >= 80 ? 'var(--q-danger)' : 'var(--q-primary)';
     var memColor = memPct >= 85 ? 'var(--q-warning)' : 'var(--q-lan)';
     var tempColor = tempC >= 70 ? 'var(--q-danger)' : tempC >= 55 ? 'var(--q-warning)' : 'var(--q-success)';
@@ -510,13 +547,14 @@
         return '<div class="item' + (it.name === state.selectedIface ? ' active selected' : '') + '" data-value="' + esc(it.name) + '">' + esc(it.label) + '</div>';
       }).join('');
       $dd.find('.menu').html(menuHtml || '<div class="item active selected" data-value="eth0">eth0</div>');
+      if (typeof $dd.dropdown === 'function') $dd.dropdown('refresh');
     }
     var activeObj = ifaces.find(function (x) { return x.name === state.selectedIface; }) || { name: state.selectedIface, label: state.selectedIface };
     $dd.find('.text').text(activeObj.label);
     $dd.find('input[type="hidden"]').val(activeObj.name);
 
     var vnEntry = getVnStatInterface(snap, state.selectedIface);
-    var summary = computeTrafficSummary(vnEntry);
+    var summary = computeTrafficSummary(vnEntry, getPeakResetCutoffMs(snap, state.selectedIface));
     var dns = snap.dnsStats || {};
     var flowSum = extractProtocolCounts(snap.connections);
 
@@ -694,6 +732,7 @@
 
   function pollLiveTick() {
     if (!state.$root || !state.domReady || !state.liveEnabled || !state.data || state.refreshInFlight) return;
+    var seq = state.mountSeq;
     state.pollTickCount += 1;
     // Every 15 ticks (~60s), smoothly refresh full vnStat/DNS/flow snapshot in background
     if (state.pollTickCount % 15 === 0) {
@@ -702,7 +741,7 @@
     }
     // Every 4s, update ONLY live speed gauges, peak KPI & hardware meters smoothly in-place
     Hive.services.statistics.getLivePeaks().then(function (res) {
-      if (!state.$root || !state.domReady || !state.data || !res) return;
+      if (!state.$root || !state.domReady || state.mountSeq !== seq || !state.data || !res) return;
       state.data.peaks = res.peaks || state.data.peaks;
       state.data.overview = res.overview || state.data.overview;
       renderLiveTelemetry();
@@ -737,7 +776,7 @@
       '      <div class="text">WAN</div>' +
       '      <div class="menu"></div>' +
       '    </div>' +
-      '    <button type="button" class="ui small primary button" id="q-stat-live-btn" aria-pressed="true"><i data-lucide="activity" class="q-icon q-icon-sm"></i><span>Live: On</span></button>' +
+      '    <button type="button" class="ui small ' + (state.liveEnabled ? 'primary' : 'secondary') + ' button" id="q-stat-live-btn" aria-pressed="' + String(state.liveEnabled) + '"><i data-lucide="activity" class="q-icon q-icon-sm"></i><span>' + (state.liveEnabled ? 'Live: On' : 'Live: Off') + '</span></button>' +
       '    <button type="button" class="ui small secondary button" id="q-stat-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
       '  </div>' +
       '</div>' +
