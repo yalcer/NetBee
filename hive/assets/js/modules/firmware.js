@@ -522,12 +522,29 @@
         '    <div id="q-fw-disks"></div>' +
         '  </div>' +
 
-        '  <div class="q-card q-fw-power-card">' +
+        '  <div class="q-card q-fw-license-card">' +
         '    <div class="q-card-header">' +
         '      <div>' +
-        '        <h2 class="q-card-title"><i data-lucide="power" class="q-icon q-text-danger"></i><span>Device Power &amp; Factory Reset</span></h2>' +
-        '        <p class="q-card-subtitle">Restart or shut down the router cleanly, or erase custom settings to restore factory defaults.</p>' +
+        '        <h2 class="q-card-title"><i data-lucide="scale" class="q-icon q-text-accent"></i><span>NetBee OS &amp; Hive</span></h2>' +
+        '        <p class="q-card-subtitle">Open-source license &amp; third-party software notices.</p>' +
         '      </div>' +
+        '      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '        <span class="ui mini label q-mono">AGPL-3.0-only</span>' +
+        '        <a class="ui mini secondary button" href="https://github.com/yalcer/NetBee" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" class="q-icon q-icon-sm"></i><span>Source Code</span></a>' +
+        '      </div>' +
+        '    </div>' +
+        '    <div class="q-fw-license-body">' +
+        '      <div class="q-fw-license-heading">Third-Party Open-Source Notices</div>' +
+        '      <p class="q-text-secondary">Licensed under GNU AGPL-3.0-only (Section 13 source available via GitHub above). Includes AdGuardHome (GPL-3.0-only), Linux Kernel &amp; BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), and Inter / JetBrains Mono (SIL OFL 1.1). Full texts: <code class="q-mono">/usr/share/licenses/</code>.</p>' +
+        '    </div>' +
+        '  </div>' +
+        '</div>' +
+
+        '<div class="q-card q-fw-power-bar">' +
+        '  <div class="q-fw-power-row">' +
+        '    <div>' +
+        '      <h2 class="q-card-title"><i data-lucide="power" class="q-icon q-text-danger"></i><span>Device Power &amp; Factory Reset</span></h2>' +
+        '      <p class="q-card-subtitle">Restart or shut down the router cleanly, or erase custom settings to restore factory defaults.</p>' +
         '    </div>' +
         '    <div class="q-fw-power-actions">' +
         '      <button type="button" class="ui small secondary button" id="q-fw-reboot-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Reboot Router</span></button>' +
@@ -535,21 +552,6 @@
         '      <button type="button" class="ui small basic negative button" id="q-fw-factory-reset-btn"><i data-lucide="alert-octagon" class="q-icon q-icon-sm"></i><span>Factory Reset...</span></button>' +
         '    </div>' +
         '  </div>' +
-        '</div>' +
-
-        '<div class="q-card q-fw-license-bar">' +
-        '  <div class="q-fw-license-row">' +
-        '    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
-        '      <i data-lucide="scale" class="q-icon q-text-accent"></i>' +
-        '      <span style="font-weight:600;">NetBee OS &amp; Hive</span>' +
-        '      <span class="ui mini label q-mono">AGPL-3.0-only</span>' +
-        '    </div>' +
-        '    <a class="ui mini secondary button" href="https://github.com/yalcer/NetBee" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" class="q-icon q-icon-sm"></i><span>Source Code</span></a>' +
-        '  </div>' +
-        '  <details class="q-fw-license-details">' +
-        '    <summary class="q-text-muted">Third-Party Open-Source Notices</summary>' +
-        '    <p class="q-text-secondary">Licensed under GNU AGPL-3.0-only (Section 13 source available via GitHub above). Includes AdGuardHome (GPL-3.0-only), Linux Kernel &amp; BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), and Inter / JetBrains Mono (SIL OFL 1.1). Full texts: <code class="q-mono">/usr/share/licenses/</code>.</p>' +
-        '  </details>' +
         '</div>' +
 
         // Restore Confirmation Modal

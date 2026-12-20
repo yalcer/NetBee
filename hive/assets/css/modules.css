@@ -764,18 +764,46 @@
   background-color: var(--q-surface-hover) !important;
 }
 
-.q-fw-power-card {
+.q-fw-power-bar {
+  padding: var(--q-space-4) var(--q-space-5) !important;
+}
+
+.q-fw-power-row {
   display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  align-self: start;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--q-space-4);
+  flex-wrap: wrap;
 }
 
 .q-fw-power-actions {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-  margin-top: var(--q-space-1);
+  align-items: center;
+}
+
+.q-fw-license-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.q-fw-license-body {
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.q-fw-license-heading {
+  font-size: 12px;
+  font-weight: var(--q-weight-semibold);
+  color: var(--q-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}
+
+.q-fw-license-body p {
+  margin: 0;
 }
 
 .q-fw-subpanel-title {
@@ -788,32 +816,6 @@
 .q-fw-subpanel-desc {
   font-size: 12px;
   margin: 0 0 10px;
-}
-
-.q-fw-license-bar {
-  padding: var(--q-space-3) var(--q-space-4) !important;
-}
-
-.q-fw-license-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.q-fw-license-details {
-  margin-top: 8px;
-  font-size: 12px;
-}
-
-.q-fw-license-details summary {
-  cursor: pointer;
-}
-
-.q-fw-license-details p {
-  margin: 6px 0 0;
-  line-height: 1.55;
 }
 
 @media (max-width: 768px) {
