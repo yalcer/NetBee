@@ -34,10 +34,8 @@ if [ -r /etc/netbee/sqm.conf ]; then
 	fi
 fi
 
-if [ -x /etc/init.d/S42nft-offload ]; then
+if [ -x /etc/init.d/S42nft-offload ] && [ ! -d /sys/class/net/wg1 ]; then
 	/etc/init.d/S42nft-offload start >/dev/null 2>&1 || true
-elif [ -x /etc/init.d/K42nft-offload ]; then
-	/etc/init.d/K42nft-offload start >/dev/null 2>&1 || true
 fi
 
 exit 0

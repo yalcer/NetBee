@@ -31,6 +31,7 @@ var/lib/adguardhome/data/leases.json
 etc/dropbear
 etc/default/dropbear
 root/.ssh/authorized_keys
+home/netbee/.ssh/authorized_keys
 "
 
 usage() {
@@ -134,7 +135,8 @@ EOF
 			/etc/wireguard/*.conf \
 			/etc/dropbear/*_host_key \
 			/etc/cron/crontabs/root \
-			/root/.ssh/authorized_keys 2>/dev/null || true
+			/root/.ssh/authorized_keys \
+			/home/netbee/.ssh/authorized_keys 2>/dev/null || true
 		echo "Backup restored from: $IN"
 		echo "Reboot ('reboot') or restart affected services to apply all changes."
 		;;

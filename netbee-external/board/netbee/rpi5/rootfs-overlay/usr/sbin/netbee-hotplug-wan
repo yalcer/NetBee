@@ -18,8 +18,12 @@ EFF_WAN_IF="${WAN_LOGICAL_IF:-$WAN_IF}"
 	sleep 2
 	[ -d "/sys/class/net/$WAN_IF" ] || exit 0
 
-	# Recreate configured VLAN subinterface / PPPoE session if physical WAN NIC was replugged
+	# Recreate configured VLAN subinterface, PPPoE session, or static IP if physical WAN NIC was replugged
 	if [ "$EFF_WAN_IF" != "$WAN_IF" ] && [ ! -d "/sys/class/net/$EFF_WAN_IF" ]; then
+		/sbin/ifup -f "$WAN_IF" >/dev/null 2>&1 || true
+	elif [ "$WAN_MODE" = "pppoe" ] && [ ! -d /sys/class/net/ppp0 ]; then
+		/sbin/ifup -f "$WAN_IF" >/dev/null 2>&1 || true
+	elif [ "$WAN_MODE" = "static" ] && ! ip -4 addr show dev "$WAN_IF" 2>/dev/null | grep -q "inet "; then
 		/sbin/ifup -f "$WAN_IF" >/dev/null 2>&1 || true
 	fi
 
@@ -43,10 +47,8 @@ EFF_WAN_IF="${WAN_LOGICAL_IF:-$WAN_IF}"
 		fi
 	fi
 
-	if [ -x /etc/init.d/S42nft-offload ]; then
+	if [ -x /etc/init.d/S42nft-offload ] && [ ! -d /sys/class/net/wg1 ]; then
 		/etc/init.d/S42nft-offload start >/dev/null 2>&1 || true
-	elif [ -x /etc/init.d/K42nft-offload ]; then
-		/etc/init.d/K42nft-offload start >/dev/null 2>&1 || true
 	fi
 ) >/dev/null 2>&1 &
 

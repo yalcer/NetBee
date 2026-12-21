@@ -196,6 +196,8 @@ func RenderCustomNFTForLAN(fw config.FirewallState, lan config.LANState) string 
 	if fw.TransparentDNS {
 		fmt.Fprintf(&b, "add rule ip netbee_nat prerouting iifname $LAN_IF ip daddr != %s udp dport 53 redirect to :53\n", lanIP)
 		fmt.Fprintf(&b, "add rule ip netbee_nat prerouting iifname $LAN_IF ip daddr != %s tcp dport 53 redirect to :53\n", lanIP)
+		b.WriteString("add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 udp dport 53 drop comment \"nb-transparent-dns-v6\"\n")
+		b.WriteString("add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 tcp dport 53 drop comment \"nb-transparent-dns-v6\"\n")
 	}
 
 	for _, pf := range fw.PortForwards {

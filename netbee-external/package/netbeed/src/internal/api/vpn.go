@@ -870,10 +870,15 @@ func RenderWireGuardClientNFT(wgc config.WireGuardClientState) string {
 			}
 		} else {
 			fmt.Fprintf(&b, "insert rule ip netbee_nat prerouting iifname $LAN_IF meta l4proto { tcp, udp } th dport 53 dnat to %s:53 comment \"nb-wg-client-dns\"\n", dnsV4[0])
+			b.WriteString("add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 meta l4proto { tcp, udp } th dport 53 drop comment \"nb-wg-client-dns6\"\n")
 		}
 	}
 	fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname %q accept comment \"nb-wg-client-fwd\"\n", iface)
 	fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward oifname %q tcp flags syn tcp option maxseg size set rt mtu comment \"nb-wg-client-mss\"\n", iface)
+
+	if wgc.RouteMode != "selected_devices" && !hasV6 {
+		b.WriteString("add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 counter drop comment \"nb-wg-client-v6leak\"\n")
+	}
 
 	if wgc.KillSwitch {
 		if wgc.RouteMode == "selected_devices" {

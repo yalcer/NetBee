@@ -71,8 +71,11 @@ echo "Removing custom runtime configuration files..."
 rm -f \
 	/etc/netbee/state.json \
 	/etc/netbee/auth.json \
+	/etc/netbee/traffic-peaks.json \
+	/etc/netbee/cmdline-extra \
 	/etc/netbee/tls/server.crt \
 	/etc/netbee/tls/server.key \
+	/etc/cron/crontabs/root \
 	/etc/udev/rules.d/11-netbee-custom-net.rules \
 	/etc/nftables.d/*.nft \
 	/etc/radvd.conf \

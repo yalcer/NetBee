@@ -66,6 +66,7 @@ case "$EVENT" in
 			# 2) optional persistent /etc/netbee/cmdline-extra file
 			extra_args=""
 			seen_slot=0
+			set -f
 			for tok in $(cat /proc/cmdline 2>/dev/null || true); do
 				if [ "$seen_slot" -eq 0 ]; then
 					case "$tok" in
@@ -86,9 +87,9 @@ case "$EVENT" in
 				esac
 			done
 			if [ -r /etc/netbee/cmdline-extra ]; then
-				for tok in $(cat /etc/netbee/cmdline-extra 2>/dev/null || true); do
+				for tok in $(sed 's/#.*//' /etc/netbee/cmdline-extra 2>/dev/null || true); do
 					case "$tok" in
-						""|\#*|root=*|rootwait|console=*|consoleblank=*|loglevel=*|net.ifnames=*|rauc.slot=*|pcie_aspm=*|usbcore.autosuspend=*|cpufreq.default_governor=*)
+						""|root=*|rootwait|console=*|consoleblank=*|loglevel=*|net.ifnames=*|rauc.slot=*|pcie_aspm=*|usbcore.autosuspend=*|cpufreq.default_governor=*)
 							continue
 							;;
 						*)
@@ -100,6 +101,7 @@ case "$EVENT" in
 					esac
 				done
 			fi
+			set +f
 			base_perf="pcie_aspm=off usbcore.autosuspend=-1 cpufreq.default_governor=performance"
 			case "${SLOT_BOOTNAME}:${SLOT_NAME}" in
 				A:*|*:boot.0)

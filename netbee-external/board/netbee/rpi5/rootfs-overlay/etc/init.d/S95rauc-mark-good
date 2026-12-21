@@ -51,11 +51,41 @@ dump_rollback_diag() {
 netbeed_healthy() {
 	pidof netbeed >/dev/null 2>&1 || return 1
 	if command -v wget >/dev/null 2>&1; then
-		wget -q -O /dev/null --no-check-certificate -T 2 https://127.0.0.1:443/api/v1/health >/dev/null 2>&1 && return 0
+		wget -q -O - --no-check-certificate -T 2 https://127.0.0.1:443/api/v1/health 2>/dev/null | grep -q '"ok":true' && return 0
+		return 1
 	fi
-	# Fallback check: verify netbeed is actively listening on TCP port 443
+	# Last-resort fallback only if wget is absent from the image
 	if command -v ss >/dev/null 2>&1; then
 		ss -tln 2>/dev/null | grep -q ":443 " && return 0
+	fi
+	return 1
+}
+
+is_unconfirmed_tryboot_slot() {
+	cur_slot="$1"
+	PENDING_TRYBOOT=""
+	if [ -r /data/rauc-boot.env ]; then
+		# shellcheck disable=SC1091
+		. /data/rauc-boot.env 2>/dev/null || true
+		[ -n "$PENDING_TRYBOOT" ] && [ "$PENDING_TRYBOOT" = "$cur_slot" ] && return 0
+		return 1
+	fi
+	# Fallback if /data failed to mount: compare booted slot against permanent [all] in AUTOBOOT partition
+	ab_dev="/dev/mmcblk0p1"
+	[ -b "$ab_dev" ] || return 1
+	ab_mnt="/run/rauc-health-autoboot"
+	mkdir -p "$ab_mnt" 2>/dev/null || return 1
+	if mount -t vfat -o ro "$ab_dev" "$ab_mnt" 2>/dev/null; then
+		all_part="$(awk '
+			/^\[all\]/ { in_all=1; next }
+			/^\[/ { in_all=0; next }
+			in_all && /^boot_partition=/ { sub(/^boot_partition=/, ""); print; exit }
+		' "$ab_mnt/autoboot.txt" 2>/dev/null || true)"
+		umount "$ab_mnt" 2>/dev/null || true
+		rmdir "$ab_mnt" 2>/dev/null || true
+		case "${cur_slot}:${all_part}" in
+			A:3|B:2) return 0 ;;
+		esac
 	fi
 	return 1
 }
@@ -89,9 +119,7 @@ check_and_mark_good() {
 	dump_rollback_diag
 
 	# Only auto-rollback if this boot was an unconfirmed tryboot attempt
-	PENDING_TRYBOOT=""
-	[ -r /data/rauc-boot.env ] && . /data/rauc-boot.env 2>/dev/null || true
-	if [ -n "$PENDING_TRYBOOT" ] && [ "$PENDING_TRYBOOT" = "$slot" ]; then
+	if is_unconfirmed_tryboot_slot "$slot"; then
 		logger -t rauc-health "CRITICAL: Unhealthy tryboot slot ${slot}; marking bad and rebooting to previous slot"
 		rauc status mark-bad >/dev/null 2>&1 || true
 		sync
