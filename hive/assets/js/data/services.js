@@ -4653,15 +4653,9 @@
       },
 
       downloadBackup: function (passphrase) {
-        if (passphrase) {
-          return Hive.api.request('/system/backup', {
-            method: 'POST',
-            body: { passphrase: String(passphrase) },
-            responseType: 'blob'
-          });
-        }
         return Hive.api.request('/system/backup', {
-          method: 'GET',
+          method: 'POST',
+          body: { passphrase: passphrase ? String(passphrase) : '' },
           responseType: 'blob'
         });
       },

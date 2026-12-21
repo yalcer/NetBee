@@ -1225,11 +1225,17 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 		uiNftDropInPath,
 		s.Cfg.StatePath,
 	}
+	origAGHBytes, _ := os.ReadFile(adguardYAMLPath)
 	s.Rollback.Begin("LAN configuration update", time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
+		s.netApplyMu.Lock()
+		defer s.netApplyMu.Unlock()
 		_ = s.Store.Reload()
 		reverted := s.Store.Get()
 		s.aghMu.Lock()
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85adguardhome", "stop")
+		if len(origAGHBytes) > 0 {
+			_ = config.AtomicWriteFile(adguardYAMLPath, origAGHBytes, 0600)
+		}
 		_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", req.Interface)
 		_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", reverted.LAN.Interface)
 		_, _ = sys.Run(10*time.Second, "ifup", "-f", reverted.LAN.Interface)
@@ -1302,6 +1308,8 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 	if _, err := os.Stat("/etc/init.d/S40network"); err == nil {
 		go func(updateAGH bool, prevLAN, nextLAN config.LANState, stateSnap config.State) {
 			time.Sleep(400 * time.Millisecond)
+			s.netApplyMu.Lock()
+			defer s.netApplyMu.Unlock()
 			if updateAGH {
 				s.aghMu.Lock()
 				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S85adguardhome", "stop")
@@ -1417,11 +1425,17 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		s.Cfg.StatePath,
 	}
 
+	origAGHBytes, _ := os.ReadFile(adguardYAMLPath)
 	s.Rollback.Begin("LAN/WAN interface role swap", time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
+		s.netApplyMu.Lock()
+		defer s.netApplyMu.Unlock()
 		_ = s.Store.Reload()
 		reverted := s.Store.Get()
 		s.aghMu.Lock()
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85adguardhome", "stop")
+		if len(origAGHBytes) > 0 {
+			_ = config.AtomicWriteFile(adguardYAMLPath, origAGHBytes, 0600)
+		}
 		_, _ = sys.Run(5*time.Second, "killall", "pppd")
 		if wanUsesVLAN(nextWAN) {
 			_, _ = sys.Run(3*time.Second, "ip", "link", "del", wanLogicalDev(nextWAN))
@@ -1524,6 +1538,8 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 	if _, err := os.Stat("/etc/init.d/S40network"); err == nil {
 		go func(updateAGH bool, prevLAN, curLAN config.LANState, stateSnap config.State, runSQM bool) {
 			time.Sleep(400 * time.Millisecond)
+			s.netApplyMu.Lock()
+			defer s.netApplyMu.Unlock()
 			if updateAGH {
 				s.aghMu.Lock()
 				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S85adguardhome", "stop")

@@ -323,11 +323,37 @@ func ValidateOTAURL(raw string) (string, error) {
 		return "", fmt.Errorf("OTA bundle URL must start with http:// or https://")
 	}
 	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return "", fmt.Errorf("OTA bundle URL cannot target loopback host")
 	}
-	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast()) {
-		return "", fmt.Errorf("OTA bundle URL cannot target loopback or link-local addresses")
+	// Reject decimal/hex/octal single-token integer IPv4 obfuscations (e.g. 2130706433 or 0x7f000001)
+	if !strings.Contains(host, ":") && !strings.Contains(host, ".") {
+		allNumOrHex := true
+		for _, r := range host {
+			if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || r == 'x') {
+				allNumOrHex = false
+				break
+			}
+		}
+		if allNumOrHex {
+			return "", fmt.Errorf("OTA bundle URL cannot use raw numeric host notation")
+		}
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() {
+			return "", fmt.Errorf("OTA bundle URL cannot target loopback or link-local addresses")
+		}
+	} else {
+		// Resolve DNS with short timeout to block hostnames pointing to loopback/link-local
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if addrs, rErr := net.DefaultResolver.LookupIPAddr(ctx, host); rErr == nil {
+			for _, addr := range addrs {
+				if addr.IP.IsLoopback() || addr.IP.IsLinkLocalUnicast() || addr.IP.IsUnspecified() || addr.IP.IsMulticast() {
+					return "", fmt.Errorf("OTA bundle URL resolved to forbidden loopback or link-local address")
+				}
+			}
+		}
 	}
 	return u.String(), nil
 }
@@ -431,8 +457,14 @@ func gracefulShutdownBeforeTryboot() {
 		"/etc/init.d/S85adguardhome",
 		"/etc/init.d/S86vnstatd",
 		"/etc/init.d/S50crond",
+		"/etc/init.d/S50radvd",
+		"/etc/init.d/S50dropbear",
 		"/etc/init.d/S49chronyd",
 		"/etc/init.d/S41dhcpcd",
+		"/etc/init.d/S15watchdog",
+		"/etc/init.d/S10udevd",
+		"/etc/init.d/S02klogd",
+		"/etc/init.d/S01syslogd",
 		"/etc/init.d/S00netbee-data",
 	} {
 		resolved, _, _ := sys.ResolveServiceInitScript(script)
@@ -441,8 +473,10 @@ func gracefulShutdownBeforeTryboot() {
 		}
 	}
 	syscall.Sync()
-	// Flush and quiesce persistent /data filesystem to prevent dirty ext4 journals across OTA reboots
+	// Cleanly unmount or remount all filesystems (/data, bind mounts, /) read-only so ext4 journals stay clean
+	_, _ = sys.Run(5*time.Second, "umount", "-a", "-r")
 	_, _ = sys.Run(3*time.Second, "mount", "-o", "remount,ro", "/data")
+	_, _ = sys.Run(3*time.Second, "mount", "-o", "remount,ro", "/")
 	syscall.Sync()
 }
 
@@ -574,6 +608,12 @@ func (s *Server) handleOTAInspect(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "rauc binary is not installed in this image")
 		return
 	}
+	if !s.ota.beginUpload() {
+		writeErr(w, http.StatusConflict, "another OTA upload or install is already in progress")
+		return
+	}
+	defer s.ota.endUpload()
+
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(5 * time.Minute))
 	_ = rc.SetWriteDeadline(time.Now().Add(5 * time.Minute))

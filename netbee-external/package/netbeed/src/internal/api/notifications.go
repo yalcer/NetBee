@@ -230,7 +230,7 @@ func (s *Server) dispatchNotification(ctx context.Context, cfg config.Notificati
 	}
 	resp, err := cli.Do(req)
 	if err != nil {
-		return err
+		return sanitizeNetErr(err)
 	}
 	defer resp.Body.Close()
 	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512))

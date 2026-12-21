@@ -195,7 +195,7 @@ func (s *Server) pushDDNSUpdate(ctx context.Context, cfg config.DDNSState, ip st
 		}
 		resp, err := s.ddns.client.Do(req)
 		if err != nil {
-			return "", err
+			return "", sanitizeNetErr(err)
 		}
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
@@ -294,7 +294,7 @@ func (s *Server) pushDDNSUpdate(ctx context.Context, cfg config.DDNSState, ip st
 		req.Header.Set("User-Agent", "NetBee-OS-DDNS/"+s.Version)
 		resp, err := s.ddns.client.Do(req)
 		if err != nil {
-			return "", err
+			return "", sanitizeNetErr(err)
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -303,6 +303,18 @@ func (s *Server) pushDDNSUpdate(ctx context.Context, cfg config.DDNSState, ip st
 		return fmt.Sprintf("Custom webhook HTTP %d (%s)", resp.StatusCode, ip), nil
 	}
 	return "", errors.New("unsupported DDNS provider")
+}
+
+// sanitizeNetErr strips URLs (which may contain DuckDNS/custom query tokens) from *url.Error values.
+func sanitizeNetErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) && ue != nil && ue.Err != nil {
+		return fmt.Errorf("%s failed: %v", ue.Op, ue.Err)
+	}
+	return err
 }
 
 func (s *Server) runDDNSSync(ctx context.Context, force bool) DDNSStatus {

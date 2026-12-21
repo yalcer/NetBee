@@ -617,11 +617,11 @@ func ResolveCronActionCommand(action, target string) (string, error) {
 	case "wan_reconnect":
 		return `/bin/sh -c '. /etc/netbee/netif.env 2>/dev/null; if [ "$WAN_MODE" = "pppoe" ] || [ "$WAN_MODE" = "ont_vlan" ]; then killall pppd 2>/dev/null; sleep 1; ifup -f "${WAN_IF:-eth1}"; elif [ "$WAN_MODE" = "static" ]; then ifdown -f "${WAN_IF:-eth1}" 2>/dev/null; ifup -f "${WAN_IF:-eth1}"; else /etc/init.d/S41dhcpcd restart; fi'`, nil
 	case "firewall_reload":
-		return "/bin/sh -c '[ -x /etc/init.d/S35nftables ] && /etc/init.d/S35nftables reload || /etc/init.d/K35nftables reload'", nil
+		return "/bin/sh -c '([ -x /etc/init.d/S35nftables ] && /etc/init.d/S35nftables reload || /etc/init.d/K35nftables reload) && if [ -x /etc/init.d/S42nft-offload ] && ! grep -q \"^ENABLED=1\" /etc/netbee/sqm.conf 2>/dev/null && [ ! -d /sys/class/net/wg1 ]; then /etc/init.d/S42nft-offload start; fi'", nil
 	case "sqm_start":
 		return "/usr/sbin/netbee-sqm restart --force", nil
 	case "sqm_stop":
-		return "/bin/sh -c '/usr/sbin/netbee-sqm stop && ([ -x /etc/init.d/S42nft-offload ] && /etc/init.d/S42nft-offload start || /etc/init.d/K42nft-offload start)'", nil
+		return "/bin/sh -c '/usr/sbin/netbee-sqm stop && if [ -x /etc/init.d/S42nft-offload ] && [ ! -d /sys/class/net/wg1 ]; then /etc/init.d/S42nft-offload start; fi'", nil
 	case "logs_rotate":
 		return "/usr/sbin/logrotate -f -s /run/logrotate.status /etc/logrotate.conf", nil
 	case "conntrack_flush":

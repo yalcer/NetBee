@@ -15,8 +15,32 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
+
+const maxCmdOutputBytes = 4 << 20 // 4 MiB hard cap per stdout/stderr buffer
+
+type limitedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (l *limitedBuffer) Write(p []byte) (int, error) {
+	rem := l.max - l.buf.Len()
+	if rem > 0 {
+		if len(p) <= rem {
+			_, _ = l.buf.Write(p)
+		} else {
+			_, _ = l.buf.Write(p[:rem])
+		}
+	}
+	return len(p), nil
+}
+
+func (l *limitedBuffer) String() string {
+	return l.buf.String()
+}
 
 var (
 	reIface    = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,15}$`)
@@ -45,9 +69,20 @@ func RunWithInput(timeout time.Duration, stdin string, name string, args ...stri
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, name, args...)
-	var outBuf, errBuf bytes.Buffer
-	cmd.Stdout = &outBuf
-	cmd.Stderr = &errBuf
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process != nil && cmd.Process.Pid > 0 {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			return cmd.Process.Kill()
+		}
+		return nil
+	}
+	cmd.WaitDelay = 2 * time.Second
+
+	outBuf := &limitedBuffer{max: maxCmdOutputBytes}
+	errBuf := &limitedBuffer{max: maxCmdOutputBytes}
+	cmd.Stdout = outBuf
+	cmd.Stderr = errBuf
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}

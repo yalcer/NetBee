@@ -68,6 +68,7 @@ type Manager struct {
 	dummySalt [16]byte
 	sessions  map[string]Session
 	rates     map[string]rateEntry
+	authSem   chan struct{}
 }
 
 func NewManager(path string) (*Manager, error) {
@@ -75,6 +76,7 @@ func NewManager(path string) (*Manager, error) {
 		path:     path,
 		sessions: make(map[string]Session),
 		rates:    make(map[string]rateEntry),
+		authSem:  make(chan struct{}, 4),
 	}
 	_, _ = rand.Read(m.dummySalt[:])
 	data, err := os.ReadFile(path)
@@ -255,6 +257,15 @@ func (m *Manager) Login(r *http.Request, username, password string) (Session, er
 	m.mu.Unlock()
 	if !allowed {
 		return Session{}, errors.New("too many login attempts, wait 1 minute")
+	}
+
+	if m.authSem != nil {
+		select {
+		case m.authSem <- struct{}{}:
+			defer func() { <-m.authSem }()
+		default:
+			return Session{}, errors.New("authentication busy, retry shortly")
+		}
 	}
 
 	if !m.VerifyPassword(username, password) {

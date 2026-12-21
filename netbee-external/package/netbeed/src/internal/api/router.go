@@ -42,10 +42,11 @@ type Server struct {
 	watchdog  *connectivityWatchdog
 	rdnsCache *reverseDNSCache
 	ota       *otaManager
-	ddns      *ddnsManager
-	notifier  *notificationManager
-	peaks     *trafficPeakTracker
-	aghMu     sync.Mutex
+	ddns       *ddnsManager
+	notifier   *notificationManager
+	peaks      *trafficPeakTracker
+	aghMu      sync.Mutex
+	netApplyMu sync.Mutex
 }
 
 func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Manager, version string) *Server {
@@ -135,7 +136,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/system/pending-commit", s.requireAuth(s.handlePendingCommit))
 	mux.HandleFunc("POST /api/v1/system/confirm", s.requireAuth(s.handleConfirmCommit))
 	mux.HandleFunc("POST /api/v1/system/rollback", s.requireAuth(s.handleRollbackNow))
-	mux.HandleFunc("GET /api/v1/system/backup", s.requireAuth(s.handleBackupDownload))
 	mux.HandleFunc("POST /api/v1/system/backup", s.requireAuth(s.handleBackupDownload))
 	mux.HandleFunc("GET /api/v1/system/backup/files", s.requireAuth(s.handleGetBackupFiles))
 	mux.HandleFunc("POST /api/v1/system/restore", s.requireAuth(s.handleBackupRestore))
@@ -380,6 +380,14 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Cache-Control", "no-store")
+		}
+		// Enforce default body read deadline on standard endpoints to defeat Slowloris DoS
+		// (long-running SSE streams, OTA uploads, and backup restores manage their own deadlines).
+		if r.URL.Path != "/api/v1/system/stream" &&
+			!strings.HasPrefix(r.URL.Path, "/api/v1/system/ota/") &&
+			r.URL.Path != "/api/v1/system/restore" {
+			rc := http.NewResponseController(w)
+			_ = rc.SetReadDeadline(time.Now().Add(30 * time.Second))
 		}
 		next.ServeHTTP(w, r)
 	})

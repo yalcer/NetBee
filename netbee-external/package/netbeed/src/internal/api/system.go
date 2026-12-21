@@ -607,9 +607,6 @@ func (s *Server) handleSetTimezone(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = config.AtomicWriteFile("/etc/timezone", []byte(req.Timezone+"\n"), 0644)
 	_ = os.Setenv("TZ", req.Timezone)
-	if loc, lErr := time.LoadLocation(req.Timezone); lErr == nil && loc != nil {
-		time.Local = loc
-	}
 	if os.Geteuid() == 0 {
 		if initCron, _, ok := sys.ResolveServiceInitScript("/etc/init.d/S50crond"); ok {
 			_, _ = sys.Run(5*time.Second, initCron, "restart")
@@ -617,6 +614,19 @@ func (s *Server) handleSetTimezone(w http.ResponseWriter, r *http.Request) {
 		if initSyslog, _, ok := sys.ResolveServiceInitScript("/etc/init.d/S01syslogd"); ok {
 			_, _ = sys.Run(5*time.Second, initSyslog, "restart")
 		}
+		// Reload nftables so time-scheduled firewall rules/bedtime pauses immediately use the new timezone
+		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
+		stNow := s.Store.Get()
+		sqmOn := false
+		if sqmRaw, sErr := os.ReadFile(sqmConfPath); sErr == nil && ParseSQMConf(string(sqmRaw)).Enabled {
+			sqmOn = true
+		}
+		if stNow.WireGuardClient.Enabled {
+			_ = applyWireGuardClient(stNow.WireGuardClient, stNow.LAN, stNow)
+		} else if !sqmOn && stNow.Firewall.FlowOffload {
+			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+		}
+		s.iperfSrv.ReapplyFirewallRules()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "timezone": req.Timezone})
 }
@@ -1223,9 +1233,23 @@ func (s *Server) handleDeleteTLS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleReboot(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "rebooting in 1 second"})
+	// If an OTA update is staged in PENDING_TRYBOOT, use TrybootReboot so a standard
+	// reboot activates the newly flashed slot instead of cancelling it and marking it bad.
+	pendingTryboot := readRAUCBootEnv(raucBootEnvPath).PendingTryboot != ""
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"tryboot": pendingTryboot,
+		"message": "rebooting in 1 second",
+	})
 	go func() {
 		time.Sleep(1 * time.Second)
+		if s.peaks != nil {
+			s.peaks.Stop()
+		}
+		if pendingTryboot {
+			_ = TrybootReboot()
+			return
+		}
 		_, _ = sys.Run(5*time.Second, "/sbin/reboot")
 	}()
 }
@@ -1348,8 +1372,8 @@ func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		passphrase = req.Passphrase
-		if passphrase != "" && (len(passphrase) < 8 || len(passphrase) > 128) {
-			writeErr(w, http.StatusBadRequest, "backup passphrase must be between 8 and 128 characters")
+		if passphrase != "" && (strings.TrimSpace(passphrase) == "" || len(passphrase) < 8 || len(passphrase) > 128) {
+			writeErr(w, http.StatusBadRequest, "backup passphrase must be 8–128 non-whitespace characters")
 			return
 		}
 	}
@@ -1672,8 +1696,14 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	_ = s.Store.Reload()
-	_ = s.Auth.Reload()
+	if err := s.Store.Reload(); err != nil {
+		writeErr(w, http.StatusBadRequest, "restored state.json is invalid: "+err.Error())
+		return
+	}
+	if err := s.Auth.Reload(); err != nil {
+		writeErr(w, http.StatusBadRequest, "restored auth.json is invalid: "+err.Error())
+		return
+	}
 	syncInitScriptAutostarts(s.Store.Get().DisabledServices)
 	_ = s.syncRootCrontab(s.Store.Get().CronJobs)
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1692,7 +1722,17 @@ func (s *Server) handleSystemLogs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	filter := strings.ToLower(r.URL.Query().Get("filter"))
-	data, err := os.ReadFile("/var/log/messages")
+	const maxSyslogReadBytes = 2 << 20 // 2 MiB bounded tail read
+	f, err := os.Open("/var/log/messages")
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"lines": []string{}, "count": 0})
+		return
+	}
+	defer f.Close()
+	if st, statErr := f.Stat(); statErr == nil && st.Size() > maxSyslogReadBytes {
+		_, _ = f.Seek(-maxSyslogReadBytes, io.SeekEnd)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxSyslogReadBytes))
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"lines": []string{}, "count": 0})
 		return

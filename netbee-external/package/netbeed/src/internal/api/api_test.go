@@ -18,11 +18,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -2483,5 +2485,102 @@ func TestTrafficPeaksAPIAndPersistence(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &got)
 	if got.Interfaces["eth1"].PeakRxMbps != 0 || got.Interfaces["eth1"].PeakTxMbps != 0 || got.Interfaces["eth1"].ResetAt == "" {
 		t.Fatalf("expected zeroed peaks and reset_at timestamp after reset, got %+v", got.Interfaces["eth1"])
+	}
+}
+
+func TestPhase3And4HardeningRegressions(t *testing.T) {
+	// 1. sanitizeNetErr strips URL tokens/paths from *url.Error
+	rawErr := &url.Error{
+		Op:  "Get",
+		URL: "https://www.duckdns.org/update?domains=myhome&token=SUPER_SECRET_TOKEN&ip=",
+		Err: errors.New("dial tcp: i/o timeout"),
+	}
+	sanitized := sanitizeNetErr(rawErr)
+	if strings.Contains(sanitized.Error(), "SUPER_SECRET_TOKEN") || strings.Contains(sanitized.Error(), "duckdns.org") {
+		t.Fatalf("sanitizeNetErr leaked URL/secret: %v", sanitized)
+	}
+	if !strings.Contains(sanitized.Error(), "i/o timeout") {
+		t.Fatalf("sanitizeNetErr dropped underlying error: %v", sanitized)
+	}
+
+	// 2. ValidateOTAURL rejects numeric/hex/octal loopback SSRF bypass hosts
+	for _, badURL := range []string{
+		"https://2130706433/update.raucb",
+		"https://0x7f000001/update.raucb",
+		"https://0177.0.0.1/update.raucb",
+		"https://127.1/update.raucb",
+	} {
+		if _, err := ValidateOTAURL(badURL); err == nil {
+			t.Fatalf("expected ValidateOTAURL(%q) to reject obfuscated numeric/loopback host", badURL)
+		}
+	}
+
+	// 3. GET /api/v1/system/backup disabled (405) & whitespace-only passphrase rejected (400)
+	srv, _ := newTestServer(t, "")
+	defer srv.Close()
+	h := srv.Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"netbee"}`)))
+	var lr struct {
+		Token string `json:"token"`
+		CSRF  string `json:"csrf_token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &lr)
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/system/backup", nil)
+	getReq.Header.Set("Authorization", "Bearer "+lr.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, getReq)
+	if rec.Code != http.StatusMethodNotAllowed && rec.Code != http.StatusNotFound {
+		t.Fatalf("expected GET /api/v1/system/backup to be unrouted (404/405), got %d %s", rec.Code, rec.Body.String())
+	}
+
+	wsReq := httptest.NewRequest(http.MethodPost, "/api/v1/system/backup", bytes.NewBufferString(`{"passphrase":"        "}`))
+	wsReq.Header.Set("Authorization", "Bearer "+lr.Token)
+	wsReq.Header.Set("X-CSRF-Token", lr.CSRF)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, wsReq)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected whitespace-only backup passphrase to return 400, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 4. TransparentDNS emits IPv6 direct-DNS drop rules alongside IPv4 redirects
+	lan := config.LANState{Interface: "eth0", IP: "192.168.10.1", Netmask: "255.255.255.0"}
+	tdns := RenderCustomNFTForLAN(config.FirewallState{TransparentDNS: true}, lan)
+	for _, want := range []string{
+		`ip daddr != 192.168.10.1 udp dport 53 redirect to :53`,
+		`meta nfproto ipv6 udp dport 53 drop comment "nb-transparent-dns-v6"`,
+		`meta nfproto ipv6 tcp dport 53 drop comment "nb-transparent-dns-v6"`,
+	} {
+		if !strings.Contains(tdns, want) {
+			t.Fatalf("TransparentDNS missing %q in:\n%s", want, tdns)
+		}
+	}
+
+	// 5. WireGuard client all_lan IPv4-only tunnel blocks IPv6 DNS & WAN leaks
+	wgAll := RenderWireGuardClientNFT(config.WireGuardClientState{
+		Enabled:   true,
+		Interface: "wg1",
+		Address:   "10.66.12.34/32",
+		DNS:       "10.64.0.1",
+		RouteMode: "all_lan",
+	})
+	for _, want := range []string{
+		`comment "nb-wg-client-dns6"`,
+		`meta nfproto ipv6 counter drop comment "nb-wg-client-v6leak"`,
+	} {
+		if !strings.Contains(wgAll, want) {
+			t.Fatalf("RenderWireGuardClientNFT all_lan IPv4-only missing %q in:\n%s", want, wgAll)
+		}
+	}
+
+	// 6. Cron actions preserve offload on firewall_reload and never resurrect K42nft-offload
+	fwReloadCmd, err := ResolveCronActionCommand("firewall_reload", "")
+	if err != nil || !strings.Contains(fwReloadCmd, "S42nft-offload start") {
+		t.Fatalf("unexpected firewall_reload cron cmd: %q err=%v", fwReloadCmd, err)
+	}
+	sqmStopCmd, err := ResolveCronActionCommand("sqm_stop", "")
+	if err != nil || strings.Contains(sqmStopCmd, "K42nft-offload") {
+		t.Fatalf("sqm_stop cron cmd must not resurrect K42nft-offload: %q err=%v", sqmStopCmd, err)
 	}
 }
