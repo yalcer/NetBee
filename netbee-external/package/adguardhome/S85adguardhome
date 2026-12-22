@@ -23,8 +23,9 @@ start() {
 	if [ "$status" -eq 0 ]; then
 		# Point router-local DNS resolution (/etc/resolv.conf -> /run/resolv.conf) at local AdGuardHome
 		# so CLI tools (ping, wget, nslookup) honor custom blocks, blocked apps, and local rewrites.
+		# Public fallbacks keep router-local OTA/DDNS lookups working if AdGuardHome stops.
 		mkdir -p /run
-		printf "search lan\nnameserver 127.0.0.1\n" > /run/resolv.conf.tmp && mv -f /run/resolv.conf.tmp /run/resolv.conf
+		printf "search lan\nnameserver 127.0.0.1\nnameserver 1.1.1.1\nnameserver 9.9.9.9\noptions timeout:2 attempts:2\n" > /run/resolv.conf.tmp && mv -f /run/resolv.conf.tmp /run/resolv.conf
 		echo "OK"
 	else
 		echo "FAIL"

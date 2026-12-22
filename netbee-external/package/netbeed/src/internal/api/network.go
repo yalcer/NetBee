@@ -159,11 +159,16 @@ func syncNetIfConfigs(st config.State) error {
 	return nil
 }
 
+// routerResolvConf keeps local AdGuardHome first (glibc queries sequentially, so filtering
+// still applies) and adds public fallbacks so router-local OTA/DDNS/NTP lookups survive
+// an AdGuardHome stop or crash.
+const routerResolvConf = "search lan\nnameserver 127.0.0.1\nnameserver 1.1.1.1\nnameserver 9.9.9.9\noptions timeout:2 attempts:2\n"
+
 func syncCustomWANDNS(wan config.WANState) {
 	// Keep router-local /etc/resolv.conf pointing at local AdGuardHome (127.0.0.1)
 	// whenever AdGuardHome is installed so router CLI tools honor DNS filtering.
 	if _, err := os.Stat("/usr/bin/AdGuardHome"); err == nil {
-		_ = config.AtomicWriteFile("/run/resolv.conf", []byte("search lan\nnameserver 127.0.0.1\n"), 0644)
+		_ = config.AtomicWriteFile("/run/resolv.conf", []byte(routerResolvConf), 0644)
 		return
 	}
 	if !wanPeerDNS(wan) && len(wan.DNSServers) > 0 {

@@ -2583,4 +2583,12 @@ func TestPhase3And4HardeningRegressions(t *testing.T) {
 	if err != nil || strings.Contains(sqmStopCmd, "K42nft-offload") {
 		t.Fatalf("sqm_stop cron cmd must not resurrect K42nft-offload: %q err=%v", sqmStopCmd, err)
 	}
+
+	// 7. Hive sysctl save keeps HDMI live dmesg printk level; raw AGH dhcp/reset never proxied
+	if conf := RenderRouterSysctlConf(RouterSysctlConfig{ConntrackMax: 131072}); !strings.Contains(conf, "kernel.printk = 7 4 1 7") {
+		t.Fatalf("RenderRouterSysctlConf dropped kernel.printk:\n%s", conf)
+	}
+	if _, ok := safeAdGuardProxyMethods["dhcp/reset"]; ok {
+		t.Fatal("raw AdGuardHome dhcp/reset must not be exposed via /api/v1/adguard proxy")
+	}
 }

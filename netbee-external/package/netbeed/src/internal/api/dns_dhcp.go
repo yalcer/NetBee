@@ -256,7 +256,6 @@ var safeAdGuardProxyMethods = map[string]map[string]bool{
 	"dhcp/add_static_lease":    {http.MethodPost: true},
 	"dhcp/remove_static_lease": {http.MethodPost: true},
 	"dhcp/update_static_lease": {http.MethodPost: true},
-	"dhcp/reset":               {http.MethodPost: true},
 	"dhcp/reset_leases":        {http.MethodPost: true},
 	"filtering/status":         {http.MethodGet: true},
 	"filtering/config":         {http.MethodPost: true},
