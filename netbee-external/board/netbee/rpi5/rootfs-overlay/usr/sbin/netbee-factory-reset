@@ -75,6 +75,9 @@ rm -f \
 	/etc/netbee/cmdline-extra \
 	/etc/netbee/tls/server.crt \
 	/etc/netbee/tls/server.key \
+	/etc/netbee/tls/ca.crt \
+	/etc/netbee/tls/ca.key \
+	/etc/dropbear/dropbear_*_host_key \
 	/etc/cron/crontabs/root \
 	/etc/udev/rules.d/11-netbee-custom-net.rules \
 	/etc/nftables.d/*.nft \
