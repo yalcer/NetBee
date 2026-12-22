@@ -30,9 +30,40 @@ etc/dhcpcd.conf
 etc/chrony.conf
 etc/radvd.conf
 etc/default/dropbear
-etc/sysctl.d/99-netbee-router.conf
 etc/udev/rules.d/11-netbee-custom-net.rules
 "
+
+# User-tunable keys (Hive "Kernel Tuning") merged from the running slot into the new slot's
+# 99-netbee-router.conf, so new kernel defaults shipped by an OTA are never overwritten.
+SYSCTL_CONF="etc/sysctl.d/99-netbee-router.conf"
+SYSCTL_USER_KEYS="net.ipv4.ip_forward net.ipv6.conf.all.forwarding net.ipv6.conf.default.forwarding net.ipv4.conf.all.rp_filter net.ipv4.conf.default.rp_filter net.ipv4.tcp_syncookies net.ipv4.icmp_echo_ignore_broadcasts net.netfilter.nf_conntrack_max"
+
+merge_sysctl_user_keys() {
+	src="/${SYSCTL_CONF}"
+	dst="${SLOT_MNT}/${SYSCTL_CONF}"
+	[ -r "$src" ] && [ -f "$dst" ] || return 0
+	tmp="${dst}.ota-tmp.$$"
+	awk -v keys="$SYSCTL_USER_KEYS" '
+		BEGIN { n = split(keys, k, " "); for (i = 1; i <= n; i++) want[k[i]] = 1 }
+		FNR == NR {
+			if ($0 ~ /^[[:space:]]*#/) next
+			split($0, kv, "=")
+			key = kv[1]; gsub(/[[:space:]]/, "", key)
+			if (key in want) { val = substr($0, index($0, "=") + 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", val); user[key] = val }
+			next
+		}
+		{
+			line = $0
+			if (line !~ /^[[:space:]]*#/ && index(line, "=") > 0) {
+				split(line, kv, "=")
+				key = kv[1]; gsub(/[[:space:]]/, "", key)
+				if (key in user) { line = key " = " user[key]; done[key] = 1 }
+			}
+			print line
+		}
+		END { for (key in user) if (!(key in done)) print key " = " user[key] }
+	' "$src" "$dst" > "$tmp" && mv -f "$tmp" "$dst" || rm -f "$tmp"
+}
 
 # Safely merge only human administrator password hashes (root) into the new slot's /etc/shadow
 # without overwriting newly added system accounts in future OTA releases.
@@ -129,6 +160,7 @@ case "$EVENT" in
 				fi
 			done
 			[ -f "${SLOT_MNT}/etc/rc.local" ] && chmod 0755 "${SLOT_MNT}/etc/rc.local" 2>/dev/null || true
+			merge_sysctl_user_keys
 
 			# 2. Merge root password hash cleanly without clobbering new system accounts
 			merge_shadow_hashes

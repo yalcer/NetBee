@@ -719,6 +719,7 @@ func RenderRouterSysctlConf(c RouterSysctlConfig) string {
 	return fmt.Sprintf(
 		"# Managed by NetBee OS (netbeed) - Router & Firewall Kernel Parameters\n"+
 			"kernel.panic = 3\n"+
+			"kernel.printk = 7 4 1 7\n"+
 			"kernel.kptr_restrict = 2\n"+
 			"kernel.dmesg_restrict = 1\n"+
 			"fs.protected_hardlinks = 1\n"+
