@@ -25,13 +25,19 @@
 
 **NetBee OS** is a purpose-built, headless Linux router and stateful firewall distribution engineered specifically for the **Raspberry Pi 5**. Built cleanly on an untouched upstream **Buildroot 2026.11** tree (`BR2_EXTERNAL`), it pairs a lean Linux kernel data plane (`nftables`, software flowtable offloading, multi-core RPS/XPS steering, CAKE SQM, and kernel WireGuard) with **`netbeed`** — a zero-dependency Go management daemon — and **Hive**, a cohesive *Honey & Obsidian* single-page web interface served entirely offline from the appliance.
 
+<p align="center">
+  <img src="assets/screenshots/hive-overview-split.png" alt="NetBee Hive Web UI — Dark Honey & Light Honey Themes" width="100%" />
+  <br />
+  <em><strong>Hive</strong> Control Plane — 100% offline responsive web interface with seamless <strong>Dark Honey</strong> &amp; <strong>Light Honey</strong> themes, live 2-second SSE telemetry, and dual-stack monitoring.</em>
+</p>
+
 ### Core Design Pillars
 
 - **Plug-and-Play Gigabit & 2.5GbE Throughput**: Ships with bundled Realtek USB/PCIe NIC microcode (`RTL8152`/`8153`/`8156`/`8168`/`8125`), automatic multi-core **RPS/RFS/XPS packet steering** across all four Cortex-A76 cores (`arm_boost=1`), bidirectional TCP MSS clamping, and `nftables` `fastpath` software flow offloading across DHCP, Static, 802.1Q VLAN, and PPPoE WAN links.
 - **Dynamic Home-Router Flexibility**: Reassign physical Ethernet ports, perform atomic **LAN ↔ WAN swaps**, stack **802.1Q Fiber ONT VLAN tags** (e.g., `VLAN 35`) orthogonally over `DHCP`, `Static IPv4`, or `PPPoE`, pin MAC addresses via `udev`, and tune `ethtool` offloads or Jumbo/Baby-Jumbo MTUs directly from **Hive**.
 - **60-Second Anti-Lockout Safety**: Every potentially disruptive change to LAN addressing, WAN topology, NIC link speed, or firewall rulesets is guarded by an automatic **60-second rollback timer** — if browser connectivity is lost and not confirmed, `netbeed` atomically restores the last working state.
-- **100% Offline, Self-Contained Control Plane**: Zero cloud dependencies, zero external CDN/font requests, and zero bloated scripting runtimes on target. **Hive** (HTML/CSS/JS + local fonts & icons) is embedded into `/usr/share/netbee/web` and served over HTTPS (`:443`) with CSRF protection and 2-second Server-Sent Events (SSE) telemetry.
-- **Appliance Hardening & Flash Longevity**: Default-drop `input`/`forward` firewall policy, server-only `dropbear` SSH bound strictly to the LAN IP, compile-time removal of weak/legacy OpenSSL ciphers, hardware watchdog (`/dev/watchdog`), `noatime` ext4 rootfs, and RAM-backed `/var/log` (`tmpfs`) with hourly `logrotate`.
+- **100% Offline, Self-Contained Control Plane**: Zero cloud dependencies, zero external CDN/font requests, and zero bloated scripting runtimes on target. **Hive** (HTML/CSS/JS + local fonts & icons) is embedded into `/usr/share/netbee/web` and served over HTTPS (`:443`) with CSRF protection, 2-second Server-Sent Events (SSE) telemetry, and a dedicated mobile bottom-navigation drawer layout.
+- **Appliance Hardening, Display & Flash Longevity**: Default-drop IPv4/IPv6 `input`/`forward` firewall policy (with opt-in IPv6 lockdown when disabled), server-only `dropbear` SSH bound strictly to the LAN IP, compile-time removal of weak/legacy OpenSSL ciphers, 55 °C Active Cooler PWM fan profile, live read-only micro-HDMI `dmesg` console, hardware watchdog (`/dev/watchdog`), `noatime` ext4 rootfs, and RAM-backed `/var/log` (`tmpfs`) with hourly `logrotate`.
 
 ---
 
@@ -96,25 +102,26 @@ flowchart TB
 
 <div align="center">
   <img src="hive/assets/img/favicon.svg" alt="Hive Control Plane Mark" width="56" height="56" />
-  <p><strong>Hive</strong> is NetBee's bespoke web management console — crafted with a high-contrast <em>Dark Honey</em> &amp; <em>Light Honey</em> token system, keyboard-first navigation (<code>Ctrl+K</code> Command Palette, <code>Alt+T</code> theme switch, <code>[</code> sidebar collapse), live 2-second SSE charts, and real-time staged rollback indicators.</p>
+  <p><strong>Hive</strong> is NetBee's bespoke web management console — crafted with a high-contrast <em>Dark Honey</em> &amp; <em>Light Honey</em> token system, desktop &amp; mobile-first navigation (<code>Ctrl+K</code> Command Palette, <code>Alt+T</code> theme switch, <code>[</code> sidebar collapse, compact mobile drawer), live 2-second SSE charts, and real-time staged rollback indicators.</p>
 </div>
 
 | Navigation Group | Module | Route | Capabilities |
 | :--- | :--- | :--- | :--- |
 | **Overview** | **System Overview** | `#/overview/system` | Live RPi 5 CPU load/MHz/governor, SoC thermal & Active Cooler PWM fan RPM, PSU undervoltage alarm, RAM/partition usage, WAN/LAN live throughput charts, and gateway health. |
 | **Overview** | **Connected Devices** | `#/overview/devices` | Unified home device center: live online status, traffic activity, 1-click internet pause & bedtime scheduling, static IP pinning, parental controls, and Wake-on-LAN. |
-| **Overview** | **Flow Summary** | `#/overview/flows` | Real-time `nf_conntrack` active NAT/session table, protocol distribution, state filtering, single-connection termination, and full table flush. |
-| **Network** | **Interfaces** | `#/network/interfaces` | Dynamic LAN/WAN port selection, atomic **Swap LAN ↔ WAN**, orthogonal **802.1Q VLAN** + `DHCP` / `Static IPv4` / `PPPoE`, custom WAN DNS (`peerdns`), MAC cloning & `udev` pinning, LAN Jumbo MTU (`9000`) / Baby Jumbo (`1508`), per-port `UP`/`DOWN`, custom labels, and `ethtool` speed/WoL/offloads. |
+| **Overview** | **Active Connections** | `#/overview/flows` | Real-time `nf_conntrack` active NAT/session table with rDNS resolution, protocol distribution, state filtering, single-connection termination, and full table flush. |
+| **Overview** | **Statistics** | `#/overview/statistics` | Multi-chart `vnStat` bandwidth accounting (24h / 7-day / 30-day / 12-month), all-time & session peak download/upload speed gauges, DNS analytics, and live hardware counters. |
+| **Network** | **Interfaces** | `#/network/interfaces` | Card & table views, dynamic LAN/WAN port selection, atomic **Swap LAN ↔ WAN**, orthogonal **802.1Q VLAN** + `DHCP` / `Static IPv4` / `PPPoE`, opt-in IPv6 PD/SLAAC controls, custom WAN DNS (`peerdns`), MAC cloning & `udev` pinning, LAN Jumbo MTU (`9000`) / Baby Jumbo (`1508`), per-port `UP`/`DOWN`, custom labels, and `ethtool` speed/WoL/offloads. |
 | **Network** | **Routing & Gateways** | `#/network/routing` | Active IPv4/IPv6 kernel routing tables, persisted static routes, Longest-Prefix-Match (LPM) route lookup tester, and live ARP / IPv6 NDP neighbor cache. |
 | **Network** | **DHCP & DNS** | `#/network/services` | `AdGuardHome` LAN DHCP pool & lease time, active leases, static `MAC → IP` reservations, upstream DoH/DoT resolvers (`parallel` / load-balance / fastest), and local DNS rewrites. |
-| **Network** | **SQM QoS** | `#/network/sqm` | **CAKE** anti-bufferbloat queue management (`netbee-sqm`), automatic `ethX` / `ethX.<vid>` / `ppp0` resolution, `split-gso`, ingress DSCP `wash`, and Fiber/PPPoE/Ethernet overhead presets. |
+| **Network** | **Smart Queue (QoS)** | `#/network/sqm` | **CAKE** anti-bufferbloat queue management (`netbee-sqm`), automatic `ethX` / `ethX.<vid>` / `ppp0` resolution, `split-gso`, ingress DSCP `wash`, and Fiber/PPPoE/Ethernet overhead presets. |
 | **Network** | **Diagnostics** | `#/network/diagnostics` | Live `ping`, JSON `mtr` traceroute, `nslookup` DNS probe, bounded `tcpdump` packet capture, `iperf3` client tests, and a temporary TTL-guarded local `iperf3 -s` server. |
-| **Security** | **Firewall Rules** | `#/security/firewall` | Stateful `nftables` `input`/`forward`/`output`/`outbound` rules with **live packet/byte hit counters**, Stealth WAN ping drop, software `flowtable` offload toggle, transparent LAN DNS `:53` redirect, dry-run validated (`nft -c`) raw `.nft` snippet editor, and live JSON ruleset viewer. |
-| **Security** | **NAT & Port Forward** | `#/security/nat` | Inbound WAN port & `1:1` port-range forwarding (`DNAT`) with TCP/UDP/Both matching, optional source CIDR allowlists, and WAN masquerade status. |
+| **Security** | **Firewall Rules** | `#/security/firewall` | Stateful `nftables` `input`/`forward`/`output`/`outbound` rules with **live packet/byte hit counters**, Stealth WAN ping drop, opt-in IPv6 shield, software `flowtable` offload toggle, transparent LAN DNS `:53` redirect, dry-run validated (`nft -c`) raw `.nft` snippet editor, and live JSON ruleset viewer. |
+| **Security** | **NAT & Port Forward** | `#/security/nat` | Inbound WAN port & `1:1` port-range forwarding (`DNAT`) with TCP/UDP/Both matching, optional source CIDR allowlists, NAT loopback, and WAN masquerade status. |
 | **Security** | **WireGuard VPN** | `#/security/vpn` | Kernel `wg0` remote-access VPN server (Curve25519/PSK + instant mobile QR code) AND outbound **WireGuard VPN Client (`wg1`)** with `.conf` import (Mullvad/ProtonVPN/Surfshark), per-device **Split Tunneling**, and **Kill Switch**. |
-| **Security** | **Ad/Tracker Block** | `#/security/adblock` | `AdGuardHome` blocklist subscriptions, custom allow/block rules, one-click service blocking (YouTube, TikTok, Discord, etc.), DNSSEC toggle, 64 MB optimistic cache control, and live RAM query log. |
-| **System** | **General & Services** | `#/system/settings` | Appliance hostname, global timezones (`tzdata`), `chronyd` NTP client & LAN time server, lifecycle control for all system daemons, visual `crond` task scheduler, connectivity watchdog, native **Dynamic DNS (DuckDNS / Cloudflare / No-IP / Custom)**, `sysctl` kernel tuning, reboot & clean shutdown. |
-| **System** | **Users & Access** | `#/system/access` | Web (`admin`) and OS (`root`) SHA-512/bcrypt password rotation, Dropbear SSH policy (`password_auth`, `allow_root_login`, idle timeout), `authorized_keys`, and custom X.509 PEM TLS certificate upload. |
+| **Security** | **Ad/Tracker Block** | `#/security/adblock` | `AdGuardHome` blocklist subscriptions, 2-way synced custom allow/block rules, one-click service blocking (YouTube, TikTok, Discord, etc.), DNSSEC toggle, 64 MB optimistic cache control, and live RAM query log. |
+| **System** | **General & Services** | `#/system/settings` | Appliance hostname, global timezones (`tzdata`), `chronyd` NTP client & LAN time server, lifecycle control for all system daemons, visual `crond` task scheduler with **custom shell scripts**, connectivity watchdog, native **Dynamic DNS (DuckDNS / Cloudflare / No-IP / Custom)**, `sysctl` kernel tuning, reboot & clean shutdown. |
+| **System** | **Users & Access** | `#/system/access` | Web (`admin`) and OS (`root`) SHA-512/bcrypt password rotation, Dropbear SSH policy (`password_auth`, `allow_root_login`, idle timeout), `authorized_keys`, and local CA / custom X.509 PEM TLS certificate management. |
 | **System** | **System & Backup** | `#/system/firmware` | NetBee OS build & kernel metadata, **RAUC A/B OTA firmware updates** (automatic fallback on failed boot), plaintext `.tar.gz` or **AES-256-GCM encrypted `.nbak`** configuration backup & restore, and factory reset. |
 | **System** | **System Logs** | `#/system/logs` | Unified RAM syslog (`/var/log/messages`) and Linux `dmesg` kernel ring buffer inspector with sortable columns, pagination, terminal view, immediate `logrotate`, and CSV export. |
 
@@ -127,8 +134,8 @@ flowchart TB
 | **Firewall & Fastpath (`nftables`)** | Default-drop `input` & `forward` chains, invalid-state drop, **Stealth WAN** (optional WAN ping drop), SSH brute-force rate limiting, kernel socket-UID isolation for AdGuardHome loopback API, bidirectional TCP MSS clamping (`oifname` & `iifname`), WireGuard (`wg0`) zone, and dual-stack `fastpath` software `flowtable` evaluated after custom rules. |
 | **Multi-Core Packet Steering** | `S18packet-steering` (`netbee-packet-steering`) distributes NIC RX/TX queues across Cortex-A76 cores (`RPS` mask `0xe` + `RFS` `32768` entries + `XPS`), automatically re-applied on hotplug, physical carrier recovery, and PPPoE `ip-up`. |
 | **DNS & DHCP (`AdGuardHome`)** | Single unified daemon handling encrypted upstream DNS (`parallel` DoH + `64 MB` cache + `DNSSEC` + bootstrap IP fallback to prevent 1970 RTC cold-boot deadlocks), automatic WireGuard `wg0` DNS binding, and LAN DHCP (`192.168.10.100–200`); `dnsmasq` is intentionally omitted. |
-| **WAN Resilience & IPv6** | Fast-LCP PPPoE (`lcp-echo-interval 5`, `lcp-echo-failure 3`, `lcp-echo-adaptive`), orthogonal 802.1Q VLAN subinterfaces, `dhcpcd` DHCPv4 + DHCPv6 Prefix Delegation (`IPv6-PD`), `radvd` LAN SLAAC router advertisements, native **Dynamic DNS (DDNS)**, and `netbeed` physical link-carrier (`0 → 1`) auto-recovery. |
-| **Hardware, OTA & Hardening** | Headless `config_5.txt` (`arm_boost=1`, `pciex1`, `usb_max_current_enable=1`, Wi-Fi/BT/audio/DRM/unused filesystems stripped), **RAUC A/B dual-slot OTA** with persistent `/data` partition, `udev` rule pinning RP1 `macb` to `eth0`, `bcm2835_wdt` hardware watchdog, server-only `dropbear`, `lanOnlyGuard` HTTP defense-in-depth, and lean single-admin `root` rootfs (plus locked `iperf` UID `110`). |
+| **WAN Resilience & Opt-in IPv6** | Fast-LCP PPPoE (`lcp-echo-interval 5`, `lcp-echo-failure 3`, `lcp-echo-adaptive`), orthogonal 802.1Q VLAN subinterfaces, opt-in `dhcpcd` DHCPv6 Prefix Delegation (`IPv6-PD`) + `radvd` SLAAC (locked down at kernel/nftables level while disabled), native **Dynamic DNS (DDNS)**, and `netbeed` physical link-carrier (`0 → 1`) auto-recovery. |
+| **Hardware, OTA & Hardening** | Headless `config_5.txt` (`arm_boost=1`, `pciex1`, `usb_max_current_enable=1`, live micro-HDMI `dmesg` console with audio/Wi-Fi/BT stripped, 55 °C Active Cooler PWM fan curve), **RAUC A/B dual-slot OTA** with persistent `/data` partition and local boot/OTA telemetry (`netbee-telemetry`), `udev` rule pinning RP1 `macb` to `eth0`, `bcm2835_wdt` hardware watchdog, server-only `dropbear`, `lanOnlyGuard` HTTP defense-in-depth, and lean single-admin `root` rootfs (plus locked `iperf` UID `110`). |
 
 ---
 
@@ -137,7 +144,7 @@ flowchart TB
 | Interface / Service | Default Value | Notes |
 | :--- | :--- | :--- |
 | **LAN Interface (`eth0`)** | `192.168.10.1/24` | Built-in Raspberry Pi 5 RP1 Gigabit Ethernet (`udev`-pinned) |
-| **WAN Interface (`eth1`)** | `DHCP` + `IPv6-PD` (`dhcpcd`) | USB 3.0 or PCIe Ethernet NIC (`Static`, `PPPoE`, and `802.1Q VLAN` ready) |
+| **WAN Interface (`eth1`)** | `DHCP` (`dhcpcd`) | USB 3.0 or PCIe Ethernet NIC (`Static`, `PPPoE`, `802.1Q VLAN`, and opt-in `IPv6-PD` ready) |
 | **LAN DHCP Pool** | `192.168.10.100` – `192.168.10.200` | Served by `AdGuardHome` (`denyinterfaces eth0` enforced in `dhcpcd`) |
 | **Hive Web UI & `netbeed` API** | `https://192.168.10.1` | Unified LAN-only control plane (DNS, DHCP, AdBlock, Firewall, VPN, QoS, DDNS, OTA); login: **`admin`** / **`netbee`** |
 | **AdGuardHome Engine** | `127.0.0.1:3000` (Loopback-only) | Isolated internal control API (`skuid == 0` enforced); managed exclusively via **Hive** |
@@ -252,7 +259,7 @@ Insert the microSD card into the Raspberry Pi 5, connect **LAN (`eth0`)** and **
 Navigate to **Network → Interfaces** (`#/network/interfaces`) to match your ISP topology:
 
 - **Scenario A — Cable / Bridged Router (`DHCP`, Default)**:
-  - Works out of the box with zero configuration! Plug your modem into `eth1` to obtain an IPv4 lease and IPv6 Prefix Delegation (`IPv6-PD`) automatically.
+  - Works out of the box with zero configuration! Plug your modem into `eth1` to obtain an IPv4 lease automatically, and optionally enable **IPv6 Prefix Delegation (`IPv6-PD`)** + LAN SLAAC (`radvd`) if your ISP provides native IPv6.
 - **Scenario B — Direct Fiber ONT (`PPPoE` + `802.1Q VLAN`, e.g., VLAN 35)**:
   1. In the **WAN Configuration** card, choose protocol **`PPPoE`**.
   2. Toggle **Enable 802.1Q VLAN Tagging** on and enter your ISP's VLAN ID (e.g., `35`).
@@ -266,7 +273,7 @@ Navigate to **Network → Interfaces** (`#/network/interfaces`) to match your IS
 
 ### Stage 8 — Enable SQM/CAKE, Ad Blocking, WireGuard & Backups
 
-1. **Eliminate Bufferbloat (`Network → SQM QoS`)**:
+1. **Eliminate Bufferbloat (`Network → Smart Queue (QoS)`)**:
    - Enable **CAKE** when you want ultra-low latency under heavy load (set Download/Upload to ~90–95% of measured line speed; choose overhead `44` for Fiber PPPoE+VLAN or `18`/`22` for Ethernet). Leave SQM disabled on symmetric multi-gigabit links if you prefer maximum zero-CPU `nftables` `flowtable` fastpath throughput.
 2. **Network-Wide Ad & Tracker Blocking (`Security → Ad/Tracker Block`)**:
    - Enable curated DNS blocklists, toggle one-click service blocks, or add custom domain rules. Optionally enable **Transparent DNS Redirect** in **Security → Firewall Rules** so hardcoded client DNS queries (`8.8.8.8`) are intercepted on LAN `:53`.
@@ -308,7 +315,8 @@ make qemu
 | `netbee-status` | One-shot system health summary (board temp/fan, uptime, interface IPs, gateways, active daemons) |
 | `netbee-passwd` | Synchronized password updater for OS (`root`) and web administrator accounts |
 | `netbee-user` | Manage SSH `authorized_keys` and inspect local appliance user accounts |
-| `netbee-sqm` | Apply, stop, or inspect CAKE ingress (`ifb4*`) & egress traffic shaping (`start` / `stop` / `status`) |
+| `netbee-sqm` | Apply, stop, or inspect CAKE ingress (`ifb0`) & egress traffic shaping (`start` / `stop` / `status`) |
+| `netbee-telemetry` | Inspect or export local boot, slot-switch, and OTA health diagnostic logs (`/data/netbee/telemetry`) |
 | `netbee-packet-steering` | Configure multi-core RPS, RFS, and XPS queue masks across active network interfaces |
 | `netbee-backup` | Create or restore verified `.tar.gz` configuration archives from the command line |
 | `netbee-factory-reset` | Wipe mutable configurations and return the appliance cleanly to factory defaults *(or drop an empty `FACTORY_RESET` file onto the microSD card's FAT32 boot partition for headless physical recovery)* |
@@ -358,9 +366,12 @@ NetBee OS uses deterministic SysV init scripts (`/etc/init.d/S*`) for sub-10-sec
 
 ```text
 NetBee/
-├── Makefile                              # Top-level Buildroot & QEMU workflow wrapper
+├── Makefile                              # Top-level Buildroot, OTA bundle & QEMU workflow wrapper
 ├── README.md                             # Project documentation & step-by-step guide
+├── assets/
+│   └── screenshots/                      # Curated offline Hive Web UI screenshots for README
 ├── scripts/
+│   ├── build-rauc-bundle.sh              # Signed RAUC A/B OTA bundle (.raucb) packager
 │   └── run-qemu.sh                       # Non-destructive ARM64 QEMU virtual router launcher
 ├── hive/                                 # Offline-bundled Hive Web UI SPA
 │   ├── index.html                        # Login gate + main responsive control plane shell
@@ -369,7 +380,7 @@ NetBee/
 │       ├── img/                          # Vector honeycomb logo marks & favicon (SVG)
 │       ├── js/core/                      # Router, reactive store, SSE/REST client, charts & validators
 │       ├── js/data/                      # Domain service adapters mapped to netbeed /api/v1/*
-│       ├── js/modules/                   # 16 live management views (Interfaces, Firewall, VPN, SQM...)
+│       ├── js/modules/                   # 17 live management views (Overview, Statistics, Firewall, VPN...)
 │       └── vendor/                       # Offline-bundled Fomantic-UI, Lucide icons & WOFF2 fonts
 └── netbee-external/                      # Out-of-tree Buildroot customization (BR2_EXTERNAL)
     ├── external.desc & external.mk       # NETBEE external tree metadata
@@ -398,6 +409,7 @@ NetBee/
 | `make help` | List all available NetBee build and QEMU commands |
 | `make defconfig` | Load `netbee_rpi5_defconfig` into `output/` |
 | `make build` | Compile full parallel OS image (`output/images/sdcard.img`) |
+| `make bundle` | Package & sign an A/B RAUC OTA firmware update (`output/images/netbee-*.raucb`) |
 | `make legal-info` | Export Buildroot license manifest & source compliance archive (`output/legal-info/`) |
 | `make qemu` | Boot compiled kernel & rootfs in QEMU ARM64 (`https://127.0.0.1:8443`) |
 | `make menuconfig` | Interactively customize Buildroot packages |
