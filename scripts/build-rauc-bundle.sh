@@ -83,6 +83,8 @@ filename=boot-files.tar
 hooks=post-install
 EOF
 
+# Prepend Buildroot host tools so RAUC invokes the matching mksquashfs/veritysetup,
+# and write to a staging filename before renaming so partial bundles are never left behind.
 TMP_BUNDLE="${OUT_BUNDLE}.tmp.$$"
 trap 'rm -rf "${STAGE_DIR}" "${TMP_BUNDLE}"' EXIT
 PATH="${HOST_DIR}/bin:${HOST_DIR}/sbin:${PATH}" \

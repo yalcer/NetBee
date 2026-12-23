@@ -8,6 +8,9 @@
 set -eu
 umask 077
 
+# Allowlisted mutable configuration paths preserved across backup/restore.
+# Raw /etc/cron/crontabs/root is intentionally excluded to prevent crontab command
+# injection from untrusted archives; netbeed regenerates crontabs from state.json.
 PATHS="
 etc/hostname
 etc/hosts

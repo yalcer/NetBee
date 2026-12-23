@@ -11,6 +11,8 @@
   'use strict';
 
   var Hive = (window.Hive = window.Hive || {});
+  // Firewall address/port aliases are UI-side authoring shortcuts stored per browser
+  // and expanded into concrete IPs/ports before submitting rules to netbeed.
   var ALIAS_STORAGE_KEY = 'hive.aliases.v2';
 
   function deepClone(obj) {
@@ -1151,6 +1153,9 @@
     return count;
   }
 
+  // Reasons that only update live runtime/telemetry slices or complete lazy domain
+  // hydration. Modules ignore these in state-change listeners so 2s SSE ticks and
+  // background polls never trigger recursive re-fetches or clobber staged form edits.
   var RUNTIME_ONLY_REASONS = {
     telemetry: true,
     audit: true,

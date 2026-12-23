@@ -41,6 +41,8 @@ os_version() {
 	fi
 }
 
+# Escape strings line-by-line rather than using RS="\0", which BusyBox awk
+# interprets as paragraph mode rather than NUL-delimited input.
 json_esc() {
 	printf '%s\n' "$1" | awk '
 		{

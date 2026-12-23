@@ -174,6 +174,8 @@
               }
             }
           },
+          // Expand the root margin vertically so the next chunk renders just before
+          // the sentinel enters view, keeping long table scrolling seamless.
           { root: opts.scrollRoot || null, rootMargin: '260px 0px' }
         ),
         $tbody[0]

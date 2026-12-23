@@ -22,6 +22,8 @@ if [ -n "$STALE_FILE" ]; then
     echo "" >&2
 fi
 
+# Wrap rootfs.ext4 in an ephemeral copy-on-write qcow2 overlay so test sessions
+# never mutate the compiled Buildroot image and leave no persistent VM artifacts.
 OVERLAY="$(mktemp /tmp/netbee-rootfs-XXXXXX.qcow2)"
 trap 'rm -f "$OVERLAY"' EXIT
 qemu-img create -q -f qcow2 -F raw -b "$ROOTFS" "$OVERLAY"

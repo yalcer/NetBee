@@ -22,6 +22,8 @@ start() {
 		echo "SKIP (disabled in firewall config)"
 		return 0
 	fi
+	# Software flowtable fastpath bypasses tc qdiscs, wg1 policy-routing fwmarks,
+	# and point-to-point PPP interfaces; skip whenever any of those are active.
 	if [ -d /sys/class/net/wg1 ] || grep -q 'nb-wg-client-nat' /etc/nftables.d/15-wg-client.nft 2>/dev/null; then
 		echo "SKIP (WireGuard client wg1 active)"
 		return 0

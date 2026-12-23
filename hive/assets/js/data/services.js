@@ -4,7 +4,7 @@
    Project: NetBee OS (https://github.com/yalcer/NetBee)
 
    Hive — Live Domain Services Layer (netbeed HTTPS API Integration)
-   Bridges all 16 UI modules and Hive.store staged-diff commits to netbeed.
+   Bridges all 17 UI modules and Hive.store staged-diff commits to netbeed.
    ========================================================================== */
 (function (window) {
   'use strict';
@@ -663,6 +663,8 @@
     return body;
   }
 
+  // Per-domain hydration flags and in-flight promises deduplicate concurrent
+  // module requests and avoid re-fetching heavy backend slices on route switches.
   var domainHydrated = {};
   var domainInFlight = {};
   var ALL_DOMAINS = ['core', 'interfaces', 'dhcpDns', 'adblock', 'sqm', 'vpn', 'settings', 'access'];

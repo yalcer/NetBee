@@ -14,6 +14,8 @@
   var registry = {};
   var activeModule = null;
   var activeRoute = '';
+  // Monotonic navigation counter used to discard stale async lazy-load completions
+  // when the user switches routes before an earlier module script finishes loading.
   var resolveSeq = 0;
   var DEFAULT_ROUTE = '/overview/system';
 
@@ -91,6 +93,7 @@
   function triggerViewEnter($el) {
     if (!$el || !$el.length) return;
     $el.removeClass('q-view-animate');
+    // Force a synchronous reflow so re-adding the animation class restarts CSS transitions.
     void $el[0].offsetWidth;
     $el.addClass('q-view-animate');
   }

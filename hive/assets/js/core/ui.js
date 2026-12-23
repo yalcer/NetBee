@@ -250,6 +250,8 @@
     }
   }
 
+  // Observe dynamic table updates to apply mobile card labels, short-circuiting
+  // immediately on desktop viewports (>768px) to avoid unnecessary DOM work.
   function ensureTableObserver() {
     if (tableObserverStarted || typeof window.MutationObserver !== 'function') return;
     var mount = document.getElementById('q-module-mount');

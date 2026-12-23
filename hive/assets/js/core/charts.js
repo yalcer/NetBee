@@ -64,6 +64,8 @@
       slopes.push(dyi / (dxi || 1));
     }
 
+    // Fritsch-Carlson harmonic-mean tangents keep cubic segments strictly monotone
+    // between samples so flat telemetry troughs never dip below zero.
     var tangents = [slopes[0]];
     for (var j = 1; j < n - 1; j++) {
       var m0 = slopes[j - 1];
