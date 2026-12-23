@@ -270,7 +270,8 @@
 
     s = s.trim().toLowerCase().replace(/\.$/, '');
     var domainCheck = s.replace(/^\*\./, '');
-    var validLabelDomain = /^(?=.{1,253}$)(?:_[a-z0-9-]+|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:_[a-z0-9-]+|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$/i.test(domainCheck);
+    var validLabelDomain = /[a-z0-9]/i.test(domainCheck) &&
+      /^(?=.{1,253}$)(?:_[a-z0-9-]+|[a-z0-9*](?:[a-z0-9*-]{0,61}[a-z0-9*])?)(?:\.(?:_[a-z0-9-]+|\*|[a-z0-9*](?:[a-z0-9*-]{0,61}[a-z0-9*])?))+$/i.test(domainCheck);
     var isValid = Hive.validators.isDomainOrWildcard(s) || validLabelDomain;
     return { valid: isValid, domain: s, listType: listType };
   }

@@ -32,7 +32,7 @@
     ipv6Config: null,
     search: '',
     zone: 'all',
-    viewMode: 'table',
+    viewMode: 'cards',
     ethtoolIface: '',
     ethtoolData: null,
     labelIface: '',
@@ -819,7 +819,7 @@
       state.ipv6Config = data.ipv6Config;
 
       var isMobileView = window.innerWidth <= 768;
-      state.viewMode = isMobileView ? 'cards' : 'table';
+      state.viewMode = 'cards';
 
       var html =
         '<div class="q-page-header">' +
