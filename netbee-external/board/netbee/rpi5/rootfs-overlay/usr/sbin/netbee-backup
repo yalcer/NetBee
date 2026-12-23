@@ -30,7 +30,6 @@ etc/adguardhome/AdGuardHome.yaml
 var/lib/adguardhome/data/leases.json
 etc/dropbear
 etc/default/dropbear
-etc/cron/crontabs
 root/.ssh/authorized_keys
 "
 

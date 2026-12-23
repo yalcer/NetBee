@@ -6,6 +6,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -469,6 +470,8 @@ func (s *Server) handleAddRoute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "route": req})
 }
 
+var errRouteNotFound = errors.New("static route not found")
+
 func (s *Server) handleDelRoute(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID          string `json:"id"`
@@ -492,22 +495,29 @@ func (s *Server) handleDelRoute(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid destination CIDR")
 		return
 	}
-	var removed *config.StaticRoute
-	_ = s.Store.Update(func(st *config.State) error {
+	var removed []config.StaticRoute
+	if err := s.Store.Update(func(st *config.State) error {
 		next := make([]config.StaticRoute, 0, len(st.StaticRoutes))
 		for _, rt := range st.StaticRoutes {
 			if (req.ID != "" && rt.ID == req.ID) || (req.Destination != "" && rt.Destination == req.Destination) {
-				cp := rt
-				removed = &cp
+				removed = append(removed, rt)
 				continue
 			}
 			next = append(next, rt)
 		}
+		if len(removed) == 0 {
+			return errRouteNotFound
+		}
 		st.StaticRoutes = next
 		return nil
-	})
-	if removed != nil {
-		_ = deleteStaticRoute(*removed)
+	}); err != nil && !errors.Is(err, errRouteNotFound) {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if len(removed) > 0 {
+		for _, rt := range removed {
+			_ = deleteStaticRoute(rt)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return
 	}
@@ -525,7 +535,7 @@ func (s *Server) handleDelRoute(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDelRouteByID(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var removed *config.StaticRoute
-	_ = s.Store.Update(func(st *config.State) error {
+	if err := s.Store.Update(func(st *config.State) error {
 		next := make([]config.StaticRoute, 0, len(st.StaticRoutes))
 		for _, rt := range st.StaticRoutes {
 			if rt.ID == id {
@@ -535,11 +545,17 @@ func (s *Server) handleDelRouteByID(w http.ResponseWriter, r *http.Request) {
 			}
 			next = append(next, rt)
 		}
+		if removed == nil {
+			return errRouteNotFound
+		}
 		st.StaticRoutes = next
 		return nil
-	})
-	if removed == nil {
-		writeErr(w, http.StatusNotFound, "static route not found")
+	}); err != nil {
+		if errors.Is(err, errRouteNotFound) {
+			writeErr(w, http.StatusNotFound, "static route not found")
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	_ = deleteStaticRoute(*removed)
@@ -585,7 +601,7 @@ func RenderInterfacesFile(lan config.LANState, wan config.WANState) string {
 	useVLAN := wanUsesVLAN(wan)
 	vlanIf := wanLogicalDev(wan)
 
-	fmt.Fprintf(&b, "allow-hotplug %s\nauto %s\niface %s inet manual\n", iface, iface, iface)
+	fmt.Fprintf(&b, "auto %s\niface %s inet manual\n", iface, iface)
 	if wan.MACClone != "" {
 		fmt.Fprintf(&b, "    pre-up ip link set dev %s down || true\n", iface)
 		fmt.Fprintf(&b, "    pre-up ip link set dev %s address %s\n", iface, wan.MACClone)
@@ -870,6 +886,21 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
+	s.netApplyMu.Lock()
+	netLocked := true
+	defer func() {
+		if netLocked {
+			s.netApplyMu.Unlock()
+		}
+	}()
+	revertWAN := func() {
+		if netLocked {
+			netLocked = false
+			s.netApplyMu.Unlock()
+		}
+		s.Rollback.RevertNow()
+	}
+
 	cur := s.Store.Get()
 	if err := normalizeAndValidateWAN(&req, cur.WAN); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -891,7 +922,8 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 		"/etc/ppp/peers/wan-pppoe",
 		"/etc/ppp/pap-secrets",
 		"/etc/ppp/chap-secrets",
-		sqmConfPath,
+		adguardYAMLPath,
+		s.sqmConfPath(),
 		nftVarsPath,
 		ipv6GateNftPath,
 		netifEnvPath,
@@ -899,7 +931,10 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 		s.Cfg.StatePath,
 	}
 	s.Rollback.Begin("WAN configuration update", time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
+		s.netApplyMu.Lock()
+		defer s.netApplyMu.Unlock()
 		_ = s.Store.Reload()
+		reverted := s.Store.Get()
 		stopPPPDAndWait()
 		if wanUsesVLAN(req) {
 			_, _ = sys.Run(3*time.Second, "ip", "link", "del", wanLogicalDev(req))
@@ -910,18 +945,27 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = sys.Run(10*time.Second, "ifup", "-f", oldIf)
 		_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
-		if wanNeedsDHCPCD(s.Store.Get().WAN) {
+		if wanNeedsDHCPCD(reverted.WAN) {
 			_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
 		} else {
 			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
 		}
 		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
-		if sqmRaw, err := os.ReadFile(sqmConfPath); err == nil && ParseSQMConf(string(sqmRaw)).Enabled {
+		revSQM := false
+		if sqmRaw, err := os.ReadFile(s.sqmConfPath()); err == nil && ParseSQMConf(string(sqmRaw)).Enabled {
+			revSQM = true
 			_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "restart")
-		} else if s.Store.Get().Firewall.FlowOffload {
+		}
+		if reverted.WireGuardClient.Enabled {
+			_ = applyWireGuardClient(reverted.WireGuardClient, reverted.LAN, reverted)
+		} else if !revSQM && reverted.Firewall.FlowOffload {
 			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
-		restorePersistedRoutes(s.Store.Get().StaticRoutes)
+		if oldWAN.IPv6PD != req.IPv6PD {
+			s.syncIPv6AdGuardBindHosts(reverted, reverted.WAN.IPv6PD || radvdConfExists())
+		}
+		s.iperfSrv.ReapplyFirewallRules()
+		restorePersistedRoutes(reverted.StaticRoutes)
 	})
 
 	// Bring down ONLY the old WAN interface BEFORE overwriting /etc/network/interfaces (never drops LAN!)
@@ -938,24 +982,24 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 		st.WAN = req
 		return nil
 	}); err != nil {
-		s.Rollback.RevertNow()
+		revertWAN()
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
 	st := s.Store.Get()
 	if err := syncNetIfConfigs(st); err != nil {
-		s.Rollback.RevertNow()
+		revertWAN()
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if err := config.AtomicWriteFile("/etc/network/interfaces", []byte(RenderInterfacesFile(st.LAN, req)), 0644); err != nil {
-		s.Rollback.RevertNow()
+		revertWAN()
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if err := config.AtomicWriteFile("/etc/dhcpcd.conf", []byte(RenderDHCPCDConf(st.LAN, req)), 0644); err != nil {
-		s.Rollback.RevertNow()
+		revertWAN()
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -968,18 +1012,18 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 	}
 	if wanUsesPPPoE(req) {
 		if err := config.AtomicWriteFile("/etc/ppp/peers/wan-pppoe", []byte(RenderPPPoEPeer(req)), 0644); err != nil {
-			s.Rollback.RevertNow()
+			revertWAN()
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		secret := fmt.Sprintf("%q * %q *\n", req.PPPoEUser, req.PPPoEPassword)
 		if err := config.AtomicWriteFile("/etc/ppp/pap-secrets", []byte(secret), 0600); err != nil {
-			s.Rollback.RevertNow()
+			revertWAN()
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		if err := config.AtomicWriteFile("/etc/ppp/chap-secrets", []byte(secret), 0600); err != nil {
-			s.Rollback.RevertNow()
+			revertWAN()
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -1502,15 +1546,16 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 	nextLAN.PinMAC = cur.WAN.PinMAC
 	nextWAN.PinMAC = cur.LAN.PinMAC
 
-	if r.ContentLength > 0 {
-		var body struct {
-			LAN *config.LANState `json:"lan"`
-			WAN *config.WANState `json:"wan"`
-		}
-		if err := decodeJSON(r, &body); err != nil {
-			writeErr(w, http.StatusBadRequest, "invalid json body")
-			return
-		}
+	var body struct {
+		LAN *config.LANState `json:"lan"`
+		WAN *config.WANState `json:"wan"`
+	}
+	decoded, err := decodeOptionalJSON(r, &body)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	if decoded {
 		if body.LAN != nil {
 			nextLAN = *body.LAN
 		}
@@ -1565,7 +1610,7 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		if len(origAGHBytes) > 0 {
 			_ = config.AtomicWriteFile(adguardYAMLPath, origAGHBytes, 0600)
 		}
-		_, _ = sys.Run(5*time.Second, "killall", "pppd")
+		stopPPPDAndWait()
 		if wanUsesVLAN(nextWAN) {
 			_, _ = sys.Run(3*time.Second, "ip", "link", "del", wanLogicalDev(nextWAN))
 		}
@@ -1679,7 +1724,7 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 					_ = config.AtomicWriteFile(adguardYAMLPath, []byte(UpdateAdGuardLANConfig(string(freshYAML), prevLAN, curLAN)), 0600)
 				}
 			}
-			_, _ = sys.Run(5*time.Second, "killall", "pppd")
+			stopPPPDAndWait()
 			if wanUsesVLAN(oldWAN) {
 				_, _ = sys.Run(3*time.Second, "ip", "link", "del", wanLogicalDev(oldWAN))
 			}

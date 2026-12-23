@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yalcer/netbee/netbeed/internal/config"
 	"github.com/yalcer/netbee/netbeed/internal/sys"
 )
 
@@ -135,12 +136,7 @@ func (lt *localTelemetry) trimLocked() {
 		return
 	}
 	kept := strings.Join(lines[len(lines)-telemetryKeepLines:], "\n") + "\n"
-	tmp := lt.path + ".trim"
-	if err := os.WriteFile(tmp, []byte(kept), 0600); err == nil {
-		_ = os.Rename(tmp, lt.path)
-	} else {
-		_ = os.Remove(tmp)
-	}
+	_ = config.AtomicWriteFile(lt.path, []byte(kept), 0600)
 }
 
 func (lt *localTelemetry) ReadEvents(limit int, category, level string) ([]TelemetryEvent, map[string]int, map[string]int) {
@@ -162,7 +158,7 @@ func (lt *localTelemetry) ReadEvents(limit int, category, level string) ([]Telem
 	}
 	defer f.Close()
 
-	var matched []TelemetryEvent
+	matched := make([]TelemetryEvent, 0)
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 8192), 64*1024)
 	for scanner.Scan() {

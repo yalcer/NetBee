@@ -326,24 +326,38 @@ func ValidateOTAURL(raw string) (string, error) {
 	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
 		return "", fmt.Errorf("OTA bundle URL cannot target loopback host")
 	}
-	// Reject decimal/hex/octal single-token integer IPv4 obfuscations (e.g. 2130706433 or 0x7f000001)
-	if !strings.Contains(host, ":") && !strings.Contains(host, ".") {
-		allNumOrHex := true
-		for _, r := range host {
-			if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || r == 'x') {
-				allNumOrHex = false
-				break
-			}
-		}
-		if allNumOrHex {
-			return "", fmt.Errorf("OTA bundle URL cannot use raw numeric host notation")
-		}
-	}
+	// Reject single-token or dotted octal/hex/short-form numeric IPv4 obfuscations
+	// (e.g. 2130706433, 0x7f000001, 0177.0.0.1, 0x7f.0.0.1, 127.1) when not a canonical IP literal.
 	if ip := net.ParseIP(host); ip != nil {
 		if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() {
 			return "", fmt.Errorf("OTA bundle URL cannot target loopback or link-local addresses")
 		}
 	} else {
+		if !strings.Contains(host, ":") {
+			labels := strings.Split(strings.TrimSuffix(host, "."), ".")
+			allNumericLike := len(labels) > 0
+			for _, lbl := range labels {
+				if lbl == "" {
+					allNumericLike = false
+					break
+				}
+				for _, r := range lbl {
+					if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || r == 'x') {
+						allNumericLike = false
+						break
+					}
+				}
+				if !allNumericLike {
+					break
+				}
+			}
+			if allNumericLike {
+				return "", fmt.Errorf("OTA bundle URL cannot use obfuscated numeric host notation")
+			}
+		}
+		if !sys.ValidHost(host) {
+			return "", fmt.Errorf("OTA bundle URL contains invalid host")
+		}
 		// Resolve DNS with short timeout to block hostnames pointing to loopback/link-local
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
@@ -747,7 +761,16 @@ func (s *Server) runRAUCInstall(sourceArg, cleanupPath string) {
 	defer cancel()
 
 	// Standalone (non-D-Bus) RAUC does not support --progress; stream stdout/stderr directly.
+	// Use a dedicated process group so timeout cancellation kills child helpers (curl/tar/hooks) cleanly.
 	cmd := exec.CommandContext(ctx, "rauc", "install", sourceArg)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return nil
+	}
+	cmd.WaitDelay = 2 * time.Second
 	var tailLines []string
 	pr, pw, err := os.Pipe()
 	if err != nil {
@@ -928,6 +951,9 @@ func (s *Server) handleOTAReboot(w http.ResponseWriter, r *http.Request) {
 	})
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
+		if s.peaks != nil {
+			s.peaks.Stop()
+		}
 		if useTryboot {
 			_ = TrybootReboot()
 		} else {

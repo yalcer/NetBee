@@ -562,6 +562,9 @@ func restoreFileSnapshot(path string, data []byte, readErr error, perm os.FileMo
 
 // mutateAndApplyFirewall snapshots state & nft drop-in BEFORE mutating Store, validates via nft -c, and reloads.
 func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.FirewallState) error) error {
+	s.fwMu.Lock()
+	defer s.fwMu.Unlock()
+
 	probe := s.Store.Get().Firewall
 	if err := mutate(&probe); err != nil {
 		return err
@@ -586,9 +589,12 @@ func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.Firew
 		_ = s.Store.Reload()
 		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
 		stRev := s.Store.Get()
-		if stRev.Firewall.FlowOffload && !stRev.WireGuardClient.Enabled {
+		if stRev.WireGuardClient.Enabled {
+			_ = applyWireGuardClient(stRev.WireGuardClient, stRev.LAN, stRev)
+		} else if stRev.Firewall.FlowOffload {
 			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
+		s.iperfSrv.ReapplyFirewallRules()
 	})
 
 	var fw config.FirewallState

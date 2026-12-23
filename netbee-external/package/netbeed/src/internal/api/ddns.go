@@ -34,8 +34,19 @@ type DDNSStatus struct {
 
 type ddnsManager struct {
 	mu     sync.RWMutex
+	syncMu sync.Mutex
 	status DDNSStatus
 	client *http.Client
+}
+
+func isForbiddenDDNSIP(ip net.IP) bool {
+	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil && ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+		return true // CGNAT 100.64.0.0/10
+	}
+	return false
 }
 
 func newDDNSManager() *ddnsManager {
@@ -50,13 +61,29 @@ func newDDNSManager() *ddnsManager {
 			if err != nil || len(ips) == 0 {
 				return nil, fmt.Errorf("ddns: failed to resolve %s", host)
 			}
+			var v4s, v6s []net.IP
 			for _, ipAddr := range ips {
 				ip := ipAddr.IP
-				if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+				if isForbiddenDDNSIP(ip) {
 					return nil, fmt.Errorf("ddns: refused connection to non-public IP %s", ip.String())
 				}
+				if ip.To4() != nil {
+					v4s = append(v4s, ip)
+				} else {
+					v6s = append(v6s, ip)
+				}
 			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+			// Prefer IPv4 first so routers with opt-in IPv6 disabled never stall on AAAA records
+			ordered := append(v4s, v6s...)
+			var lastErr error
+			for _, ip := range ordered {
+				conn, dErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+				if dErr == nil {
+					return conn, nil
+				}
+				lastErr = dErr
+			}
+			return nil, lastErr
 		},
 	}
 	return &ddnsManager{
@@ -249,6 +276,9 @@ func (s *Server) pushDDNSUpdate(ctx context.Context, cfg config.DDNSState, ip st
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&listRes)
 		resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return "", fmt.Errorf("cloudflare API error (HTTP %d)", resp.StatusCode)
+		}
 		if !listRes.Success || len(listRes.Result) == 0 {
 			return "", errors.New("cloudflare A record not found for hostname in zone")
 		}
@@ -318,6 +348,8 @@ func sanitizeNetErr(err error) error {
 }
 
 func (s *Server) runDDNSSync(ctx context.Context, force bool) DDNSStatus {
+	s.ddns.syncMu.Lock()
+	defer s.ddns.syncMu.Unlock()
 	cfg := s.Store.Get().DDNS
 	nowStr := time.Now().Format(time.RFC3339)
 	if !cfg.Enabled && !force {

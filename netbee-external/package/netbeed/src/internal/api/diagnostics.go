@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -60,6 +61,7 @@ type iperfServerManager struct {
 	wgIface   string
 	expiresAt time.Time
 	cancel    context.CancelFunc
+	exitCh    chan error
 	timer     *time.Timer
 }
 
@@ -86,6 +88,7 @@ func removeIperfFirewallRules() {
 	if err != nil {
 		return
 	}
+	var b strings.Builder
 	for _, line := range strings.Split(res.Stdout, "\n") {
 		if !strings.Contains(line, iperfNftComment) {
 			continue
@@ -93,13 +96,18 @@ func removeIperfFirewallRules() {
 		if idx := strings.LastIndex(line, "# handle "); idx >= 0 {
 			handle := strings.TrimSpace(line[idx+len("# handle "):])
 			if _, err := strconv.Atoi(handle); err == nil {
-				_, _ = sys.Run(3*time.Second, "nft", "delete", "rule", "inet", "netbee_fw", "custom_input", "handle", handle)
+				fmt.Fprintf(&b, "delete rule inet netbee_fw custom_input handle %s\n", handle)
 			}
 		}
+	}
+	if b.Len() > 0 {
+		_, _ = sys.RunWithInput(3*time.Second, b.String(), "nft", "-f", "-")
 	}
 }
 
 func (m *iperfServerManager) ReapplyFirewallRules() {
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
 	m.mu.Lock()
 	running := m.running
 	lanIf := m.lanIface
@@ -113,6 +121,8 @@ func (m *iperfServerManager) ReapplyFirewallRules() {
 }
 
 func (m *iperfServerManager) stopIfGen(expectedGen uint64) bool {
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
 	m.mu.Lock()
 	if !m.running || m.gen != expectedGen {
 		m.mu.Unlock()
@@ -122,6 +132,12 @@ func (m *iperfServerManager) stopIfGen(expectedGen uint64) bool {
 }
 
 func (m *iperfServerManager) Stop() bool {
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
+	return m.stopLockedUnderStartMu()
+}
+
+func (m *iperfServerManager) stopLockedUnderStartMu() bool {
 	m.mu.Lock()
 	return m.stopLocked()
 }
@@ -130,6 +146,7 @@ func (m *iperfServerManager) stopLocked() bool {
 	m.gen++
 	wasRunning := m.running
 	cancel := m.cancel
+	exitCh := m.exitCh
 	if m.timer != nil {
 		m.timer.Stop()
 		m.timer = nil
@@ -137,10 +154,17 @@ func (m *iperfServerManager) stopLocked() bool {
 	m.running = false
 	m.pid = 0
 	m.cancel = nil
+	m.exitCh = nil
 	m.mu.Unlock()
 
 	if cancel != nil {
 		cancel()
+	}
+	if exitCh != nil {
+		select {
+		case <-exitCh:
+		case <-time.After(1500 * time.Millisecond):
+		}
 	}
 	removeIperfFirewallRules()
 	return wasRunning
@@ -184,7 +208,7 @@ func (m *iperfServerManager) Start(bindIP string, port, durationSec int, lanIf, 
 	m.startMu.Lock()
 	defer m.startMu.Unlock()
 
-	m.Stop()
+	m.stopLockedUnderStartMu()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, "iperf3", "-s", "-p", strconv.Itoa(port), "-B", bindIP)
@@ -240,16 +264,17 @@ func (m *iperfServerManager) Start(bindIP string, port, durationSec int, lanIf, 
 	m.wgIface = wgIf
 	m.expiresAt = exp
 	m.cancel = cancel
+	m.exitCh = exitCh
 	m.timer = time.AfterFunc(ttl, func() {
 		m.stopIfGen(gen)
 	})
 	m.mu.Unlock()
 
 	// Clean up state & firewall rules if the process terminates unexpectedly
-	go func(expectedGen uint64) {
-		<-exitCh
+	go func(expectedGen uint64, ch chan error) {
+		<-ch
 		m.stopIfGen(expectedGen)
-	}(gen)
+	}(gen, exitCh)
 
 	return m.Status(), nil
 }
@@ -264,11 +289,9 @@ func (s *Server) handleStartIperf3Server(w http.ResponseWriter, r *http.Request)
 		Port        int    `json:"port"`
 		DurationSec int    `json:"duration_seconds"`
 	}
-	if r.ContentLength != 0 {
-		if err := decodeJSON(r, &req); err != nil {
-			writeErr(w, http.StatusBadRequest, "invalid json body")
-			return
-		}
+	if _, err := decodeOptionalJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
 	}
 	st := s.Store.Get()
 	if req.BindIP == "" {
@@ -311,6 +334,8 @@ func (s *Server) handleStopIperf3Server(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stopped": stopped})
 }
 
+var icmp6PingIDSeq atomic.Uint32
+
 func nativeICMPv6Ping(host string, count int) (string, bool) {
 	ip := net.ParseIP(strings.TrimSpace(host))
 	if ip == nil || ip.To4() != nil {
@@ -324,7 +349,7 @@ func nativeICMPv6Ping(host string, count int) (string, bool) {
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "PING %s (%s): 16 data bytes\n", ip.String(), ip.String())
-	pid := uint16(os.Getpid() & 0xffff)
+	pid := uint16((uint32(os.Getpid()) + icmp6PingIDSeq.Add(1)) & 0xffff)
 	rx := 0
 	var minMs, maxMs, sumMs float64
 	for seq := 1; seq <= count; seq++ {

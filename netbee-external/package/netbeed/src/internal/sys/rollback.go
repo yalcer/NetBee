@@ -20,6 +20,7 @@ type PendingCommit struct {
 
 type fileSnapshot struct {
 	exists bool
+	skip   bool
 	data   []byte
 	mode   os.FileMode
 }
@@ -42,11 +43,17 @@ func NewRollbackManager() *RollbackManager {
 func snapshotFile(path string) fileSnapshot {
 	info, err := os.Stat(path)
 	if err != nil {
-		return fileSnapshot{exists: false}
+		if os.IsNotExist(err) {
+			return fileSnapshot{exists: false}
+		}
+		return fileSnapshot{skip: true}
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return fileSnapshot{exists: false}
+		if os.IsNotExist(err) {
+			return fileSnapshot{exists: false}
+		}
+		return fileSnapshot{skip: true}
 	}
 	return fileSnapshot{exists: true, data: data, mode: info.Mode().Perm()}
 }
@@ -125,6 +132,9 @@ func atomicRestoreFile(path string, data []byte, mode os.FileMode) {
 	if mode == 0 {
 		mode = 0644
 	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil && resolved != "" {
+		path = resolved
+	}
 	dir := filepath.Dir(path)
 	_ = os.MkdirAll(dir, 0755)
 	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".rb-*")
@@ -179,6 +189,9 @@ func (rm *RollbackManager) revertLocked() bool {
 	rm.mu.Unlock()
 
 	for path, snap := range backups {
+		if snap.skip {
+			continue
+		}
 		if !snap.exists {
 			_ = os.Remove(path)
 		} else {

@@ -48,6 +48,7 @@ type Server struct {
 	telemetry  *localTelemetry
 	aghMu      sync.Mutex
 	netApplyMu sync.Mutex
+	fwMu       sync.Mutex
 }
 
 func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Manager, version string) *Server {
@@ -766,4 +767,24 @@ func decodeJSON(r *http.Request, dst any) error {
 		return errors.New("unexpected trailing data after JSON payload")
 	}
 	return nil
+}
+
+// decodeOptionalJSON decodes a JSON request body when present, handling HTTP/2 and chunked
+// transfers cleanly where r.ContentLength may be -1. Returns (true, nil) if a body was decoded.
+func decodeOptionalJSON(r *http.Request, dst any) (bool, error) {
+	buf, err := readBoundedBody(r, 1<<20)
+	if err != nil {
+		return false, err
+	}
+	if len(bytes.TrimSpace(buf)) == 0 {
+		return false, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(buf))
+	if err := dec.Decode(dst); err != nil {
+		return false, err
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return false, errors.New("unexpected trailing data after JSON payload")
+	}
+	return true, nil
 }

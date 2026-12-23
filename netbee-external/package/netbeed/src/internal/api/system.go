@@ -121,7 +121,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	sess, err := s.Auth.Login(r, req.Username, req.Password)
 	if err != nil {
 		status := http.StatusUnauthorized
-		if strings.Contains(err.Error(), "too many") {
+		if strings.Contains(err.Error(), "too many") || strings.Contains(err.Error(), "busy") {
 			status = http.StatusTooManyRequests
 		}
 		writeErr(w, status, err.Error())
@@ -600,13 +600,22 @@ func (s *Server) handleSetTimezone(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_ = os.Remove("/etc/localtime")
-	if err := os.Symlink(zoneFile, "/etc/localtime"); err != nil {
+	tmpLink := "/etc/.localtime.tmp." + strconv.Itoa(os.Getpid())
+	_ = os.Remove(tmpLink)
+	if err := os.Symlink(zoneFile, tmpLink); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := os.Rename(tmpLink, "/etc/localtime"); err != nil {
+		_ = os.Remove(tmpLink)
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	_ = config.AtomicWriteFile("/etc/timezone", []byte(req.Timezone+"\n"), 0644)
 	_ = os.Setenv("TZ", req.Timezone)
+	if loc, lErr := time.LoadLocation(req.Timezone); lErr == nil && loc != nil {
+		time.Local = loc
+	}
 	if os.Geteuid() == 0 {
 		if initCron, _, ok := sys.ResolveServiceInitScript("/etc/init.d/S50crond"); ok {
 			_, _ = sys.Run(5*time.Second, initCron, "restart")
@@ -1265,6 +1274,9 @@ func (s *Server) handlePoweroff(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "powering off in 1 second"})
 	go func() {
 		time.Sleep(1 * time.Second)
+		if s.peaks != nil {
+			s.peaks.Stop()
+		}
 		_, _ = sys.Run(5*time.Second, "/sbin/poweroff")
 	}()
 }
@@ -1344,6 +1356,9 @@ func DecryptBackupArchive(enc []byte, passphrase string) ([]byte, error) {
 	}
 	if strings.TrimSpace(passphrase) == "" {
 		return nil, errors.New("encrypted backup requires a passphrase")
+	}
+	if len(passphrase) > 128 {
+		return nil, errors.New("backup passphrase exceeds maximum length")
 	}
 	headerLen := len(encryptedBackupMagic) + 16 + 12
 	if len(enc) <= headerLen+16 {
@@ -1698,6 +1713,8 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = f.Close()
 
+	// Disarm any pending 60s rollback timer before restoring so it cannot overwrite restored files
+	s.Rollback.Confirm()
 	res, err := sys.Run(20*time.Second, "/usr/sbin/netbee-backup", "restore", tmp)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())

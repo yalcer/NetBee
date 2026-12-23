@@ -1100,6 +1100,7 @@ func (s *Server) handleSetWireGuardClient(w http.ResponseWriter, r *http.Request
 	}
 
 	prevWGC := cur.WireGuardClient
+	wasRollbackActive := s.Rollback.Status().Active
 	if req.Enabled {
 		s.Rollback.Begin(
 			"WireGuard VPN Client (wg1) update",
@@ -1113,8 +1114,7 @@ func (s *Server) handleSetWireGuardClient(w http.ResponseWriter, r *http.Request
 					s.iperfSrv.ReapplyFirewallRules()
 				}
 				if stRev.Firewall.FlowOffload && !stRev.WireGuardClient.Enabled {
-					offInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S42nft-offload")
-					_, _ = sys.Run(5*time.Second, offInit, "start")
+					_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 				}
 			},
 		)
@@ -1127,7 +1127,7 @@ func (s *Server) handleSetWireGuardClient(w http.ResponseWriter, r *http.Request
 		fullSnap = *st
 		return nil
 	}); err != nil {
-		if req.Enabled {
+		if req.Enabled && !wasRollbackActive {
 			s.Rollback.Confirm()
 		}
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -1135,7 +1135,7 @@ func (s *Server) handleSetWireGuardClient(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := applyWireGuardClient(saved, fullSnap.LAN, fullSnap); err != nil {
-		// Roll back state, disarm rollback timer, & tear down partial kill-switch so LAN is never blackholed on error
+		// Roll back state, disarm rollback timer only if we started it, & tear down partial kill-switch so LAN is never blackholed on error
 		var revSnap config.State
 		_ = s.Store.Update(func(st *config.State) error {
 			st.WireGuardClient = prevWGC
@@ -1143,7 +1143,7 @@ func (s *Server) handleSetWireGuardClient(w http.ResponseWriter, r *http.Request
 			return nil
 		})
 		_ = applyWireGuardClient(prevWGC, revSnap.LAN, revSnap)
-		if req.Enabled {
+		if req.Enabled && !wasRollbackActive {
 			s.Rollback.Confirm()
 		}
 		if s.iperfSrv != nil {
@@ -1156,8 +1156,7 @@ func (s *Server) handleSetWireGuardClient(w http.ResponseWriter, r *http.Request
 		s.iperfSrv.ReapplyFirewallRules()
 	}
 	if cur.Firewall.FlowOffload && !saved.Enabled {
-		offInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S42nft-offload")
-		_, _ = sys.Run(5*time.Second, offInit, "start")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 	}
 
 	resp := map[string]any{
