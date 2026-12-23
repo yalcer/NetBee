@@ -67,9 +67,11 @@ read_secret() {
 	prompt="$1"
 	printf "%s" "$prompt" >&2
 	if [ -t 0 ]; then
+		trap 'stty echo 2>/dev/null || true' INT TERM EXIT
 		stty -echo 2>/dev/null || true
 		IFS= read -r val || val=""
 		stty echo 2>/dev/null || true
+		trap - INT TERM EXIT
 		printf "\n" >&2
 	else
 		IFS= read -r val || val=""
@@ -116,13 +118,11 @@ set_os_password() {
 	echo "Updated OS password for '${acct}'."
 }
 
+NEED_RELOAD=0
 if [ "$TARGET" = "all" ] || [ "$TARGET" = "web" ]; then
 	if [ -x /usr/bin/netbeed ]; then
 		printf '%s\n' "$NEW_PASS" | /usr/bin/netbeed -config /etc/netbee/netbeed.json -set-password
-		if pid="$(pidof netbeed 2>/dev/null)"; then
-			# shellcheck disable=SC2086
-			kill -HUP $pid 2>/dev/null || true
-		fi
+		NEED_RELOAD=1
 		echo "Updated Web API (netbeed) administrator password."
 	else
 		echo "Warning: /usr/bin/netbeed not found; skipped Web API password." >&2
@@ -134,12 +134,16 @@ case "$TARGET" in
 		set_os_password root
 		if [ -x /usr/bin/netbeed ]; then
 			/usr/bin/netbeed -config /etc/netbee/netbeed.json -clear-root-default >/dev/null 2>&1 || true
-			if pid="$(pidof netbeed 2>/dev/null)"; then
-				# shellcheck disable=SC2086
-				kill -HUP $pid 2>/dev/null || true
-			fi
+			NEED_RELOAD=1
 		fi
 		;;
 esac
+
+if [ "$NEED_RELOAD" -eq 1 ]; then
+	if pid="$(pidof netbeed 2>/dev/null)"; then
+		# shellcheck disable=SC2086
+		kill -HUP $pid 2>/dev/null || true
+	fi
+fi
 
 unset NEW_PASS

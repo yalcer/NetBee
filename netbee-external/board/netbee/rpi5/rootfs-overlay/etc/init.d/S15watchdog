@@ -33,7 +33,7 @@ stop() {
 		echo "OK"
 		return 0
 	fi
-	start-stop-daemon -K -q -p "$PIDFILE"
+	start-stop-daemon -K -q -p "$PIDFILE" -x /sbin/watchdog
 	rm -f "$PIDFILE"
 	echo "OK"
 }
@@ -53,4 +53,4 @@ case "$1" in
 		;;
 esac
 
-exit 0
+exit $?

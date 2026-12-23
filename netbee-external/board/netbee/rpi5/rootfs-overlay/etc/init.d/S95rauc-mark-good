@@ -26,6 +26,9 @@ booted_slot() {
 dump_rollback_diag() {
 	diag_file="/data/rauc-last-fail.log"
 	[ -d /data ] || return 0
+	if [ -b /dev/mmcblk0p6 ] && ! mountpoint -q /data 2>/dev/null; then
+		return 0
+	fi
 	{
 		echo "=== RAUC Health Failure Diagnostic ($(date -u 2>/dev/null || true)) ==="
 		echo "Slot: $(booted_slot)"
@@ -48,15 +51,24 @@ dump_rollback_diag() {
 	sync
 }
 
+netbeed_https_port() {
+	port=""
+	if [ -r /etc/netbee/netbeed.json ]; then
+		port="$(sed -n 's/.*"https_addr"[[:space:]]*:[[:space:]]*"[^"]*:\([0-9][0-9]*\)".*/\1/p' /etc/netbee/netbeed.json 2>/dev/null | head -n 1)"
+	fi
+	echo "${port:-443}"
+}
+
 netbeed_healthy() {
 	pidof netbeed >/dev/null 2>&1 || return 1
+	nb_port="$(netbeed_https_port)"
 	if command -v wget >/dev/null 2>&1; then
-		wget -q -O - --no-check-certificate -T 2 https://127.0.0.1:443/api/v1/health 2>/dev/null | grep -q '"ok":true' && return 0
+		wget -q -O - --no-check-certificate -T 2 "https://127.0.0.1:${nb_port}/api/v1/health" 2>/dev/null | grep -q '"ok":true' && return 0
 		return 1
 	fi
 	# Last-resort fallback only if wget is absent from the image
 	if command -v ss >/dev/null 2>&1; then
-		ss -tln 2>/dev/null | grep -q ":443 " && return 0
+		ss -tln 2>/dev/null | grep -q ":${nb_port} " && return 0
 	fi
 	return 1
 }
@@ -86,6 +98,8 @@ is_unconfirmed_tryboot_slot() {
 		case "${cur_slot}:${all_part}" in
 			A:3|B:2) return 0 ;;
 		esac
+	else
+		rmdir "$ab_mnt" 2>/dev/null || true
 	fi
 	return 1
 }

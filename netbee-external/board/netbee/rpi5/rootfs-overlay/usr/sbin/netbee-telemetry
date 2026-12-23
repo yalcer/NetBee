@@ -42,15 +42,14 @@ os_version() {
 }
 
 json_esc() {
-	printf '%s' "$1" | awk '
-		BEGIN { RS="\0"; ORS="" }
+	printf '%s\n' "$1" | awk '
 		{
+			if (NR > 1) printf "\\n"
 			gsub(/\\/, "\\\\")
 			gsub(/"/, "\\\"")
 			gsub(/\t/, "\\t")
 			gsub(/\r/, "")
-			gsub(/\n/, "\\n")
-			print
+			printf "%s", $0
 		}
 	'
 }
@@ -197,6 +196,11 @@ cmd_show() {
 		(cf == "" || index($0, "\"category\":\"" cf "\"") > 0) &&
 		(lf == "" || index($0, "\"level\":\"" lf "\"") > 0) { print }
 	' "$store")"
+	if [ -z "$filtered" ]; then
+		[ "$raw_json" -eq 1 ] && return 0
+		echo "No matching telemetry events."
+		return 0
+	fi
 	if [ "$raw_json" -eq 1 ]; then
 		printf '%s\n' "$filtered"
 	else
@@ -240,6 +244,11 @@ cmd_summary() {
 
 cmd_export() {
 	out="${1:-/tmp/netbee-telemetry-$(date -u '+%Y%m%d-%H%M%S').tar.gz}"
+	if [ -L "$out" ]; then
+		echo "Error: Refusing to overwrite symlink: $out" >&2
+		exit 1
+	fi
+	umask 077
 	store="$(resolve_store)"
 	tmpd="$(mktemp -d /tmp/netbee-tel-export.XXXXXX)"
 	trap 'rm -rf "$tmpd"' EXIT INT TERM

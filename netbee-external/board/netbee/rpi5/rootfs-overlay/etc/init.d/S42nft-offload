@@ -47,7 +47,7 @@ start() {
 		return 0
 	fi
 	/usr/sbin/nft -f - <<EOF
-add flowtable inet netbee_fw fastpath { hook ingress priority 0; devices = { $LAN_IF, $EFF_WAN_IF }; }
+add flowtable inet netbee_fw fastpath { hook ingress priority 0; devices = { "$LAN_IF", "$EFF_WAN_IF" }; }
 flush chain inet netbee_fw forward_fastpath
 add rule inet netbee_fw forward_fastpath meta l4proto { tcp, udp } ct state established flow add @fastpath
 EOF
@@ -62,7 +62,22 @@ EOF
 
 stop() {
 	printf "Disabling nftables flow offload: "
-	/etc/init.d/S35nftables reload >/dev/null 2>&1 && echo "OK" || echo "FAIL"
+	if ! /usr/sbin/nft list flowtable inet netbee_fw fastpath >/dev/null 2>&1; then
+		/usr/sbin/nft flush chain inet netbee_fw forward_fastpath >/dev/null 2>&1 || true
+		echo "OK (inactive)"
+		return 0
+	fi
+	/usr/sbin/nft -f - <<'EOF'
+flush chain inet netbee_fw forward_fastpath
+delete flowtable inet netbee_fw fastpath
+EOF
+	status=$?
+	if [ "$status" -eq 0 ]; then
+		echo "OK"
+	else
+		echo "FAIL"
+	fi
+	return "$status"
 }
 
 case "$1" in

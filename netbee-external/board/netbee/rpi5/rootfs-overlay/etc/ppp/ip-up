@@ -12,8 +12,12 @@ if [ -x /usr/sbin/netbee-packet-steering ]; then
 	/usr/sbin/netbee-packet-steering start >/dev/null 2>&1 || true
 fi
 
-if pidof vnstatd >/dev/null 2>&1; then
+if [ -x /usr/bin/vnstat ]; then
 	/usr/bin/vnstat --add -i "$IFACE" >/dev/null 2>&1 || true
+	if vpid="$(pidof vnstatd 2>/dev/null)"; then
+		# shellcheck disable=SC2086
+		kill -HUP $vpid 2>/dev/null || true
+	fi
 fi
 
 PHYS_WAN="eth1"
@@ -26,7 +30,7 @@ fi
 # before SQM early-exit so PPPoE reconnects restore delegated prefixes without waiting for lease expiry.
 if [ -r /etc/dhcpcd.conf ] && grep -qE "^interface[[:space:]]+${IFACE}$" /etc/dhcpcd.conf 2>/dev/null; then
 	if pidof dhcpcd >/dev/null 2>&1; then
-		/usr/sbin/dhcpcd -n "$IFACE" >/dev/null 2>&1 || /etc/init.d/S41dhcpcd restart >/dev/null 2>&1 || true
+		/sbin/dhcpcd -n "$IFACE" >/dev/null 2>&1 || /etc/init.d/S41dhcpcd restart >/dev/null 2>&1 || true
 	elif [ -x /etc/init.d/S41dhcpcd ]; then
 		/etc/init.d/S41dhcpcd start >/dev/null 2>&1 || true
 	fi
@@ -42,10 +46,6 @@ if [ -r /etc/netbee/sqm.conf ]; then
 			exit 0
 		fi
 	fi
-fi
-
-if [ -x /etc/init.d/S42nft-offload ] && [ ! -d /sys/class/net/wg1 ]; then
-	/etc/init.d/S42nft-offload start >/dev/null 2>&1 || true
 fi
 
 exit 0

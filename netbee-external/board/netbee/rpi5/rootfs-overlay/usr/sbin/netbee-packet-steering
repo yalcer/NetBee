@@ -73,6 +73,10 @@ apply_rps() {
 		return 0
 	fi
 
+	FLOW_ENTRIES="${FLOW_ENTRIES:-32768}"
+	case "$FLOW_ENTRIES" in
+		*[!0-9]*|"") FLOW_ENTRIES=32768 ;;
+	esac
 	[ -w /proc/sys/net/core/rps_sock_flow_entries ] && \
 		echo "$FLOW_ENTRIES" > /proc/sys/net/core/rps_sock_flow_entries 2>/dev/null || true
 

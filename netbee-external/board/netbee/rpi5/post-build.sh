@@ -67,7 +67,6 @@ fi
 for dir in \
 	"${TARGET_DIR}/data" \
 	"${TARGET_DIR}/etc/rauc" \
-	"${TARGET_DIR}/run/rauc" \
 	"${TARGET_DIR}/root/.ssh" \
 	"${TARGET_DIR}/etc/netbee/tls" \
 	"${TARGET_DIR}/etc/nftables.d" \
@@ -100,7 +99,7 @@ for bloat_bin in \
 	/usr/bin/gresource /usr/bin/gsettings \
 	/usr/bin/gi-compile-repository /usr/bin/gi-decompile-typelib /usr/bin/gi-inspect-typelib \
 	/usr/bin/json-glib-format /usr/bin/json-glib-validate \
-	/usr/bin/bits /usr/bin/cal /usr/bin/choom /usr/bin/col /usr/bin/colcrt /usr/bin/colrm /usr/bin/column \
+	/usr/bin/bits /usr/bin/choom /usr/bin/col /usr/bin/colcrt /usr/bin/colrm /usr/bin/column \
 	/usr/bin/eject /usr/bin/enosys /usr/bin/exch /usr/bin/fadvise /usr/bin/fincore \
 	/usr/bin/isosize /usr/bin/last /usr/bin/look \
 	/usr/bin/lsclocks /usr/bin/lsipc /usr/bin/lsirq /usr/bin/lslocks /usr/bin/lsns /usr/bin/lsscsi \
@@ -118,10 +117,14 @@ if [ -f "${KEYRING_SRC}" ]; then
 	chmod 0644 "${TARGET_DIR}/etc/rauc/keyring.pem"
 fi
 
-# Preserve pristine AdGuardHome.yaml template for one-click factory reset
+# Preserve pristine AdGuardHome.yaml and netbeed.json templates for one-click factory reset
 if [ -f "${TARGET_DIR}/etc/adguardhome/AdGuardHome.yaml" ]; then
 	cp -f "${TARGET_DIR}/etc/adguardhome/AdGuardHome.yaml" "${TARGET_DIR}/usr/share/netbee/AdGuardHome.default.yaml"
 	chmod 0600 "${TARGET_DIR}/usr/share/netbee/AdGuardHome.default.yaml"
+fi
+if [ -f "${TARGET_DIR}/etc/netbee/netbeed.json" ]; then
+	cp -f "${TARGET_DIR}/etc/netbee/netbeed.json" "${TARGET_DIR}/usr/share/netbee/netbeed.default.json"
+	chmod 0600 "${TARGET_DIR}/usr/share/netbee/netbeed.default.json"
 fi
 
 # Ensure executable permissions on all NetBee init, hook & CLI scripts
@@ -150,6 +153,7 @@ for script in \
 	"${TARGET_DIR}/usr/sbin/netbee-passwd" \
 	"${TARGET_DIR}/usr/sbin/netbee-user" \
 	"${TARGET_DIR}/usr/sbin/netbee-factory-reset" \
+	"${TARGET_DIR}/usr/sbin/netbee-telemetry" \
 	"${TARGET_DIR}/usr/sbin/netbee-cli"; do
 	[ -f "$script" ] && chmod 0755 "$script"
 done

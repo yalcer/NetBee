@@ -24,6 +24,7 @@ help:
 	@echo "  make linux-menuconfig - Customize Linux kernel configuration"
 	@echo "  make savedefconfig    - Save current config back to $(DEFCONFIG)"
 	@echo "  make clean            - Clean Buildroot build directory"
+	@echo "  make distclean        - Remove entire output/ directory for a clean rebuild"
 
 defconfig:
 	$(BR_MAKE) $(DEFCONFIG)

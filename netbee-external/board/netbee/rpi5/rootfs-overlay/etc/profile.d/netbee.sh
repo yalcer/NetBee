@@ -8,9 +8,7 @@ export PATH="/bin:/sbin:/usr/bin:/usr/sbin"
 case "$-" in
 	*i*)
 		export HISTSIZE=1000
-		export HISTFILESIZE=2000
 		export EDITOR="/bin/vi"
-		[ -r /etc/inputrc ] && export INPUTRC="/etc/inputrc"
 		if command -v less >/dev/null 2>&1; then
 			export PAGER="less"
 		fi
@@ -46,14 +44,17 @@ case "$-" in
 			export NETBEE_WELCOME_SHOWN=1
 			_nb_lan_if="eth0"
 			_nb_wan_if="eth1"
+			_nb_wan_logical=""
 			if [ -r /etc/netbee/netif.env ]; then
 				# shellcheck disable=SC1091
 				. /etc/netbee/netif.env
 				[ -n "${LAN_IF:-}" ] && _nb_lan_if="$LAN_IF"
 				[ -n "${WAN_IF:-}" ] && _nb_wan_if="$WAN_IF"
+				[ -n "${WAN_LOGICAL_IF:-}" ] && _nb_wan_logical="$WAN_LOGICAL_IF"
 			fi
 			_nb_lan_ip="$(ip -4 -o addr show dev "$_nb_lan_if" 2>/dev/null | awk '{print $4; exit}')"
 			_nb_wan_ip="$(ip -4 -o addr show dev ppp0 2>/dev/null | awk '{print $4; exit}')"
+			[ -z "$_nb_wan_ip" ] && [ -n "$_nb_wan_logical" ] && _nb_wan_ip="$(ip -4 -o addr show dev "$_nb_wan_logical" 2>/dev/null | awk '{print $4; exit}')"
 			[ -z "$_nb_wan_ip" ] && _nb_wan_ip="$(ip -4 -o addr show dev "$_nb_wan_if" 2>/dev/null | awk '{print $4; exit}')"
 			_nb_ver="NetBee OS"
 			if [ -r /etc/os-release ]; then
@@ -63,13 +64,17 @@ case "$-" in
 			echo "------------------------------------------------------------"
 			echo " ${_nb_ver}"
 			echo " LAN (${_nb_lan_if}) : ${_nb_lan_ip:-unassigned}  |  WAN : ${_nb_wan_ip:-disconnected}"
-			echo " Web UI/API : https://${_nb_lan_ip%/*}"
-			echo " CLI Tools  : netbee-cli, netbee-status, netbee-passwd, netbee-user, netbee-backup"
+			if [ -n "$_nb_lan_ip" ]; then
+				echo " Web UI/API : https://${_nb_lan_ip%/*}"
+			else
+				echo " Web UI/API : (LAN IP unassigned)"
+			fi
+			echo " CLI Tools  : netbee-cli, netbee-status, netbee-passwd, netbee-user, netbee-backup, netbee-telemetry"
 			if [ ! -f /etc/netbee/auth.json ] || grep -q '"must_change_password":[[:space:]]*true' /etc/netbee/auth.json 2>/dev/null; then
 				echo " WARNING    : Default password is active! Run 'netbee-passwd' to change it."
 			fi
 			echo "------------------------------------------------------------"
-			unset _nb_lan_if _nb_wan_if _nb_lan_ip _nb_wan_ip _nb_ver
+			unset _nb_lan_if _nb_wan_if _nb_wan_logical _nb_lan_ip _nb_wan_ip _nb_ver
 		fi
 		;;
 esac

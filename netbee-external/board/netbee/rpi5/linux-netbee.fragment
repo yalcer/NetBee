@@ -135,7 +135,6 @@ CONFIG_SND=y
 CONFIG_SND_SOC=y
 # CONFIG_SND_DRIVERS is not set
 # CONFIG_SND_PCI is not set
-# CONFIG_SND_ARM is not set
 # CONFIG_SND_SPI is not set
 # CONFIG_SND_USB is not set
 # CONFIG_SND_BCM2835 is not set
@@ -150,7 +149,6 @@ CONFIG_SND_SOC=y
 # CONFIG_GFS2_FS is not set
 # CONFIG_OCFS2_FS is not set
 # CONFIG_BTRFS_FS is not set
-# CONFIG_BCACHEFS_FS is not set
 # CONFIG_NFS_FS is not set
 # CONFIG_NFSD is not set
 # CONFIG_CIFS is not set

@@ -9,14 +9,25 @@ DBDIR="/var/lib/vnstat"
 LAN_IF="eth0"
 WAN_IF="eth1"
 WAN_LOGICAL_IF=""
+WAN_MODE="dhcp"
 [ -r /etc/netbee/netif.env ] && . /etc/netbee/netif.env
 
 start() {
 	printf "Starting %s: " "$DAEMON"
 	mkdir -p "$DBDIR"
-	# Register primary LAN/WAN (and VLAN subinterface if configured) when database is fresh
-	for iface in "$LAN_IF" "$WAN_IF" "$WAN_LOGICAL_IF"; do
-		if [ -n "$iface" ] && [ -d "/sys/class/net/$iface" ]; then
+	# Register primary LAN/WAN (and VLAN/PPPoE logical interface if configured) without duplicate calls
+	seen_ifs=""
+	cand_ifs="$LAN_IF $WAN_IF $WAN_LOGICAL_IF"
+	if [ "$WAN_MODE" = "pppoe" ] || [ "$WAN_MODE" = "ont_vlan" ] || [ -d /sys/class/net/ppp0 ]; then
+		cand_ifs="$cand_ifs ppp0"
+	fi
+	for iface in $cand_ifs; do
+		[ -n "$iface" ] || continue
+		case " $seen_ifs " in
+			*" $iface "*) continue ;;
+		esac
+		seen_ifs="$seen_ifs $iface"
+		if [ -d "/sys/class/net/$iface" ] || [ "$iface" = "ppp0" ]; then
 			/usr/bin/vnstat --add -i "$iface" >/dev/null 2>&1 || true
 		fi
 	done
@@ -46,6 +57,10 @@ stop() {
 			usleep 100000 2>/dev/null || sleep 1
 			i=$((i + 1))
 		done
+		if kill -0 "$pid" 2>/dev/null; then
+			kill -KILL "$pid" 2>/dev/null || true
+			usleep 100000 2>/dev/null || sleep 1
+		fi
 	fi
 	rm -f "$PIDFILE"
 	if [ "$status" -eq 0 ]; then

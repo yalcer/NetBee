@@ -9,6 +9,8 @@ RC_LOCAL="/etc/rc.local"
 
 case "$1" in
 	start|restart|reload)
+		mkdir -p /run
+		touch /run/netbee-boot-done 2>/dev/null || true
 		if [ -f "$RC_LOCAL" ]; then
 			/bin/sh "$RC_LOCAL"
 		fi

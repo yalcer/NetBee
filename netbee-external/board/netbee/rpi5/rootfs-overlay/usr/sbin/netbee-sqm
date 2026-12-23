@@ -109,14 +109,28 @@ if [ "${RTT_MS:-100}" -gt 0 ] 2>/dev/null && [ "${RTT_MS:-100}" != "100" ]; then
 fi
 
 stop_sqm() {
+	seen_devs=""
 	for dev in "$EFF_WAN_IF" "$WAN_IF" "$LOGICAL_WAN_IF" "$PHYS_WAN_IF" "ppp0"; do
 		[ -n "$dev" ] || continue
+		case " $seen_devs " in
+			*" $dev "*) continue ;;
+		esac
+		seen_devs="$seen_devs $dev"
+		[ -d "/sys/class/net/$dev" ] || continue
 		tc qdisc del dev "$dev" root 2>/dev/null || true
 		tc qdisc del dev "$dev" ingress 2>/dev/null || true
 	done
-	tc qdisc del dev "$IFB" root 2>/dev/null || true
-	ip link set dev "$IFB" down 2>/dev/null || true
-	ip link del dev "$IFB" 2>/dev/null || true
+	if [ -d "/sys/class/net/$IFB" ]; then
+		tc qdisc del dev "$IFB" root 2>/dev/null || true
+		ip link set dev "$IFB" down 2>/dev/null || true
+		ip link del dev "$IFB" 2>/dev/null || true
+	fi
+}
+
+fail_sqm() {
+	echo "Error: SQM setup failed ($1); rolling back partial qdiscs." >&2
+	stop_sqm
+	exit 1
 }
 
 start_sqm() {
@@ -125,11 +139,11 @@ start_sqm() {
 		echo "SQM disabled in $CONF (set ENABLED=1 to activate)."
 		return 0
 	fi
-	rm -f /run/netbee-sqm.stopped 2>/dev/null || true
 	if [ ! -d "/sys/class/net/$EFF_WAN_IF" ]; then
 		echo "SQM deferred: WAN interface '$EFF_WAN_IF' not up yet (will activate on link/ip-up)."
 		return 0
 	fi
+	rm -f /run/netbee-sqm.stopped 2>/dev/null || true
 
 	stop_sqm
 
@@ -144,17 +158,17 @@ start_sqm() {
 
 	# shellcheck disable=SC2086
 	tc qdisc replace dev "$EFF_WAN_IF" root cake \
-		bandwidth "${UPLOAD_KBIT}kbit" "$DIFFSERV" "$EGRESS_ISO" nat nowash "$EGRESS_ACK" split-gso overhead "$OVERHEAD" $EXTRA_CAKE || exit 1
+		bandwidth "${UPLOAD_KBIT}kbit" "$DIFFSERV" "$EGRESS_ISO" nat nowash "$EGRESS_ACK" split-gso overhead "$OVERHEAD" $EXTRA_CAKE || fail_sqm "egress cake"
 
 	# Ingress (Download) shaping via IFB + CAKE (COBALT ECN is built into sch_cake)
 	ip link add name "$IFB" type ifb 2>/dev/null || true
-	ip link set dev "$IFB" up || exit 1
-	tc qdisc add dev "$EFF_WAN_IF" handle ffff: ingress || exit 1
+	ip link set dev "$IFB" up || fail_sqm "ifb up"
+	tc qdisc add dev "$EFF_WAN_IF" handle ffff: ingress || fail_sqm "ingress qdisc"
 	tc filter add dev "$EFF_WAN_IF" parent ffff: protocol all u32 match u32 0 0 \
-		action mirred egress redirect dev "$IFB" || exit 1
+		action mirred egress redirect dev "$IFB" || fail_sqm "ingress mirred filter"
 	# shellcheck disable=SC2086
 	tc qdisc replace dev "$IFB" root cake \
-		bandwidth "${DOWNLOAD_KBIT}kbit" "$DIFFSERV" "$INGRESS_ISO" nat "$IN_WASH_OPT" "$IN_ECN_OPT" ingress split-gso overhead "$OVERHEAD" $EXTRA_CAKE || exit 1
+		bandwidth "${DOWNLOAD_KBIT}kbit" "$DIFFSERV" "$INGRESS_ISO" nat "$IN_WASH_OPT" "$IN_ECN_OPT" ingress split-gso overhead "$OVERHEAD" $EXTRA_CAKE || fail_sqm "ingress cake"
 
 	echo "SQM (CAKE) active on $EFF_WAN_IF (down=${DOWNLOAD_KBIT}kbit, up=${UPLOAD_KBIT}kbit, diffserv=$DIFFSERV, isolation=$ISOLATION, overhead=${OVERHEAD})."
 }

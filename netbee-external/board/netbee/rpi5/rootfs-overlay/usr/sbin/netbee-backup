@@ -30,8 +30,8 @@ etc/adguardhome/AdGuardHome.yaml
 var/lib/adguardhome/data/leases.json
 etc/dropbear
 etc/default/dropbear
+etc/cron/crontabs
 root/.ssh/authorized_keys
-home/netbee/.ssh/authorized_keys
 "
 
 usage() {
@@ -57,7 +57,9 @@ case "$cmd" in
 				exit 1
 			fi
 		else
-			OUT="$(mktemp /tmp/netbee-backup-XXXXXX.tar.gz)"
+			TMP_OUT="$(mktemp /tmp/netbee-backup-XXXXXX)"
+			OUT="${TMP_OUT}.tar.gz"
+			rm -f "$TMP_OUT"
 		fi
 		EXISTING=""
 		for p in $PATHS; do
@@ -78,13 +80,21 @@ case "$cmd" in
 			echo "Error: Backup archive not found: ${IN:-<missing>}" >&2
 			exit 1
 		fi
-		# Validate archive entries before extraction (block path traversal, symlinks, hardlinks, devices, FIFOs, and disallowed paths)
-		if tar -tvzf "$IN" | awk '$1 !~ /^[-d]/ || / -> / || / link to / { exit 1 }'; then
+		# Validate archive entries before extraction (block corrupt tarballs, path traversal, symlinks, hardlinks, devices, FIFOs, and disallowed paths)
+		LIST_VERBOSE="$(tar -tvzf "$IN")" || {
+			echo "Error: Backup archive is corrupt or unreadable: $IN" >&2
+			exit 1
+		}
+		if printf '%s\n' "$LIST_VERBOSE" | awk '$1 !~ /^[-d]/ || / -> / || / link to / { exit 1 }'; then
 			:
 		else
 			echo "Error: Backup archive contains disallowed non-regular entry (symlink/hardlink/device/fifo)." >&2
 			exit 1
 		fi
+		LIST_NAMES="$(tar -tzf "$IN")" || {
+			echo "Error: Backup archive is corrupt or unreadable: $IN" >&2
+			exit 1
+		}
 		while IFS= read -r entry; do
 			[ -n "$entry" ] || continue
 			clean="${entry#./}"
@@ -97,7 +107,8 @@ case "$cmd" in
 			esac
 			allowed=0
 			for p in $PATHS; do
-				if [ "$clean" = "$p" ] || [ "${clean#"$p/"}" != "$clean" ]; then
+				# Allow exact path, children of path, or parent directory prefix of an allowed path (for directory entries)
+				if [ "$clean" = "$p" ] || [ "${clean#"$p/"}" != "$clean" ] || [ "${p#"$clean/"}" != "$p" ]; then
 					allowed=1
 					break
 				fi
@@ -107,7 +118,7 @@ case "$cmd" in
 				exit 1
 			fi
 		done <<EOF
-$(tar -tzf "$IN")
+$LIST_NAMES
 EOF
 		tar -xzf "$IN" --no-same-owner --no-same-permissions -C /
 		if [ -f /etc/timezone ]; then
@@ -135,8 +146,7 @@ EOF
 			/etc/wireguard/*.conf \
 			/etc/dropbear/*_host_key \
 			/etc/cron/crontabs/root \
-			/root/.ssh/authorized_keys \
-			/home/netbee/.ssh/authorized_keys 2>/dev/null || true
+			/root/.ssh/authorized_keys 2>/dev/null || true
 		echo "Backup restored from: $IN"
 		echo "Reboot ('reboot') or restart affected services to apply all changes."
 		;;

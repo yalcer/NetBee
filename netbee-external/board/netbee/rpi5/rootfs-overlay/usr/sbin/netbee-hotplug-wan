@@ -5,6 +5,9 @@
 #
 # NetBee OS - udev hotplug handler when configured WAN interface appears dynamically
 
+# Avoid racing early boot init scripts (S10udevd coldplug vs S35nftables/S40network/S45sqm)
+[ -f /run/netbee-boot-done ] || exit 0
+
 IFACE="${1:-eth1}"
 WAN_IF="eth1"
 WAN_LOGICAL_IF=""
@@ -17,6 +20,11 @@ EFF_WAN_IF="${WAN_LOGICAL_IF:-$WAN_IF}"
 (
 	sleep 2
 	[ -d "/sys/class/net/$WAN_IF" ] || exit 0
+
+	# Disable Energy Efficient Ethernet on hotplugged USB/PCIe WAN NICs to prevent Gigabit drops
+	if command -v ethtool >/dev/null 2>&1; then
+		ethtool --set-eee "$WAN_IF" eee off >/dev/null 2>&1 || true
+	fi
 
 	# Recreate configured VLAN subinterface, PPPoE session, or static IP if physical WAN NIC was replugged
 	if [ "$EFF_WAN_IF" != "$WAN_IF" ] && [ ! -d "/sys/class/net/$EFF_WAN_IF" ]; then
@@ -31,14 +39,18 @@ EFF_WAN_IF="${WAN_LOGICAL_IF:-$WAN_IF}"
 		/usr/sbin/netbee-packet-steering start >/dev/null 2>&1 || true
 	fi
 
-	if pidof vnstatd >/dev/null 2>&1; then
+	if [ -x /usr/bin/vnstat ]; then
 		/usr/bin/vnstat --add -i "$WAN_IF" >/dev/null 2>&1 || true
 		[ "$EFF_WAN_IF" != "$WAN_IF" ] && /usr/bin/vnstat --add -i "$EFF_WAN_IF" >/dev/null 2>&1 || true
+		if vpid="$(pidof vnstatd 2>/dev/null)"; then
+			# shellcheck disable=SC2086
+			kill -HUP $vpid 2>/dev/null || true
+		fi
 	fi
 
 	if [ -r /etc/netbee/sqm.conf ]; then
 		ENABLED=0
-		SQM_WAN=""
+		WAN_IF=""
 		. /etc/netbee/sqm.conf
 		SQM_WAN="${WAN_IF:-$EFF_WAN_IF}"
 		if [ "$ENABLED" = "1" ] && { [ "$SQM_WAN" = "$IFACE" ] || [ "$SQM_WAN" = "$EFF_WAN_IF" ] || [ "$SQM_WAN" = "ppp0" ] || [ "$SQM_WAN" = "auto" ]; }; then

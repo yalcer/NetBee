@@ -55,6 +55,10 @@ load_env() {
 }
 
 save_env() {
+	if [ -b /dev/mmcblk0p6 ] && ! mountpoint -q /data 2>/dev/null; then
+		echo "Warning: /data is not mounted; skipping rauc-boot.env write" >&2
+		return 0
+	fi
 	mkdir -p /data
 	tmp="${ENV_FILE}.tmp.$$"
 	cat > "$tmp" <<EOF
@@ -104,25 +108,37 @@ set_slot_state_var() {
 	esac
 }
 
+MOUNT_RW=0
+
 mount_autoboot() {
+	mode="${1:-rw}"
 	mkdir -p "$MOUNT_DIR"
 	if mountpoint -q "$MOUNT_DIR" 2>/dev/null; then
 		return 0
 	fi
 	AUTOBOOT_DEV="$(resolve_autoboot_dev)"
 	[ -b "$AUTOBOOT_DEV" ] || return 1
-	mount -t vfat -o rw,sync "$AUTOBOOT_DEV" "$MOUNT_DIR"
+	if [ "$mode" = "ro" ]; then
+		MOUNT_RW=0
+		mount -t vfat -o ro "$AUTOBOOT_DEV" "$MOUNT_DIR"
+	else
+		MOUNT_RW=1
+		mount -t vfat -o rw,sync "$AUTOBOOT_DEV" "$MOUNT_DIR"
+	fi
 }
 
 unmount_autoboot() {
 	if mountpoint -q "$MOUNT_DIR" 2>/dev/null; then
-		sync
+		[ "${MOUNT_RW:-0}" -eq 1 ] && sync
 		umount "$MOUNT_DIR" 2>/dev/null || true
 	fi
+	MOUNT_RW=0
 }
 
+trap unmount_autoboot EXIT
+
 read_autoboot_primary() {
-	if mount_autoboot 2>/dev/null; then
+	if mount_autoboot ro 2>/dev/null; then
 		part="$(awk '
 			/^\[all\]/ { in_all=1; next }
 			/^\[/ { in_all=0; next }
@@ -143,7 +159,7 @@ write_autoboot() {
 	all_part="$(slot_to_part "$all_slot")"
 	try_part="$(slot_to_part "$try_slot")"
 
-	mount_autoboot || return 1
+	mount_autoboot rw || return 1
 	tmp="${MOUNT_DIR}/autoboot.txt.tmp"
 	cat > "$tmp" <<EOF
 [all]

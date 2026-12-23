@@ -23,7 +23,6 @@ etc/hosts
 etc/rc.local
 etc/localtime
 etc/timezone
-etc/TZ
 etc/network/interfaces
 etc/nftables.vars
 etc/dhcpcd.conf
@@ -93,34 +92,35 @@ case "$EVENT" in
 
 		if [ "$SLOT_CLASS" = "boot" ]; then
 			# Preserve user-customized kernel parameters across RAUC's vfat reformat:
-			# 1) tokens after rauc.slot=* in the live /proc/cmdline (firmware-injected args precede root=)
-			# 2) optional persistent /etc/netbee/cmdline-extra file
+			# If /etc/netbee/cmdline-extra exists, treat it as authoritative so removed options stay removed;
+			# otherwise scrape custom tokens after rauc.slot=* from live /proc/cmdline.
 			extra_args=""
-			seen_slot=0
 			set -f
-			for tok in $(cat /proc/cmdline 2>/dev/null || true); do
-				if [ "$seen_slot" -eq 0 ]; then
-					case "$tok" in
-						rauc.slot=*) seen_slot=1 ;;
-					esac
-					continue
-				fi
-				case "$tok" in
-					root=*|rootwait|console=*|consoleblank=*|loglevel=*|net.ifnames=*|rauc.slot=*|pcie_aspm=*|usbcore.autosuspend=*|cpufreq.default_governor=*)
-						continue
-						;;
-					*)
-						case " ${extra_args} " in
-							*" ${tok} "*) ;;
-							*) extra_args="${extra_args} ${tok}" ;;
-						esac
-						;;
-				esac
-			done
 			if [ -r /etc/netbee/cmdline-extra ]; then
 				for tok in $(sed 's/#.*//' /etc/netbee/cmdline-extra 2>/dev/null || true); do
 					case "$tok" in
 						""|root=*|rootwait|console=*|consoleblank=*|loglevel=*|net.ifnames=*|rauc.slot=*|pcie_aspm=*|usbcore.autosuspend=*|cpufreq.default_governor=*)
+							continue
+							;;
+						*)
+							case " ${extra_args} " in
+								*" ${tok} "*) ;;
+								*) extra_args="${extra_args} ${tok}" ;;
+							esac
+							;;
+					esac
+				done
+			else
+				seen_slot=0
+				for tok in $(cat /proc/cmdline 2>/dev/null || true); do
+					if [ "$seen_slot" -eq 0 ]; then
+						case "$tok" in
+							rauc.slot=*) seen_slot=1 ;;
+						esac
+						continue
+					fi
+					case "$tok" in
+						root=*|rootwait|console=*|consoleblank=*|loglevel=*|net.ifnames=*|rauc.slot=*|pcie_aspm=*|usbcore.autosuspend=*|cpufreq.default_governor=*)
 							continue
 							;;
 						*)
@@ -142,6 +142,10 @@ case "$EVENT" in
 				B:*|*:boot.1)
 					printf "root=/dev/mmcblk0p5 rootwait console=tty1 console=ttyAMA10,115200 consoleblank=0 loglevel=7 net.ifnames=0 rauc.slot=B %s%s\n" \
 						"${base_perf}" "${extra_args}" > "${SLOT_MNT}/cmdline.txt"
+					;;
+				*)
+					echo "Error: Unknown RAUC boot slot '${SLOT_BOOTNAME}:${SLOT_NAME}'" >&2
+					exit 1
 					;;
 			esac
 			sync

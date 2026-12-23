@@ -97,18 +97,22 @@ check_headless_factory_reset() {
 		fi
 	done
 
-	# Probe Raspberry Pi 5 FAT32 boot partitions (p1 autoboot, p2 boot-a, p3 boot-b)
+	# Probe Raspberry Pi 5 FAT32 boot partitions read-only first to avoid unnecessary SD writes/syncs on every boot
 	for part in /dev/mmcblk0p1 /dev/mmcblk0p2 /dev/mmcblk0p3; do
 		[ -b "$part" ] || continue
 		mkdir -p "$tmp_mnt"
-		if mount -t vfat -o rw "$part" "$tmp_mnt" 2>/dev/null; then
+		if mount -t vfat -o ro "$part" "$tmp_mnt" 2>/dev/null; then
+			found_trigger=0
 			for f in "${tmp_mnt}/FACTORY_RESET" "${tmp_mnt}/FACTORY_RESET.txt"; do
-				if [ -f "$f" ]; then
-					rm -f "$f" 2>/dev/null || true
-					triggered=1
-				fi
+				[ -f "$f" ] && found_trigger=1
 			done
-			sync
+			if [ "$found_trigger" -eq 1 ]; then
+				triggered=1
+				if mount -o remount,rw "$tmp_mnt" 2>/dev/null; then
+					rm -f "${tmp_mnt}/FACTORY_RESET" "${tmp_mnt}/FACTORY_RESET.txt" 2>/dev/null || true
+					sync
+				fi
+			fi
 			umount "$tmp_mnt" 2>/dev/null || true
 		fi
 		rmdir "$tmp_mnt" 2>/dev/null || true

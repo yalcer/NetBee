@@ -45,6 +45,10 @@ if [ ! -f "$BOOT_TAR" ]; then
 	echo "Error: ${BOOT_TAR} not found. Run 'make build' with A/B post-image.sh first." >&2
 	exit 1
 fi
+if [ ! -f "$SLOT_HOOK" ]; then
+	echo "Error: ${SLOT_HOOK} not found." >&2
+	exit 1
+fi
 
 NETBEE_VER="${NETBEE_VERSION:-0.2.6}"
 BUILD_STAMP="$(date -u +%Y%m%d%H%M%S)"
@@ -79,13 +83,15 @@ filename=boot-files.tar
 hooks=post-install
 EOF
 
-rm -f "${OUT_BUNDLE}"
+TMP_BUNDLE="${OUT_BUNDLE}.tmp.$$"
+trap 'rm -rf "${STAGE_DIR}" "${TMP_BUNDLE}"' EXIT
 PATH="${HOST_DIR}/bin:${HOST_DIR}/sbin:${PATH}" \
 	"${RAUC_BIN}" bundle \
 	--cert="${SIGN_CERT}" \
 	--key="${SIGN_KEY}" \
 	"${STAGE_DIR}" \
-	"${OUT_BUNDLE}"
+	"${TMP_BUNDLE}"
+mv -f "${TMP_BUNDLE}" "${OUT_BUNDLE}"
 
 echo "Signed RAUC OTA bundle created: ${OUT_BUNDLE}"
 ls -lh "${OUT_BUNDLE}"

@@ -100,7 +100,18 @@ case "$sub" in
 		;;
 	sqm)
 		need_root "sqm"
-		exec /usr/sbin/netbee-sqm "${1:-status}"
+		if [ "$#" -gt 0 ]; then
+			exec /usr/sbin/netbee-sqm "$@"
+		else
+			exec /usr/sbin/netbee-sqm status
+		fi
+		;;
+	telemetry)
+		if [ "$#" -gt 0 ]; then
+			exec /usr/sbin/netbee-telemetry "$@"
+		else
+			exec /usr/sbin/netbee-telemetry summary
+		fi
 		;;
 	backup)
 		need_root "backup"

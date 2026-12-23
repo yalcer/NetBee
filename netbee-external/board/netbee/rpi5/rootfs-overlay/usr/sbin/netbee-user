@@ -54,7 +54,8 @@ require_write_perm() {
 
 valid_pubkey() {
 	k="$1"
-	nl="$(printf '\n')"
+	nl="$(printf '\n_')"
+	nl="${nl%_}"
 	cr="$(printf '\r')"
 	case "$k" in
 		*"$nl"*|*"$cr"*) return 1 ;;
@@ -76,7 +77,7 @@ valid_pubkey() {
 
 password_auth_disabled() {
 	[ -r /etc/default/dropbear ] || return 1
-	grep -v '^[[:space:]]*#' /etc/default/dropbear 2>/dev/null | grep -Eq '(^|[[:space:]"])-(s|sg|gs)([[:space:]"]|$)'
+	grep -v '^[[:space:]]*#' /etc/default/dropbear 2>/dev/null | grep -Eq '(^|[[:space:]"])-[A-Za-z]*[sg]([[:space:]"]|$)'
 }
 
 cmd="${1:-list}"
@@ -89,7 +90,7 @@ case "$cmd" in
 			if [ "$uid" -eq 0 ] || { [ "$uid" -ge 1000 ] && [ "$uid" -lt 65534 ]; }; then
 				ak="${home}/.ssh/authorized_keys"
 				if [ -r "$ak" ]; then
-					kcnt="$(grep -cve '^[[:space:]]*\(#.*\)\?$' "$ak" 2>/dev/null || echo 0)"
+					kcnt="$(awk 'NF && $1 !~ /^#/{c++} END{print c+0}' "$ak" 2>/dev/null || echo 0)"
 				elif [ -e "$ak" ]; then
 					kcnt="locked"
 				else

@@ -55,7 +55,7 @@ ip route show default
 
 echo ""
 echo "--- Core Router Services ---"
-for svc in netbeed AdGuardHome dropbear chronyd dhcpcd vnstatd crond watchdog radvd pppd; do
+for svc in netbeed AdGuardHome dropbear chronyd dhcpcd vnstatd crond watchdog radvd pppd thd; do
 	if pidof "$svc" >/dev/null 2>&1; then
 		printf "  [UP]   %s\n" "$svc"
 	else
