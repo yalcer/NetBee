@@ -46,7 +46,7 @@ if [ ! -f "$BOOT_TAR" ]; then
 	exit 1
 fi
 
-NETBEE_VER="${NETBEE_VERSION:-0.2.4}"
+NETBEE_VER="${NETBEE_VERSION:-0.2.5}"
 BUILD_STAMP="$(date -u +%Y%m%d%H%M%S)"
 OUT_BUNDLE="${RAUC_OUT_BUNDLE:-${BINARIES_DIR}/netbee-os-${NETBEE_VER}-rpi5.raucb}"
 
