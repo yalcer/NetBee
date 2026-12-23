@@ -36,13 +36,13 @@ type OSUserInfo struct {
 	SSHKeysCount int      `json:"ssh_keys_count"`
 }
 
-func parseGroupMemberships(username string, primaryGID int) []string {
+func parseGroupFileIndex() (byGID map[int]string, byUser map[string][]string) {
+	byGID = map[int]string{}
+	byUser = map[string][]string{}
 	raw, err := os.ReadFile(groupFilePath)
 	if err != nil {
-		return []string{}
+		return byGID, byUser
 	}
-	var out []string
-	seen := map[string]bool{}
 	for _, line := range strings.Split(string(raw), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -53,26 +53,35 @@ func parseGroupMemberships(username string, primaryGID int) []string {
 			continue
 		}
 		gname := parts[0]
-		gid, err := strconv.Atoi(parts[2])
-		if err != nil {
-			continue
+		if gid, err := strconv.Atoi(parts[2]); err == nil {
+			if _, exists := byGID[gid]; !exists {
+				byGID[gid] = gname
+			}
 		}
-		matched := gid == primaryGID
-		if !matched && parts[3] != "" {
+		if parts[3] != "" {
 			for _, m := range strings.Split(parts[3], ",") {
-				if strings.TrimSpace(m) == username {
-					matched = true
-					break
+				u := strings.TrimSpace(m)
+				if u != "" {
+					byUser[u] = append(byUser[u], gname)
 				}
 			}
 		}
-		if matched && !seen[gname] {
-			seen[gname] = true
-			out = append(out, gname)
-		}
 	}
-	if out == nil {
-		out = []string{}
+	return byGID, byUser
+}
+
+func resolveGroupsFromIndex(username string, primaryGID int, byGID map[int]string, byUser map[string][]string) []string {
+	out := make([]string, 0, 2)
+	seen := map[string]bool{}
+	if pg, ok := byGID[primaryGID]; ok && pg != "" {
+		seen[pg] = true
+		out = append(out, pg)
+	}
+	for _, g := range byUser[username] {
+		if !seen[g] {
+			seen[g] = true
+			out = append(out, g)
+		}
 	}
 	return out
 }
@@ -82,6 +91,7 @@ func parseAllPasswdUsers() []OSUserInfo {
 	if err != nil {
 		return nil
 	}
+	byGID, byUser := parseGroupFileIndex()
 	var users []OSUserInfo
 	for _, line := range strings.Split(string(raw), "\n") {
 		line = strings.TrimSpace(line)
@@ -114,7 +124,7 @@ func parseAllPasswdUsers() []OSUserInfo {
 			Shell:        shell,
 			Role:         role,
 			LoginEnabled: loginEnabled,
-			Groups:       parseGroupMemberships(parts[0], gid),
+			Groups:       resolveGroupsFromIndex(parts[0], gid, byGID, byUser),
 		}
 		if u.Home != "" && u.Home != "/" {
 			u.SSHKeysCount = len(readAuthorizedKeysFromPath(u.Home + "/.ssh/authorized_keys"))
@@ -125,10 +135,43 @@ func parseAllPasswdUsers() []OSUserInfo {
 }
 
 func lookupPasswdUser(username string) (OSUserInfo, bool) {
-	for _, u := range parseAllPasswdUsers() {
-		if u.Username == username {
-			return u, true
+	raw, err := os.ReadFile(passwdFilePath)
+	if err != nil {
+		return OSUserInfo{}, false
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
 		}
+		parts := strings.Split(line, ":")
+		if len(parts) < 7 || parts[0] != username {
+			continue
+		}
+		uid, err1 := strconv.Atoi(parts[2])
+		gid, err2 := strconv.Atoi(parts[3])
+		if err1 != nil || err2 != nil {
+			return OSUserInfo{}, false
+		}
+		shell := parts[6]
+		loginEnabled := shell != "/bin/false" && shell != "/sbin/nologin" && shell != "/usr/sbin/nologin"
+		role := "service"
+		if uid == 0 {
+			role = "superuser"
+		} else if uid >= 1000 && uid < 65534 && loginEnabled {
+			role = "admin"
+		}
+		return OSUserInfo{
+			Username:     parts[0],
+			UID:          uid,
+			GID:          gid,
+			Comment:      parts[4],
+			Home:         parts[5],
+			Shell:        shell,
+			Role:         role,
+			LoginEnabled: loginEnabled,
+			Groups:       []string{},
+		}, true
 	}
 	return OSUserInfo{}, false
 }

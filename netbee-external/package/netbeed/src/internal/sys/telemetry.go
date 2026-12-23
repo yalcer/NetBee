@@ -214,6 +214,86 @@ func ReadConntrackCounts() (count, max int) {
 	return count, max
 }
 
+// LiveTelemetry holds only the dynamic metrics streamed every 2s over SSE,
+// avoiding expensive static reads (os-release, devicetree, mounts, Statfs) per tick.
+type LiveTelemetry struct {
+	UptimeSec      int64
+	LoadAvg        [3]float64
+	CPUFreqMHz     *int
+	CPUTempC       *float64
+	FanRPM         *int
+	Undervoltage   bool
+	MemTotalMB     uint64
+	MemUsedMB      uint64
+	ConntrackCount int
+}
+
+func readMemInfoMB() (totalMB, availMB, usedMB uint64) {
+	data, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0, 0, 0
+	}
+	var totalKB, availKB uint64
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		val, _ := strconv.ParseUint(fields[1], 10, 64)
+		switch fields[0] {
+		case "MemTotal:":
+			totalKB = val
+		case "MemAvailable:":
+			availKB = val
+		}
+	}
+	totalMB = totalKB / 1024
+	availMB = availKB / 1024
+	if totalKB >= availKB {
+		usedMB = (totalKB - availKB) / 1024
+	}
+	return totalMB, availMB, usedMB
+}
+
+func ReadLiveTelemetry() LiveTelemetry {
+	ctCount, _ := ReadConntrackCounts()
+	fanRPM, undervolt := ReadFanRPMAndPower()
+	totalMB, _, usedMB := readMemInfoMB()
+	lt := LiveTelemetry{
+		FanRPM:         fanRPM,
+		Undervoltage:   undervolt,
+		MemTotalMB:     totalMB,
+		MemUsedMB:      usedMB,
+		ConntrackCount: ctCount,
+	}
+	if data, err := os.ReadFile("/proc/uptime"); err == nil {
+		if fields := strings.Fields(string(data)); len(fields) > 0 {
+			if f, err := strconv.ParseFloat(fields[0], 64); err == nil {
+				lt.UptimeSec = int64(f)
+			}
+		}
+	}
+	if data, err := os.ReadFile("/proc/loadavg"); err == nil {
+		fields := strings.Fields(string(data))
+		for i := 0; i < 3 && i < len(fields); i++ {
+			lt.LoadAvg[i], _ = strconv.ParseFloat(fields[i], 64)
+		}
+	}
+	if b, err := os.ReadFile("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"); err == nil {
+		if khz, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && khz > 0 {
+			mhz := khz / 1000
+			lt.CPUFreqMHz = &mhz
+		}
+	}
+	if data, err := os.ReadFile("/sys/class/thermal/thermal_zone0/temp"); err == nil {
+		if mili, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+			t := float64(mili) / 1000.0
+			lt.CPUTempC = &t
+		}
+	}
+	return lt
+}
+
 func ReadOverview() SystemOverview {
 	host, _ := os.Hostname()
 	ctCount, ctMax := ReadConntrackCounts()
@@ -285,27 +365,7 @@ func ReadOverview() SystemOverview {
 		}
 	}
 
-	if data, err := os.ReadFile("/proc/meminfo"); err == nil {
-		var totalKB, availKB uint64
-		for _, line := range strings.Split(string(data), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) < 2 {
-				continue
-			}
-			val, _ := strconv.ParseUint(fields[1], 10, 64)
-			switch fields[0] {
-			case "MemTotal:":
-				totalKB = val
-			case "MemAvailable:":
-				availKB = val
-			}
-		}
-		ov.MemTotalMB = totalKB / 1024
-		ov.MemAvailMB = availKB / 1024
-		if totalKB >= availKB {
-			ov.MemUsedMB = (totalKB - availKB) / 1024
-		}
-	}
+	ov.MemTotalMB, ov.MemAvailMB, ov.MemUsedMB = readMemInfoMB()
 	return ov
 }
 
@@ -537,6 +597,36 @@ type NetCounters struct {
 
 func ReadAllNetCounters() map[string]NetCounters {
 	res := make(map[string]NetCounters)
+	// Fast path: single /proc/net/dev read replaces 4*N sysfs open/read/close calls
+	if data, err := os.ReadFile("/proc/net/dev"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			colon := strings.IndexByte(line, ':')
+			if colon <= 0 {
+				continue
+			}
+			name := strings.TrimSpace(line[:colon])
+			if name == "" {
+				continue
+			}
+			fields := strings.Fields(line[colon+1:])
+			if len(fields) < 10 {
+				continue
+			}
+			rxBytes, _ := strconv.ParseUint(fields[0], 10, 64)
+			rxPkts, _ := strconv.ParseUint(fields[1], 10, 64)
+			txBytes, _ := strconv.ParseUint(fields[8], 10, 64)
+			txPkts, _ := strconv.ParseUint(fields[9], 10, 64)
+			res[name] = NetCounters{
+				RxBytes:   rxBytes,
+				TxBytes:   txBytes,
+				RxPackets: rxPkts,
+				TxPackets: txPkts,
+			}
+		}
+		if len(res) > 0 {
+			return res
+		}
+	}
 	entries, err := os.ReadDir("/sys/class/net")
 	if err != nil {
 		return res

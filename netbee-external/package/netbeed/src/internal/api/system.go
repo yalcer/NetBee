@@ -19,6 +19,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -32,6 +33,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yalcer/netbee/netbeed/internal/auth"
@@ -310,22 +312,22 @@ func (s *Server) handleSystemStream(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
-			ov := sys.ReadOverview()
+			lt := sys.ReadLiveTelemetry()
 			frame := map[string]any{
 				"time":            now.Format(time.RFC3339),
 				"cpu_pct":         float64(int(cpuPct*10+0.5)) / 10.0,
-				"cpu_freq_mhz":    ov.CPUFreqMHz,
-				"mem_used_mb":     ov.MemUsedMB,
-				"mem_total_mb":    ov.MemTotalMB,
-				"load_avg":        ov.LoadAvg,
-				"uptime_seconds":  ov.UptimeSec,
-				"cpu_temp_c":      ov.CPUTempC,
-				"fan_rpm":         ov.FanRPM,
-				"undervoltage":    ov.Undervoltage,
-				"conntrack_count": ov.ConntrackCount,
+				"cpu_freq_mhz":    lt.CPUFreqMHz,
+				"mem_used_mb":     lt.MemUsedMB,
+				"mem_total_mb":    lt.MemTotalMB,
+				"load_avg":        lt.LoadAvg,
+				"uptime_seconds":  lt.UptimeSec,
+				"cpu_temp_c":      lt.CPUTempC,
+				"fan_rpm":         lt.FanRPM,
+				"undervoltage":    lt.Undervoltage,
+				"conntrack_count": lt.ConntrackCount,
 				"interfaces":      rates,
 			}
-			if b, err := sysMarshal(frame); err == nil {
+			if b, err := json.Marshal(frame); err == nil {
 				_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
 				if _, wErr := fmt.Fprintf(w, "data: %s\n\n", b); wErr != nil {
 					return
@@ -569,11 +571,23 @@ func listInstalledTimezones(root string) []string {
 	return zones
 }
 
+var (
+	installedZonesOnce sync.Once
+	installedZonesList []string
+)
+
+func cachedInstalledTimezones() []string {
+	installedZonesOnce.Do(func() {
+		installedZonesList = listInstalledTimezones("/usr/share/zoneinfo")
+	})
+	return installedZonesList
+}
+
 func (s *Server) handleGetTimezones(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"current":   sys.ReadTimezone(),
 		"now":       time.Now().Format("2006-01-02 15:04:05 MST"),
-		"timezones": listInstalledTimezones("/usr/share/zoneinfo"),
+		"timezones": cachedInstalledTimezones(),
 	})
 }
 
@@ -1298,19 +1312,18 @@ func (s *Server) handleRollbackNow(w http.ResponseWriter, r *http.Request) {
 var encryptedBackupMagic = []byte{'N', 'B', 'B', 'A', 'K', '1', 0, 0}
 
 func deriveBackupKey(passphrase string, salt []byte) []byte {
-	prf := func(key, data []byte) []byte {
-		h := hmac.New(sha256.New, key)
-		h.Write(data)
-		return h.Sum(nil)
-	}
+	prf := hmac.New(sha256.New, []byte(passphrase))
 	buf := make([]byte, len(salt)+4)
 	copy(buf, salt)
 	buf[len(salt)+3] = 1
-	u := prf([]byte(passphrase), buf)
+	prf.Write(buf)
+	u := prf.Sum(make([]byte, 0, sha256.Size))
 	dk := make([]byte, len(u))
 	copy(dk, u)
 	for i := 1; i < 100000; i++ {
-		u = prf([]byte(passphrase), u)
+		prf.Reset()
+		prf.Write(u)
+		u = prf.Sum(u[:0])
 		for j := range dk {
 			dk[j] ^= u[j]
 		}

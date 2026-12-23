@@ -338,25 +338,25 @@ func (s *Server) lanOnlyGuard(next http.Handler) http.Handler {
 				return
 			}
 			if !addr.IsLoopback() {
-				st := s.Store.Get()
+				bind := s.Store.NetworkBindSnapshot()
 				zone := addr.Zone()
 				localIP := net.IP(addr.AsSlice())
 				allowed := false
 				if zone != "" {
-					if zone == st.LAN.Interface || (st.WireGuard.Enabled && zone == st.WireGuard.Interface) {
+					if zone == bind.LANIface || (bind.WGEnabled && zone == bind.WGIface) {
 						allowed = true
 					}
 				} else {
-					if lanIP := net.ParseIP(st.LAN.IP); lanIP != nil && localIP.Equal(lanIP) {
+					if lanIP := net.ParseIP(bind.LANIP); lanIP != nil && localIP.Equal(lanIP) {
 						allowed = true
 					}
-					if !allowed && st.WireGuard.Enabled {
-						if wgIP, _, err := net.ParseCIDR(st.WireGuard.Address); err == nil && wgIP != nil && localIP.Equal(wgIP) {
+					if !allowed && bind.WGEnabled {
+						if wgIP, _, err := net.ParseCIDR(bind.WGAddress); err == nil && wgIP != nil && localIP.Equal(wgIP) {
 							allowed = true
 						}
 					}
-					if !allowed && st.LAN.Interface != "" {
-						if iface, err := net.InterfaceByName(st.LAN.Interface); err == nil {
+					if !allowed && bind.LANIface != "" {
+						if iface, err := net.InterfaceByName(bind.LANIface); err == nil {
 							if addrs, err := iface.Addrs(); err == nil {
 								for _, a := range addrs {
 									if ipNet, ok := a.(*net.IPNet); ok && ipNet.IP.Equal(localIP) {

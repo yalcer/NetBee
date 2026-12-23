@@ -34,10 +34,6 @@ var (
 	hostsConfPath       = "/etc/hosts"
 )
 
-func sysMarshal(v any) ([]byte, error) {
-	return json.Marshal(v)
-}
-
 func wanUsesVLAN(wan config.WANState) bool {
 	return (wan.VLANEnabled || wan.Mode == "ont_vlan") && wan.VLANID > 0
 }
@@ -237,15 +233,18 @@ func (s *Server) handleInterfaces(w http.ResponseWriter, r *http.Request) {
 		default:
 			item["role"] = "unassigned"
 		}
-		if et, err := sys.Run(2*time.Second, "ethtool", name); err == nil {
-			for _, line := range strings.Split(et.Stdout, "\n") {
-				line = strings.TrimSpace(line)
-				if strings.HasPrefix(line, "Speed:") {
-					item["speed"] = strings.TrimSpace(strings.TrimPrefix(line, "Speed:"))
-				} else if strings.HasPrefix(line, "Duplex:") {
-					item["duplex"] = strings.TrimSpace(strings.TrimPrefix(line, "Duplex:"))
-				} else if strings.HasPrefix(line, "Link detected:") {
-					item["link_detected"] = strings.TrimSpace(strings.TrimPrefix(line, "Link detected:")) == "yes"
+		// Only invoke ethtool on physical NICs (skip virtual wg/ppp/vlan/ifb interfaces)
+		if _, dErr := os.Stat(filepath.Join("/sys/class/net", name, "device")); dErr == nil {
+			if et, err := sys.Run(2*time.Second, "ethtool", name); err == nil {
+				for _, line := range strings.Split(et.Stdout, "\n") {
+					line = strings.TrimSpace(line)
+					if strings.HasPrefix(line, "Speed:") {
+						item["speed"] = strings.TrimSpace(strings.TrimPrefix(line, "Speed:"))
+					} else if strings.HasPrefix(line, "Duplex:") {
+						item["duplex"] = strings.TrimSpace(strings.TrimPrefix(line, "Duplex:"))
+					} else if strings.HasPrefix(line, "Link detected:") {
+						item["link_detected"] = strings.TrimSpace(strings.TrimPrefix(line, "Link detected:")) == "yes"
+					}
 				}
 			}
 		}

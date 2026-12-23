@@ -522,49 +522,59 @@ func cloneStringMap(src map[string]string) map[string]string {
 	return out
 }
 
+// NetworkBindSnapshot holds the small subset of state needed by per-request HTTP
+// management-plane guards without deep-copying slices or maps.
+type NetworkBindSnapshot struct {
+	LANIP      string
+	LANIface   string
+	WGEnabled  bool
+	WGIface    string
+	WGAddress  string
+}
+
+func (s *Store) NetworkBindSnapshot() NetworkBindSnapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return NetworkBindSnapshot{
+		LANIP:     s.state.LAN.IP,
+		LANIface:  s.state.LAN.Interface,
+		WGEnabled: s.state.WireGuard.Enabled,
+		WGIface:   s.state.WireGuard.Interface,
+		WGAddress: s.state.WireGuard.Address,
+	}
+}
+
+func cloneState(src State) State {
+	cp := src
+	cp.WAN.DNSServers = append([]string{}, src.WAN.DNSServers...)
+	if src.WAN.PeerDNS != nil {
+		pd := *src.WAN.PeerDNS
+		cp.WAN.PeerDNS = &pd
+	}
+	cp.InterfaceLabels = cloneStringMap(src.InterfaceLabels)
+	cp.DisabledServices = append([]string{}, src.DisabledServices...)
+	cp.DHCPOptions = append([]string{}, src.DHCPOptions...)
+	cp.Watchdog.Targets = append([]string{}, src.Watchdog.Targets...)
+	cp.StaticRoutes = append([]StaticRoute{}, src.StaticRoutes...)
+	cp.Ethtool = cloneEthtoolMap(src.Ethtool)
+	cp.CronJobs = append([]CronJob{}, src.CronJobs...)
+	cp.Firewall.CustomRules = cloneRules(src.Firewall.CustomRules)
+	cp.Firewall.PortForwards = append([]PortForward{}, src.Firewall.PortForwards...)
+	cp.WireGuard.Peers = append([]WireGuardPeer{}, src.WireGuard.Peers...)
+	cp.WireGuardClient.RoutedDevices = append([]string{}, src.WireGuardClient.RoutedDevices...)
+	return cp
+}
+
 func (s *Store) Get() State {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	cp := s.state
-	cp.WAN.DNSServers = append([]string{}, s.state.WAN.DNSServers...)
-	if s.state.WAN.PeerDNS != nil {
-		pd := *s.state.WAN.PeerDNS
-		cp.WAN.PeerDNS = &pd
-	}
-	cp.InterfaceLabels = cloneStringMap(s.state.InterfaceLabels)
-	cp.DisabledServices = append([]string{}, s.state.DisabledServices...)
-	cp.DHCPOptions = append([]string{}, s.state.DHCPOptions...)
-	cp.Watchdog.Targets = append([]string{}, s.state.Watchdog.Targets...)
-	cp.StaticRoutes = append([]StaticRoute{}, s.state.StaticRoutes...)
-	cp.Ethtool = cloneEthtoolMap(s.state.Ethtool)
-	cp.CronJobs = append([]CronJob{}, s.state.CronJobs...)
-	cp.Firewall.CustomRules = cloneRules(s.state.Firewall.CustomRules)
-	cp.Firewall.PortForwards = append([]PortForward{}, s.state.Firewall.PortForwards...)
-	cp.WireGuard.Peers = append([]WireGuardPeer{}, s.state.WireGuard.Peers...)
-	cp.WireGuardClient.RoutedDevices = append([]string{}, s.state.WireGuardClient.RoutedDevices...)
-	return cp
+	return cloneState(s.state)
 }
 
 func (s *Store) Update(fn func(*State) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	next := s.state
-	next.WAN.DNSServers = append([]string{}, s.state.WAN.DNSServers...)
-	if s.state.WAN.PeerDNS != nil {
-		pd := *s.state.WAN.PeerDNS
-		next.WAN.PeerDNS = &pd
-	}
-	next.InterfaceLabels = cloneStringMap(s.state.InterfaceLabels)
-	next.DisabledServices = append([]string{}, s.state.DisabledServices...)
-	next.DHCPOptions = append([]string{}, s.state.DHCPOptions...)
-	next.Watchdog.Targets = append([]string{}, s.state.Watchdog.Targets...)
-	next.StaticRoutes = append([]StaticRoute{}, s.state.StaticRoutes...)
-	next.Ethtool = cloneEthtoolMap(s.state.Ethtool)
-	next.CronJobs = append([]CronJob{}, s.state.CronJobs...)
-	next.Firewall.CustomRules = cloneRules(s.state.Firewall.CustomRules)
-	next.Firewall.PortForwards = append([]PortForward{}, s.state.Firewall.PortForwards...)
-	next.WireGuard.Peers = append([]WireGuardPeer{}, s.state.WireGuard.Peers...)
-	next.WireGuardClient.RoutedDevices = append([]string{}, s.state.WireGuardClient.RoutedDevices...)
+	next := cloneState(s.state)
 	if err := fn(&next); err != nil {
 		return err
 	}

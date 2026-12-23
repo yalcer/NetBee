@@ -123,28 +123,30 @@ func (m *Manager) Reload() error {
 	return nil
 }
 
-// pbkdf2SHA256 implements RFC 2898 PBKDF2-HMAC-SHA256 using only Go stdlib.
+// pbkdf2SHA256 implements RFC 2898 PBKDF2-HMAC-SHA256 using only Go stdlib,
+// reusing a single HMAC instance and scratch buffer across all iterations.
 func pbkdf2SHA256(password, salt []byte, iter, keyLen int) []byte {
-	prf := func(key, data []byte) []byte {
-		h := hmac.New(sha256.New, key)
-		h.Write(data)
-		return h.Sum(nil)
-	}
+	prf := hmac.New(sha256.New, password)
 	hashLen := sha256.Size
 	numBlocks := (keyLen + hashLen - 1) / hashLen
-	var dk []byte
+	dk := make([]byte, 0, numBlocks*hashLen)
+	buf := make([]byte, len(salt)+4)
+	copy(buf, salt)
+	u := make([]byte, hashLen)
+	t := make([]byte, hashLen)
 	for block := 1; block <= numBlocks; block++ {
-		buf := make([]byte, len(salt)+4)
-		copy(buf, salt)
 		buf[len(salt)] = byte(block >> 24)
 		buf[len(salt)+1] = byte(block >> 16)
 		buf[len(salt)+2] = byte(block >> 8)
 		buf[len(salt)+3] = byte(block)
-		u := prf(password, buf)
-		t := make([]byte, len(u))
+		prf.Reset()
+		prf.Write(buf)
+		u = prf.Sum(u[:0])
 		copy(t, u)
 		for i := 1; i < iter; i++ {
-			u = prf(password, u)
+			prf.Reset()
+			prf.Write(u)
+			u = prf.Sum(u[:0])
 			for j := range t {
 				t[j] ^= u[j]
 			}
