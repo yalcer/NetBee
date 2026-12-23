@@ -286,6 +286,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/services/cron", s.requireAuth(s.handleAddCron))
 	mux.HandleFunc("PUT /api/v1/services/cron/{id}", s.requireAuth(s.handleUpdateCron))
 	mux.HandleFunc("DELETE /api/v1/services/cron/{id}", s.requireAuth(s.handleDelCron))
+	mux.HandleFunc("POST /api/v1/services/cron/{id}/run", s.requireAuth(s.handleRunCron))
 	mux.HandleFunc("GET /api/v1/services/ddns", s.requireAuth(s.handleGetDDNS))
 	mux.HandleFunc("PUT /api/v1/services/ddns", s.requireAuth(s.handleSetDDNS))
 	mux.HandleFunc("POST /api/v1/services/ddns/update", s.requireAuth(s.handleTriggerDDNS))

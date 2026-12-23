@@ -27,6 +27,45 @@
     'nft-offload'
   ];
 
+  var CRON_SCRIPT_TEMPLATES = {
+    health: {
+      name: 'Log Router Temp & Memory',
+      script:
+        '#!/bin/sh\n' +
+        '# Write SoC temperature & free memory to syslog\n' +
+        'TEMP_MC="$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)"\n' +
+        'TEMP_C="$((TEMP_MC / 1000))"\n' +
+        'MEM_AVAIL="$(awk \'/MemAvailable/ {print int($2/1024) "MB"}\' /proc/meminfo 2>/dev/null)"\n' +
+        'logger -t user-task "Health check: SoC=${TEMP_C}C MemAvail=${MEM_AVAIL}"\n' +
+        'echo "SoC=${TEMP_C}C MemAvail=${MEM_AVAIL}"\n'
+    },
+    wol: {
+      name: 'Scheduled Wake-on-LAN',
+      script:
+        '#!/bin/sh\n' +
+        '# Wake a LAN PC by MAC address (replace MAC below)\n' +
+        'TARGET_MAC="AA:BB:CC:DD:EE:FF"\n' +
+        'ether-wake -i eth0 "$TARGET_MAC"\n' +
+        'echo "Sent WoL magic packet to $TARGET_MAC"\n'
+    },
+    webhook: {
+      name: 'HTTPS Heartbeat Ping',
+      script:
+        '#!/bin/sh\n' +
+        '# Ping a healthcheck / webhook endpoint over HTTPS\n' +
+        'URL="https://hc-ping.com/your-uuid-here"\n' +
+        'wget -q -T 10 -O - "$URL"\n'
+    },
+    clean: {
+      name: 'Custom Shell Task',
+      script:
+        '#!/bin/sh\n' +
+        '# POSIX shell script executed by BusyBox crond\n' +
+        'set -e\n' +
+        'echo "Task executed at $(date)"\n'
+    }
+  };
+
   var state = {
     $root: null,
     mountToken: 0,
@@ -55,6 +94,7 @@
     var actions = (state.data && state.data.cron && state.data.cron.supportedActions) || [];
     if (!actions.length) {
       actions = [
+        { action: 'custom_script', description: 'Run a custom POSIX shell script', needs_target: false },
         { action: 'wan_reconnect', description: 'Reconnect WAN (renew DHCP or redial PPPoE/ONT)', needs_target: false },
         { action: 'firewall_reload', description: 'Reload nftables firewall ruleset', needs_target: false },
         { action: 'sqm_start', description: 'Enable/restart SQM CAKE traffic shaping', needs_target: false },
@@ -163,7 +203,7 @@
       '      </div>' +
       '      <div class="two fields">' +
       '        <div class="field">' +
-      '          <label>Whitelisted Router Action</label>' +
+      '          <label>Task Action</label>' +
       '          <div class="ui fluid selection dropdown" id="q-cron-action-dd" data-q-manual-init>' +
       '            <input type="hidden" id="q-cron-action" value="wan_reconnect"><i class="dropdown icon"></i><div class="text">wan_reconnect</div>' +
       '            <div class="menu">' + actionMenu + '</div>' +
@@ -176,6 +216,20 @@
       '            <div class="menu">' + targetMenu + '</div>' +
       '          </div>' +
       '        </div>' +
+      '      </div>' +
+      '      <div class="field required" id="q-cron-script-wrap" hidden>' +
+      '        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">' +
+      '          <label for="q-cron-script" style="margin:0;">Custom POSIX Shell Script (<span class="q-mono">/bin/sh</span>)</label>' +
+      '          <div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="health">Temp &amp; RAM Log</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="wol">Wake-on-LAN</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="webhook">HTTPS Ping</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="clean">Blank Template</button>' +
+      '          </div>' +
+      '        </div>' +
+      '        <textarea id="q-cron-script" rows="8" class="q-mono" spellcheck="false" placeholder="#!/bin/sh&#10;echo &quot;Hello from NetBee&quot;"></textarea>' +
+      '        <span class="q-field-error" id="q-cron-script-err" hidden>Enter a non-empty POSIX shell script (max 16 KB).</span>' +
+      '        <div class="q-field-hint">Validated automatically with <code>/bin/sh -n</code> on save, stored persistently in <code>/etc/netbee/scripts/</code>, and preserved across OTA upgrades &amp; backups.</div>' +
       '      </div>' +
       '      <div class="field" style="margin-bottom:0;">' +
       '        <div class="ui toggle checkbox" id="q-cron-enabled-chk"><input type="checkbox" id="q-cron-enabled" checked><label for="q-cron-enabled">Schedule enabled</label></div>' +
@@ -479,15 +533,20 @@
 
     var cronRows = (cron.jobs || [])
       .map(function (j) {
-        var actDesc = j.action + (j.target ? ' (' + j.target + ')' : '');
+        var isScript = j.action === 'custom_script';
+        var actDesc = isScript ? 'Custom Script' : (j.action + (j.target ? ' (' + j.target + ')' : ''));
+        var scriptLines = isScript && j.script ? j.script.trim().split('\n').length : 0;
+        var actSub = isScript ? ('<span class="q-rule-desc q-mono">/bin/sh · ' + scriptLines + ' line' + (scriptLines === 1 ? '' : 's') + '</span>') : '';
         var humanSched = describeCronExpr(j.schedule);
+        var canRunNow = j.action !== 'reboot';
         return (
           '<tr class="' + (j.enabled ? '' : 'q-rule-disabled') + '">' +
           '  <td><strong>' + esc(j.name) + '</strong><span class="q-rule-desc q-mono">' + esc(j.id) + '</span></td>' +
           '  <td><strong>' + esc(humanSched) + '</strong><span class="q-rule-desc q-mono">' + esc(j.schedule) + '</span></td>' +
-          '  <td><span class="ui label q-badge-square q-mono">' + esc(actDesc) + '</span></td>' +
+          '  <td><span class="ui label q-badge-square q-mono' + (isScript ? ' q-status-info' : '') + '">' + esc(actDesc) + '</span>' + actSub + '</td>' +
           '  <td><span class="ui label ' + (j.enabled ? 'q-status-success' : '') + '">' + (j.enabled ? 'Enabled' : 'Disabled') + '</span></td>' +
           '  <td><div class="q-row-actions">' +
+          (canRunNow ? '    <button type="button" class="ui mini icon button q-btn-ghost q-cron-run-btn" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '" title="Run task now" aria-label="Run scheduled task ' + esc(j.name) + ' now"><i data-lucide="play" class="q-icon q-icon-sm q-text-success"></i></button>' : '') +
           '    <button type="button" class="ui mini icon button q-btn-ghost q-cron-edit-btn" data-id="' + esc(j.id) + '" title="Edit task" aria-label="Edit scheduled task ' + esc(j.name) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
           '    <button type="button" class="ui mini icon button q-btn-ghost q-cron-del-btn" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '" title="Delete task" aria-label="Delete scheduled task ' + esc(j.name) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
           '  </div></td>' +
@@ -495,7 +554,7 @@
         );
       })
       .join('');
-    state.$root.find('#q-cron-tbody').html(cronRows || '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">No user scheduled tasks configured.</td></tr>');
+    state.$root.find('#q-cron-tbody').html(cronRows || '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">No scheduled tasks yet. Click <strong>Add Task</strong> to schedule built-in router actions or your own shell scripts.</td></tr>');
 
     // Tab 4: Connectivity Watchdog (Watchcat)
     var wd = d.watchdog || {};
@@ -703,8 +762,15 @@
   }
 
   function syncCronTargetField(act) {
-    var needsTarget = String(act || $('#q-cron-action').val()) === 'service_restart';
+    var val = String(act || $('#q-cron-action').val() || '');
+    var needsTarget = val === 'service_restart';
+    var isCustom = val === 'custom_script';
     $('#q-cron-target-dd').toggleClass('disabled', !needsTarget);
+    $('#q-cron-target-wrap').prop('hidden', isCustom);
+    $('#q-cron-script-wrap').prop('hidden', !isCustom);
+    if (isCustom && !$.trim($('#q-cron-script').val())) {
+      $('#q-cron-script').val(CRON_SCRIPT_TEMPLATES.clean.script);
+    }
   }
 
   function openCronModal(id) {
@@ -715,7 +781,8 @@
     $('#q-cron-heading').text(j ? 'Edit Scheduled Task (' + j.name + ')' : 'Add Scheduled Task');
     $('#q-cron-name').val(j ? j.name : '');
     applyCronToBuilder(j ? j.schedule : '0 4 * * *');
-    var act = j ? j.action : 'wan_reconnect';
+    var act = j ? j.action : 'custom_script';
+    $('#q-cron-script').val(j && j.script ? j.script : (act === 'custom_script' ? CRON_SCRIPT_TEMPLATES.clean.script : ''));
     $('#q-cron-action-dd')
       .dropdown({ onChange: syncCronTargetField })
       .dropdown('set selected', act);
@@ -723,8 +790,8 @@
     syncCronTargetField(act);
     $('#q-cron-enabled-chk').checkbox(!j || j.enabled ? 'set checked' : 'set unchecked');
 
-    $('#q-cron-name-field, #q-cron-sched-field').removeClass('error');
-    $('#q-cron-name-err, #q-cron-sched-err').attr('hidden', true);
+    $('#q-cron-name-field, #q-cron-sched-field, #q-cron-script-wrap').removeClass('error');
+    $('#q-cron-name-err, #q-cron-sched-err, #q-cron-script-err').attr('hidden', true);
     Hive.ui.openModal('#q-cron-modal');
     if (Hive.icons) Hive.icons.render($('#q-cron-modal')[0]);
   }
@@ -735,11 +802,12 @@
     var schedule = $.trim($('#q-cron-sched').val()).replace(/\s+/g, ' ');
     var action = $('#q-cron-action').val() || 'wan_reconnect';
     var target = action === 'service_restart' ? ($('#q-cron-target').val() || 'adguardhome') : '';
+    var script = action === 'custom_script' ? ($('#q-cron-script').val() || '') : '';
     var enabled = $('#q-cron-enabled').is(':checked');
 
     var ok = true;
-    $('#q-cron-name-field, #q-cron-sched-field').removeClass('error');
-    $('#q-cron-name-err, #q-cron-sched-err').attr('hidden', true);
+    $('#q-cron-name-field, #q-cron-sched-field, #q-cron-script-wrap').removeClass('error');
+    $('#q-cron-name-err, #q-cron-sched-err, #q-cron-script-err').attr('hidden', true);
 
     if (!name || name.length > 64 || /[<>&"';`$]/.test(name)) {
       $('#q-cron-name-field').addClass('error');
@@ -751,13 +819,18 @@
       $('#q-cron-sched-err').removeAttr('hidden');
       ok = false;
     }
+    if (action === 'custom_script' && (!$.trim(script) || script.length > 16384)) {
+      $('#q-cron-script-wrap').addClass('error');
+      $('#q-cron-script-err').removeAttr('hidden');
+      ok = false;
+    }
     if (!ok) return;
 
     var $btn = $('#q-cron-save-btn');
     if ($btn.hasClass('loading')) return;
     $btn.addClass('loading disabled');
 
-    var payload = { name: name, schedule: schedule, action: action, target: target, enabled: enabled };
+    var payload = { name: name, schedule: schedule, action: action, target: target, script: script, enabled: enabled };
     var req = state.editingCronId
       ? Hive.services.settings.updateCronJob(state.editingCronId, payload)
       : Hive.services.settings.addCronJob(payload);
@@ -905,13 +978,20 @@
         '  <div class="ui tab q-tab-plain" data-tab="cron">' +
         '    <div class="q-card">' +
         '      <div class="q-card-header">' +
-        '        <div><h2 class="q-card-title">Automated Maintenance Schedules</h2><p class="q-card-subtitle">Recurring router maintenance operations executed automatically on your defined schedule.</p></div>' +
+        '        <div><h2 class="q-card-title">Automated Maintenance &amp; Custom Scripts</h2><p class="q-card-subtitle">Schedule built-in router actions or your own POSIX shell scripts with syntax validation and instant test execution.</p></div>' +
         '        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
         '          <span class="ui label q-mono" id="q-cron-daemon-badge">—</span>' +
         '          <button type="button" class="ui primary small button" id="q-cron-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Task</span></button>' +
         '        </div>' +
         '      </div>' +
-        '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Task Name</th><th style="width:210px;">Schedule</th><th>Action</th><th style="width:100px;">Status</th><th style="width:86px;">Edit</th></tr></thead><tbody id="q-cron-tbody"></tbody></table></div>' +
+        '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Task Name</th><th style="width:210px;">Schedule</th><th>Action</th><th style="width:100px;">Status</th><th style="width:118px;">Actions</th></tr></thead><tbody id="q-cron-tbody"></tbody></table></div>' +
+        '      <div id="q-cron-run-panel" style="margin-top:var(--q-space-4);padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);" hidden>' +
+        '        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">' +
+        '          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong id="q-cron-run-title">Last Execution Output</strong><span class="ui mini label q-mono" id="q-cron-run-badge">—</span></div>' +
+        '          <button type="button" class="ui mini icon button q-btn-ghost" id="q-cron-run-close" aria-label="Hide output"><i data-lucide="x" class="q-icon q-icon-sm"></i></button>' +
+        '        </div>' +
+        '        <pre class="q-code-block" id="q-cron-run-output" style="max-height:220px;margin:0;"></pre>' +
+        '      </div>' +
         '    </div>' +
         '  </div>' +
 
@@ -1271,6 +1351,42 @@
     // Tab 3 Cron
     $container.on('click.qSettings', '#q-cron-add-btn', function () { openCronModal(null); });
     $container.on('click.qSettings', '.q-cron-edit-btn', function () { openCronModal($(this).attr('data-id')); });
+    $container.on('click.qSettings', '#q-cron-run-close', function () {
+      state.$root.find('#q-cron-run-panel').attr('hidden', true);
+    });
+    $container.on('click.qSettings', '.q-cron-run-btn', function () {
+      var $btn = $(this);
+      if ($btn.hasClass('loading')) return;
+      var id = $btn.attr('data-id');
+      var taskName = $btn.attr('data-name') || id;
+      $btn.addClass('loading disabled');
+      Hive.services.settings
+        .runCronJob(id)
+        .then(function (res) {
+          if (!state.$root) return;
+          var ok = Boolean(res && res.ok);
+          var exitCode = res && res.exit_code !== undefined ? res.exit_code : (ok ? 0 : 1);
+          var durMs = res && res.duration_ms !== undefined ? res.duration_ms : 0;
+          var out = (res && res.output) ? res.output : '(Completed with no stdout/stderr output)';
+          state.$root.find('#q-cron-run-title').text('Execution Output — ' + taskName);
+          state.$root.find('#q-cron-run-badge')
+            .attr('class', 'ui mini label q-mono ' + (ok ? 'q-status-success' : 'q-status-danger'))
+            .text('Exit ' + exitCode + ' · ' + durMs + ' ms');
+          state.$root.find('#q-cron-run-output').text(out);
+          state.$root.find('#q-cron-run-panel').removeAttr('hidden');
+          Hive.ui.notify({
+            title: ok ? 'Task Executed Successfully' : 'Task Returned Non-Zero Exit',
+            message: taskName + ' finished with exit code ' + exitCode + ' (' + durMs + ' ms).',
+            type: ok ? 'success' : 'warning'
+          });
+        })
+        .catch(function (err) {
+          Hive.ui.notify({ title: 'Task Execution Failed', message: (err && err.message) || 'Could not execute scheduled task.', type: 'error', displayTime: 4500 });
+        })
+        .finally(function () {
+          if (state.$root) $btn.removeClass('loading disabled');
+        });
+    });
     $container.on('click.qSettings', '.q-cron-del-btn', function () {
       var id = $(this).attr('data-id');
       var taskName = $(this).attr('data-name') || id;
@@ -1568,6 +1684,17 @@
 
     $(document).on('click.qSettingsModal', '.q-cron-preset', function () {
       applyCronToBuilder($(this).attr('data-expr'));
+    });
+    $(document).on('click.qSettingsModal', '.q-cron-tpl-btn', function () {
+      var tplKey = $(this).attr('data-tpl');
+      var tpl = CRON_SCRIPT_TEMPLATES[tplKey];
+      if (!tpl) return;
+      $('#q-cron-script').val(tpl.script);
+      if (!$.trim($('#q-cron-name').val())) {
+        $('#q-cron-name').val(tpl.name);
+      }
+      $('#q-cron-script-wrap').removeClass('error');
+      $('#q-cron-script-err').attr('hidden', true);
     });
     $(document).on('input.qSettingsModal change.qSettingsModal', '#q-cron-time, #q-cron-min-int, #q-cron-hr-int, #q-cron-at-min, #q-cron-dom, #q-cron-sched', function () {
       updateCronFromBuilder();

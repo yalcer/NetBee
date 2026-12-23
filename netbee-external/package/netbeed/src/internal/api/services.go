@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -527,7 +528,9 @@ func (s *Server) handleDelSSHKey(w http.ResponseWriter, r *http.Request) {
 // --- Scheduled Tasks (BusyBox crond: /etc/cron/crontabs/root) ---
 
 const (
-	rootCrontabPath   = "/etc/cron/crontabs/root"
+	rootCrontabPath    = "/etc/cron/crontabs/root"
+	defaultScriptsDir  = "/etc/netbee/scripts"
+	maxCronScriptBytes = 16384
 	systemLogrotateJob = "0 * * * * /usr/sbin/logrotate -s /run/logrotate.status /etc/logrotate.conf >/dev/null 2>&1"
 )
 
@@ -538,7 +541,7 @@ type CronActionSpec struct {
 }
 
 var SupportedCronActions = []CronActionSpec{
-	{"reboot", "Reboot the router cleanly", false},
+	{"custom_script", "Run a custom POSIX shell script", false},
 	{"wan_reconnect", "Reconnect WAN (renew DHCP or redial PPPoE/ONT)", false},
 	{"firewall_reload", "Reload nftables firewall ruleset", false},
 	{"sqm_start", "Enable/restart SQM CAKE traffic shaping", false},
@@ -546,6 +549,7 @@ var SupportedCronActions = []CronActionSpec{
 	{"logs_rotate", "Force immediate RAM syslog rotation", false},
 	{"conntrack_flush", "Flush active NAT/conntrack session table", false},
 	{"service_restart", "Restart a specific managed service (set target)", true},
+	{"reboot", "Reboot the router cleanly", false},
 }
 
 var cronControllableServices = map[string]string{
@@ -638,6 +642,63 @@ func ResolveCronActionCommand(action, target string) (string, error) {
 	}
 }
 
+func normalizeAndValidateCronScript(raw string) (string, error) {
+	if strings.ContainsRune(raw, 0) {
+		return "", fmt.Errorf("custom script contains invalid NUL bytes")
+	}
+	norm := strings.ReplaceAll(raw, "\r\n", "\n")
+	norm = strings.ReplaceAll(norm, "\r", "\n")
+	if strings.TrimSpace(norm) == "" {
+		return "", fmt.Errorf("custom script cannot be empty")
+	}
+	if len(norm) > maxCronScriptBytes {
+		return "", fmt.Errorf("custom script exceeds %d byte limit", maxCronScriptBytes)
+	}
+	if !strings.HasPrefix(norm, "#!") {
+		norm = "#!/bin/sh\n" + norm
+	}
+	if !strings.HasSuffix(norm, "\n") {
+		norm += "\n"
+	}
+	tmp, err := os.CreateTemp("", "netbee-cron-check-*.sh")
+	if err != nil {
+		return "", fmt.Errorf("failed to stage script syntax check: %w", err)
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.WriteString(norm); err != nil {
+		_ = tmp.Close()
+		return "", err
+	}
+	_ = tmp.Close()
+	if res, err := sys.Run(5*time.Second, "/bin/sh", "-n", tmpPath); err != nil {
+		msg := strings.TrimSpace(res.Stderr)
+		if msg == "" {
+			msg = err.Error()
+		}
+		msg = strings.ReplaceAll(msg, tmpPath, "script.sh")
+		return "", fmt.Errorf("shell syntax error: %s", msg)
+	}
+	return norm, nil
+}
+
+func cronScriptPath(scriptsDir, id string) string {
+	if scriptsDir == "" {
+		scriptsDir = defaultScriptsDir
+	}
+	return filepath.Join(scriptsDir, id+".sh")
+}
+
+func ResolveCronJobCommand(job config.CronJob, scriptsDir string) (string, error) {
+	if job.Action == "custom_script" {
+		if job.ID == "" || !sys.ValidID(job.ID) {
+			return "", fmt.Errorf("invalid cron job id")
+		}
+		return "/bin/sh " + cronScriptPath(scriptsDir, job.ID), nil
+	}
+	return ResolveCronActionCommand(job.Action, job.Target)
+}
+
 func validateCronJob(job *config.CronJob) error {
 	if job.ID == "" || !sys.ValidID(job.ID) {
 		return fmt.Errorf("invalid cron job id")
@@ -650,6 +711,16 @@ func validateCronJob(job *config.CronJob) error {
 	if err := ValidateCronSchedule(job.Schedule); err != nil {
 		return err
 	}
+	if job.Action == "custom_script" {
+		normScript, err := normalizeAndValidateCronScript(job.Script)
+		if err != nil {
+			return err
+		}
+		job.Script = normScript
+		job.Target = ""
+		return nil
+	}
+	job.Script = ""
 	if _, err := ResolveCronActionCommand(job.Action, job.Target); err != nil {
 		return err
 	}
@@ -661,6 +732,11 @@ func validateCronJob(job *config.CronJob) error {
 
 // RenderRootCrontab generates /etc/cron/crontabs/root preserving the mandatory hourly RAM logrotate safeguard.
 func RenderRootCrontab(jobs []config.CronJob) (string, error) {
+	return RenderRootCrontabWithScriptsDir(jobs, defaultScriptsDir)
+}
+
+// RenderRootCrontabWithScriptsDir renders crontab entries pointing custom_script jobs to scriptsDir.
+func RenderRootCrontabWithScriptsDir(jobs []config.CronJob, scriptsDir string) (string, error) {
 	var b strings.Builder
 	b.WriteString("# Managed by NetBee OS (netbeed) - Periodic maintenance & user schedules\n")
 	b.WriteString(systemLogrotateJob + "\n")
@@ -671,7 +747,7 @@ func RenderRootCrontab(jobs []config.CronJob) (string, error) {
 		if !j.Enabled {
 			continue
 		}
-		cmd, err := ResolveCronActionCommand(j.Action, j.Target)
+		cmd, err := ResolveCronJobCommand(j, scriptsDir)
 		if err != nil {
 			return "", err
 		}
@@ -687,8 +763,54 @@ func (s *Server) crontabPath() string {
 	return rootCrontabPath
 }
 
+func (s *Server) cronScriptsDir() string {
+	if s.Cfg.CronScriptsDir != "" {
+		return s.Cfg.CronScriptsDir
+	}
+	if s.Cfg.CrontabPath != "" && s.Cfg.CrontabPath != rootCrontabPath {
+		return filepath.Join(filepath.Dir(s.Cfg.CrontabPath), "scripts")
+	}
+	return defaultScriptsDir
+}
+
+func (s *Server) syncCronScripts(jobs []config.CronJob) error {
+	dir := s.cronScriptsDir()
+	keep := make(map[string]bool)
+	hasCustom := false
+	for _, j := range jobs {
+		if j.Action == "custom_script" && sys.ValidID(j.ID) {
+			hasCustom = true
+			keep[j.ID+".sh"] = true
+		}
+	}
+	if hasCustom {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+		for _, j := range jobs {
+			if j.Action != "custom_script" || !sys.ValidID(j.ID) {
+				continue
+			}
+			if err := config.AtomicWriteFile(cronScriptPath(dir, j.ID), []byte(j.Script), 0700); err != nil {
+				return err
+			}
+		}
+	}
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".sh") && !keep[e.Name()] {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Server) syncRootCrontab(jobs []config.CronJob) error {
-	rendered, err := RenderRootCrontab(jobs)
+	if err := s.syncCronScripts(jobs); err != nil {
+		return err
+	}
+	rendered, err := RenderRootCrontabWithScriptsDir(jobs, s.cronScriptsDir())
 	if err != nil {
 		return err
 	}
@@ -829,4 +951,73 @@ func (s *Server) handleDelCron(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleRunCron(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" || !sys.ValidID(id) {
+		writeErr(w, http.StatusBadRequest, "invalid cron job id")
+		return
+	}
+	var targetJob *config.CronJob
+	for _, item := range s.Store.Get().CronJobs {
+		if item.ID == id {
+			cp := item
+			targetJob = &cp
+			break
+		}
+	}
+	if targetJob == nil {
+		writeErr(w, http.StatusNotFound, "cron job not found")
+		return
+	}
+	if targetJob.Action == "reboot" {
+		writeErr(w, http.StatusBadRequest, "reboot tasks cannot be test-run here; use Device Power to reboot")
+		return
+	}
+	if targetJob.Action == "custom_script" {
+		if err := s.syncCronScripts(s.Store.Get().CronJobs); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	cmd, err := ResolveCronJobCommand(*targetJob, s.cronScriptsDir())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	start := time.Now()
+	var res sys.CmdResult
+	var runErr error
+	if targetJob.Action == "custom_script" {
+		res, runErr = sys.Run(30*time.Second, "/bin/sh", cronScriptPath(s.cronScriptsDir(), targetJob.ID))
+	} else {
+		res, runErr = sys.Run(30*time.Second, "/bin/sh", "-c", cmd)
+	}
+	durMs := time.Since(start).Milliseconds()
+
+	combined := strings.TrimSpace(res.Stdout)
+	if se := strings.TrimSpace(res.Stderr); se != "" {
+		if combined != "" {
+			combined += "\n"
+		}
+		combined += se
+	}
+	if len(combined) > 8192 {
+		combined = combined[:8192] + "\n... (output truncated)"
+	}
+
+	exitCode := res.ExitCode
+	if runErr != nil && exitCode == 0 {
+		exitCode = 1
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          runErr == nil,
+		"job_id":      targetJob.ID,
+		"job_name":    targetJob.Name,
+		"exit_code":   exitCode,
+		"duration_ms": durMs,
+		"output":      combined,
+	})
 }

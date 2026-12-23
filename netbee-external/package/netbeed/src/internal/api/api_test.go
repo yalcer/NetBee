@@ -2592,3 +2592,66 @@ func TestPhase3And4HardeningRegressions(t *testing.T) {
 		t.Fatal("raw AdGuardHome dhcp/reset must not be exposed via /api/v1/adguard proxy")
 	}
 }
+
+func TestCronCustomScriptLifecycleAndRunNow(t *testing.T) {
+	srv, dir := newTestServer(t, "")
+	defer srv.Close()
+	srv.Cfg.CrontabPath = filepath.Join(dir, "root.cron")
+	srv.Cfg.CronScriptsDir = filepath.Join(dir, "scripts")
+	h := srv.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"netbee"}`)))
+	var lr struct {
+		Token string `json:"token"`
+		CSRF  string `json:"csrf_token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &lr)
+
+	doAuthed := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		req.Header.Set("Authorization", "Bearer "+lr.Token)
+		if method != http.MethodGet {
+			req.Header.Set("X-CSRF-Token", lr.CSRF)
+		}
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		return rr
+	}
+
+	// 1. Reject invalid shell syntax
+	bad := doAuthed(http.MethodPost, "/api/v1/services/cron", `{"id":"badsh","name":"Broken","schedule":"0 4 * * *","action":"custom_script","script":"if [ 1 -eq 1 ]; then echo oops","enabled":true}`)
+	if bad.Code != http.StatusBadRequest || !strings.Contains(bad.Body.String(), "syntax") {
+		t.Fatalf("expected 400 syntax error for broken shell script, got %d %s", bad.Code, bad.Body.String())
+	}
+
+	// 2. Create valid custom_script task
+	okRes := doAuthed(http.MethodPost, "/api/v1/services/cron", `{"id":"hello1","name":"Hello Script","schedule":"*/15 * * * *","action":"custom_script","script":"echo netbee-cron-ok","enabled":true}`)
+	if okRes.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for valid custom_script cron, got %d %s", okRes.Code, okRes.Body.String())
+	}
+	scriptFile := filepath.Join(srv.Cfg.CronScriptsDir, "hello1.sh")
+	rawScript, err := os.ReadFile(scriptFile)
+	if err != nil || !strings.HasPrefix(string(rawScript), "#!/bin/sh\n") {
+		t.Fatalf("expected executable script with shebang at %s, err=%v content=%q", scriptFile, err, string(rawScript))
+	}
+	rawCron, err := os.ReadFile(srv.Cfg.CrontabPath)
+	if err != nil || !strings.Contains(string(rawCron), "/bin/sh "+scriptFile) {
+		t.Fatalf("crontab missing custom script entry: err=%v cron=%q", err, string(rawCron))
+	}
+
+	// 3. Execute immediately via POST /api/v1/services/cron/{id}/run
+	runRes := doAuthed(http.MethodPost, "/api/v1/services/cron/hello1/run", "")
+	if runRes.Code != http.StatusOK || !strings.Contains(runRes.Body.String(), "netbee-cron-ok") {
+		t.Fatalf("expected Run Now output 'netbee-cron-ok', got %d %s", runRes.Code, runRes.Body.String())
+	}
+
+	// 4. Delete task and confirm script file is cleaned up
+	delRes := doAuthed(http.MethodDelete, "/api/v1/services/cron/hello1", "")
+	if delRes.Code != http.StatusOK {
+		t.Fatalf("delete custom_script task failed: %d %s", delRes.Code, delRes.Body.String())
+	}
+	if _, err := os.Stat(scriptFile); !os.IsNotExist(err) {
+		t.Fatalf("expected deleted cron script file %s to be removed", scriptFile)
+	}
+}

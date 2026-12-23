@@ -4507,6 +4507,10 @@
         });
       },
 
+      runCronJob: function (id) {
+        return Hive.api.request('/services/cron/' + encodeURIComponent(id) + '/run', { method: 'POST' });
+      },
+
       saveSysctl: function (cfg) {
         return Hive.api.request('/system/sysctl', { method: 'PUT', body: cfg }).then(function (res) {
           return bootstrapAll().then(function () { return res; });

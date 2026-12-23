@@ -20,6 +20,7 @@ type RuntimeConfig struct {
 	StatePath              string   `json:"state_path"`
 	AuthPath               string   `json:"auth_path"`
 	CrontabPath            string   `json:"crontab_path"`
+	CronScriptsDir         string   `json:"cron_scripts_dir,omitempty"`
 	RCLocalPath            string   `json:"rc_local_path,omitempty"`
 	PacketSteeringConfPath string   `json:"packet_steering_conf_path,omitempty"`
 	SQMConfPath            string   `json:"sqm_conf_path,omitempty"`
@@ -39,6 +40,7 @@ func DefaultRuntimeConfig() RuntimeConfig {
 		StatePath:              "/etc/netbee/state.json",
 		AuthPath:               "/etc/netbee/auth.json",
 		CrontabPath:            "/etc/cron/crontabs/root",
+		CronScriptsDir:         "/etc/netbee/scripts",
 		RCLocalPath:            "/etc/rc.local",
 		PacketSteeringConfPath: "/etc/netbee/packet-steering.conf",
 		SQMConfPath:            "/etc/netbee/sqm.conf",
@@ -145,8 +147,9 @@ type CronJob struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Schedule string `json:"schedule"`         // 5-field cron expression, e.g. "0 4 * * *"
-	Action   string `json:"action"`           // whitelisted router action
+	Action   string `json:"action"`           // whitelisted router action or "custom_script"
 	Target   string `json:"target,omitempty"` // optional target (e.g. service name for service_restart)
+	Script   string `json:"script,omitempty"` // POSIX shell script body when Action == "custom_script"
 	Enabled  bool   `json:"enabled"`
 }
 
