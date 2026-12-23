@@ -23,20 +23,32 @@
     stateListener: null
   };
 
-  function buildGatewaysHtml(gateways, wanEntry, wanCfg) {
+  function isGlobalV6(addr) {
+    var s = String(addr || '').trim().toLowerCase();
+    return Boolean(s && s !== '—' && s.indexOf(':') !== -1 && s.indexOf('fe80:') !== 0 && s.indexOf('::1') !== 0);
+  }
+
+  function buildGatewaysHtml(gateways, wanEntry, wanCfg, v6Cfg) {
     var esc = Hive.format.escapeHtml;
     if (!gateways || !gateways.length) {
       return '<div class="q-gateway-item"><div class="q-text-muted" style="font-size:12px;">No WAN gateway detected yet.</div></div>';
     }
+    var primaryGws = gateways.filter(function (g) { return g && g.family !== 'ipv6'; });
+    if (!primaryGws.length) primaryGws = gateways.slice(0, 1);
     var wanIp = wanEntry && wanEntry.ipv4 && wanEntry.ipv4 !== '—' ? String(wanEntry.ipv4).split('/')[0] : '—';
     var wanMtu = wanEntry && wanEntry.mtu ? ('MTU ' + wanEntry.mtu) : '';
     var modeLabel = formatWanModeLabel(wanCfg) + (wanMtu ? (' · ' + wanMtu) : '');
-    return gateways
+    var v6 = v6Cfg || {};
+    var wanV6 = (v6.wanIpv6 || (wanEntry && isGlobalV6(wanEntry.ipv6) ? wanEntry.ipv6 : '') || '').split('/')[0];
+    var v6Gw = v6.wanGatewayV6 || '';
+    var lanV6Prefix = v6.lanPrefixV6 || '';
+    var hasV6 = Boolean(v6.detected || wanV6 || v6Gw || lanV6Prefix);
+    return primaryGws
       .map(function (gw) {
-        var isOnline = gw.status === 'online';
+        var isOnline = gw.status === 'online' || hasV6;
         var badgeCls = isOnline ? 'q-status-success' : 'q-status-warning';
         var dotCls = isOnline ? 'is-success' : 'is-warning';
-        var statusText = isOnline ? 'Online' : 'Waiting';
+        var statusText = isOnline ? (hasV6 ? 'Dual-Stack' : 'Online') : 'Waiting';
         return (
           '<div class="q-gateway-item">' +
           '  <div>' +
@@ -49,6 +61,8 @@
           '  <div class="q-gateway-metrics">' +
           '    <div><span class="q-gateway-metric-label">WAN IPv4</span><span class="q-gateway-metric-val q-mono">' + esc(wanIp) + '</span></div>' +
           '    <div><span class="q-gateway-metric-label">Next Hop</span><span class="q-gateway-metric-val q-mono">' + esc(gw.address || '—') + '</span></div>' +
+          (hasV6 ? '    <div><span class="q-gateway-metric-label">WAN IPv6</span><span class="q-gateway-metric-val q-mono" style="word-break:break-all;">' + esc(wanV6 || 'Link-Local / PD') + '</span></div>' : '') +
+          (hasV6 && (lanV6Prefix || v6Gw) ? '    <div><span class="q-gateway-metric-label">' + (lanV6Prefix ? 'LAN IPv6 Prefix' : 'IPv6 Gateway') + '</span><span class="q-gateway-metric-val q-mono" style="word-break:break-all;">' + esc(lanV6Prefix || v6Gw) + '</span></div>' : '') +
           '    <div><span class="q-gateway-metric-label">Interface</span><span class="q-gateway-metric-val q-mono">' + esc(gw.iface || 'eth1') + '</span></div>' +
           '    <div><span class="q-gateway-metric-label">Link Mode</span><span class="q-gateway-metric-val q-mono">' + esc(modeLabel) + '</span></div>' +
           '  </div>' +
@@ -108,11 +122,14 @@
       .slice(0, 6)
       .map(function (iface) {
         var dot = iface.status === 'up' ? 'is-success' : 'is-danger';
+        var hasV6 = isGlobalV6(iface.ipv6);
+        var ipText = iface.ipv4 !== '—' ? iface.ipv4 : (hasV6 ? iface.ipv6 : '—');
+        var v6Tag = hasV6 ? ' <span class="ui mini label q-status-info q-badge-square q-mono" style="margin-left:4px;" title="' + esc(iface.ipv6) + '">v6</span>' : '';
         return (
           '<div class="q-iface-mini-row">' +
           '  <span style="display:inline-flex;align-items:center;gap:8px;"><span class="q-status-dot ' + dot + '"></span><strong class="q-mono">' + esc(iface.device) + '</strong></span>' +
-          '  <span><span class="ui label ' + fmt.zoneBadgeClass(iface.zone) + ' q-badge-square q-mono">' + esc(fmt.zoneLabel(iface.zone)) + '</span></span>' +
-          '  <span class="q-mono q-text-secondary" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;">' + esc(iface.ipv4) + '</span>' +
+          '  <span><span class="ui label ' + fmt.zoneBadgeClass(iface.zone) + ' q-badge-square q-mono">' + esc(fmt.zoneLabel(iface.zone)) + '</span>' + v6Tag + '</span>' +
+          '  <span class="q-mono q-text-secondary" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;" title="' + esc(ipText + (hasV6 && iface.ipv4 !== '—' ? (' · ' + iface.ipv6) : '')) + '">' + esc(ipText) + '</span>' +
           '  <span class="q-mono q-text-muted" style="font-size:12px;white-space:nowrap;">↓ ' + fmt.mbps(iface.rxMbps) + ' · ↑ ' + fmt.mbps(iface.txMbps) + '</span>' +
           '</div>'
         );
@@ -440,21 +457,27 @@
       ? Hive.shell.isWanOnline(stFull, wanEntry)
       : Boolean(wanEntry && wanEntry.status === 'up');
     var wanIp = wanEntry && wanEntry.ipv4 && wanEntry.ipv4 !== '—' ? String(wanEntry.ipv4).split('/')[0] : '';
+    var v6Cfg = stFull.ipv6Config || {};
+    var wanV6 = (v6Cfg.wanIpv6 || (wanEntry && isGlobalV6(wanEntry.ipv6) ? wanEntry.ipv6 : '') || '').split('/')[0];
+    var ipv6Active = Boolean(v6Cfg.detected || wanV6);
     var $wanBar = state.$root.find('#q-ov-wan-bar');
     if (!wanEntry) {
       state.$root.find('#q-ov-wan-val').html('<span class="q-text-warning">No WAN</span>');
       state.$root.find('#q-ov-wan-ip').text('No adapter detected');
       $wanBar.removeClass('success error').addClass('warning').find('.bar').css('width', '0%');
     } else if (wanUp) {
-      state.$root.find('#q-ov-wan-val').html('<span class="q-text-success">Online</span>');
-      state.$root.find('#q-ov-wan-ip').text(wanIp || wanEntry.device || 'Connected');
+      state.$root.find('#q-ov-wan-val').html(
+        '<span class="q-text-success">Online</span>' +
+        (ipv6Active ? ' <span class="ui mini label q-status-info q-badge-square q-mono" style="vertical-align:middle;" title="' + esc(wanV6 ? ('WAN IPv6: ' + wanV6) : 'IPv6 Dual-Stack Active') + '">IPv6</span>' : '')
+      );
+      state.$root.find('#q-ov-wan-ip').text(wanIp || wanV6 || wanEntry.device || 'Connected').attr('title', wanV6 ? ('IPv4: ' + (wanIp || '—') + ' | IPv6: ' + wanV6) : (wanIp || ''));
       $wanBar.removeClass('warning error').addClass('success').find('.bar').css('width', '100%');
     } else {
       state.$root.find('#q-ov-wan-val').html('<span class="q-text-danger">Offline</span>');
       state.$root.find('#q-ov-wan-ip').text((wanEntry.device || 'eth1') + (wanEntry.status === 'up' ? ' awaiting IP/session' : ' link down'));
       $wanBar.removeClass('success warning').addClass('error').find('.bar').css('width', '100%');
     }
-    state.$root.find('#q-ov-wan-mode').text(formatWanModeLabel(wanCfg));
+    state.$root.find('#q-ov-wan-mode').text(formatWanModeLabel(wanCfg) + (ipv6Active ? ' · v4/v6' : ''));
 
     // Cards 2 & 3: Connected Devices & Ad/Tracker Shield
     patchAuxiliaryKpis(snapshot);
@@ -569,7 +592,7 @@
       }
     }
 
-    setHtmlIfChanged(state.$root.find('#q-ov-gateways'), buildGatewaysHtml(sys.gateways, wanEntry, wanCfg));
+    setHtmlIfChanged(state.$root.find('#q-ov-gateways'), buildGatewaysHtml(sys.gateways, wanEntry, wanCfg, v6Cfg));
     setHtmlIfChanged(state.$root.find('#q-ov-ifaces-mini'), buildIfacesMiniHtml(ifaces));
     var svcView = buildServicesMiniHtml(snapshot.daemons, fwCfg, wanCfg);
     setHtmlIfChanged(state.$root.find('#q-ov-services-mini'), svcView.html);

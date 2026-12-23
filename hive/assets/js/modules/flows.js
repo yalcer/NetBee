@@ -129,7 +129,8 @@
       if (q) {
         var sHost = resolveHostLabel(f.srcIp, localMap);
         var dHost = resolveHostLabel(f.dstIp, localMap);
-        var hay = (f.protocol + ' ' + f.srcIp + ':' + f.srcPort + ' ' + sHost + ' ' + f.dstIp + ':' + f.dstPort + ' ' + dHost + ' ' + f.state + ' ' + f.raw).toLowerCase();
+        var fam = f.family || ((f.srcIp.indexOf(':') !== -1 || f.dstIp.indexOf(':') !== -1) ? 'ipv6' : 'ipv4');
+        var hay = (fam + ' ' + f.protocol + ' ' + f.srcIp + ':' + f.srcPort + ' ' + sHost + ' ' + f.dstIp + ':' + f.dstPort + ' ' + dHost + ' ' + f.state + ' ' + f.raw).toLowerCase();
         if (hay.indexOf(q) === -1) return false;
       }
       return true;
@@ -237,8 +238,13 @@
       var isEst = f.state.indexOf('ESTABLISHED') !== -1 || f.state.indexOf('ASSURED') !== -1;
       var stCls = isEst ? 'q-status-success' : 'q-status-info';
       var dotCls = isEst ? 'is-success' : 'is-info';
-      var srcEndpoint = f.srcPort && f.srcPort !== '—' ? f.srcIp + ':' + f.srcPort : f.srcIp;
-      var dstEndpoint = f.dstPort && f.dstPort !== '—' ? f.dstIp + ':' + f.dstPort : f.dstIp;
+      var isV6Flow = f.family === 'ipv6' || f.srcIp.indexOf(':') !== -1 || f.dstIp.indexOf(':') !== -1;
+      var fmtEp = function (ip, port) {
+        if (!port || port === '—') return ip;
+        return ip.indexOf(':') !== -1 ? ('[' + ip + ']:' + port) : (ip + ':' + port);
+      };
+      var srcEndpoint = fmtEp(f.srcIp, f.srcPort);
+      var dstEndpoint = fmtEp(f.dstIp, f.dstPort);
       var srcHost = resolveHostLabel(f.srcIp, localMap);
       var dstHost = resolveHostLabel(f.dstIp, localMap);
 
@@ -249,7 +255,7 @@
 
       return (
         '<tr>' +
-        '  <td><span class="ui label q-badge-square q-mono">' + esc(f.protocol) + '</span></td>' +
+        '  <td><span class="ui label q-badge-square q-mono">' + esc(f.protocol) + '</span>' + (isV6Flow ? ' <span class="ui mini label q-status-info q-badge-square q-mono">v6</span>' : '') + '</td>' +
         '  <td class="q-mono">' + esc(srcEndpoint) + (srcHost ? '<span class="q-rule-desc">' + esc(srcHost) + '</span>' : '') + '</td>' +
         '  <td class="q-mono">' + esc(dstEndpoint) + (dstHost ? '<span class="q-rule-desc">' + esc(dstHost) + '</span>' : '') + '</td>' +
         '  <td><span class="ui label ' + fmt.zoneBadgeClass(f.zone) + ' q-badge-square q-mono">' + esc(fmt.zoneLabel(f.zone)) + '</span></td>' +

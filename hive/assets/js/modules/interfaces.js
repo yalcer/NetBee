@@ -303,6 +303,31 @@
     state.$root.find('#q-if-lan-summary').text(lanIf + ' · ' + lanSummary);
     state.$root.find('#q-if-wan-summary').text(wanIf + ' · ' + wanProtoLbl);
 
+    // Live IPv6 Dual-Stack Banner (shown automatically whenever IPv6 is detected or PD/SLAAC is enabled)
+    var v6 = state.ipv6Config || {};
+    var showV6Banner = Boolean(v6.detected || v6.ipv6Pd || v6.radvdEnabled || v6.wanIpv6 || v6.lanPrefixV6);
+    var $v6Banner = state.$root.find('#q-if-ipv6-banner');
+    if (showV6Banner) {
+      var v6StatusBadge = v6.detected
+        ? '<span class="ui mini label q-status-success"><span class="q-status-dot is-success"></span>IPv6 Detected</span>'
+        : '<span class="ui mini label q-status-warning"><span class="q-status-dot is-warning"></span>Awaiting ISP IPv6</span>';
+      var secBadge = '<span class="ui mini label q-status-info q-badge-square q-mono" title="RFC 4890/6092 Stateful WAN Drop, RH0 Block, NDP HopLimit=255, Bogon Filter">IPv6 Firewall Active</span>';
+      $v6Banner.html(
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px;">' +
+        '  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><i data-lucide="globe" class="q-icon q-icon-sm q-text-accent"></i><strong>IPv6 Dual-Stack Status</strong>' + v6StatusBadge + secBadge + '</div>' +
+        '  <span class="q-mono q-text-muted" style="font-size:12px;">DHCPv6-PD: ' + (v6.ipv6Pd ? 'Enabled' : 'Off') + ' · SLAAC (radvd): ' + (v6.radvdRunning ? 'Running' : (v6.radvdEnabled ? 'Enabled' : 'Off')) + '</span>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;font-size:12.5px;">' +
+        '  <div><span class="q-text-muted" style="display:block;font-size:11px;">WAN IPv6</span><span class="q-mono" style="word-break:break-all;">' + esc(v6.wanIpv6 || '—') + '</span></div>' +
+        '  <div><span class="q-text-muted" style="display:block;font-size:11px;">IPv6 Gateway</span><span class="q-mono" style="word-break:break-all;">' + esc(v6.wanGatewayV6 || '—') + '</span></div>' +
+        '  <div><span class="q-text-muted" style="display:block;font-size:11px;">LAN Prefix / Address</span><span class="q-mono" style="word-break:break-all;">' + esc(v6.lanPrefixV6 || v6.lanIpv6 || '—') + '</span></div>' +
+        '  <div><span class="q-text-muted" style="display:block;font-size:11px;">LAN IPv6 DNS (RDNSS)</span><span class="q-mono" style="word-break:break-all;">' + esc((Array.isArray(v6.rdnss) && v6.rdnss.length) ? v6.rdnss.join(', ') : (v6.lanLinkLocal || '—')) + '</span></div>' +
+        '</div>'
+      ).removeAttr('hidden');
+    } else {
+      $v6Banner.attr('hidden', true).empty();
+    }
+
     var $host = state.$root.find('#q-if-view-host');
     if (!items.length) {
       $host.html('<div class="q-card q-empty-state"><i data-lucide="search-x" class="q-icon q-icon-xl"></i><div>No interfaces match the current filter.</div></div>');
@@ -318,16 +343,19 @@
           var isSpare = it.zone === 'unassigned' && isPhys;
           var canToggleLink = it.device !== lanIf;
           var drvMeta = it.driver ? (' · ' + it.driver) : '';
+          var hasV6 = Boolean(it.ipv6 && it.ipv6 !== '—');
+          var hasGlobalV6 = hasV6 && String(it.ipv6).toLowerCase().indexOf('fe80:') !== 0;
           return (
             '<div class="q-card" data-dev="' + esc(it.device) + '">' +
             '  <div class="q-iface-card-top">' +
-            '    <div style="display:flex;align-items:center;gap:8px;"><span class="q-status-dot ' + (isUp ? 'is-success' : 'is-danger') + '"></span><strong class="q-mono" style="font-size:15px;">' + esc(it.device) + '</strong> <span class="ui label ' + fmt.zoneBadgeClass(it.zone) + ' q-badge-square q-mono">' + esc(fmt.zoneLabel(it.zone)) + '</span></div>' +
+            '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span class="q-status-dot ' + (isUp ? 'is-success' : 'is-danger') + '"></span><strong class="q-mono" style="font-size:15px;">' + esc(it.device) + '</strong> <span class="ui label ' + fmt.zoneBadgeClass(it.zone) + ' q-badge-square q-mono">' + esc(fmt.zoneLabel(it.zone)) + '</span>' + (hasGlobalV6 ? ' <span class="ui mini label q-status-info q-badge-square q-mono">IPv6</span>' : '') + '</div>' +
             '    <span class="ui label ' + (isUp ? 'q-status-success' : 'q-status-danger') + '">' + (isUp ? 'UP' : 'DOWN') + '</span>' +
             '  </div>' +
             '  <div class="q-kv-list" style="margin:12px 0;">' +
             '    <div class="q-kv-row"><span class="q-kv-label">Label / Driver</span><span class="q-kv-value">' + esc(it.label + drvMeta) + '</span></div>' +
             '    <div class="q-kv-row"><span class="q-kv-label">Mode</span><span class="q-kv-value q-mono">' + esc(it.mode) + '</span></div>' +
             '    <div class="q-kv-row"><span class="q-kv-label">IPv4</span><span class="q-kv-value q-mono">' + esc(it.ipv4) + '</span></div>' +
+            (hasV6 ? '    <div class="q-kv-row"><span class="q-kv-label">IPv6</span><span class="q-kv-value q-mono" style="word-break:break-all;font-size:12px;">' + esc(it.ipv6) + '</span></div>' : '') +
             '    <div class="q-kv-row"><span class="q-kv-label">Link / MTU</span><span class="q-kv-value q-mono">' + esc(it.speed) + ' · ' + it.mtu + '</span></div>' +
             '    <div class="q-kv-row"><span class="q-kv-label">Live Rate</span><span class="q-kv-value q-mono" data-if-rate>↓ ' + fmt.mbps(it.rxMbps) + ' · ↑ ' + fmt.mbps(it.txMbps) + '</span></div>' +
             '  </div>' +
@@ -842,6 +870,7 @@
         '    </div>' +
         '  </div>' +
         '</div>' +
+        '<div class="q-card" id="q-if-ipv6-banner" style="margin-bottom:var(--q-space-4);" hidden></div>' +
 
         '<div class="q-toolbar">' +
         '  <div class="q-toolbar-left">' +

@@ -60,7 +60,7 @@
       if (state.filter === 'static' && !d.staticLease) return false;
       if (state.filter === 'vpn' && d.kind !== 'vpn') return false;
       if (q) {
-        var hay = (d.displayName + ' ' + d.hostname + ' ' + d.ip + ' ' + d.mac + ' ' + d.iface).toLowerCase();
+        var hay = (d.displayName + ' ' + d.hostname + ' ' + d.ip + ' ' + (d.ipv6 || '') + ' ' + d.mac + ' ' + d.iface).toLowerCase();
         if (hay.indexOf(q) === -1) return false;
       }
       return true;
@@ -152,7 +152,7 @@
         '    </div>' +
         '  </td>' +
         '  <td>' + statusBadge + '</td>' +
-        '  <td><span class="q-mono">' + esc(d.ip || '—') + '</span> ' + ipBadge + '</td>' +
+        '  <td><span class="q-mono">' + esc(d.ip || '—') + '</span> ' + ipBadge + (d.ipv6 && d.ipv6 !== d.ip ? '<span class="q-rule-desc q-mono" style="word-break:break-all;">' + esc(d.ipv6) + ' <span class="ui mini label q-status-info q-badge-square">v6</span></span>' : '') + '</td>' +
         '  <td>' +
         (d.mac
           ? '<button type="button" class="ui mini button q-btn-ghost q-mono" style="padding:2px 6px;" data-q-copy="' + esc(d.mac) + '" data-q-copy-label="MAC address">' + esc(d.mac) + '</button>'

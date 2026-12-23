@@ -736,7 +736,16 @@
         st.ipv6Config = {
           radvdEnabled: Boolean(ipv6Res.radvd_enabled),
           radvdRunning: Boolean(ipv6Res.radvd_running),
-          ipv6Pd: Boolean(ipv6Res.ipv6_pd)
+          ipv6Pd: Boolean(ipv6Res.ipv6_pd),
+          detected: Boolean(ipv6Res.detected),
+          wanIpv6: ipv6Res.wan_ipv6 || '',
+          wanGatewayV6: ipv6Res.wan_gateway_v6 || '',
+          wanIfaceV6: ipv6Res.wan_iface_v6 || '',
+          lanIpv6: ipv6Res.lan_ipv6 || '',
+          lanPrefixV6: ipv6Res.lan_prefix_v6 || '',
+          lanLinkLocal: ipv6Res.lan_link_local || '',
+          rdnss: Array.isArray(ipv6Res.rdnss) ? ipv6Res.rdnss.slice() : [],
+          security: (ipv6Res.security && typeof ipv6Res.security === 'object') ? clone(ipv6Res.security) : null
         };
       }
 
@@ -822,8 +831,15 @@
           defaultGwMetric = bestDefault.metric;
           defaultGw = bestDefault.gateway || peerRouteByDev[bestDefault.dev] || '';
         }
+        var defaultGwV6 = '';
+        var defaultGwV6Dev = '';
         v6List.forEach(function (r, idx) {
-          if (r.dst && r.dst !== 'default' && String(r.dst).indexOf('ff') !== 0 && String(r.dst).indexOf('fe80') !== 0) {
+          if (r.dst === 'default' && (r.gateway || r.dev)) {
+            if (!defaultGwV6) {
+              defaultGwV6 = r.gateway || 'Direct (On-Link)';
+              defaultGwV6Dev = r.dev || wanIf;
+            }
+          } else if (r.dst && r.dst !== 'default' && String(r.dst).indexOf('ff') !== 0 && String(r.dst).indexOf('fe80') !== 0) {
             conn.push({
               id: 'conn-v6-' + idx,
               destination: r.dst,
@@ -837,6 +853,8 @@
           }
         });
         st.connectedRoutes = conn;
+        st.system.defaultGwV6 = defaultGwV6;
+        st.system.defaultGwV6Dev = defaultGwV6Dev;
         st.staticRoutes = (routesRes.static_routes || []).map(function (rt) {
           return {
             id: rt.id,
@@ -972,7 +990,7 @@
       if (routesRes || netIfs || wanRes) {
         var wanIfaceEntry = st.interfaces.find(function (i) { return i.device === defaultGwDev; }) ||
           st.interfaces.find(function (i) { return i.device === wanIf; });
-        st.system.gateways = [
+        var gwList = [
           {
             id: 'gw-wan',
             name: 'WAN_UPLINK (' + st.wanConfig.mode.toUpperCase() + ')',
@@ -984,10 +1002,31 @@
             metric: defaultGwMetric,
             tier: 1,
             weight: 1,
+            family: 'ipv4',
             status: defaultGw || (wanIfaceEntry && wanIfaceEntry.status === 'up' && wanIfaceEntry.ipv4 !== '—') ? 'online' : 'offline',
             role: 'Primary WAN'
           }
         ];
+        var v6GwAddr = st.system.defaultGwV6 || (st.ipv6Config && st.ipv6Config.wanGatewayV6) || '';
+        var v6GwDev = st.system.defaultGwV6Dev || (st.ipv6Config && st.ipv6Config.wanIfaceV6) || defaultGwDev || wanIf;
+        if (v6GwAddr) {
+          gwList.push({
+            id: 'gw-wan-v6',
+            name: 'WAN_UPLINK (IPv6)',
+            iface: v6GwDev,
+            address: v6GwAddr,
+            monitorIp: v6GwAddr,
+            rttMs: 0,
+            lossPercent: 0,
+            metric: 100,
+            tier: 1,
+            weight: 1,
+            family: 'ipv6',
+            status: 'online',
+            role: 'Primary IPv6 WAN'
+          });
+        }
+        st.system.gateways = gwList;
       }
 
       // 5. Historical Throughput (vnStat)
@@ -1456,7 +1495,8 @@
       safeGet('/network/lan'),
       safeGet('/network/wan'),
       safeGet('/network/routes'),
-      safeGet('/firewall/config')
+      safeGet('/firewall/config'),
+      safeGet('/services/ipv6')
     ])
       .then(function (res) {
         var st = hydrateSlices(
@@ -1466,7 +1506,8 @@
             lanRes: res[2],
             wanRes: res[3],
             routesRes: res[4],
-            fwRes: res[5]
+            fwRes: res[5],
+            ipv6Res: res[6]
           },
           'bootstrap-core'
         );
@@ -2334,8 +2375,11 @@
       });
     }
 
-    // 11. IPv6 SLAAC / DHCPv6-PD (runs BEFORE LAN IP move/swap so it never races into the 400ms LAN teardown window)
-    if (JSON.stringify(base.ipv6Config) !== JSON.stringify(next.ipv6Config)) {
+    // 11. IPv6 SLAAC / DHCPv6-PD (runs BEFORE LAN IP move/swap; compare only user-editable flags)
+    if (
+      Boolean(base.ipv6Config && base.ipv6Config.radvdEnabled) !== Boolean(next.ipv6Config && next.ipv6Config.radvdEnabled) ||
+      Boolean(base.ipv6Config && base.ipv6Config.ipv6Pd) !== Boolean(next.ipv6Config && next.ipv6Config.ipv6Pd)
+    ) {
       enqueue(function () {
         return Hive.api.request('/services/ipv6', {
           method: 'PUT',
@@ -3796,6 +3840,7 @@
                 id: stableId,
                 protocol: proto,
                 rawProto: String(f.proto || 'tcp').toLowerCase(),
+                family: f.family || ((String(f.src || '').indexOf(':') !== -1 || String(f.dst || '').indexOf(':') !== -1) ? 'ipv6' : 'ipv4'),
                 zone: zone,
                 srcIp: src,
                 srcPort: sport,
@@ -4857,6 +4902,7 @@
                 key: key,
                 mac: mac,
                 ip: ip,
+                ipv6: '',
                 hostname: '',
                 profileName: '',
                 iface: kind === 'vpn' ? 'wg0' : lanIf,
@@ -4878,7 +4924,12 @@
             var d = byKey[key];
             if (mac && !d.mac) d.mac = mac;
             if (ip) {
-              if (!d.ip || d.ip.indexOf(':') !== -1) d.ip = ip;
+              if (ip.indexOf(':') !== -1) {
+                if (!d.ipv6 && ip.toLowerCase().indexOf('fe80:') !== 0) d.ipv6 = ip;
+                if (!d.ip) d.ip = ip;
+              } else {
+                if (!d.ip || d.ip.indexOf(':') !== -1) d.ip = ip;
+              }
               ipToKey[ip] = d.key;
             }
             return d;

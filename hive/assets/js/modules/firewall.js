@@ -1115,7 +1115,10 @@
         '        <label for="q-fw-wgport" class="q-text-secondary" style="font-size:12.5px;font-weight:500;margin:0;">WireGuard WAN UDP Port</label>' +
         '        <input type="number" id="q-fw-wgport" class="q-mono" min="1" max="65535" style="width:92px;padding:6px 8px;" value="51820">' +
         '      </div>' +
-        '      <button type="submit" class="ui secondary small button" style="margin:0;">Stage Toggles</button>' +
+        '      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '        <span class="ui mini label q-status-info q-badge-square q-mono" title="IPv6 RFC 4890/6092 stateful WAN drop, RFC 5095 RH0 drop, NDP HopLimit=255, WAN bogon filter, and accept_ra=0 hardened defaults">IPv6 Shield: Stateful · RH0 · NDP HL=255</span>' +
+        '        <button type="submit" class="ui secondary small button" style="margin:0;">Stage Toggles</button>' +
+        '      </div>' +
         '    </div>' +
         '  </form>' +
         '</div>' +

@@ -246,11 +246,16 @@
     return withIp || wanList[0];
   }
 
+  function isGlobalIpv6(addr) {
+    var s = String(addr || '').trim().toLowerCase();
+    return Boolean(s && s !== '—' && s.indexOf(':') !== -1 && s.indexOf('fe80:') !== 0 && s.indexOf('::1') !== 0);
+  }
+
   function isWanOnline(st, wanEntry) {
     if (!wanEntry || wanEntry.status !== 'up') return false;
     var wanCfg = (st && st.wanConfig) || {};
     var mode = String(wanCfg.mode || 'dhcp').toLowerCase();
-    var hasIp = Boolean(wanEntry.ipv4 && wanEntry.ipv4 !== '—');
+    var hasIp = Boolean((wanEntry.ipv4 && wanEntry.ipv4 !== '—') || isGlobalIpv6(wanEntry.ipv6));
     var hasGw = Boolean(st && st.system && Array.isArray(st.system.gateways) && st.system.gateways.some(function (g) { return g && g.status === 'online'; }));
     if (mode === 'pppoe' || mode === 'ont_vlan') {
       return wanEntry.device === 'ppp0' && (hasIp || hasGw);
@@ -262,18 +267,21 @@
     if (!Hive.store) return;
     var st = Hive.store.getState();
     var sys = st.system || {};
+    var v6Cfg = st.ipv6Config || {};
     var wanEntry = pickActiveWanEntry(st);
     var wanUp = isWanOnline(st, wanEntry);
     var wanIp = (wanEntry && wanEntry.ipv4 && wanEntry.ipv4 !== '—') ? wanEntry.ipv4.split('/')[0] : '';
+    var wanV6 = (v6Cfg.wanIpv6 || (wanEntry && isGlobalIpv6(wanEntry.ipv6) ? wanEntry.ipv6 : '') || '').split('/')[0];
+    var ipv6Detected = Boolean(v6Cfg.detected || wanV6);
 
     var $wanDot = $('[data-q-wan-dot]');
     $wanDot.removeClass('is-success is-warning is-danger').addClass(wanUp ? 'is-success' : 'is-warning');
-    $('[data-q-wan-label]').text(wanUp ? 'WAN Online' : (wanEntry ? 'WAN Offline' : 'No WAN'));
-    $('[data-q-wan-ip-label]').text(wanUp ? (wanIp || 'Online') : (wanEntry ? 'Offline' : 'No WAN'));
+    $('[data-q-wan-label]').text(wanUp ? (ipv6Detected ? 'WAN · IPv4/v6' : 'WAN Online') : (wanEntry ? 'WAN Offline' : 'No WAN'));
+    $('[data-q-wan-ip-label]').text(wanUp ? (wanIp || wanV6 || 'Online') : (wanEntry ? 'Offline' : 'No WAN'));
     $('[data-q-wan-chip]').attr(
       'data-tooltip',
       wanUp
-        ? ('WAN ' + wanEntry.device + (wanIp ? (' · ' + wanIp) : ' · Online'))
+        ? ('WAN ' + wanEntry.device + (wanIp ? (' · ' + wanIp) : ' · Online') + (wanV6 ? (' · IPv6 ' + wanV6) : (ipv6Detected ? ' · IPv6 Active' : '')))
         : (wanEntry ? ('WAN offline on ' + wanEntry.device + ' (no IP / session)') : 'No WAN adapter detected')
     );
 
