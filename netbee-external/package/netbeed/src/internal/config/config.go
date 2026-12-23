@@ -85,7 +85,7 @@ type FirewallRule struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
 	Enabled   bool     `json:"enabled"`
-	Chain     string   `json:"chain"`    // "input" or "forward"
+	Chain     string   `json:"chain"`    // "input", "forward", "output", or "outbound"
 	Action    string   `json:"action"`   // "accept", "drop", "reject"
 	Protocol  string   `json:"protocol"` // "tcp", "udp", "icmp", "icmpv6", "any"
 	InIface   string   `json:"in_iface,omitempty"`
@@ -348,6 +348,8 @@ func DefaultState() State {
 	}
 }
 
+// normalizeState fills zero-valued defaults after JSON unmarshaling and clears
+// API-only redaction flags (HasToken, HasPSK, etc.) so they are never persisted.
 func normalizeState(st *State) {
 	if st.WAN.Interface == "" {
 		st.WAN.Interface = "eth1"
@@ -525,11 +527,11 @@ func cloneStringMap(src map[string]string) map[string]string {
 // NetworkBindSnapshot holds the small subset of state needed by per-request HTTP
 // management-plane guards without deep-copying slices or maps.
 type NetworkBindSnapshot struct {
-	LANIP      string
-	LANIface   string
-	WGEnabled  bool
-	WGIface    string
-	WGAddress  string
+	LANIP     string
+	LANIface  string
+	WGEnabled bool
+	WGIface   string
+	WGAddress string
 }
 
 func (s *Store) NetworkBindSnapshot() NetworkBindSnapshot {
@@ -571,6 +573,9 @@ func (s *Store) Get() State {
 	return cloneState(s.state)
 }
 
+// Update executes fn against a deep copy of state and atomically persists
+// state.json before swapping in-memory state, preventing partial updates on
+// validation errors or disk-full failures.
 func (s *Store) Update(fn func(*State) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

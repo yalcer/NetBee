@@ -36,6 +36,8 @@ type OSUserInfo struct {
 	SSHKeysCount int      `json:"ssh_keys_count"`
 }
 
+// parseGroupFileIndex reads /etc/group once into GID and username lookup maps so
+// listing all OS users avoids O(U*G) repeated file reads.
 func parseGroupFileIndex() (byGID map[int]string, byUser map[string][]string) {
 	byGID = map[int]string{}
 	byUser = map[string][]string{}

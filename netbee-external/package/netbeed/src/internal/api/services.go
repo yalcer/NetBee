@@ -136,6 +136,8 @@ func RenderIPv6GateNFT(ipv6Enabled bool) string {
 		"add rule inet netbee_fw custom_output oifname $WAN_IFS meta nfproto ipv6 counter drop comment \"nb-ipv6-disabled\"\n"
 }
 
+// flushGlobalIPv6Addresses strips global-scope IPv6 addresses from router links
+// when opt-in IPv6 is turned off while leaving fe80:: link-local addresses intact.
 func flushGlobalIPv6Addresses(st config.State) {
 	seen := map[string]bool{}
 	devs := []string{st.LAN.Interface, st.WAN.Interface, wanLogicalDev(st.WAN)}

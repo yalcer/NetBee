@@ -33,8 +33,8 @@ type DDNSStatus struct {
 }
 
 type ddnsManager struct {
-	mu     sync.RWMutex
-	syncMu sync.Mutex
+	mu     sync.RWMutex // protects status snapshots only; never held across network I/O
+	syncMu sync.Mutex   // serializes outbound DDNS updates between periodic ticks and manual triggers
 	status DDNSStatus
 	client *http.Client
 }
@@ -91,6 +91,7 @@ func newDDNSManager() *ddnsManager {
 		client: &http.Client{
 			Timeout:   10 * time.Second,
 			Transport: tr,
+			// Refuse HTTP redirects to prevent SSRF pivots and credential leakage.
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},

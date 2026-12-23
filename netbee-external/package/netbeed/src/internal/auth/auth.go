@@ -68,7 +68,9 @@ type Manager struct {
 	dummySalt [16]byte
 	sessions  map[string]Session
 	rates     map[string]rateEntry
-	authSem   chan struct{}
+	// authSem bounds concurrent PBKDF2 verifications to 4 so pre-auth login floods
+	// cannot saturate all Cortex-A76 cores on Raspberry Pi 5.
+	authSem chan struct{}
 }
 
 func NewManager(path string) (*Manager, error) {
@@ -291,6 +293,8 @@ func (m *Manager) Login(r *http.Request, username, password string) (Session, er
 		ExpiresAt: now.Add(sessionTTL),
 	}
 
+	// Evict expired sessions and cap total entries so long-lived appliances cannot
+	// accumulate unbounded session memory.
 	m.mu.Lock()
 	var oldestTok string
 	var oldestAt time.Time
@@ -424,6 +428,9 @@ func (m *Manager) Authenticate(r *http.Request) (Session, bool) {
 	return sess, ok
 }
 
+// AuthenticateWithSource validates either an Authorization Bearer token or the
+// HttpOnly session cookie and reports the credential source so middleware can
+// enforce CSRF tokens specifically on ambient cookie-authenticated mutations.
 func (m *Manager) AuthenticateWithSource(r *http.Request) (Session, Source, bool) {
 	var token string
 	src := SourceNone

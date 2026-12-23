@@ -20,13 +20,20 @@ type PendingCommit struct {
 
 type fileSnapshot struct {
 	exists bool
-	skip   bool
-	data   []byte
-	mode   os.FileMode
+	// skip prevents a transient non-ENOENT read failure from deleting an existing
+	// file during rollback.
+	skip bool
+	data []byte
+	mode os.FileMode
 }
 
+// RollbackManager guards risky network and firewall mutations with an automatic
+// countdown timer that restores pre-change file snapshots and runs revert hooks
+// if the operator loses connectivity before confirming.
 type RollbackManager struct {
-	mu      sync.Mutex
+	mu sync.Mutex
+	// gen increments on every state transition so a stale AfterFunc callback that
+	// fires concurrently with a newer Begin/Confirm becomes a no-op.
 	gen     uint64
 	active  bool
 	reason  string
@@ -74,6 +81,8 @@ func (rm *RollbackManager) Begin(reason string, timeout time.Duration, files []s
 			rm.backups[f] = snapshotFile(f)
 		}
 	} else {
+		// Preserve earlier snapshots for already-tracked files so chained edits
+		// before Confirm still revert all the way back to the last confirmed state.
 		for _, f := range files {
 			if _, ok := rm.backups[f]; !ok {
 				rm.backups[f] = snapshotFile(f)

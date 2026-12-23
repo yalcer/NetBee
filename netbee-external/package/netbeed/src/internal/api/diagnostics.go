@@ -49,10 +49,13 @@ func (b *boundedBuffer) String() string {
 	return string(b.buf)
 }
 
+// iperfServerManager supervises a single TTL-bounded local iperf3 server and its
+// temporary nftables allow rules. startMu serializes Start/Stop/Reapply lifecycle
+// transitions across subprocess and nftables I/O, while mu guards state reads.
 type iperfServerManager struct {
 	startMu   sync.Mutex
 	mu        sync.Mutex
-	gen       uint64
+	gen       uint64 // monotonic counter preventing stale TTL timers from stopping a newer server
 	running   bool
 	pid       int
 	bindIP    string
@@ -195,6 +198,7 @@ func (m *iperfServerManager) Status() map[string]any {
 }
 
 func (m *iperfServerManager) Start(bindIP string, port, durationSec int, lanIf, wgIf string) (map[string]any, error) {
+	// Port 3000 is reserved for the loopback-only AdGuardHome control API.
 	if port < 1024 || port > 65535 || port == 3000 {
 		return nil, fmt.Errorf("port must be between 1024 and 65535 (excluding 3000)")
 	}

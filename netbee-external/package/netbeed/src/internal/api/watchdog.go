@@ -53,6 +53,8 @@ func (w *connectivityWatchdog) Snapshot() WatchdogRuntimeStatus {
 	return w.status
 }
 
+// Wake nudges the background watchdog loop immediately after config changes
+// without blocking if a wake signal is already queued.
 func (w *connectivityWatchdog) Wake() {
 	select {
 	case w.wakeCh <- struct{}{}:

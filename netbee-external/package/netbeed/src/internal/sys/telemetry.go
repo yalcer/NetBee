@@ -595,9 +595,11 @@ type NetCounters struct {
 	TxPackets uint64 `json:"tx_packets"`
 }
 
+// ReadAllNetCounters returns per-interface RX/TX byte and packet counters.
+// Prefers a single /proc/net/dev read (columns 0/1 = RX, 8/9 = TX) over 4*N
+// sysfs file opens on every 2-second SSE tick, falling back to /sys/class/net.
 func ReadAllNetCounters() map[string]NetCounters {
 	res := make(map[string]NetCounters)
-	// Fast path: single /proc/net/dev read replaces 4*N sysfs open/read/close calls
 	if data, err := os.ReadFile("/proc/net/dev"); err == nil {
 		for _, line := range strings.Split(string(data), "\n") {
 			colon := strings.IndexByte(line, ':')
@@ -657,6 +659,8 @@ type CPUTimes struct {
 	Total uint64
 }
 
+// ReadCPUTimes samples aggregate kernel jiffies from /proc/stat, grouping
+// idle and iowait (columns 3 and 4) as non-busy time for utilization deltas.
 func ReadCPUTimes() CPUTimes {
 	data, err := os.ReadFile("/proc/stat")
 	if err != nil {

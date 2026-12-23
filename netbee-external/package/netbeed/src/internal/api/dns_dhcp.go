@@ -32,6 +32,9 @@ var (
 	adguardLongTimeout    = 120 * time.Second
 )
 
+// adguardTimeout grants extended deadlines to AdGuardHome operations that perform
+// upstream network fetches (filter downloads, DNS upstream probes, TLS checks,
+// or LAN DHCP scans) while keeping standard control queries fast-failing.
 func adguardTimeout(subPath string) time.Duration {
 	clean := strings.TrimPrefix(path.Clean("/"+strings.TrimLeft(subPath, "/")), "/")
 	switch clean {
@@ -182,6 +185,8 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, r *http.Request, method, su
 	}
 }
 
+// redactAdGuardPrivateKey strips PEM private keys from AdGuardHome /tls/* responses
+// so keys stored on disk are never exposed back to the browser.
 func redactAdGuardPrivateKey(body []byte) []byte {
 	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(body, &payload); err != nil {

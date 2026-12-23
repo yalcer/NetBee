@@ -108,6 +108,8 @@ func (lt *localTelemetry) Record(level, category, code, message string, meta map
 	lt.trimLocked()
 }
 
+// RecordThrottled suppresses duplicate fault records within cooldown so
+// recurring hardware/service alerts (e.g. undervoltage) do not wear out flash.
 func (lt *localTelemetry) RecordThrottled(key string, cooldown time.Duration, level, category, code, message string, meta map[string]string) {
 	if lt == nil {
 		return
@@ -280,13 +282,13 @@ func (s *Server) handleGetTelemetryEvents(w http.ResponseWriter, r *http.Request
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"store_path":        s.telemetry.path,
-		"slot":              s.telemetry.slot,
-		"version":           s.Version,
-		"counts_by_level":   byLevel,
-		"counts_by_cat":     byCategory,
-		"events":            events,
-		"rauc_last_fail":    lastFailPreview,
+		"store_path":      s.telemetry.path,
+		"slot":            s.telemetry.slot,
+		"version":         s.Version,
+		"counts_by_level": byLevel,
+		"counts_by_cat":   byCategory,
+		"events":          events,
+		"rauc_last_fail":  lastFailPreview,
 	})
 }
 

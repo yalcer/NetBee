@@ -34,6 +34,9 @@ const (
 	raucKeyringPath          = "/etc/rauc/keyring.pem"
 	raucBootEnvPath          = "/data/rauc-boot.env"
 
+	// Linux SYS_REBOOT constants used to invoke LINUX_REBOOT_CMD_RESTART2 with
+	// "0 tryboot", instructing Raspberry Pi 5 firmware to boot the inactive slot
+	// once and automatically fall back if the new image fails health verification.
 	linuxRebootMagic1      = 0xfee1dead
 	linuxRebootMagic2      = 672274793
 	linuxRebootCmdRestart2 = 0xa1b2c3d4
@@ -72,7 +75,9 @@ type OTAJobStatus struct {
 }
 
 type otaManager struct {
-	mu        sync.Mutex
+	mu sync.Mutex
+	// uploading is tracked separately from job.State so concurrent bundle uploads
+	// are rejected before the streaming upload hands off to rauc install.
 	uploading bool
 	job       OTAJobStatus
 }

@@ -32,6 +32,10 @@ import (
 
 var version = "0.2.7"
 
+// certCoversAutoLANIP checks whether an existing TLS certificate can be reused.
+// Custom user-supplied certificates are always preserved; NetBee-managed leaf
+// certificates are regenerated when upgrading from legacy self-signed certs,
+// within 30 days of expiry, or after the router LAN IP changes.
 func certCoversAutoLANIP(certPath string, targetIP net.IP) bool {
 	pemBytes, err := os.ReadFile(certPath)
 	if err != nil {
@@ -88,6 +92,8 @@ func ensureSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
 	return api.GenerateSelfSignedTLS(tlsDir, lanIP)
 }
 
+// isAllowedRedirectHost restricts HTTP->HTTPS redirect targets to local/private
+// addresses and configured router hostnames to prevent Host-header open redirects.
 func isAllowedRedirectHost(host, fallbackHost string) bool {
 	if host == "" || !sys.ValidHost(host) {
 		return false
@@ -222,6 +228,8 @@ func main() {
 	appCtx, appCancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer appCancel()
 
+	// External CLI utilities (netbee-passwd, netbee-backup) send SIGHUP after
+	// mutating state.json or auth.json on disk so the daemon refreshes in place.
 	hupCh := make(chan os.Signal, 1)
 	signal.Notify(hupCh, syscall.SIGHUP)
 	defer signal.Stop(hupCh)

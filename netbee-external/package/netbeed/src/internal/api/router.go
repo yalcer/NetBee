@@ -30,25 +30,25 @@ import (
 var errPayloadTooLarge = errors.New("request body exceeds maximum allowed size")
 
 type Server struct {
-	Cfg       config.RuntimeConfig
-	Store     *config.Store
-	Auth      *auth.Manager
-	Rollback  *sys.RollbackManager
-	Version   string
-	HTTPCli   *http.Client
-	diagSem   chan struct{}
-	sseSem    chan struct{}
-	iperfSrv  *iperfServerManager
-	watchdog  *connectivityWatchdog
-	rdnsCache *reverseDNSCache
-	ota       *otaManager
+	Cfg        config.RuntimeConfig
+	Store      *config.Store
+	Auth       *auth.Manager
+	Rollback   *sys.RollbackManager
+	Version    string
+	HTTPCli    *http.Client
+	diagSem    chan struct{} // caps concurrent diagnostic subprocesses (ping/mtr/iperf3/tcpdump)
+	sseSem     chan struct{} // caps concurrent /system/stream SSE subscribers
+	iperfSrv   *iperfServerManager
+	watchdog   *connectivityWatchdog
+	rdnsCache  *reverseDNSCache
+	ota        *otaManager
 	ddns       *ddnsManager
 	notifier   *notificationManager
 	peaks      *trafficPeakTracker
 	telemetry  *localTelemetry
-	aghMu      sync.Mutex
-	netApplyMu sync.Mutex
-	fwMu       sync.Mutex
+	aghMu      sync.Mutex // serializes AdGuardHome.yaml read-modify-write and daemon reloads
+	netApplyMu sync.Mutex // serializes WAN/LAN interface reconfigurations and rollback hooks
+	fwMu       sync.Mutex // serializes nftables drop-in generation, validation, and reloads
 }
 
 func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Manager, version string) *Server {
@@ -57,18 +57,19 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		peaksPath = filepath.Join(filepath.Dir(cfg.StatePath), "traffic-peaks.json")
 	}
 	return &Server{
-		Cfg:       cfg,
-		Store:     store,
-		Auth:      authMgr,
-		Rollback:  sys.NewRollbackManager(),
-		Version:   version,
+		Cfg:      cfg,
+		Store:    store,
+		Auth:     authMgr,
+		Rollback: sys.NewRollbackManager(),
+		Version:  version,
 		HTTPCli: &http.Client{
 			Transport: &http.Transport{
 				DialContext:         (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
 				MaxIdleConns:        32,
 				MaxIdleConnsPerHost: 24,
 				IdleConnTimeout:     60 * time.Second,
-				ForceAttemptHTTP2:   false,
+				// AdGuardHome's control API listens over plain loopback HTTP/1.1.
+				ForceAttemptHTTP2: false,
 			},
 		},
 		diagSem:   make(chan struct{}, 2),
@@ -78,7 +79,12 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		rdnsCache: newReverseDNSCache(),
 		ota:       newOTAManager(),
 		ddns:      newDDNSManager(),
-		notifier:  func() *notificationManager { if notificationsFeatureEnabled { return newNotificationManager() }; return nil }(),
+		notifier: func() *notificationManager {
+			if notificationsFeatureEnabled {
+				return newNotificationManager()
+			}
+			return nil
+		}(),
 		peaks:     newTrafficPeakTracker(peaksPath),
 		telemetry: newLocalTelemetry(cfg.StatePath, version),
 	}

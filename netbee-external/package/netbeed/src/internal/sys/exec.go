@@ -21,6 +21,8 @@ import (
 
 const maxCmdOutputBytes = 4 << 20 // 4 MiB hard cap per stdout/stderr buffer
 
+// limitedBuffer caps captured subprocess output in memory while still reporting
+// full writes so noisy tools (e.g. tcpdump, dmesg) do not abort with SIGPIPE.
 type limitedBuffer struct {
 	buf bytes.Buffer
 	max int
@@ -68,6 +70,8 @@ func RunWithInput(timeout time.Duration, stdin string, name string, args ...stri
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
+	// Place the child in its own process group so timeouts terminate any grandchild
+	// processes spawned by init scripts or diagnostic wrappers rather than orphaning them.
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -105,6 +109,8 @@ func RunWithInput(timeout time.Duration, stdin string, name string, args ...stri
 
 // --- Strict Input Validators (Zero Shell Injection) ---
 
+// ValidIface rejects leading '-' and path traversal so interface names cannot
+// be interpreted as flags by ip/ethtool/tc or escape /sys/class/net paths.
 func ValidIface(s string) bool {
 	return reIface.MatchString(s) && !strings.HasPrefix(s, "-") && !strings.Contains(s, "..")
 }

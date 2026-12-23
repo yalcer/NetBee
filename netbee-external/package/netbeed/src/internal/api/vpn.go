@@ -545,10 +545,13 @@ func (s *Server) handleDelWireGuardPeer(w http.ResponseWriter, r *http.Request) 
 // =============================================================================
 
 var (
-	wgClientConfPath   = "/etc/wireguard/wg1.conf"
-	wgClientNftPath    = "/etc/nftables.d/15-wg-client.nft"
-	wgClientTableID    = "51821"
-	wgClientFwMarkHex  = "51821"
+	wgClientConfPath = "/etc/wireguard/wg1.conf"
+	wgClientNftPath  = "/etc/nftables.d/15-wg-client.nft"
+	// Dedicated policy routing table and fwmark isolate outbound wg1 client traffic
+	// from the main routing table so WireGuard's own encrypted UDP packets and local
+	// LAN/wg0 management traffic never route back into the tunnel.
+	wgClientTableID   = "51821"
+	wgClientFwMarkHex = "51821"
 )
 
 func redactWGClientState(wgc config.WireGuardClientState) config.WireGuardClientState {
