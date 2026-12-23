@@ -115,26 +115,188 @@ func (s *Server) handleSetNTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// --- IPv6 (radvd SLAAC + dhcpcd PD) ---
+// --- IPv6 (radvd SLAAC + RDNSS + dhcpcd PD + Live Dual-Stack Detection) ---
 
-func RenderRadvdConf(lanIface string) string {
+func lanIPv6Addresses(lanIface string) (globalCIDR, prefixCIDR, linkLocal string, rdnss []string) {
+	if lanIface == "" {
+		lanIface = "eth0"
+	}
+	ifi, err := net.InterfaceByName(lanIface)
+	if err != nil {
+		return "", "", "", nil
+	}
+	addrs, err := ifi.Addrs()
+	if err != nil {
+		return "", "", "", nil
+	}
+	for _, a := range addrs {
+		ipNet, ok := a.(*net.IPNet)
+		if !ok || ipNet == nil || ipNet.IP == nil || ipNet.IP.To4() != nil {
+			continue
+		}
+		ip := ipNet.IP
+		if ip.IsLoopback() || ip.IsMulticast() {
+			continue
+		}
+		if ip.IsLinkLocalUnicast() {
+			if linkLocal == "" {
+				linkLocal = ip.String()
+			}
+			continue
+		}
+		// Global unicast or ULA (fc00::/7)
+		if globalCIDR == "" {
+			globalCIDR = ipNet.String()
+			ones, bits := ipNet.Mask.Size()
+			if bits == 128 && ones > 0 {
+				prefixCIDR = fmt.Sprintf("%s/%d", ip.Mask(ipNet.Mask).String(), ones)
+			}
+		}
+		rdnss = append(rdnss, ip.String())
+	}
+	if len(rdnss) == 0 && linkLocal != "" {
+		rdnss = []string{linkLocal}
+	}
+	return globalCIDR, prefixCIDR, linkLocal, rdnss
+}
+
+func RenderRadvdConfWithDNS(lanIface string, rdnss []string) string {
 	if lanIface == "" || !sys.ValidIface(lanIface) {
 		lanIface = "eth0"
 	}
-	return fmt.Sprintf(
+	var b strings.Builder
+	fmt.Fprintf(&b,
 		"# Managed by NetBee OS (netbeed)\n"+
 			"interface %s\n{\n"+
 			"    AdvSendAdvert on;\n"+
 			"    IgnoreIfMissing on;\n"+
 			"    MinRtrAdvInterval 30;\n"+
 			"    MaxRtrAdvInterval 100;\n"+
+			"    AdvDefaultLifetime 300;\n\n"+
 			"    prefix ::/64\n    {\n"+
 			"        AdvOnLink on;\n"+
 			"        AdvAutonomous on;\n"+
 			"        AdvRouterAddr off;\n"+
-			"    };\n};\n",
+			"        DeprecatePrefix on;\n"+
+			"        DecrementLifetimes on;\n"+
+			"    };\n",
 		lanIface,
 	)
+	var validDNS []string
+	for _, raw := range rdnss {
+		ip := net.ParseIP(strings.TrimSpace(raw))
+		if ip != nil && ip.To4() == nil && !ip.IsLoopback() && !ip.IsMulticast() {
+			validDNS = append(validDNS, ip.String())
+			if len(validDNS) >= 2 {
+				break
+			}
+		}
+	}
+	if len(validDNS) > 0 {
+		fmt.Fprintf(&b, "\n    RDNSS %s\n    {\n        AdvRDNSSLifetime 300;\n    };\n", strings.Join(validDNS, " "))
+	}
+	b.WriteString("\n    DNSSL lan\n    {\n        AdvDNSSLLifetime 300;\n    };\n};\n")
+	return b.String()
+}
+
+func RenderRadvdConf(lanIface string) string {
+	_, _, _, rdnss := lanIPv6Addresses(lanIface)
+	return RenderRadvdConfWithDNS(lanIface, rdnss)
+}
+
+func inspectLiveIPv6(st config.State) map[string]any {
+	lanIf := st.LAN.Interface
+	if lanIf == "" {
+		lanIf = "eth0"
+	}
+	lanV6, lanPrefix, lanLL, rdnss := lanIPv6Addresses(lanIf)
+
+	wanCands := []string{}
+	if wanUsesPPPoE(st.WAN) {
+		wanCands = append(wanCands, "ppp0")
+	}
+	if logDev := wanLogicalDev(st.WAN); logDev != "" {
+		wanCands = append(wanCands, logDev)
+	}
+	if st.WAN.Interface != "" {
+		wanCands = append(wanCands, st.WAN.Interface)
+	}
+
+	wanV6 := ""
+	wanV6Iface := ""
+	seenCand := map[string]bool{}
+	for _, dev := range wanCands {
+		if dev == "" || seenCand[dev] {
+			continue
+		}
+		seenCand[dev] = true
+		ifi, err := net.InterfaceByName(dev)
+		if err != nil {
+			continue
+		}
+		addrs, _ := ifi.Addrs()
+		for _, a := range addrs {
+			ipNet, ok := a.(*net.IPNet)
+			if !ok || ipNet == nil || ipNet.IP == nil || ipNet.IP.To4() != nil {
+				continue
+			}
+			if ipNet.IP.IsLinkLocalUnicast() || ipNet.IP.IsLoopback() || ipNet.IP.IsMulticast() {
+				continue
+			}
+			wanV6 = ipNet.String()
+			wanV6Iface = dev
+			break
+		}
+		if wanV6 != "" {
+			break
+		}
+	}
+
+	wanGwV6 := ""
+	if res, err := sys.Run(2*time.Second, "ip", "-6", "route", "show", "default"); err == nil {
+		for _, line := range strings.Split(res.Stdout, "\n") {
+			fields := strings.Fields(line)
+			if len(fields) < 3 || fields[0] != "default" {
+				continue
+			}
+			for i := 1; i < len(fields)-1; i++ {
+				if fields[i] == "via" && wanGwV6 == "" {
+					wanGwV6 = fields[i+1]
+				}
+				if fields[i] == "dev" && wanV6Iface == "" {
+					wanV6Iface = fields[i+1]
+				}
+			}
+			if wanGwV6 != "" || wanV6Iface != "" {
+				break
+			}
+		}
+	}
+
+	detected := wanV6 != "" || wanGwV6 != "" || lanV6 != ""
+	acceptRAHardened := true
+	if rawRA, err := os.ReadFile("/proc/sys/net/ipv6/conf/all/accept_ra"); err == nil {
+		acceptRAHardened = strings.TrimSpace(string(rawRA)) == "0"
+	}
+
+	return map[string]any{
+		"detected":       detected,
+		"wan_ipv6":       wanV6,
+		"wan_gateway_v6": wanGwV6,
+		"wan_iface_v6":   wanV6Iface,
+		"lan_ipv6":       lanV6,
+		"lan_prefix_v6":  lanPrefix,
+		"lan_link_local": lanLL,
+		"rdnss":          rdnss,
+		"security": map[string]bool{
+			"stateful_wan_drop":  true,
+			"rh0_drop":           true,
+			"ndp_hoplimit_255":   true,
+			"bogon_filter":       true,
+			"transparent_dns_v6": st.Firewall.TransparentDNS,
+			"accept_ra_hardened": acceptRAHardened,
+		},
+	}
 }
 
 func (s *Server) handleGetIPv6(w http.ResponseWriter, r *http.Request) {
@@ -144,11 +306,12 @@ func (s *Server) handleGetIPv6(w http.ResponseWriter, r *http.Request) {
 	if _, err := sys.Run(2*time.Second, "pidof", "radvd"); err == nil {
 		radvdRunning = true
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"radvd_enabled": radvdEnabled,
-		"radvd_running": radvdRunning,
-		"ipv6_pd":       s.Store.Get().WAN.IPv6PD,
-	})
+	st := s.Store.Get()
+	resp := inspectLiveIPv6(st)
+	resp["radvd_enabled"] = radvdEnabled
+	resp["radvd_running"] = radvdRunning
+	resp["ipv6_pd"] = st.WAN.IPv6PD
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleSetIPv6(w http.ResponseWriter, r *http.Request) {

@@ -2708,3 +2708,65 @@ func TestLocalTelemetryStoreAndEndpoints(t *testing.T) {
 		t.Fatalf("expected empty telemetry after clear, got %d", len(evs))
 	}
 }
+
+func TestIPv6HardeningRadvdPPPoEAndConntrack(t *testing.T) {
+	// 1. RenderRadvdConfWithDNS emits RDNSS, DNSSL, DeprecatePrefix & DecrementLifetimes
+	radvd := RenderRadvdConfWithDNS("eth0", []string{"2001:db8:abcd::1", "fe80::1"})
+	for _, want := range []string{
+		"interface eth0",
+		"AdvDefaultLifetime 300;",
+		"DeprecatePrefix on;",
+		"DecrementLifetimes on;",
+		"RDNSS 2001:db8:abcd::1 fe80::1",
+		"DNSSL lan",
+	} {
+		if !strings.Contains(radvd, want) {
+			t.Fatalf("RenderRadvdConfWithDNS missing %q in:\n%s", want, radvd)
+		}
+	}
+
+	// 2. RenderPPPoEPeer enables IPv6CP (+ipv6 / ipv6cp-use-ipaddr)
+	ppp := RenderPPPoEPeer(config.WANState{Mode: "pppoe", Interface: "eth1", PPPoEUser: "u@isp", MTU: 1492})
+	for _, want := range []string{"+ipv6", "ipv6cp-use-ipaddr"} {
+		if !strings.Contains(ppp, want) {
+			t.Fatalf("RenderPPPoEPeer missing %q in:\n%s", want, ppp)
+		}
+	}
+
+	// 3. RenderRouterSysctlConf enforces IPv6 router hardening (accept_ra=0, autoconf=0, drop_unicast_in_l2_multicast=1)
+	sc := RenderRouterSysctlConf(RouterSysctlConfig{IPv4Forwarding: true, IPv6Forwarding: true, ConntrackMax: 131072})
+	for _, want := range []string{
+		"net.ipv6.conf.all.accept_ra = 0",
+		"net.ipv6.conf.default.accept_ra = 0",
+		"net.ipv6.conf.all.autoconf = 0",
+		"net.ipv6.conf.all.drop_unicast_in_l2_multicast = 1",
+	} {
+		if !strings.Contains(sc, want) {
+			t.Fatalf("RenderRouterSysctlConf missing %q in:\n%s", want, sc)
+		}
+	}
+
+	// 4. parseConntrackOutput labels IPv6 flows cleanly
+	sampleV6 := "tcp      6 431999 ESTABLISHED src=2001:db8:1::10 dst=2606:4700:4700::1111 sport=51234 dport=443 packets=12 bytes=1500 src=2606:4700:4700::1111 dst=2001:db8:1::10 sport=443 dport=51234 packets=10 bytes=4200 [ASSURED]\n"
+	parsed := parseConntrackOutput(sampleV6, "ipv6")
+	if len(parsed) != 1 || parsed[0]["family"] != "ipv6" || parsed[0]["src"] != "2001:db8:1::10" || parsed[0]["dst"] != "2606:4700:4700::1111" {
+		t.Fatalf("unexpected parsed IPv6 conntrack flow: %+v", parsed)
+	}
+
+	// 5. GET /api/v1/services/ipv6 returns structured dual-stack + security posture fields
+	srv, _ := newTestServer(t, "")
+	defer srv.Close()
+	h := srv.Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"netbee"}`)))
+	var lr struct{ Token string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &lr)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/services/ipv6", nil)
+	req.Header.Set("Authorization", "Bearer "+lr.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"security"`) || !strings.Contains(rec.Body.String(), `"ndp_hoplimit_255":true`) {
+		t.Fatalf("GET /api/v1/services/ipv6 missing expected dual-stack fields: %d %s", rec.Code, rec.Body.String())
+	}
+}

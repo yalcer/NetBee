@@ -311,6 +311,78 @@ func (s *Server) handleStopIperf3Server(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "stopped": stopped})
 }
 
+func nativeICMPv6Ping(host string, count int) (string, bool) {
+	ip := net.ParseIP(strings.TrimSpace(host))
+	if ip == nil || ip.To4() != nil {
+		return "invalid IPv6 address", false
+	}
+	conn, err := net.DialTimeout("ip6:ipv6-icmp", ip.String(), 2*time.Second)
+	if err != nil {
+		return fmt.Sprintf("icmpv6 dial failed: %v", err), false
+	}
+	defer conn.Close()
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "PING %s (%s): 16 data bytes\n", ip.String(), ip.String())
+	pid := uint16(os.Getpid() & 0xffff)
+	rx := 0
+	var minMs, maxMs, sumMs float64
+	for seq := 1; seq <= count; seq++ {
+		pkt := make([]byte, 24)
+		pkt[0] = 128 // ICMPv6 Echo Request
+		pkt[1] = 0
+		pkt[4] = byte(pid >> 8)
+		pkt[5] = byte(pid)
+		pkt[6] = byte(seq >> 8)
+		pkt[7] = byte(seq)
+		copy(pkt[8:], []byte("netbee-ipv6-ping"))
+
+		start := time.Now()
+		_ = conn.SetDeadline(start.Add(2 * time.Second))
+		if _, err := conn.Write(pkt); err != nil {
+			fmt.Fprintf(&b, "seq=%d write error: %v\n", seq, err)
+			continue
+		}
+		buf := make([]byte, 256)
+		gotReply := false
+		for time.Since(start) < 2*time.Second {
+			n, rErr := conn.Read(buf)
+			if rErr != nil {
+				break
+			}
+			if n >= 8 && buf[0] == 129 && buf[4] == byte(pid>>8) && buf[5] == byte(pid) && buf[6] == byte(seq>>8) && buf[7] == byte(seq) {
+				rtt := float64(time.Since(start).Microseconds()) / 1000.0
+				if rx == 0 || rtt < minMs {
+					minMs = rtt
+				}
+				if rtt > maxMs {
+					maxMs = rtt
+				}
+				sumMs += rtt
+				rx++
+				fmt.Fprintf(&b, "%d bytes from %s: seq=%d time=%.3f ms\n", n, ip.String(), seq, rtt)
+				gotReply = true
+				break
+			}
+		}
+		if !gotReply {
+			fmt.Fprintf(&b, "seq=%d timeout\n", seq)
+		}
+		if seq < count {
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	loss := 100
+	if count > 0 {
+		loss = ((count - rx) * 100) / count
+	}
+	fmt.Fprintf(&b, "\n--- %s ping6 statistics ---\n%d packets transmitted, %d packets received, %d%% packet loss\n", ip.String(), count, rx, loss)
+	if rx > 0 {
+		fmt.Fprintf(&b, "round-trip min/avg/max = %.3f/%.3f/%.3f ms\n", minMs, sumMs/float64(rx), maxMs)
+	}
+	return strings.TrimSpace(b.String()), rx > 0
+}
+
 func (s *Server) handleDiagPing(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Host  string `json:"host"`
@@ -331,6 +403,22 @@ func (s *Server) handleDiagPing(w http.ResponseWriter, r *http.Request) {
 		req.Count = 4
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
+	if strings.Contains(req.Host, ":") {
+		if ping6Bin, pErr := exec.LookPath("ping6"); pErr == nil && ping6Bin != "" {
+			res, err := sys.Run(20*time.Second, ping6Bin, "-c", fmt.Sprintf("%d", req.Count), "-W", "2", req.Host)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":     err == nil,
+				"output": strings.TrimSpace(res.Stdout + "\n" + res.Stderr),
+			})
+			return
+		}
+		out, okV6 := nativeICMPv6Ping(req.Host, req.Count)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":     okV6,
+			"output": out,
+		})
+		return
+	}
 	res, err := sys.Run(20*time.Second, "ping", "-c", fmt.Sprintf("%d", req.Count), "-W", "2", req.Host)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     err == nil,

@@ -16,4 +16,6 @@ lcp-echo-adaptive
 mtu 1492
 mru 1492
 noipdefault
++ipv6
+ipv6cp-use-ipaddr
 hide-password

@@ -749,6 +749,12 @@ func RenderRouterSysctlConf(c RouterSysctlConfig) string {
 			"net.ipv6.conf.default.accept_redirects = 0\n"+
 			"net.ipv6.conf.all.accept_source_route = 0\n"+
 			"net.ipv6.conf.default.accept_source_route = 0\n"+
+			"net.ipv6.conf.all.accept_ra = 0\n"+
+			"net.ipv6.conf.default.accept_ra = 0\n"+
+			"net.ipv6.conf.all.autoconf = 0\n"+
+			"net.ipv6.conf.default.autoconf = 0\n"+
+			"net.ipv6.conf.all.use_tempaddr = 0\n"+
+			"net.ipv6.conf.all.drop_unicast_in_l2_multicast = 1\n"+
 			"net.ipv4.icmp_echo_ignore_broadcasts = %d\n"+
 			"net.ipv4.icmp_ignore_bogus_error_responses = 1\n"+
 			"net.netfilter.nf_conntrack_max = %d\n"+

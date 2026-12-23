@@ -1177,14 +1177,9 @@ func (s *Server) handleReloadFirewall(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-func (s *Server) handleGetConntrack(w http.ResponseWriter, r *http.Request) {
-	res, err := sys.Run(5*time.Second, "conntrack", "-L")
-	if err != nil && res.Stdout == "" {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	flows := []map[string]string{}
-	for _, line := range strings.Split(strings.TrimSpace(res.Stdout), "\n") {
+func parseConntrackOutput(raw, family string) []map[string]string {
+	out := []map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
 		if line == "" {
 			continue
 		}
@@ -1192,7 +1187,7 @@ func (s *Server) handleGetConntrack(w http.ResponseWriter, r *http.Request) {
 		if len(fields) < 4 {
 			continue
 		}
-		entry := map[string]string{"proto": fields[0], "timeout": fields[2], "raw": line}
+		entry := map[string]string{"proto": fields[0], "timeout": fields[2], "family": family, "raw": line}
 		for _, tok := range fields[3:] {
 			if k, v, ok := strings.Cut(tok, "="); ok {
 				if _, exists := entry[k]; !exists {
@@ -1206,16 +1201,37 @@ func (s *Server) handleGetConntrack(w http.ResponseWriter, r *http.Request) {
 				entry["state"] = tok
 			}
 		}
-		flows = append(flows, entry)
+		if entry["family"] == "" && (strings.Contains(entry["src"], ":") || strings.Contains(entry["dst"], ":")) {
+			entry["family"] = "ipv6"
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+func (s *Server) handleGetConntrack(w http.ResponseWriter, r *http.Request) {
+	res4, err4 := sys.Run(5*time.Second, "conntrack", "-L", "-f", "ipv4")
+	res6, err6 := sys.Run(5*time.Second, "conntrack", "-L", "-f", "ipv6")
+	if err4 != nil && err6 != nil && res4.Stdout == "" && res6.Stdout == "" {
+		writeErr(w, http.StatusInternalServerError, err4.Error())
+		return
+	}
+	flows := append(parseConntrackOutput(res4.Stdout, "ipv4"), parseConntrackOutput(res6.Stdout, "ipv6")...)
+	ipv6Flows := 0
+	for _, f := range flows {
+		if f["family"] == "ipv6" {
+			ipv6Flows++
+		}
 	}
 	count, max := sys.ReadConntrackCounts()
 	if count == 0 && len(flows) > 0 {
 		count = len(flows)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"flows":        flows,
-		"count":        len(flows),
-		"kernel_count": count,
+		"flows":         flows,
+		"count":         len(flows),
+		"ipv6_count":    ipv6Flows,
+		"kernel_count":  count,
 		"conntrack_max": max,
 	})
 }

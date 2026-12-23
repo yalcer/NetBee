@@ -731,7 +731,7 @@ func RenderPPPoEPeer(wan config.WANState) string {
 			"user %q\n"+
 			"noauth\nnoaccomp\nnopcomp\ndefaultroute\ndefaultroute-metric 10\n%spersist\n"+
 			"maxfail 0\nholdoff 5\nlcp-echo-interval 5\nlcp-echo-failure 3\nlcp-echo-adaptive\n"+
-			"mtu %d\nmru %d\nnoipdefault\nhide-password\n",
+			"mtu %d\nmru %d\nnoipdefault\n+ipv6\nipv6cp-use-ipaddr\nhide-password\n",
 		phys, wan.PPPoEUser, peerDNSLine, mtu, mtu,
 	)
 }
@@ -1186,6 +1186,13 @@ func UpdateAdGuardWireGuardBindHost(raw, lanIP, wgIP string, enabled bool) strin
 	}
 	if endIdx < 0 {
 		endIdx = len(lines)
+	}
+	// Preserve dual-stack wildcard bind (::) so dynamic IPv6 PD prefixes and WireGuard all resolve seamlessly
+	for i := startIdx + 1; i < endIdx; i++ {
+		t := strings.TrimSpace(lines[i])
+		if t == `- "::"` || t == `- ::` || t == `- '::'` {
+			return raw
+		}
 	}
 	replacement := make([]string, 0, len(desired)+1)
 	replacement = append(replacement, lines[startIdx])

@@ -9,11 +9,19 @@ interface eth0
     IgnoreIfMissing on;
     MinRtrAdvInterval 30;
     MaxRtrAdvInterval 100;
+    AdvDefaultLifetime 300;
 
     prefix ::/64
     {
         AdvOnLink on;
         AdvAutonomous on;
         AdvRouterAddr off;
+        DeprecatePrefix on;
+        DecrementLifetimes on;
+    };
+
+    DNSSL lan
+    {
+        AdvDNSSLLifetime 300;
     };
 };
