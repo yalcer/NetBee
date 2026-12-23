@@ -224,6 +224,7 @@ func main() {
 
 	hupCh := make(chan os.Signal, 1)
 	signal.Notify(hupCh, syscall.SIGHUP)
+	defer signal.Stop(hupCh)
 	go func() {
 		for {
 			select {

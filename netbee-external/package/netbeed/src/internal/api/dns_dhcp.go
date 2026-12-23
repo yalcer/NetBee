@@ -217,10 +217,6 @@ func (s *Server) proxyAdGuardJSON(w http.ResponseWriter, r *http.Request, method
 	s.proxyAdGuard(w, r, method, subPath, r.URL.RawQuery, "application/json", bytes.NewReader(b))
 }
 
-func (s *Server) proxyAdGuardJSONPost(w http.ResponseWriter, r *http.Request, subPath string) {
-	s.proxyAdGuardJSON(w, r, http.MethodPost, subPath)
-}
-
 func (s *Server) adguardEndpoint(method, subPath string, withBody bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if withBody {
@@ -229,6 +225,67 @@ func (s *Server) adguardEndpoint(method, subPath string, withBody bool) http.Han
 		}
 		s.proxyAdGuard(w, r, method, subPath, r.URL.RawQuery, "", nil)
 	}
+}
+
+func (s *Server) adguardToggleEndpoint(prefix string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid json body")
+			return
+		}
+		sub := prefix + "/disable"
+		if req.Enabled {
+			sub = prefix + "/enable"
+		}
+		s.proxyAdGuard(w, r, http.MethodPost, sub, "", "", nil)
+	}
+}
+
+// updateAdGuardYAML safely transforms /etc/adguardhome/AdGuardHome.yaml under s.aghMu
+// (stop -> re-read after shutdown flush -> atomic write 0600 -> start -> optional readiness wait).
+// No-op if the file does not exist or transform produces identical content.
+func (s *Server) updateAdGuardYAML(waitReady bool, transform func(string) string) error {
+	s.aghMu.Lock()
+	defer s.aghMu.Unlock()
+	rawYAML, err := os.ReadFile(adguardYAMLPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if transform(string(rawYAML)) == string(rawYAML) {
+		return nil
+	}
+	aghScript, _, hasAGHInit := sys.ResolveServiceInitScript("/etc/init.d/S85adguardhome")
+	if hasAGHInit {
+		_, _ = sys.Run(10*time.Second, aghScript, "stop")
+		if freshYAML, rErr := os.ReadFile(adguardYAMLPath); rErr == nil {
+			rawYAML = freshYAML
+		}
+	}
+	updated := transform(string(rawYAML))
+	if wErr := config.AtomicWriteFile(adguardYAMLPath, []byte(updated), 0600); wErr != nil {
+		if hasAGHInit {
+			_, _ = sys.Run(10*time.Second, aghScript, "start")
+			if waitReady {
+				s.waitForAdGuardReady(8 * time.Second)
+			}
+		}
+		return fmt.Errorf("failed to write AdGuardHome.yaml: %w", wErr)
+	}
+	if hasAGHInit {
+		if _, sErr := sys.Run(10*time.Second, aghScript, "start"); sErr != nil {
+			return fmt.Errorf("failed to restart AdGuardHome: %w", sErr)
+		}
+		if waitReady {
+			s.waitForAdGuardReady(8 * time.Second)
+		}
+	}
+	return nil
 }
 
 var safeAdGuardProxyMethods = map[string]map[string]bool{
@@ -325,50 +382,6 @@ func (s *Server) handleAdGuardProxy(w http.ResponseWriter, r *http.Request) {
 	s.proxyAdGuard(w, r, r.Method, sub, r.URL.RawQuery, r.Header.Get("Content-Type"), body)
 }
 
-func (s *Server) handleDNSStatus(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodGet, "status", "", "", nil)
-}
-
-func (s *Server) handleDNSGetConfig(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodGet, "dns_info", "", "", nil)
-}
-
-func (s *Server) handleDNSSetConfig(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "dns_config")
-}
-
-func (s *Server) handleDNSStats(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodGet, "stats", r.URL.RawQuery, "", nil)
-}
-
-func (s *Server) handleDNSStatsReset(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodPost, "stats_reset", "", "", nil)
-}
-
-func (s *Server) handleDNSQueryLog(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodGet, "querylog", r.URL.RawQuery, "", nil)
-}
-
-func (s *Server) handleDNSQueryLogClear(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodPost, "querylog_clear", "", "", nil)
-}
-
-func (s *Server) handleDNSFilters(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodGet, "filtering/status", "", "", nil)
-}
-
-func (s *Server) handleDNSFilterAdd(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "filtering/add_url")
-}
-
-func (s *Server) handleDNSFilterSet(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "filtering/set_url")
-}
-
-func (s *Server) handleDNSFilterDel(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "filtering/remove_url")
-}
-
 func (s *Server) handleDNSFiltersRefresh(w http.ResponseWriter, r *http.Request) {
 	b, err := readBoundedBody(r, 4096)
 	if err != nil {
@@ -383,22 +396,6 @@ func (s *Server) handleDNSFiltersRefresh(w http.ResponseWriter, r *http.Request)
 		b = []byte(`{"whitelist":false}`)
 	}
 	s.proxyAdGuard(w, r, http.MethodPost, "filtering/refresh", "", "application/json", bytes.NewReader(b))
-}
-
-func (s *Server) handleDNSFilteringConfig(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "filtering/config")
-}
-
-func (s *Server) handleDNSSetUserRules(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "filtering/set_rules")
-}
-
-func (s *Server) handleDNSBlockedServicesGet(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodGet, "blocked_services/get", "", "", nil)
-}
-
-func (s *Server) handleDNSBlockedServicesAll(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodGet, "blocked_services/all", "", "", nil)
 }
 
 func (s *Server) handleDNSBlockedServicesSet(w http.ResponseWriter, r *http.Request) {
@@ -451,103 +448,7 @@ func (s *Server) handleDNSBlockedServicesSet(w http.ResponseWriter, r *http.Requ
 	s.proxyAdGuard(w, r, http.MethodPut, "blocked_services/update", "", "application/json", bytes.NewReader(normalized))
 }
 
-func (s *Server) handleDNSCacheClear(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodPost, "cache_clear", "", "", nil)
-}
-
-func (s *Server) handleDNSProtection(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "protection")
-}
-
-func (s *Server) handleDNSRewritesList(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodGet, "rewrite/list", "", "", nil)
-}
-
-func (s *Server) handleDNSRewriteAdd(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "rewrite/add")
-}
-
-func (s *Server) handleDNSRewriteDel(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "rewrite/delete")
-}
-
-func (s *Server) handleDNSRewriteUpdate(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSON(w, r, http.MethodPut, "rewrite/update")
-}
-
-// --- AdGuardHome v1.0.0 SafeSearch, SafeBrowsing, Parental Control & Per-Client Profiles ---
-
-func (s *Server) handleDNSSafeSearchGet(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodGet, "safesearch/status", "", "", nil)
-}
-
-func (s *Server) handleDNSSafeSearchSet(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSON(w, r, http.MethodPut, "safesearch/settings")
-}
-
-func (s *Server) handleDNSSafeBrowsingGet(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodGet, "safebrowsing/status", "", "", nil)
-}
-
-func (s *Server) handleDNSSafeBrowsingSet(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json body")
-		return
-	}
-	sub := "safebrowsing/disable"
-	if req.Enabled {
-		sub = "safebrowsing/enable"
-	}
-	s.proxyAdGuard(w, r, http.MethodPost, sub, "", "", nil)
-}
-
-func (s *Server) handleDNSParentalGet(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodGet, "parental/status", "", "", nil)
-}
-
-func (s *Server) handleDNSParentalSet(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Enabled bool `json:"enabled"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json body")
-		return
-	}
-	sub := "parental/disable"
-	if req.Enabled {
-		sub = "parental/enable"
-	}
-	s.proxyAdGuard(w, r, http.MethodPost, sub, "", "", nil)
-}
-
-func (s *Server) handleDNSClientsGet(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodGet, "clients", "", "", nil)
-}
-
-func (s *Server) handleDNSClientsAdd(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "clients/add")
-}
-
-func (s *Server) handleDNSClientsUpdate(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "clients/update")
-}
-
-func (s *Server) handleDNSClientsDel(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "clients/delete")
-}
-
 // --- DHCP Pool, Static Leases & Custom DHCPv4 Options ---
-
-func (s *Server) handleDHCPStatus(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuard(w, r, http.MethodGet, "dhcp/status", "", "", nil)
-}
-
-func (s *Server) handleDHCPSetConfig(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "dhcp/set_config")
-}
 
 // handleDHCPReset restores NetBee OS's safe default LAN DHCPv4 pool (matching active LAN subnet)
 // instead of calling AdGuardHome's raw /control/dhcp/reset which disables LAN DHCP completely.
@@ -622,20 +523,9 @@ func (s *Server) handleDHCPReset(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	// Clear any custom dhcp.dhcpv4.options from AdGuardHome.yaml (AdGuardHome's /control/dhcp/set_config does not clear them)
-	s.aghMu.Lock()
-	if rawAG, rErr := os.ReadFile(adguardYAMLPath); rErr == nil {
-		if UpdateAdGuardDHCPOptionsYAML(string(rawAG), nil) != string(rawAG) {
-			aghInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S85adguardhome")
-			_, _ = sys.Run(8*time.Second, aghInit, "stop")
-			if freshAG, fErr := os.ReadFile(adguardYAMLPath); fErr == nil {
-				updatedAG := UpdateAdGuardDHCPOptionsYAML(string(freshAG), nil)
-				_ = config.AtomicWriteFile(adguardYAMLPath, []byte(updatedAG), 0600)
-			}
-			_, _ = sys.Run(8*time.Second, aghInit, "start")
-			s.waitForAdGuardReady(8 * time.Second)
-		}
-	}
-	s.aghMu.Unlock()
+	_ = s.updateAdGuardYAML(true, func(raw string) string {
+		return UpdateAdGuardDHCPOptionsYAML(raw, nil)
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
 		"interface_name": lan.Interface,
@@ -645,18 +535,6 @@ func (s *Server) handleDHCPReset(w http.ResponseWriter, r *http.Request) {
 		"range_end":      endIP,
 		"lease_duration": 43200,
 	})
-}
-
-func (s *Server) handleDHCPStaticAdd(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "dhcp/add_static_lease")
-}
-
-func (s *Server) handleDHCPStaticUpdate(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "dhcp/update_static_lease")
-}
-
-func (s *Server) handleDHCPStaticDel(w http.ResponseWriter, r *http.Request) {
-	s.proxyAdGuardJSONPost(w, r, "dhcp/remove_static_lease")
 }
 
 // ValidateDHCPOptionLine validates an AdGuardHome DHCPv4 option string:
@@ -859,33 +737,11 @@ func (s *Server) handleDHCPOptionsSet(w http.ResponseWriter, r *http.Request) {
 
 	// Sync into /etc/adguardhome/AdGuardHome.yaml on live NetBee OS when present
 	if os.Geteuid() == 0 {
-		s.aghMu.Lock()
-		defer s.aghMu.Unlock()
-		if rawYAML, err := os.ReadFile(adguardYAMLPath); err == nil {
-			aghScript, _, hasAGHInit := sys.ResolveServiceInitScript("/etc/init.d/S85adguardhome")
-			if hasAGHInit {
-				_, _ = sys.Run(10*time.Second, aghScript, "stop")
-				// Re-read after stop so AdGuardHome's shutdown flush is preserved
-				if freshYAML, rErr := os.ReadFile(adguardYAMLPath); rErr == nil {
-					rawYAML = freshYAML
-				}
-			}
-			updated := UpdateAdGuardDHCPOptionsYAML(string(rawYAML), cleaned)
-			if wErr := config.AtomicWriteFile(adguardYAMLPath, []byte(updated), 0600); wErr != nil {
-				if hasAGHInit {
-					_, _ = sys.Run(10*time.Second, aghScript, "start")
-					s.waitForAdGuardReady(8 * time.Second)
-				}
-				writeErr(w, http.StatusInternalServerError, "failed to write AdGuardHome.yaml: "+wErr.Error())
-				return
-			}
-			if hasAGHInit {
-				if _, sErr := sys.Run(10*time.Second, aghScript, "start"); sErr != nil {
-					writeErr(w, http.StatusInternalServerError, "failed to restart AdGuardHome after DHCP option update: "+sErr.Error())
-					return
-				}
-				s.waitForAdGuardReady(8 * time.Second)
-			}
+		if err := s.updateAdGuardYAML(true, func(raw string) string {
+			return UpdateAdGuardDHCPOptionsYAML(raw, cleaned)
+		}); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
 		}
 	}
 

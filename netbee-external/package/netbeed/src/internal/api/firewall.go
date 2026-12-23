@@ -560,6 +560,32 @@ func restoreFileSnapshot(path string, data []byte, readErr error, perm os.FileMo
 	_ = config.AtomicWriteFile(path, data, perm)
 }
 
+// reapplyFirewallAux restores auxiliary nftables hooks that an S35nftables reload
+// wipes out (WireGuard client wg1 kill-switch, flowtable fastpath when SQM is off, and iperf3).
+func (s *Server) reapplyFirewallAux(st config.State) {
+	sqmOn := false
+	if sqmRaw, err := os.ReadFile(s.sqmConfPath()); err == nil && ParseSQMConf(string(sqmRaw)).Enabled {
+		sqmOn = true
+	}
+	if st.WireGuardClient.Enabled {
+		_ = applyWireGuardClient(st.WireGuardClient, st.LAN, st)
+	} else if !sqmOn && st.Firewall.FlowOffload {
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+	}
+	if s.iperfSrv != nil {
+		s.iperfSrv.ReapplyFirewallRules()
+	}
+}
+
+// reloadFirewallAndAux reloads /etc/nftables.conf and restores auxiliary rules.
+func (s *Server) reloadFirewallAndAux(st config.State) error {
+	if _, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
+		return err
+	}
+	s.reapplyFirewallAux(st)
+	return nil
+}
+
 // mutateAndApplyFirewall snapshots state & nft drop-in BEFORE mutating Store, validates via nft -c, and reloads.
 func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.FirewallState) error) error {
 	s.fwMu.Lock()
@@ -587,14 +613,7 @@ func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.Firew
 	files := []string{uiNftDropInPath, s.Cfg.StatePath}
 	s.Rollback.Begin(reason, time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
 		_ = s.Store.Reload()
-		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
-		stRev := s.Store.Get()
-		if stRev.WireGuardClient.Enabled {
-			_ = applyWireGuardClient(stRev.WireGuardClient, stRev.LAN, stRev)
-		} else if stRev.Firewall.FlowOffload {
-			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-		}
-		s.iperfSrv.ReapplyFirewallRules()
+		_ = s.reloadFirewallAndAux(s.Store.Get())
 	})
 
 	var fw config.FirewallState
@@ -620,14 +639,10 @@ func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.Firew
 		abortAttempt()
 		return fmt.Errorf("nftables validation failed: %w", err)
 	}
-	if _, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
+	if err := s.reloadFirewallAndAux(s.Store.Get()); err != nil {
 		abortAttempt()
 		return err
 	}
-	if fw.FlowOffload && !s.Store.Get().WireGuardClient.Enabled {
-		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-	}
-	s.iperfSrv.ReapplyFirewallRules()
 	flushBlockedConntrack(fw)
 	return nil
 }
@@ -1110,11 +1125,7 @@ func (s *Server) handleSetFirewallRaw(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.Rollback.Begin("Custom raw nftables update", time.Duration(s.Cfg.RollbackSeconds)*time.Second, []string{customNftDropInPath}, func() {
-		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
-		stRev := s.Store.Get()
-		if stRev.Firewall.FlowOffload && !stRev.WireGuardClient.Enabled {
-			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-		}
+		_ = s.reloadFirewallAndAux(s.Store.Get())
 	})
 	if err := config.AtomicWriteFile(customNftDropInPath, []byte(req.Content), 0644); err != nil {
 		abortRaw()
@@ -1126,16 +1137,11 @@ func (s *Server) handleSetFirewallRaw(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "nftables syntax check failed: "+err.Error())
 		return
 	}
-	if _, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
+	if err := s.reloadFirewallAndAux(s.Store.Get()); err != nil {
 		abortRaw()
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	stNow := s.Store.Get()
-	if stNow.Firewall.FlowOffload && !stNow.WireGuardClient.Enabled {
-		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-	}
-	s.iperfSrv.ReapplyFirewallRules()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pending_commit": s.Rollback.Status()})
 }
 

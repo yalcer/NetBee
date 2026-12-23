@@ -664,8 +664,8 @@ func (s *Server) handleDiagWoL(w http.ResponseWriter, r *http.Request) {
 	if req.Port == 0 {
 		req.Port = 9
 	}
-	if req.Port != 7 && req.Port != 9 && !sys.ValidPort(req.Port) {
-		writeErr(w, http.StatusBadRequest, "port must be 7, 9, or a valid UDP port")
+	if !sys.ValidPort(req.Port) {
+		writeErr(w, http.StatusBadRequest, "port must be a valid UDP port (1..65535)")
 		return
 	}
 	st := s.Store.Get()
@@ -706,16 +706,12 @@ func (s *Server) handleDiagWoL(w http.ResponseWriter, r *http.Request) {
 	var lastErr error
 	lc := net.ListenConfig{
 		Control: func(network, address string, c syscall.RawConn) error {
-			var sockErr error
-			if err := c.Control(func(fd uintptr) {
+			return c.Control(func(fd uintptr) {
 				_ = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_BROADCAST, 1)
 				if os.Geteuid() == 0 && iface != "" {
 					_ = syscall.SetsockoptString(int(fd), syscall.SOL_SOCKET, syscall.SO_BINDTODEVICE, iface)
 				}
-			}); err != nil {
-				return err
-			}
-			return sockErr
+			})
 		},
 	}
 	conn, listenErr := lc.ListenPacket(r.Context(), "udp4", ":0")

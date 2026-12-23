@@ -194,16 +194,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/firewall/conntrack", s.requireAuth(s.handleFlushConntrack))
 
 	// DNS & DHCP (AdGuardHome full integration + transparent proxy)
-	mux.HandleFunc("GET /api/v1/dns/status", s.requireAuth(s.handleDNSStatus))
-	mux.HandleFunc("GET /api/v1/dns/config", s.requireAuth(s.handleDNSGetConfig))
-	mux.HandleFunc("PUT /api/v1/dns/config", s.requireAuth(s.handleDNSSetConfig))
+	mux.HandleFunc("GET /api/v1/dns/status", s.requireAuth(s.adguardEndpoint(http.MethodGet, "status", false)))
+	mux.HandleFunc("GET /api/v1/dns/config", s.requireAuth(s.adguardEndpoint(http.MethodGet, "dns_info", false)))
+	mux.HandleFunc("PUT /api/v1/dns/config", s.requireAuth(s.adguardEndpoint(http.MethodPost, "dns_config", true)))
 	mux.HandleFunc("POST /api/v1/dns/upstreams/test", s.requireAuth(s.adguardEndpoint(http.MethodPost, "test_upstream_dns", true)))
-	mux.HandleFunc("GET /api/v1/dns/stats", s.requireAuth(s.handleDNSStats))
-	mux.HandleFunc("POST /api/v1/dns/stats/reset", s.requireAuth(s.handleDNSStatsReset))
+	mux.HandleFunc("GET /api/v1/dns/stats", s.requireAuth(s.adguardEndpoint(http.MethodGet, "stats", false)))
+	mux.HandleFunc("POST /api/v1/dns/stats/reset", s.requireAuth(s.adguardEndpoint(http.MethodPost, "stats_reset", false)))
 	mux.HandleFunc("GET /api/v1/dns/stats/config", s.requireAuth(s.adguardEndpoint(http.MethodGet, "stats/config", false)))
 	mux.HandleFunc("PUT /api/v1/dns/stats/config", s.requireAuth(s.adguardEndpoint(http.MethodPut, "stats/config/update", true)))
-	mux.HandleFunc("GET /api/v1/dns/querylog", s.requireAuth(s.handleDNSQueryLog))
-	mux.HandleFunc("POST /api/v1/dns/querylog/clear", s.requireAuth(s.handleDNSQueryLogClear))
+	mux.HandleFunc("GET /api/v1/dns/querylog", s.requireAuth(s.adguardEndpoint(http.MethodGet, "querylog", false)))
+	mux.HandleFunc("POST /api/v1/dns/querylog/clear", s.requireAuth(s.adguardEndpoint(http.MethodPost, "querylog_clear", false)))
 	mux.HandleFunc("GET /api/v1/dns/querylog/config", s.requireAuth(s.adguardEndpoint(http.MethodGet, "querylog/config", false)))
 	mux.HandleFunc("PUT /api/v1/dns/querylog/config", s.requireAuth(s.adguardEndpoint(http.MethodPut, "querylog/config/update", true)))
 	mux.HandleFunc("GET /api/v1/dns/mobileconfig/doh", s.requireAuth(s.adguardEndpoint(http.MethodGet, "apple/doh.mobileconfig", false)))
@@ -213,50 +213,50 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/dns/encryption/validate", s.requireAuth(s.adguardEndpoint(http.MethodPost, "tls/validate", true)))
 	mux.HandleFunc("GET /api/v1/dns/access", s.requireAuth(s.adguardEndpoint(http.MethodGet, "access/list", false)))
 	mux.HandleFunc("PUT /api/v1/dns/access", s.requireAuth(s.adguardEndpoint(http.MethodPost, "access/set", true)))
-	mux.HandleFunc("GET /api/v1/dns/filters", s.requireAuth(s.handleDNSFilters))
-	mux.HandleFunc("POST /api/v1/dns/filters", s.requireAuth(s.handleDNSFilterAdd))
-	mux.HandleFunc("PUT /api/v1/dns/filters", s.requireAuth(s.handleDNSFilterSet))
-	mux.HandleFunc("DELETE /api/v1/dns/filters", s.requireAuth(s.handleDNSFilterDel))
+	mux.HandleFunc("GET /api/v1/dns/filters", s.requireAuth(s.adguardEndpoint(http.MethodGet, "filtering/status", false)))
+	mux.HandleFunc("POST /api/v1/dns/filters", s.requireAuth(s.adguardEndpoint(http.MethodPost, "filtering/add_url", true)))
+	mux.HandleFunc("PUT /api/v1/dns/filters", s.requireAuth(s.adguardEndpoint(http.MethodPost, "filtering/set_url", true)))
+	mux.HandleFunc("DELETE /api/v1/dns/filters", s.requireAuth(s.adguardEndpoint(http.MethodPost, "filtering/remove_url", true)))
 	mux.HandleFunc("POST /api/v1/dns/filters/refresh", s.requireAuth(s.handleDNSFiltersRefresh))
-	mux.HandleFunc("POST /api/v1/dns/filtering/config", s.requireAuth(s.handleDNSFilteringConfig))
-	mux.HandleFunc("PUT /api/v1/dns/filtering/config", s.requireAuth(s.handleDNSFilteringConfig))
+	mux.HandleFunc("POST /api/v1/dns/filtering/config", s.requireAuth(s.adguardEndpoint(http.MethodPost, "filtering/config", true)))
+	mux.HandleFunc("PUT /api/v1/dns/filtering/config", s.requireAuth(s.adguardEndpoint(http.MethodPost, "filtering/config", true)))
 	mux.HandleFunc("GET /api/v1/dns/filtering/check-host", s.requireAuth(s.adguardEndpoint(http.MethodGet, "filtering/check_host", false)))
-	mux.HandleFunc("PUT /api/v1/dns/rules", s.requireAuth(s.handleDNSSetUserRules))
-	mux.HandleFunc("GET /api/v1/dns/blocked-services", s.requireAuth(s.handleDNSBlockedServicesGet))
-	mux.HandleFunc("GET /api/v1/dns/blocked-services/all", s.requireAuth(s.handleDNSBlockedServicesAll))
+	mux.HandleFunc("PUT /api/v1/dns/rules", s.requireAuth(s.adguardEndpoint(http.MethodPost, "filtering/set_rules", true)))
+	mux.HandleFunc("GET /api/v1/dns/blocked-services", s.requireAuth(s.adguardEndpoint(http.MethodGet, "blocked_services/get", false)))
+	mux.HandleFunc("GET /api/v1/dns/blocked-services/all", s.requireAuth(s.adguardEndpoint(http.MethodGet, "blocked_services/all", false)))
 	mux.HandleFunc("PUT /api/v1/dns/blocked-services", s.requireAuth(s.handleDNSBlockedServicesSet))
-	mux.HandleFunc("POST /api/v1/dns/cache/clear", s.requireAuth(s.handleDNSCacheClear))
-	mux.HandleFunc("POST /api/v1/dns/protection", s.requireAuth(s.handleDNSProtection))
-	mux.HandleFunc("GET /api/v1/dns/rewrites", s.requireAuth(s.handleDNSRewritesList))
+	mux.HandleFunc("POST /api/v1/dns/cache/clear", s.requireAuth(s.adguardEndpoint(http.MethodPost, "cache_clear", false)))
+	mux.HandleFunc("POST /api/v1/dns/protection", s.requireAuth(s.adguardEndpoint(http.MethodPost, "protection", true)))
+	mux.HandleFunc("GET /api/v1/dns/rewrites", s.requireAuth(s.adguardEndpoint(http.MethodGet, "rewrite/list", false)))
 	mux.HandleFunc("GET /api/v1/dns/rewrites/settings", s.requireAuth(s.adguardEndpoint(http.MethodGet, "rewrite/settings", false)))
 	mux.HandleFunc("PUT /api/v1/dns/rewrites/settings", s.requireAuth(s.adguardEndpoint(http.MethodPut, "rewrite/settings/update", true)))
-	mux.HandleFunc("POST /api/v1/dns/rewrites", s.requireAuth(s.handleDNSRewriteAdd))
-	mux.HandleFunc("PUT /api/v1/dns/rewrites", s.requireAuth(s.handleDNSRewriteUpdate))
-	mux.HandleFunc("DELETE /api/v1/dns/rewrites", s.requireAuth(s.handleDNSRewriteDel))
-	mux.HandleFunc("GET /api/v1/dns/safesearch", s.requireAuth(s.handleDNSSafeSearchGet))
-	mux.HandleFunc("PUT /api/v1/dns/safesearch", s.requireAuth(s.handleDNSSafeSearchSet))
-	mux.HandleFunc("GET /api/v1/dns/safebrowsing", s.requireAuth(s.handleDNSSafeBrowsingGet))
-	mux.HandleFunc("POST /api/v1/dns/safebrowsing", s.requireAuth(s.handleDNSSafeBrowsingSet))
-	mux.HandleFunc("PUT /api/v1/dns/safebrowsing", s.requireAuth(s.handleDNSSafeBrowsingSet))
-	mux.HandleFunc("GET /api/v1/dns/parental", s.requireAuth(s.handleDNSParentalGet))
-	mux.HandleFunc("POST /api/v1/dns/parental", s.requireAuth(s.handleDNSParentalSet))
-	mux.HandleFunc("PUT /api/v1/dns/parental", s.requireAuth(s.handleDNSParentalSet))
-	mux.HandleFunc("GET /api/v1/dns/clients", s.requireAuth(s.handleDNSClientsGet))
+	mux.HandleFunc("POST /api/v1/dns/rewrites", s.requireAuth(s.adguardEndpoint(http.MethodPost, "rewrite/add", true)))
+	mux.HandleFunc("PUT /api/v1/dns/rewrites", s.requireAuth(s.adguardEndpoint(http.MethodPut, "rewrite/update", true)))
+	mux.HandleFunc("DELETE /api/v1/dns/rewrites", s.requireAuth(s.adguardEndpoint(http.MethodPost, "rewrite/delete", true)))
+	mux.HandleFunc("GET /api/v1/dns/safesearch", s.requireAuth(s.adguardEndpoint(http.MethodGet, "safesearch/status", false)))
+	mux.HandleFunc("PUT /api/v1/dns/safesearch", s.requireAuth(s.adguardEndpoint(http.MethodPut, "safesearch/settings", true)))
+	mux.HandleFunc("GET /api/v1/dns/safebrowsing", s.requireAuth(s.adguardEndpoint(http.MethodGet, "safebrowsing/status", false)))
+	mux.HandleFunc("POST /api/v1/dns/safebrowsing", s.requireAuth(s.adguardToggleEndpoint("safebrowsing")))
+	mux.HandleFunc("PUT /api/v1/dns/safebrowsing", s.requireAuth(s.adguardToggleEndpoint("safebrowsing")))
+	mux.HandleFunc("GET /api/v1/dns/parental", s.requireAuth(s.adguardEndpoint(http.MethodGet, "parental/status", false)))
+	mux.HandleFunc("POST /api/v1/dns/parental", s.requireAuth(s.adguardToggleEndpoint("parental")))
+	mux.HandleFunc("PUT /api/v1/dns/parental", s.requireAuth(s.adguardToggleEndpoint("parental")))
+	mux.HandleFunc("GET /api/v1/dns/clients", s.requireAuth(s.adguardEndpoint(http.MethodGet, "clients", false)))
 	mux.HandleFunc("POST /api/v1/dns/clients/search", s.requireAuth(s.adguardEndpoint(http.MethodPost, "clients/search", true)))
-	mux.HandleFunc("POST /api/v1/dns/clients", s.requireAuth(s.handleDNSClientsAdd))
-	mux.HandleFunc("PUT /api/v1/dns/clients", s.requireAuth(s.handleDNSClientsUpdate))
-	mux.HandleFunc("DELETE /api/v1/dns/clients", s.requireAuth(s.handleDNSClientsDel))
-	mux.HandleFunc("GET /api/v1/dhcp/status", s.requireAuth(s.handleDHCPStatus))
+	mux.HandleFunc("POST /api/v1/dns/clients", s.requireAuth(s.adguardEndpoint(http.MethodPost, "clients/add", true)))
+	mux.HandleFunc("PUT /api/v1/dns/clients", s.requireAuth(s.adguardEndpoint(http.MethodPost, "clients/update", true)))
+	mux.HandleFunc("DELETE /api/v1/dns/clients", s.requireAuth(s.adguardEndpoint(http.MethodPost, "clients/delete", true)))
+	mux.HandleFunc("GET /api/v1/dhcp/status", s.requireAuth(s.adguardEndpoint(http.MethodGet, "dhcp/status", false)))
 	mux.HandleFunc("GET /api/v1/dhcp/interfaces", s.requireAuth(s.adguardEndpoint(http.MethodGet, "dhcp/interfaces", false)))
 	mux.HandleFunc("POST /api/v1/dhcp/find-active", s.requireAuth(s.adguardEndpoint(http.MethodPost, "dhcp/find_active_dhcp", true)))
-	mux.HandleFunc("PUT /api/v1/dhcp/config", s.requireAuth(s.handleDHCPSetConfig))
+	mux.HandleFunc("PUT /api/v1/dhcp/config", s.requireAuth(s.adguardEndpoint(http.MethodPost, "dhcp/set_config", true)))
 	mux.HandleFunc("POST /api/v1/dhcp/reset", s.requireAuth(s.handleDHCPReset))
 	mux.HandleFunc("POST /api/v1/dhcp/leases/reset", s.requireAuth(s.adguardEndpoint(http.MethodPost, "dhcp/reset_leases", false)))
 	mux.HandleFunc("GET /api/v1/dhcp/options", s.requireAuth(s.handleDHCPOptionsGet))
 	mux.HandleFunc("PUT /api/v1/dhcp/options", s.requireAuth(s.handleDHCPOptionsSet))
-	mux.HandleFunc("POST /api/v1/dhcp/leases/static", s.requireAuth(s.handleDHCPStaticAdd))
-	mux.HandleFunc("PUT /api/v1/dhcp/leases/static", s.requireAuth(s.handleDHCPStaticUpdate))
-	mux.HandleFunc("DELETE /api/v1/dhcp/leases/static", s.requireAuth(s.handleDHCPStaticDel))
+	mux.HandleFunc("POST /api/v1/dhcp/leases/static", s.requireAuth(s.adguardEndpoint(http.MethodPost, "dhcp/add_static_lease", true)))
+	mux.HandleFunc("PUT /api/v1/dhcp/leases/static", s.requireAuth(s.adguardEndpoint(http.MethodPost, "dhcp/update_static_lease", true)))
+	mux.HandleFunc("DELETE /api/v1/dhcp/leases/static", s.requireAuth(s.adguardEndpoint(http.MethodPost, "dhcp/remove_static_lease", true)))
 	mux.HandleFunc("/api/v1/adguard/", s.requireAuth(s.handleAdGuardProxy))
 
 	// WireGuard VPN (Server wg0 & Outbound Client wg1)
@@ -641,6 +641,23 @@ func (s *Server) StartLinkMonitor(ctx context.Context) {
 	}
 }
 
+type authSessionCtxKey struct{}
+
+func sessionFromRequest(r *http.Request) (auth.Session, bool) {
+	if r == nil {
+		return auth.Session{}, false
+	}
+	sess, ok := r.Context().Value(authSessionCtxKey{}).(auth.Session)
+	return sess, ok
+}
+
+func (s *Server) currentSession(r *http.Request) (auth.Session, bool) {
+	if sess, ok := sessionFromRequest(r); ok {
+		return sess, true
+	}
+	return s.Auth.Authenticate(r)
+}
+
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sess, src, ok := s.Auth.AuthenticateWithSource(r)
@@ -665,7 +682,7 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 		}
-		next(w, r)
+		next(w, r.WithContext(context.WithValue(r.Context(), authSessionCtxKey{}, sess)))
 	}
 }
 

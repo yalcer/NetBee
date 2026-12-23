@@ -1071,34 +1071,12 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleWANReconnect(w http.ResponseWriter, r *http.Request) {
-	wan := s.Store.Get().WAN
-	wanIf := wan.Interface
-	if wanIf == "" {
-		wanIf = "eth1"
+	mode := s.Store.Get().WAN.Mode
+	if err := s.reconnectWANInternal(); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	switch {
-	case wanUsesPPPoE(wan):
-		stopPPPDAndWait()
-		if _, err := sys.Run(10*time.Second, "ifup", "-f", wanIf); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-	case wan.Mode == "static":
-		_, _ = sys.Run(5*time.Second, "ifdown", "-f", wanIf)
-		if _, err := sys.Run(10*time.Second, "ifup", "-f", wanIf); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-	default:
-		if wanUsesVLAN(wan) {
-			_, _ = sys.Run(10*time.Second, "ifup", "-f", wanIf)
-		}
-		if _, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart"); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mode": wan.Mode})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mode": mode})
 }
 
 func (s *Server) handleGetLAN(w http.ResponseWriter, r *http.Request) {
@@ -1183,9 +1161,9 @@ func UpdateAdGuardLANConfig(raw string, oldLAN, newLAN config.LANState) string {
 		}
 
 		switch {
-		case inBindHosts && oldLAN.IP != "" && trimmed == "- "+oldLAN.IP:
+		case inBindHosts && oldLAN.IP != "" && strings.HasPrefix(trimmed, "-") && strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "-")), `"'`) == oldLAN.IP:
 			lines[i] = indent + "- " + newLAN.IP
-		case inRewrites && oldLAN.IP != "" && trimmed == "answer: "+oldLAN.IP:
+		case inRewrites && oldLAN.IP != "" && strings.HasPrefix(trimmed, "answer:") && strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "answer:")), `"'`) == oldLAN.IP:
 			lines[i] = indent + "answer: " + newLAN.IP
 		case inDHCPv4 && strings.HasPrefix(trimmed, "gateway_ip:"):
 			lines[i] = indent + "gateway_ip: " + newLAN.IP
@@ -1200,17 +1178,9 @@ func UpdateAdGuardLANConfig(raw string, oldLAN, newLAN config.LANState) string {
 	return strings.Join(lines, "\n")
 }
 
-// UpdateAdGuardWireGuardBindHost ensures AdGuardHome.yaml dns.bind_hosts includes
-// 127.0.0.1, lanIP, and (when enabled) wgIP so WireGuard peers can resolve DNS on
-// either the LAN gateway IP or the WireGuard gateway IP without touching other sections.
-func UpdateAdGuardWireGuardBindHost(raw, lanIP, wgIP string, enabled bool) string {
-	if lanIP == "" {
-		lanIP = "192.168.10.1"
-	}
-	desired := []string{"127.0.0.1", lanIP}
-	if enabled && wgIP != "" && wgIP != "127.0.0.1" && wgIP != lanIP && net.ParseIP(wgIP) != nil {
-		desired = append(desired, wgIP)
-	}
+// replaceAdGuardBindHosts rewrites dns.bind_hosts in AdGuardHome.yaml cleanly while
+// preserving YAML indentation and avoiding redundant rewrites across quote styles.
+func replaceAdGuardBindHosts(raw string, desired, desiredNorm []string, preserveWildcardV6 bool) string {
 	lines := strings.Split(raw, "\n")
 	section := ""
 	startIdx := -1
@@ -1251,91 +1221,14 @@ func UpdateAdGuardWireGuardBindHost(raw, lanIP, wgIP string, enabled bool) strin
 	if endIdx < 0 {
 		endIdx = len(lines)
 	}
-	// Preserve dual-stack wildcard bind (::) so dynamic IPv6 PD prefixes and WireGuard all resolve seamlessly
-	for i := startIdx + 1; i < endIdx; i++ {
-		t := strings.TrimSpace(lines[i])
-		if t == `- "::"` || t == `- ::` || t == `- '::'` {
-			return raw
-		}
-	}
-	replacement := make([]string, 0, len(desired)+1)
-	replacement = append(replacement, lines[startIdx])
-	for _, host := range desired {
-		replacement = append(replacement, itemIndent+"- "+host)
-	}
-	out := make([]string, 0, len(lines)-(endIdx-startIdx)+len(replacement))
-	out = append(out, lines[:startIdx]...)
-	out = append(out, replacement...)
-	out = append(out, lines[endIdx:]...)
-	return strings.Join(out, "\n")
-}
-
-// UpdateAdGuardIPv6BindHosts switches AdGuardHome.yaml dns.bind_hosts between dual-stack
-// (["0.0.0.0", "::"] when IPv6 is explicitly enabled) and strict IPv4-only (127.0.0.1, lanIP,
-// and optional wgIP when IPv6 is disabled) so DNS never exposes IPv6 sockets when IPv6 is off.
-func UpdateAdGuardIPv6BindHosts(raw, lanIP, wgIP string, wgEnabled, ipv6Enabled bool) string {
-	if lanIP == "" {
-		lanIP = "192.168.10.1"
-	}
-	var desired []string
-	var desiredNorm []string
-	if ipv6Enabled {
-		desired = []string{"0.0.0.0", `'::'`}
-		desiredNorm = []string{"0.0.0.0", "::"}
-	} else {
-		desired = []string{"127.0.0.1", lanIP}
-		if wgEnabled && wgIP != "" && wgIP != "127.0.0.1" && wgIP != lanIP && net.ParseIP(wgIP) != nil {
-			desired = append(desired, wgIP)
-		}
-		desiredNorm = desired
-	}
-	lines := strings.Split(raw, "\n")
-	section := ""
-	startIdx := -1
-	endIdx := -1
-	itemIndent := "    "
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		leading := len(line) - len(strings.TrimLeft(line, " \t"))
-		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
-			if leading == 0 {
-				if startIdx >= 0 && endIdx < 0 {
-					endIdx = i
-				}
-				section = strings.TrimSuffix(trimmed, ":")
-				continue
-			}
-			if section == "dns" && leading == 2 {
-				if startIdx >= 0 && endIdx < 0 {
-					if strings.HasPrefix(trimmed, "-") {
-						itemIndent = line[:leading]
-						continue
-					}
-					endIdx = i
-				}
-				if strings.HasPrefix(trimmed, "bind_hosts:") {
-					startIdx = i
-				}
-				continue
-			}
-			if startIdx >= 0 && endIdx < 0 && strings.HasPrefix(trimmed, "-") {
-				itemIndent = line[:leading]
-			}
-		}
-	}
-	if startIdx < 0 {
-		return raw
-	}
-	if endIdx < 0 {
-		endIdx = len(lines)
-	}
-	// Avoid unnecessary AdGuardHome restarts when bind_hosts already matches semantically (ignoring YAML quote style)
-	existingNorm := []string{}
+	existingNorm := make([]string, 0, endIdx-startIdx)
 	for i := startIdx + 1; i < endIdx; i++ {
 		t := strings.TrimSpace(lines[i])
 		if strings.HasPrefix(t, "-") {
-			val := strings.TrimSpace(strings.TrimPrefix(t, "-"))
-			val = strings.Trim(val, `"'`)
+			val := strings.Trim(strings.TrimSpace(strings.TrimPrefix(t, "-")), `"'`)
+			if preserveWildcardV6 && val == "::" {
+				return raw
+			}
 			if val != "" {
 				existingNorm = append(existingNorm, val)
 			}
@@ -1363,6 +1256,41 @@ func UpdateAdGuardIPv6BindHosts(raw, lanIP, wgIP string, wgEnabled, ipv6Enabled 
 	out = append(out, replacement...)
 	out = append(out, lines[endIdx:]...)
 	return strings.Join(out, "\n")
+}
+
+// UpdateAdGuardWireGuardBindHost ensures AdGuardHome.yaml dns.bind_hosts includes
+// 127.0.0.1, lanIP, and (when enabled) wgIP so WireGuard peers can resolve DNS on
+// either the LAN gateway IP or the WireGuard gateway IP without touching other sections.
+func UpdateAdGuardWireGuardBindHost(raw, lanIP, wgIP string, enabled bool) string {
+	if lanIP == "" {
+		lanIP = "192.168.10.1"
+	}
+	desired := []string{"127.0.0.1", lanIP}
+	if enabled && wgIP != "" && wgIP != "127.0.0.1" && wgIP != lanIP && net.ParseIP(wgIP) != nil {
+		desired = append(desired, wgIP)
+	}
+	return replaceAdGuardBindHosts(raw, desired, desired, true)
+}
+
+// UpdateAdGuardIPv6BindHosts switches AdGuardHome.yaml dns.bind_hosts between dual-stack
+// (["0.0.0.0", "::"] when IPv6 is explicitly enabled) and strict IPv4-only (127.0.0.1, lanIP,
+// and optional wgIP when IPv6 is disabled) so DNS never exposes IPv6 sockets when IPv6 is off.
+func UpdateAdGuardIPv6BindHosts(raw, lanIP, wgIP string, wgEnabled, ipv6Enabled bool) string {
+	if lanIP == "" {
+		lanIP = "192.168.10.1"
+	}
+	var desired, desiredNorm []string
+	if ipv6Enabled {
+		desired = []string{"0.0.0.0", `'::'`}
+		desiredNorm = []string{"0.0.0.0", "::"}
+	} else {
+		desired = []string{"127.0.0.1", lanIP}
+		if wgEnabled && wgIP != "" && wgIP != "127.0.0.1" && wgIP != lanIP && net.ParseIP(wgIP) != nil {
+			desired = append(desired, wgIP)
+		}
+		desiredNorm = desired
+	}
+	return replaceAdGuardBindHosts(raw, desired, desiredNorm, false)
 }
 
 func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {

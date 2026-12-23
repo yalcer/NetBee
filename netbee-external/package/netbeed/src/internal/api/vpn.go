@@ -232,27 +232,14 @@ func (s *Server) handleSetWireGuard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	// Sync AdGuardHome DNS bind_hosts cleanly under s.aghMu (stop -> write 0600 -> start)
-	// so WireGuard clients can query either LAN IP or WG gateway IP without shutdown overwrite races.
+	// Sync AdGuardHome DNS bind_hosts cleanly under s.aghMu so WireGuard clients can resolve DNS
 	wgIPStr := ""
 	if parsedIP, _, pErr := net.ParseCIDR(next.Address); pErr == nil && parsedIP != nil {
 		wgIPStr = parsedIP.String()
 	}
-	s.aghMu.Lock()
-	if rawAG, rErr := os.ReadFile(adguardYAMLPath); rErr == nil {
-		updatedAG := UpdateAdGuardWireGuardBindHost(string(rawAG), fullState.LAN.IP, wgIPStr, next.Enabled)
-		if updatedAG != string(rawAG) {
-			aghInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S85adguardhome")
-			_, _ = sys.Run(8*time.Second, aghInit, "stop")
-			// Re-read after clean stop in case AdGuardHome flushed config on exit
-			if freshAG, fErr := os.ReadFile(adguardYAMLPath); fErr == nil {
-				updatedAG = UpdateAdGuardWireGuardBindHost(string(freshAG), fullState.LAN.IP, wgIPStr, next.Enabled)
-			}
-			_ = config.AtomicWriteFile(adguardYAMLPath, []byte(updatedAG), 0600)
-			_, _ = sys.Run(8*time.Second, aghInit, "start")
-		}
-	}
-	s.aghMu.Unlock()
+	_ = s.updateAdGuardYAML(true, func(raw string) string {
+		return UpdateAdGuardWireGuardBindHost(raw, fullState.LAN.IP, wgIPStr, next.Enabled)
+	})
 	if _, err := os.Stat(nftVarsPath); err == nil {
 		_ = syncNetIfConfigs(fullState)
 	}
@@ -281,15 +268,7 @@ func (s *Server) handleSetWireGuard(w http.ResponseWriter, r *http.Request) {
 	}
 	if syncFW {
 		_ = config.AtomicWriteFile(uiNftDropInPath, []byte(RenderCustomNFTForLAN(fullState.Firewall, fullState.LAN)), 0644)
-		nftInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S35nftables")
-		_, _ = sys.Run(10*time.Second, nftInit, "reload")
-		if fullState.Firewall.FlowOffload {
-			offInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S42nft-offload")
-			_, _ = sys.Run(5*time.Second, offInit, "start")
-		}
-		if s.iperfSrv != nil {
-			s.iperfSrv.ReapplyFirewallRules()
-		}
+		_ = s.reloadFirewallAndAux(fullState)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "config": redactWGState(next)})
 }
@@ -759,7 +738,7 @@ func validateWireGuardClient(wgc *config.WireGuardClientState) error {
 			return fmt.Errorf("endpoint must be host:port (e.g. 185.213.154.66:51820)")
 		}
 		p, pErr := strconv.Atoi(portStr)
-		if pErr != nil || !sys.ValidPort(p) || (!sys.ValidHost(host) && net.ParseIP(host) == nil) {
+		if pErr != nil || !sys.ValidPort(p) || !sys.ValidHost(host) {
 			return fmt.Errorf("invalid endpoint host or port")
 		}
 	}

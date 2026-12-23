@@ -149,7 +149,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	if sess, ok := s.Auth.Authenticate(r); ok {
+	if sess, ok := s.currentSession(r); ok {
 		s.Auth.Logout(sess.Token)
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -165,7 +165,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
-	sess, _ := s.Auth.Authenticate(r)
+	sess, _ := s.currentSession(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"username":              sess.Username,
 		"csrf_token":            sess.CSRFToken,
@@ -186,7 +186,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
-	sess, _ := s.Auth.Authenticate(r)
+	sess, _ := s.currentSession(r)
 	if err := s.Auth.ChangePassword(req.CurrentPassword, req.NewPassword, sess.Token); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -498,11 +498,7 @@ func (s *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if name == "nftables" && (action == "reload" || action == "restart" || action == "start") {
-		st := s.Store.Get()
-		if st.Firewall.FlowOffload && !st.WireGuardClient.Enabled {
-			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-		}
-		s.iperfSrv.ReapplyFirewallRules()
+		s.reapplyFirewallAux(s.Store.Get())
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "output": strings.TrimSpace(res.Stdout)})
 }
@@ -638,18 +634,7 @@ func (s *Server) handleSetTimezone(w http.ResponseWriter, r *http.Request) {
 			_, _ = sys.Run(5*time.Second, initSyslog, "restart")
 		}
 		// Reload nftables so time-scheduled firewall rules/bedtime pauses immediately use the new timezone
-		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
-		stNow := s.Store.Get()
-		sqmOn := false
-		if sqmRaw, sErr := os.ReadFile(sqmConfPath); sErr == nil && ParseSQMConf(string(sqmRaw)).Enabled {
-			sqmOn = true
-		}
-		if stNow.WireGuardClient.Enabled {
-			_ = applyWireGuardClient(stNow.WireGuardClient, stNow.LAN, stNow)
-		} else if !sqmOn && stNow.Firewall.FlowOffload {
-			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-		}
-		s.iperfSrv.ReapplyFirewallRules()
+		_ = s.reloadFirewallAndAux(s.Store.Get())
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "timezone": req.Timezone})
 }
@@ -1397,20 +1382,17 @@ func DecryptBackupArchive(enc []byte, passphrase string) ([]byte, error) {
 }
 
 func (s *Server) handleBackupDownload(w http.ResponseWriter, r *http.Request) {
-	passphrase := ""
-	if r.Method == http.MethodPost {
-		var req struct {
-			Passphrase string `json:"passphrase"`
-		}
-		if err := decodeJSON(r, &req); err != nil {
-			writeErr(w, http.StatusBadRequest, "invalid json body")
-			return
-		}
-		passphrase = req.Passphrase
-		if passphrase != "" && (strings.TrimSpace(passphrase) == "" || len(passphrase) < 8 || len(passphrase) > 128) {
-			writeErr(w, http.StatusBadRequest, "backup passphrase must be 8–128 non-whitespace characters")
-			return
-		}
+	var req struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	passphrase := req.Passphrase
+	if passphrase != "" && (strings.TrimSpace(passphrase) == "" || len(passphrase) < 8 || len(passphrase) > 128) {
+		writeErr(w, http.StatusBadRequest, "backup passphrase must be 8–128 non-whitespace characters")
+		return
 	}
 
 	tmpDir, err := os.MkdirTemp("", "netbee-backup-*")
