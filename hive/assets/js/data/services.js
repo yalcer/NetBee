@@ -1127,7 +1127,7 @@
             ingressEcn: sqmRes.config.ingress_ecn !== false,
             washDscp: sqmRes.config.wash_dscp !== false,
             mpu: Number(sqmRes.config.mpu || 0),
-            rttMs: Number(sqmRes.config.rtt_ms || 100),
+            rttMs: Number(sqmRes.config.rtt_ms || 50),
             statusOutput: sqmRes.status || ''
           };
         }
@@ -2003,7 +2003,7 @@
             ingress_ecn: next.sqm.ingressEcn !== false,
             wash_dscp: next.sqm.washDscp !== false,
             mpu: Math.max(0, Math.min(256, Math.round(Number(next.sqm.mpu) || 0))),
-            rtt_ms: Math.max(1, Math.min(1000, Math.round(Number(next.sqm.rttMs) || 100)))
+            rtt_ms: Math.max(1, Math.min(1000, Math.round(Number(next.sqm.rttMs) || 50)))
           }
         });
       });
@@ -3235,7 +3235,7 @@
             ingressEcn: patch.ingressEcn !== undefined ? Boolean(patch.ingressEcn) : (state.sqm.ingressEcn !== false),
             washDscp: patch.washDscp !== undefined ? Boolean(patch.washDscp) : (state.sqm.washDscp !== false),
             mpu: patch.mpu !== undefined ? Math.max(0, Math.min(256, Math.round(Number(patch.mpu) || 0))) : Number(state.sqm.mpu || 0),
-            rttMs: patch.rttMs !== undefined ? Math.max(1, Math.min(1000, Math.round(Number(patch.rttMs) || 100))) : Number(state.sqm.rttMs || 100)
+            rttMs: patch.rttMs !== undefined ? Math.max(1, Math.min(1000, Math.round(Number(patch.rttMs) || 50))) : Number(state.sqm.rttMs || 50)
           });
         }, opts);
         return Promise.resolve(true);

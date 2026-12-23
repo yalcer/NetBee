@@ -43,7 +43,35 @@ compute_mask() {
 	printf "%x" "$val"
 }
 
+pin_nic_irqs() {
+	ncpus="$1"
+	action="${2:-pin}"
+	[ -r /proc/interrupts ] || return 0
+	[ "$ncpus" -ge 4 ] || return 0
+	all_range="0-$((ncpus - 1))"
+
+	# Separate built-in LAN NIC (eth0/macb -> CPU1) and USB3/PCIe WAN NIC (xhci/eth1 -> CPU2)
+	# so both high-rate hardware IRQs do not collide on CPU0 alongside control-plane daemons.
+	awk -F: '
+		/[[:space:]](eth0|macb)([[:space:]]|$)/ { gsub(/ /, "", $1); print "lan:" $1 }
+		/[[:space:]](xhci-hcd:usb[0-9]+|eth1|r8169|igc)([[:space:]]|$)/ { gsub(/ /, "", $1); print "wan:" $1 }
+	' /proc/interrupts 2>/dev/null | while IFS=: read -r role irq; do
+		[ -n "$irq" ] || continue
+		aff="/proc/irq/$irq/smp_affinity_list"
+		[ -w "$aff" ] || continue
+		if [ "$action" = "reset" ]; then
+			echo "$all_range" > "$aff" 2>/dev/null || true
+		elif [ "$role" = "lan" ]; then
+			echo "1" > "$aff" 2>/dev/null || true
+		else
+			echo "2" > "$aff" 2>/dev/null || true
+		fi
+	done
+}
+
 disable_rps() {
+	ncpus="$(count_cpus)"
+	pin_nic_irqs "$ncpus" reset
 	[ -w /proc/sys/net/core/rps_sock_flow_entries ] && \
 		echo 0 > /proc/sys/net/core/rps_sock_flow_entries 2>/dev/null || true
 	for devpath in /sys/class/net/*; do
@@ -110,6 +138,8 @@ apply_rps() {
 			[ -w "$txq/xps_cpus" ] && echo "$mask" > "$txq/xps_cpus" 2>/dev/null || true
 		done
 	done
+
+	pin_nic_irqs "$ncpus" pin
 
 	echo "Packet steering active (mode=$MODE, cpus=$ncpus, rps_mask=0x$mask, flow_entries=$FLOW_ENTRIES)."
 }

@@ -260,7 +260,7 @@ ACK_FILTER=0
 INGRESS_ECN=1
 WASH_DSCP=1
 MPU=0
-RTT_MS=100
+RTT_MS=50
 EOF
 
 if [ -f /usr/share/netbee/AdGuardHome.default.yaml ]; then

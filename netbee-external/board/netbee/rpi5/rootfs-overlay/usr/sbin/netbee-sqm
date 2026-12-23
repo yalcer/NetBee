@@ -34,7 +34,7 @@ ACK_FILTER="${ACK_FILTER:-0}"
 INGRESS_ECN="${INGRESS_ECN:-1}"
 WASH_DSCP="${WASH_DSCP:-1}"
 MPU="${MPU:-0}"
-RTT_MS="${RTT_MS:-100}"
+RTT_MS="${RTT_MS:-50}"
 
 resolve_target_iface() {
 	if [ "$NET_WAN_MODE" = "pppoe" ] || [ "$NET_WAN_MODE" = "ont_vlan" ]; then
@@ -99,7 +99,7 @@ EXTRA_CAKE=""
 if [ "${MPU:-0}" -gt 0 ] 2>/dev/null; then
 	EXTRA_CAKE="$EXTRA_CAKE mpu $MPU"
 fi
-if [ "${RTT_MS:-100}" -gt 0 ] 2>/dev/null && [ "${RTT_MS:-100}" != "100" ]; then
+if [ "${RTT_MS:-50}" -gt 0 ] 2>/dev/null && [ "${RTT_MS:-50}" != "100" ]; then
 	EXTRA_CAKE="$EXTRA_CAKE rtt ${RTT_MS}ms"
 fi
 

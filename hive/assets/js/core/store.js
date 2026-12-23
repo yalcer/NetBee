@@ -676,7 +676,7 @@
         ingressEcn: true,
         washDscp: true,
         mpu: 0,
-        rttMs: 100,
+        rttMs: 50,
         statusOutput: ''
       },
       vpn: {

@@ -49,7 +49,7 @@
       ingressEcn: true,
       washDscp: $('#q-sqm-wash').is(':checked'),
       mpu: Number($.trim($('#q-sqm-mpu').val()) || 0),
-      rttMs: Number($.trim($('#q-sqm-rtt').val()) || 100)
+      rttMs: Number($.trim($('#q-sqm-rtt').val()) || 50)
     };
   }
 
@@ -66,7 +66,7 @@
     var iso = cakeIsolationFlags(cfg.isolation || 'dual_host');
     var diffserv = cfg.diffserv || 'diffserv4';
     var mpuArg = cfg.mpu > 0 ? (' mpu ' + cfg.mpu) : '';
-    var rttVal = cfg.rttMs > 0 ? cfg.rttMs : 100;
+    var rttVal = cfg.rttMs > 0 ? cfg.rttMs : 50;
     var rttArg = rttVal !== 100 ? (' rtt ' + rttVal + 'ms') : '';
     var ackArg = cfg.ackFilter ? ' ack-filter' : ' no-ack-filter';
     var washArg = cfg.washDscp !== false ? ' wash' : ' nowash';
@@ -145,7 +145,7 @@
     $('#q-sqm-diffserv-dd').dropdown('set selected', s.diffserv || 'diffserv4');
     $('#q-sqm-isolation-dd').dropdown('set selected', s.isolation || 'dual_host');
     $('#q-sqm-mpu').val(s.mpu !== undefined ? s.mpu : 0);
-    $('#q-sqm-rtt').val(s.rttMs !== undefined ? s.rttMs : 100);
+    $('#q-sqm-rtt').val(s.rttMs !== undefined ? s.rttMs : 50);
     $('#q-sqm-ack-chk').checkbox(s.ackFilter ? 'set checked' : 'set unchecked');
     $('#q-sqm-wash-chk').checkbox(s.washDscp !== false ? 'set checked' : 'set unchecked');
 

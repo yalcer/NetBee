@@ -21,9 +21,13 @@ EFF_WAN_IF="${WAN_LOGICAL_IF:-$WAN_IF}"
 	sleep 2
 	[ -d "/sys/class/net/$WAN_IF" ] || exit 0
 
-	# Disable Energy Efficient Ethernet on hotplugged USB/PCIe WAN NICs to prevent Gigabit drops
+	# Disable Energy Efficient Ethernet and tighten r8152 USB RX coalescing (default 15ms -> 200us)
 	if command -v ethtool >/dev/null 2>&1; then
 		ethtool --set-eee "$WAN_IF" eee off >/dev/null 2>&1 || true
+		drv="$(basename "$(readlink -f "/sys/class/net/$WAN_IF/device/driver" 2>/dev/null)" 2>/dev/null || true)"
+		if [ "$drv" = "r8152" ]; then
+			ethtool -C "$WAN_IF" rx-usecs 200 >/dev/null 2>&1 || true
+		fi
 	fi
 
 	# Recreate configured VLAN subinterface, PPPoE session, or static IP if physical WAN NIC was replugged

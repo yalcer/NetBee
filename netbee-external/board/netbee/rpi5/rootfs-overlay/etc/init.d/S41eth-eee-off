@@ -11,6 +11,12 @@ disable_eee() {
 		[ -d "$dev" ] || continue
 		iface="$(basename "$dev")"
 		ethtool --set-eee "$iface" eee off 2>/dev/null || true
+		# Realtek r8152 USB NICs default to 15000us (15ms) RX coalescing, causing gaming jitter;
+		# tighten to 200us for low-latency delivery while keeping USB 3.0 bulk throughput intact.
+		drv="$(basename "$(readlink -f "$dev/device/driver" 2>/dev/null)" 2>/dev/null || true)"
+		if [ "$drv" = "r8152" ]; then
+			ethtool -C "$iface" rx-usecs 200 2>/dev/null || true
+		fi
 	done
 }
 

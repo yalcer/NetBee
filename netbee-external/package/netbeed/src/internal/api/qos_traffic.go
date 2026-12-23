@@ -46,7 +46,7 @@ func DefaultSQMConfig() SQMConfig {
 		IngressECN:   true,
 		WashDSCP:     true,
 		MPU:          0,
-		RTTMs:        100,
+		RTTMs:        50,
 	}
 }
 
@@ -136,7 +136,7 @@ func RenderSQMConf(cfg SQMConfig) string {
 	}
 	rtt := cfg.RTTMs
 	if rtt < 1 || rtt > 1000 {
-		rtt = 100
+		rtt = 50
 	}
 	mpu := cfg.MPU
 	if mpu < 0 || mpu > 256 {
