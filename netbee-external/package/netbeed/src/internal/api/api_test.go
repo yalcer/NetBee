@@ -2655,3 +2655,56 @@ func TestCronCustomScriptLifecycleAndRunNow(t *testing.T) {
 		t.Fatalf("expected deleted cron script file %s to be removed", scriptFile)
 	}
 }
+
+func TestLocalTelemetryStoreAndEndpoints(t *testing.T) {
+	srv, _ := newTestServer(t, "")
+	defer srv.Close()
+	h := srv.Handler()
+
+	// Record events including an OTA slot failure & throttled duplicate
+	srv.telemetry.Record("critical", "ota", "tryboot_fallback_detected", "Slot B failed to boot; fell back to Slot A", map[string]string{"failed_slot": "B"})
+	srv.telemetry.RecordThrottled("k1", time.Hour, "warn", "kernel", "thermal_high", "SoC reached 82C", nil)
+	srv.telemetry.RecordThrottled("k1", time.Hour, "warn", "kernel", "thermal_high", "duplicate should be skipped", nil)
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"netbee"}`)))
+	var lr struct {
+		Token string `json:"token"`
+		CSRF  string `json:"csrf_token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &lr)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/system/telemetry/events?category=ota", nil)
+	req.Header.Set("Authorization", "Bearer "+lr.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET telemetry events failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Events        []TelemetryEvent `json:"events"`
+		CountsByLevel map[string]int   `json:"counts_by_level"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode telemetry response: %v", err)
+	}
+	if len(got.Events) != 1 || got.Events[0].Code != "tryboot_fallback_detected" {
+		t.Fatalf("expected 1 ota event, got %+v", got.Events)
+	}
+	if got.CountsByLevel["critical"] != 1 || got.CountsByLevel["warn"] != 1 {
+		t.Fatalf("unexpected level counts (throttle should suppress dup): %+v", got.CountsByLevel)
+	}
+
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/v1/system/telemetry/events", nil)
+	delReq.Header.Set("Authorization", "Bearer "+lr.Token)
+	delReq.Header.Set("X-CSRF-Token", lr.CSRF)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, delReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("DELETE telemetry events failed: %d %s", rec.Code, rec.Body.String())
+	}
+	evs, _, _ := srv.telemetry.ReadEvents(50, "", "")
+	if len(evs) != 0 {
+		t.Fatalf("expected empty telemetry after clear, got %d", len(evs))
+	}
+}

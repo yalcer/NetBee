@@ -128,6 +128,9 @@ func (s *Server) runWatchdogCheck(triggerRecovery bool) WatchdogRuntimeStatus {
 			ov := sys.ReadOverview()
 			if ov.UptimeSec >= 600 && os.Geteuid() == 0 {
 				log.Printf("watchdog: %d consecutive probe failures (uptime=%ds); rebooting appliance", fails, ov.UptimeSec)
+				if s.telemetry != nil {
+					s.telemetry.Record("critical", "watchdog", "watchdog_reboot", fmt.Sprintf("WAN unreachable for %d checks; triggering watchdog reboot", fails), map[string]string{"fails": strconv.Itoa(fails)})
+				}
 				s.watchdog.mu.Lock()
 				s.watchdog.status.RecoveriesCount++
 				s.watchdog.status.LastAction = "reboot (" + nowStr + ")"
@@ -138,6 +141,9 @@ func (s *Server) runWatchdogCheck(triggerRecovery bool) WatchdogRuntimeStatus {
 		}
 		if fails > 0 && fails%cfg.FailThreshold == 0 {
 			log.Printf("watchdog: %d consecutive probe failures; triggering WAN reconnect", fails)
+			if s.telemetry != nil {
+				s.telemetry.Record("warn", "watchdog", "watchdog_wan_reconnect", fmt.Sprintf("WAN unreachable for %d checks; reconnecting WAN", fails), map[string]string{"fails": strconv.Itoa(fails)})
+			}
 			_ = s.reconnectWANInternal()
 			s.watchdog.mu.Lock()
 			s.watchdog.status.RecoveriesCount++

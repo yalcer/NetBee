@@ -175,6 +175,7 @@ case "$EVENT" in
 				fi
 			done
 
+			[ -x /usr/sbin/netbee-telemetry ] && /usr/sbin/netbee-telemetry record info ota slot_installed "Completed rootfs post-install migration" "slot_name=${SLOT_NAME}" "bootname=${SLOT_BOOTNAME}" || true
 			sync
 		fi
 		;;

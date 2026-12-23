@@ -795,8 +795,14 @@ func (s *Server) runRAUCInstall(sourceArg, cleanupPath string) {
 			detail = tailLines[len(tailLines)-1]
 		}
 		if detail != "" {
+			if s.telemetry != nil {
+				s.telemetry.Record("error", "ota", "ota_install_failed", detail, map[string]string{"err": waitErr.Error()})
+			}
 			s.ota.finish(fmt.Errorf("%s (%v)", detail, waitErr), "")
 		} else {
+			if s.telemetry != nil {
+				s.telemetry.Record("error", "ota", "ota_install_failed", waitErr.Error(), nil)
+			}
 			s.ota.finish(waitErr, "")
 		}
 		return
@@ -806,6 +812,9 @@ func (s *Server) runRAUCInstall(sourceArg, cleanupPath string) {
 	target := env.PendingTryboot
 	if target == "" {
 		target = env.Primary
+	}
+	if s.telemetry != nil {
+		s.telemetry.Record("info", "ota", "ota_install_ok", "RAUC bundle installed cleanly", map[string]string{"target_slot": target})
 	}
 	s.ota.finish(nil, target)
 }
@@ -889,6 +898,9 @@ func (s *Server) handleOTARollback(w http.ResponseWriter, r *http.Request) {
 	if target == "" {
 		env := readRAUCBootEnv(raucBootEnvPath)
 		target = env.PendingTryboot
+	}
+	if s.telemetry != nil {
+		s.telemetry.Record("warn", "ota", "ota_manual_rollback", "Manual rollback staged to standby slot", map[string]string{"target_slot": target})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":          true,

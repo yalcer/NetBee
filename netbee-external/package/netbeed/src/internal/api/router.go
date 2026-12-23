@@ -45,6 +45,7 @@ type Server struct {
 	ddns       *ddnsManager
 	notifier   *notificationManager
 	peaks      *trafficPeakTracker
+	telemetry  *localTelemetry
 	aghMu      sync.Mutex
 	netApplyMu sync.Mutex
 }
@@ -78,6 +79,7 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		ddns:      newDDNSManager(),
 		notifier:  func() *notificationManager { if notificationsFeatureEnabled { return newNotificationManager() }; return nil }(),
 		peaks:     newTrafficPeakTracker(peaksPath),
+		telemetry: newLocalTelemetry(cfg.StatePath, version),
 	}
 }
 
@@ -140,6 +142,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/system/backup/files", s.requireAuth(s.handleGetBackupFiles))
 	mux.HandleFunc("POST /api/v1/system/restore", s.requireAuth(s.handleBackupRestore))
 	mux.HandleFunc("GET /api/v1/system/ota/status", s.requireAuth(s.handleOTAStatus))
+	mux.HandleFunc("GET /api/v1/system/telemetry/events", s.requireAuth(s.handleGetTelemetryEvents))
+	mux.HandleFunc("DELETE /api/v1/system/telemetry/events", s.requireAuth(s.handleClearTelemetryEvents))
 	mux.HandleFunc("GET /api/v1/system/ota/progress", s.requireAuth(s.handleOTAProgress))
 	mux.HandleFunc("POST /api/v1/system/ota/inspect", s.requireAuth(s.handleOTAInspect))
 	mux.HandleFunc("POST /api/v1/system/ota/install", s.requireAuth(s.handleOTAInstall))

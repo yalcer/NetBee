@@ -181,6 +181,7 @@ run_cmd() {
 				PENDING_TRYBOOT="$target"
 				write_autoboot "$current" "$target"
 				save_env
+				[ -x /usr/sbin/netbee-telemetry ] && /usr/sbin/netbee-telemetry record info ota tryboot_staged "Staged slot ${target} for tryboot" "current=${current}" "target=${target}" || true
 			else
 				# Promote target directly as permanent primary
 				PRIMARY="$target"
@@ -213,14 +214,17 @@ run_cmd() {
 			elif [ "$st" = "good" ] && [ -n "$PENDING_TRYBOOT" ] && [ "$PENDING_TRYBOOT" != "$slot" ]; then
 				# Fell back to original working slot after a kernel panic / watchdog reset on PENDING_TRYBOOT:
 				# mark the failed tryboot slot bad and clear PENDING_TRYBOOT so future reboots stay on healthy slot.
-				set_slot_state_var "$PENDING_TRYBOOT" "bad" || true
+				failed_slot="$PENDING_TRYBOOT"
+				set_slot_state_var "$failed_slot" "bad" || true
 				PRIMARY="$slot"
 				PENDING_TRYBOOT=""
 				write_autoboot "$slot" "$(other_slot "$slot")" || true
+				[ -x /usr/sbin/netbee-telemetry ] && /usr/sbin/netbee-telemetry record critical ota tryboot_fallback_detected "Boot fell back to slot ${slot}; unbootable tryboot slot ${failed_slot} marked bad" "active_slot=${slot}" "failed_slot=${failed_slot}" || true
 			elif [ "$st" = "bad" ] && [ "$PENDING_TRYBOOT" = "$slot" ]; then
 				# Tryboot slot marked bad -> cancel pending tryboot so [all] remains primary
 				PENDING_TRYBOOT=""
 				write_autoboot "$PRIMARY" "$(other_slot "$PRIMARY")" || true
+				[ -x /usr/sbin/netbee-telemetry ] && /usr/sbin/netbee-telemetry record error ota slot_marked_bad "Tryboot slot ${slot} marked bad; keeping primary slot ${PRIMARY}" "bad_slot=${slot}" "primary=${PRIMARY}" || true
 			fi
 			save_env
 			;;

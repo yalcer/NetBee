@@ -105,8 +105,10 @@ check_and_mark_good() {
 			if ip addr show dev "$LAN_IF" 2>/dev/null | grep -q "inet "; then
 				if rauc status mark-good >/dev/null 2>&1; then
 					logger -t rauc-health "Confirmed active RAUC slot ${slot} as good (netbeed /api/v1/health & ${LAN_IF} healthy)"
+					[ -x /usr/sbin/netbee-telemetry ] && /usr/sbin/netbee-telemetry record info ota slot_marked_good "Confirmed active RAUC slot ${slot} as good" "lan_if=${LAN_IF}" || true
 				else
 					logger -t rauc-health "WARNING: rauc status mark-good returned non-zero for slot ${slot}"
+					[ -x /usr/sbin/netbee-telemetry ] && /usr/sbin/netbee-telemetry record error ota mark_good_failed "rauc status mark-good failed for slot ${slot}" "lan_if=${LAN_IF}" || true
 				fi
 				return 0
 			fi
@@ -117,10 +119,12 @@ check_and_mark_good() {
 
 	logger -t rauc-health "ERROR: Boot health verification timed out on slot ${slot} (netbeed or ${LAN_IF} not ready)"
 	dump_rollback_diag
+	[ -x /usr/sbin/netbee-telemetry ] && /usr/sbin/netbee-telemetry record critical ota slot_health_timeout "Boot health verification timed out on slot ${slot} (netbeed or ${LAN_IF} not ready)" "lan_if=${LAN_IF}" "diag=/data/rauc-last-fail.log" || true
 
 	# Only auto-rollback if this boot was an unconfirmed tryboot attempt
 	if is_unconfirmed_tryboot_slot "$slot"; then
 		logger -t rauc-health "CRITICAL: Unhealthy tryboot slot ${slot}; marking bad and rebooting to previous slot"
+		[ -x /usr/sbin/netbee-telemetry ] && /usr/sbin/netbee-telemetry record critical ota auto_rollback_reboot "Unhealthy tryboot slot ${slot}; marking bad and rebooting to previous slot" "failed_slot=${slot}" || true
 		rauc status mark-bad >/dev/null 2>&1 || true
 		sync
 		/sbin/reboot

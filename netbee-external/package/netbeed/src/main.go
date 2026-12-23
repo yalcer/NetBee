@@ -247,6 +247,7 @@ func main() {
 	go apiSrv.StartLinkMonitor(appCtx)
 	go apiSrv.StartWatchdog(appCtx)
 	go apiSrv.StartDDNS(appCtx)
+	apiSrv.StartTelemetryMonitor(appCtx)
 	// Event notification engine is preserved dormant (notificationsFeatureEnabled = false).
 
 	httpsSrv := &http.Server{

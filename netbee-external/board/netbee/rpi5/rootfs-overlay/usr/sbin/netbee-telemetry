@@ -1,0 +1,279 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
+# NetBee OS - Lightweight Local Diagnostic Telemetry Store & Reader
+# Collects boot/OTA slot failures, rollback triggers, service crashes, and
+# critical warnings into a single size-capped ring-buffered JSONL log so issues
+# can be diagnosed from one place with negligible microSD and CPU overhead.
+
+set -eu
+
+MAX_BYTES=524288
+KEEP_LINES=300
+LOCK_FILE="/run/netbee-telemetry.lock"
+
+resolve_store() {
+	if [ -n "${NETBEE_TELEMETRY_FILE:-}" ]; then
+		echo "$NETBEE_TELEMETRY_FILE"
+		return 0
+	fi
+	if mountpoint -q /data 2>/dev/null || [ -d /data/telemetry ]; then
+		echo "/data/telemetry/events.jsonl"
+		return 0
+	fi
+	echo "/var/lib/netbee/telemetry/events.jsonl"
+}
+
+booted_slot() {
+	for tok in $(cat /proc/cmdline 2>/dev/null || true); do
+		case "$tok" in
+			rauc.slot=*) echo "${tok#rauc.slot=}"; return 0 ;;
+		esac
+	done
+	echo ""
+}
+
+os_version() {
+	if [ -r /etc/os-release ]; then
+		awk -F= '$1=="VERSION_ID"{gsub(/"/, "", $2); print $2; exit}' /etc/os-release 2>/dev/null || true
+	fi
+}
+
+json_esc() {
+	printf '%s' "$1" | awk '
+		BEGIN { RS="\0"; ORS="" }
+		{
+			gsub(/\\/, "\\\\")
+			gsub(/"/, "\\\"")
+			gsub(/\t/, "\\t")
+			gsub(/\r/, "")
+			gsub(/\n/, "\\n")
+			print
+		}
+	'
+}
+
+trim_if_needed() {
+	file="$1"
+	[ -f "$file" ] || return 0
+	sz="$(wc -c < "$file" 2>/dev/null || echo 0)"
+	if [ "${sz:-0}" -gt "$MAX_BYTES" ]; then
+		tmp="${file}.trim.$$"
+		tail -n "$KEEP_LINES" "$file" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+		chmod 0600 "$tmp" 2>/dev/null || true
+		mv -f "$tmp" "$file" 2>/dev/null || rm -f "$tmp"
+	fi
+}
+
+cmd_record() {
+	level="${1:-info}"
+	category="${2:-system}"
+	code="${3:-event}"
+	message="${4:-}"
+	[ "$#" -ge 4 ] && shift 4 || shift "$#"
+
+	case "$level" in
+		info|warn|error|critical) ;;
+		*) level="info" ;;
+	esac
+
+	store="$(resolve_store)"
+	dir="$(dirname "$store")"
+	mkdir -p "$dir" 2>/dev/null || exit 0
+	chmod 0700 "$dir" 2>/dev/null || true
+
+	ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo '1970-01-01T00:00:00Z')"
+	slot="$(booted_slot)"
+	ver="$(os_version)"
+
+	meta_json=""
+	for kv in "$@"; do
+		case "$kv" in
+			*=*)
+				k="${kv%%=*}"
+				v="${kv#*=}"
+				[ -n "$k" ] || continue
+				ek="$(json_esc "$k")"
+				ev="$(json_esc "$v")"
+				if [ -n "$meta_json" ]; then
+					meta_json="${meta_json},\"${ek}\":\"${ev}\""
+				else
+					meta_json="\"${ek}\":\"${ev}\""
+				fi
+				;;
+		esac
+	done
+
+	e_lvl="$(json_esc "$level")"
+	e_cat="$(json_esc "$category")"
+	e_code="$(json_esc "$code")"
+	e_slot="$(json_esc "$slot")"
+	e_ver="$(json_esc "$ver")"
+	e_msg="$(json_esc "$message")"
+
+	line="{\"ts\":\"${ts}\",\"level\":\"${e_lvl}\",\"category\":\"${e_cat}\",\"code\":\"${e_code}\",\"slot\":\"${e_slot}\",\"version\":\"${e_ver}\",\"message\":\"${e_msg}\""
+	if [ -n "$meta_json" ]; then
+		line="${line},\"meta\":{${meta_json}}"
+	fi
+	line="${line}}"
+
+	write_line() {
+		printf '%s\n' "$line" >> "$store"
+		chmod 0600 "$store" 2>/dev/null || true
+		trim_if_needed "$store"
+	}
+
+	if command -v flock >/dev/null 2>&1; then
+		lock_target="$LOCK_FILE"
+		if [ ! -w /run ]; then
+			lock_target="${dir}/.telemetry.lock"
+		fi
+		(
+			flock -w 5 9 2>/dev/null || true
+			write_line
+		) 9>"$lock_target" 2>/dev/null || write_line
+	else
+		write_line
+	fi
+}
+
+format_lines() {
+	awk '
+		function field(s, k,    re, m) {
+			re = "\"" k "\":\"(\\\\.|[^\"\\\\])*\""
+			if (match(s, re)) {
+				m = substr(s, RSTART + length(k) + 4, RLENGTH - length(k) - 5)
+				gsub(/\\"/, "\"", m)
+				gsub(/\\\\/, "\\", m)
+				return m
+			}
+			return "-"
+		}
+		{
+			ts = field($0, "ts")
+			lvl = toupper(field($0, "level"))
+			cat = field($0, "category")
+			code = field($0, "code")
+			slot = field($0, "slot")
+			ver = field($0, "version")
+			msg = field($0, "message")
+			if (slot == "") slot = "-"
+			if (ver == "") ver = "-"
+			printf "%-20s %-8s %-26s [slot:%-1s v%-5s] %s\n", ts, lvl, cat "/" code, slot, ver, msg
+		}
+	'
+}
+
+cmd_tail() {
+	n="${1:-50}"
+	store="$(resolve_store)"
+	if [ ! -f "$store" ]; then
+		echo "No local telemetry events recorded yet ($store)."
+		return 0
+	fi
+	tail -n "$n" "$store" | format_lines
+}
+
+cmd_show() {
+	cat_f=""
+	lvl_f=""
+	raw_json=0
+	for arg in "$@"; do
+		case "$arg" in
+			--category=*) cat_f="${arg#--category=}" ;;
+			--level=*) lvl_f="${arg#--level=}" ;;
+			--json) raw_json=1 ;;
+		esac
+	done
+	store="$(resolve_store)"
+	if [ ! -f "$store" ]; then
+		[ "$raw_json" -eq 1 ] && return 0
+		echo "No local telemetry events recorded yet ($store)."
+		return 0
+	fi
+	filtered="$(awk -v cf="$cat_f" -v lf="$lvl_f" '
+		(cf == "" || index($0, "\"category\":\"" cf "\"") > 0) &&
+		(lf == "" || index($0, "\"level\":\"" lf "\"") > 0) { print }
+	' "$store")"
+	if [ "$raw_json" -eq 1 ]; then
+		printf '%s\n' "$filtered"
+	else
+		printf '%s\n' "$filtered" | format_lines
+	fi
+}
+
+cmd_summary() {
+	store="$(resolve_store)"
+	echo "=== NetBee Local Telemetry Summary ==="
+	echo "Store: $store"
+	echo "Active Slot: $(booted_slot) | OS Version: $(os_version)"
+	if [ -r /data/rauc-boot.env ]; then
+		echo "--- /data/rauc-boot.env ---"
+		cat /data/rauc-boot.env
+	fi
+	if [ ! -f "$store" ]; then
+		echo "Events: 0"
+	else
+		total="$(wc -l < "$store" 2>/dev/null || echo 0)"
+		bytes="$(wc -c < "$store" 2>/dev/null || echo 0)"
+		echo "Events: ${total} (${bytes} bytes / ${MAX_BYTES} max)"
+		echo "--- Counts by Level ---"
+		awk '
+			{
+				if (match($0, /"level":"[^"]*"/)) {
+					l = substr($0, RSTART+9, RLENGTH-10)
+					c[l]++
+				}
+			}
+			END { for (k in c) printf "  %-10s %d\n", k, c[k] }
+		' "$store"
+		echo "--- Recent Warnings / Errors / Criticals ---"
+		awk '/"level":"(warn|error|critical)"/' "$store" | tail -n 10 | format_lines
+	fi
+	if [ -r /data/rauc-last-fail.log ]; then
+		echo "--- Last RAUC Boot Failure (/data/rauc-last-fail.log, first 20 lines) ---"
+		head -n 20 /data/rauc-last-fail.log
+	fi
+}
+
+cmd_export() {
+	out="${1:-/tmp/netbee-telemetry-$(date -u '+%Y%m%d-%H%M%S').tar.gz}"
+	store="$(resolve_store)"
+	tmpd="$(mktemp -d /tmp/netbee-tel-export.XXXXXX)"
+	trap 'rm -rf "$tmpd"' EXIT INT TERM
+	[ -f "$store" ] && cp -f "$store" "$tmpd/events.jsonl" 2>/dev/null || true
+	[ -f /data/rauc-last-fail.log ] && cp -f /data/rauc-last-fail.log "$tmpd/rauc-last-fail.log" 2>/dev/null || true
+	[ -f /data/rauc-boot.env ] && cp -f /data/rauc-boot.env "$tmpd/rauc-boot.env" 2>/dev/null || true
+	[ -f /etc/os-release ] && cp -f /etc/os-release "$tmpd/os-release" 2>/dev/null || true
+	cat /proc/cmdline > "$tmpd/cmdline.txt" 2>/dev/null || true
+	dmesg 2>/dev/null | tail -n 200 > "$tmpd/dmesg-tail.log" || true
+	tail -n 200 /var/log/messages > "$tmpd/messages-tail.log" 2>/dev/null || true
+	tar -czf "$out" -C "$tmpd" .
+	chmod 0600 "$out" 2>/dev/null || true
+	echo "Exported local diagnostic bundle: $out"
+}
+
+cmd_clear() {
+	store="$(resolve_store)"
+	rm -f "$store"
+	echo "Cleared local telemetry store: $store"
+}
+
+usage() {
+	echo "Usage: $0 {record|tail|show|summary|export|clear}"
+	exit 1
+}
+
+cmd="${1:-}"
+[ "$#" -gt 0 ] && shift
+case "$cmd" in
+	record) cmd_record "$@" ;;
+	tail) cmd_tail "$@" ;;
+	show) cmd_show "$@" ;;
+	summary) cmd_summary ;;
+	export) cmd_export "$@" ;;
+	clear) cmd_clear ;;
+	*) usage ;;
+esac
