@@ -2725,12 +2725,58 @@ func TestIPv6HardeningRadvdPPPoEAndConntrack(t *testing.T) {
 		}
 	}
 
-	// 2. RenderPPPoEPeer enables IPv6CP (+ipv6 / ipv6cp-use-ipaddr)
-	ppp := RenderPPPoEPeer(config.WANState{Mode: "pppoe", Interface: "eth1", PPPoEUser: "u@isp", MTU: 1492})
+	// 2. RenderPPPoEPeer disables IPv6CP by default (noipv6) and enables +ipv6/ipv6cp-use-ipaddr only when IPv6PD is true
+	pppOff := RenderPPPoEPeer(config.WANState{Mode: "pppoe", Interface: "eth1", PPPoEUser: "u@isp", MTU: 1492, IPv6PD: false})
+	if !strings.Contains(pppOff, "noipv6") || strings.Contains(pppOff, "+ipv6") {
+		t.Fatalf("RenderPPPoEPeer (IPv6PD=false) should emit noipv6 and omit +ipv6, got:\n%s", pppOff)
+	}
+	pppOn := RenderPPPoEPeer(config.WANState{Mode: "pppoe", Interface: "eth1", PPPoEUser: "u@isp", MTU: 1492, IPv6PD: true})
 	for _, want := range []string{"+ipv6", "ipv6cp-use-ipaddr"} {
-		if !strings.Contains(ppp, want) {
-			t.Fatalf("RenderPPPoEPeer missing %q in:\n%s", want, ppp)
+		if !strings.Contains(pppOn, want) {
+			t.Fatalf("RenderPPPoEPeer (IPv6PD=true) missing %q in:\n%s", want, pppOn)
 		}
+	}
+
+	// 2b. RenderDHCPCDConf disables IPv6/RS when off, and requests ia_pd-only (no ia_na) + noipv4 on PPPoE when enabled
+	dhcpOff := RenderDHCPCDConf(config.DefaultState().LAN, config.WANState{Mode: "dhcp", Interface: "eth1", IPv6PD: false})
+	if !strings.Contains(dhcpOff, "noipv6\n") || !strings.Contains(dhcpOff, "noipv6rs\n") {
+		t.Fatalf("RenderDHCPCDConf (IPv6PD=false) should emit noipv6 + noipv6rs, got:\n%s", dhcpOff)
+	}
+	dhcpPppV6 := RenderDHCPCDConf(config.DefaultState().LAN, config.WANState{Mode: "ont_vlan", Interface: "eth1", VLANEnabled: true, VLANID: 35, IPv6PD: true})
+	for _, want := range []string{"allowinterfaces ppp0", "interface ppp0", "noipv4", "ipv6rs", "ia_pd 1 eth0/0"} {
+		if !strings.Contains(dhcpPppV6, want) {
+			t.Fatalf("RenderDHCPCDConf (PPPoE IPv6PD=true) missing %q in:\n%s", want, dhcpPppV6)
+		}
+	}
+	if strings.Contains(dhcpPppV6, "ia_na") {
+		t.Fatalf("RenderDHCPCDConf (PPPoE IPv6PD=true) must omit ia_na to avoid ISP NoAddrsAvail, got:\n%s", dhcpPppV6)
+	}
+
+	// 2c. RenderIPv6GateNFT blocks IPv6 by default when disabled, and clears the gate when enabled
+	gateOff := RenderIPv6GateNFT(false)
+	for _, want := range []string{"custom_input iifname $WAN_IFS meta nfproto ipv6 counter drop", "custom_forward meta nfproto ipv6 counter drop", "custom_output oifname $WAN_IFS meta nfproto ipv6 counter drop", "nb-ipv6-disabled"} {
+		if !strings.Contains(gateOff, want) {
+			t.Fatalf("RenderIPv6GateNFT(false) missing %q in:\n%s", want, gateOff)
+		}
+	}
+	gateOn := RenderIPv6GateNFT(true)
+	if strings.Contains(gateOn, "drop") {
+		t.Fatalf("RenderIPv6GateNFT(true) should not drop IPv6, got:\n%s", gateOn)
+	}
+
+	// 2d. UpdateAdGuardIPv6BindHosts toggles dual-stack vs strict IPv4-only bind_hosts cleanly (and is quote-style idempotent)
+	baseAGH := "dns:\n  bind_hosts:\n    - 127.0.0.1\n    - 192.168.10.1\n  port: 53\n"
+	dualAGH := UpdateAdGuardIPv6BindHosts(baseAGH, "192.168.10.1", "10.66.66.1", true, true)
+	if !strings.Contains(dualAGH, "- 0.0.0.0") || !strings.Contains(dualAGH, "- '::'") {
+		t.Fatalf("UpdateAdGuardIPv6BindHosts(true) missing dual-stack wildcard binds:\n%s", dualAGH)
+	}
+	quotedDual := "dns:\n  bind_hosts:\n    - \"0.0.0.0\"\n    - \"::\"\n  port: 53\n"
+	if got := UpdateAdGuardIPv6BindHosts(quotedDual, "192.168.10.1", "", false, true); got != quotedDual {
+		t.Fatalf("UpdateAdGuardIPv6BindHosts(true) should be idempotent across YAML quote styles, got:\n%s", got)
+	}
+	v4OnlyAGH := UpdateAdGuardIPv6BindHosts(dualAGH, "192.168.10.1", "10.66.66.1", true, false)
+	if strings.Contains(v4OnlyAGH, "::") || !strings.Contains(v4OnlyAGH, "- 127.0.0.1") || !strings.Contains(v4OnlyAGH, "- 192.168.10.1") || !strings.Contains(v4OnlyAGH, "- 10.66.66.1") {
+		t.Fatalf("UpdateAdGuardIPv6BindHosts(false) failed to restore IPv4-only binds:\n%s", v4OnlyAGH)
 	}
 
 	// 3. RenderRouterSysctlConf enforces IPv6 router hardening (accept_ra=0, autoconf=0, drop_unicast_in_l2_multicast=1)
@@ -2766,7 +2812,11 @@ func TestIPv6HardeningRadvdPPPoEAndConntrack(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+lr.Token)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"security"`) || !strings.Contains(rec.Body.String(), `"ndp_hoplimit_255":true`) {
-		t.Fatalf("GET /api/v1/services/ipv6 missing expected dual-stack fields: %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK ||
+		!strings.Contains(rec.Body.String(), `"security"`) ||
+		!strings.Contains(rec.Body.String(), `"ndp_hoplimit_255":true`) ||
+		!strings.Contains(rec.Body.String(), `"enabled":false`) ||
+		!strings.Contains(rec.Body.String(), `"ipv6_gate_blocked":true`) {
+		t.Fatalf("GET /api/v1/services/ipv6 missing expected opt-in dual-stack fields: %d %s", rec.Code, rec.Body.String())
 	}
 }

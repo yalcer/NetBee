@@ -1,0 +1,4 @@
+# Managed by NetBee OS (netbeed) - Opt-in IPv6 Security Gate (disabled by default)
+add rule inet netbee_fw custom_input iifname $WAN_IFS meta nfproto ipv6 counter drop comment "nb-ipv6-disabled"
+add rule inet netbee_fw custom_forward meta nfproto ipv6 counter drop comment "nb-ipv6-disabled"
+add rule inet netbee_fw custom_output oifname $WAN_IFS meta nfproto ipv6 counter drop comment "nb-ipv6-disabled"

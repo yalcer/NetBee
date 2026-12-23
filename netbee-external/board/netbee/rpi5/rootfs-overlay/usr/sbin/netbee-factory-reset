@@ -135,10 +135,12 @@ iface eth1 inet manual
 EOF
 
 cat > /etc/dhcpcd.conf <<'EOF'
-# NetBee OS - WAN DHCPv4 / DHCPv6-PD Client Configuration
+# NetBee OS - WAN DHCPv4 Client Configuration (IPv6-PD disabled by default)
 denyinterfaces eth0 lo wg* ifb* ppp*
 nohook resolv.conf
 noipv4ll
+noipv6
+noipv6rs
 
 duid
 persistent
@@ -197,6 +199,12 @@ net.ipv6.conf.all.accept_redirects = 0
 net.ipv6.conf.default.accept_redirects = 0
 net.ipv6.conf.all.accept_source_route = 0
 net.ipv6.conf.default.accept_source_route = 0
+net.ipv6.conf.all.accept_ra = 0
+net.ipv6.conf.default.accept_ra = 0
+net.ipv6.conf.all.autoconf = 0
+net.ipv6.conf.default.autoconf = 0
+net.ipv6.conf.all.use_tempaddr = 0
+net.ipv6.conf.all.drop_unicast_in_l2_multicast = 1
 net.ipv4.icmp_echo_ignore_broadcasts = 1
 net.ipv4.icmp_ignore_bogus_error_responses = 1
 net.netfilter.nf_conntrack_max = 131072
@@ -217,6 +225,13 @@ EOF
 
 cat > /etc/nftables.d/00-custom.nft <<'EOF'
 # Custom nftables rules drop-in (included by /etc/nftables.conf)
+EOF
+
+cat > /etc/nftables.d/05-ipv6-gate.nft <<'EOF'
+# Managed by NetBee OS (netbeed) - Opt-in IPv6 Security Gate (disabled by default)
+add rule inet netbee_fw custom_input iifname $WAN_IFS meta nfproto ipv6 counter drop comment "nb-ipv6-disabled"
+add rule inet netbee_fw custom_forward meta nfproto ipv6 counter drop comment "nb-ipv6-disabled"
+add rule inet netbee_fw custom_output oifname $WAN_IFS meta nfproto ipv6 counter drop comment "nb-ipv6-disabled"
 EOF
 
 cat > /etc/netbee/netif.env <<'EOF'
@@ -276,6 +291,7 @@ maxfail 0
 holdoff 5
 mtu 1492
 mru 1492
+noipv6
 hide-password
 noaccomp
 nopcomp

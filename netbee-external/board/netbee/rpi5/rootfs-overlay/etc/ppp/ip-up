@@ -22,6 +22,16 @@ if [ -r /etc/netbee/netif.env ]; then
 	PHYS_WAN="${WAN_IF:-eth1}"
 fi
 
+# When opt-in IPv6 Prefix Delegation is enabled on this PPP link, immediately kick dhcpcd
+# before SQM early-exit so PPPoE reconnects restore delegated prefixes without waiting for lease expiry.
+if [ -r /etc/dhcpcd.conf ] && grep -qE "^interface[[:space:]]+${IFACE}$" /etc/dhcpcd.conf 2>/dev/null; then
+	if pidof dhcpcd >/dev/null 2>&1; then
+		/usr/sbin/dhcpcd -n "$IFACE" >/dev/null 2>&1 || /etc/init.d/S41dhcpcd restart >/dev/null 2>&1 || true
+	elif [ -x /etc/init.d/S41dhcpcd ]; then
+		/etc/init.d/S41dhcpcd start >/dev/null 2>&1 || true
+	fi
+fi
+
 if [ -r /etc/netbee/sqm.conf ]; then
 	ENABLED=0
 	WAN_IF=""

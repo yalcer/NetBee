@@ -734,6 +734,7 @@
       }
       if (ipv6Res) {
         st.ipv6Config = {
+          enabled: Boolean(ipv6Res.enabled !== undefined ? ipv6Res.enabled : (ipv6Res.radvd_enabled || ipv6Res.ipv6_pd)),
           radvdEnabled: Boolean(ipv6Res.radvd_enabled),
           radvdRunning: Boolean(ipv6Res.radvd_running),
           ipv6Pd: Boolean(ipv6Res.ipv6_pd),
@@ -2605,6 +2606,7 @@
           if (patch.radvdEnabled !== undefined) {
             st.ipv6Config.radvdEnabled = Boolean(patch.radvdEnabled);
           }
+          st.ipv6Config.enabled = Boolean(st.ipv6Config.ipv6Pd || st.ipv6Config.radvdEnabled);
           st.interfaces.forEach(function (i) {
             if (i.device === st.wanConfig.interface) {
               i.zone = 'wan';
@@ -2655,6 +2657,7 @@
         Hive.store.stageMutation({ module: 'Interfaces' }, function (st) {
           st.ipv6Config.radvdEnabled = Boolean(patch.radvdEnabled);
           st.ipv6Config.ipv6Pd = Boolean(patch.ipv6Pd);
+          st.ipv6Config.enabled = Boolean(patch.radvdEnabled || patch.ipv6Pd);
           st.wanConfig.ipv6Pd = Boolean(patch.ipv6Pd);
         });
         return Promise.resolve(true);

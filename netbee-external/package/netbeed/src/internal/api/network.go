@@ -693,7 +693,11 @@ func RenderDHCPCDConf(lan config.LANState, wan config.WANState) string {
 	default:
 		b.WriteString("denyinterfaces *\n")
 	}
-	b.WriteString("\nnoipv4ll\nduid\npersistent\nvendorclassid\n")
+	b.WriteString("\nnoipv4ll\n")
+	if !wan.IPv6PD {
+		b.WriteString("noipv6\nnoipv6rs\n")
+	}
+	b.WriteString("duid\npersistent\nvendorclassid\n")
 	if wanPeerDNS(wan) {
 		b.WriteString("option domain_name_servers, domain_name, domain_search\n")
 	}
@@ -702,15 +706,17 @@ func RenderDHCPCDConf(lan config.LANState, wan config.WANState) string {
 	b.WriteString("option classless_static_routes\noption interface_mtu\noption host_name\n")
 	b.WriteString("require dhcp_server_identifier\nslaac private\n")
 	if wan.IPv6PD {
-		pdIface := wanLogicalDev(wan)
 		if wanUsesPPPoE(wan) {
-			pdIface = "ppp0"
+			// PPPoE ISPs assign WAN IPv6 via RA/SLAAC and reply NoAddrsAvail to ia_na; request ia_pd only with noipv4
+			fmt.Fprintf(&b, "\ninterface ppp0\n    noipv4\n    ipv6rs\n    ia_pd 1 %s/0\n", lan.Interface)
+		} else {
+			pdIface := wanLogicalDev(wan)
+			fmt.Fprintf(&b, "\ninterface %s\n", pdIface)
+			if wan.Mode == "static" {
+				b.WriteString("    noipv4\n")
+			}
+			fmt.Fprintf(&b, "    ipv6rs\n    ia_na 1\n    ia_pd 2 %s/0\n", lan.Interface)
 		}
-		fmt.Fprintf(&b, "\ninterface %s\n", pdIface)
-		if wan.Mode == "static" {
-			b.WriteString("    noipv4\n")
-		}
-		fmt.Fprintf(&b, "    ipv6rs\n    ia_na 1\n    ia_pd 2 %s/0\n", lan.Interface)
 	}
 	return b.String()
 }
@@ -725,14 +731,18 @@ func RenderPPPoEPeer(wan config.WANState) string {
 	if wanPeerDNS(wan) {
 		peerDNSLine = "usepeerdns\n"
 	}
+	ipv6Lines := "noipv6\n"
+	if wan.IPv6PD {
+		ipv6Lines = "+ipv6\nipv6cp-use-ipaddr\n"
+	}
 	return fmt.Sprintf(
 		"# Managed by NetBee OS (netbeed)\n"+
 			"plugin pppoe.so %s\n"+
 			"user %q\n"+
 			"noauth\nnoaccomp\nnopcomp\ndefaultroute\ndefaultroute-metric 10\n%spersist\n"+
 			"maxfail 0\nholdoff 5\nlcp-echo-interval 5\nlcp-echo-failure 3\nlcp-echo-adaptive\n"+
-			"mtu %d\nmru %d\nnoipdefault\n+ipv6\nipv6cp-use-ipaddr\nhide-password\n",
-		phys, wan.PPPoEUser, peerDNSLine, mtu, mtu,
+			"mtu %d\nmru %d\nnoipdefault\n%shide-password\n",
+		phys, wan.PPPoEUser, peerDNSLine, mtu, mtu, ipv6Lines,
 	)
 }
 
@@ -883,6 +893,7 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 		"/etc/ppp/chap-secrets",
 		sqmConfPath,
 		nftVarsPath,
+		ipv6GateNftPath,
 		netifEnvPath,
 		customUdevNetRules,
 		s.Cfg.StatePath,
@@ -948,6 +959,13 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	ipv6Enabled := req.IPv6PD || radvdConfExists()
+	if _, err := os.Stat(filepath.Dir(ipv6GateNftPath)); err == nil {
+		_ = config.AtomicWriteFile(ipv6GateNftPath, []byte(RenderIPv6GateNFT(ipv6Enabled)), 0644)
+	}
+	if !ipv6Enabled && oldWAN.IPv6PD != req.IPv6PD {
+		flushGlobalIPv6Addresses(st)
+	}
 	if wanUsesPPPoE(req) {
 		if err := config.AtomicWriteFile("/etc/ppp/peers/wan-pppoe", []byte(RenderPPPoEPeer(req)), 0644); err != nil {
 			s.Rollback.RevertNow()
@@ -999,6 +1017,9 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 	}
 	s.iperfSrv.ReapplyFirewallRules()
 	restorePersistedRoutes(st.StaticRoutes)
+	if oldWAN.IPv6PD != req.IPv6PD {
+		s.syncIPv6AdGuardBindHosts(st, ipv6Enabled)
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
@@ -1191,6 +1212,101 @@ func UpdateAdGuardWireGuardBindHost(raw, lanIP, wgIP string, enabled bool) strin
 	for i := startIdx + 1; i < endIdx; i++ {
 		t := strings.TrimSpace(lines[i])
 		if t == `- "::"` || t == `- ::` || t == `- '::'` {
+			return raw
+		}
+	}
+	replacement := make([]string, 0, len(desired)+1)
+	replacement = append(replacement, lines[startIdx])
+	for _, host := range desired {
+		replacement = append(replacement, itemIndent+"- "+host)
+	}
+	out := make([]string, 0, len(lines)-(endIdx-startIdx)+len(replacement))
+	out = append(out, lines[:startIdx]...)
+	out = append(out, replacement...)
+	out = append(out, lines[endIdx:]...)
+	return strings.Join(out, "\n")
+}
+
+// UpdateAdGuardIPv6BindHosts switches AdGuardHome.yaml dns.bind_hosts between dual-stack
+// (["0.0.0.0", "::"] when IPv6 is explicitly enabled) and strict IPv4-only (127.0.0.1, lanIP,
+// and optional wgIP when IPv6 is disabled) so DNS never exposes IPv6 sockets when IPv6 is off.
+func UpdateAdGuardIPv6BindHosts(raw, lanIP, wgIP string, wgEnabled, ipv6Enabled bool) string {
+	if lanIP == "" {
+		lanIP = "192.168.10.1"
+	}
+	var desired []string
+	var desiredNorm []string
+	if ipv6Enabled {
+		desired = []string{"0.0.0.0", `'::'`}
+		desiredNorm = []string{"0.0.0.0", "::"}
+	} else {
+		desired = []string{"127.0.0.1", lanIP}
+		if wgEnabled && wgIP != "" && wgIP != "127.0.0.1" && wgIP != lanIP && net.ParseIP(wgIP) != nil {
+			desired = append(desired, wgIP)
+		}
+		desiredNorm = desired
+	}
+	lines := strings.Split(raw, "\n")
+	section := ""
+	startIdx := -1
+	endIdx := -1
+	itemIndent := "    "
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		leading := len(line) - len(strings.TrimLeft(line, " \t"))
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
+			if leading == 0 {
+				if startIdx >= 0 && endIdx < 0 {
+					endIdx = i
+				}
+				section = strings.TrimSuffix(trimmed, ":")
+				continue
+			}
+			if section == "dns" && leading == 2 {
+				if startIdx >= 0 && endIdx < 0 {
+					if strings.HasPrefix(trimmed, "-") {
+						itemIndent = line[:leading]
+						continue
+					}
+					endIdx = i
+				}
+				if strings.HasPrefix(trimmed, "bind_hosts:") {
+					startIdx = i
+				}
+				continue
+			}
+			if startIdx >= 0 && endIdx < 0 && strings.HasPrefix(trimmed, "-") {
+				itemIndent = line[:leading]
+			}
+		}
+	}
+	if startIdx < 0 {
+		return raw
+	}
+	if endIdx < 0 {
+		endIdx = len(lines)
+	}
+	// Avoid unnecessary AdGuardHome restarts when bind_hosts already matches semantically (ignoring YAML quote style)
+	existingNorm := []string{}
+	for i := startIdx + 1; i < endIdx; i++ {
+		t := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(t, "-") {
+			val := strings.TrimSpace(strings.TrimPrefix(t, "-"))
+			val = strings.Trim(val, `"'`)
+			if val != "" {
+				existingNorm = append(existingNorm, val)
+			}
+		}
+	}
+	if len(existingNorm) == len(desiredNorm) {
+		same := true
+		for i := range desiredNorm {
+			if existingNorm[i] != desiredNorm[i] {
+				same = false
+				break
+			}
+		}
+		if same {
 			return raw
 		}
 	}
@@ -1431,6 +1547,7 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		adguardYAMLPath,
 		sqmConfPath,
 		nftVarsPath,
+		ipv6GateNftPath,
 		netifEnvPath,
 		customUdevNetRules,
 		uiNftDropInPath,
@@ -1512,6 +1629,9 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		s.Rollback.RevertNow()
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if _, err := os.Stat(filepath.Dir(ipv6GateNftPath)); err == nil {
+		_ = config.AtomicWriteFile(ipv6GateNftPath, []byte(RenderIPv6GateNFT(nextWAN.IPv6PD || radvdConfExists())), 0644)
 	}
 	if wanUsesPPPoE(nextWAN) {
 		if err := config.AtomicWriteFile(pppPeerPath, []byte(RenderPPPoEPeer(nextWAN)), 0644); err != nil {

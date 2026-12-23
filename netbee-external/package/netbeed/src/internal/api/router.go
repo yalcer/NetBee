@@ -480,6 +480,15 @@ func (s *Server) RestoreRuntimeOnBoot() {
 	syncInitScriptAutostarts(st.DisabledServices)
 	if _, err := os.Stat(nftVarsPath); err == nil {
 		_ = syncNetIfConfigs(st)
+		ipv6Enabled := st.WAN.IPv6PD || radvdConfExists()
+		// Upgrade legacy PPPoE dhcpcd.conf (which requested ia_na on ppp0) cleanly on boot after OTA
+		if st.WAN.IPv6PD && wanUsesPPPoE(st.WAN) {
+			if rawDhcpcd, dErr := os.ReadFile("/etc/dhcpcd.conf"); dErr == nil && strings.Contains(string(rawDhcpcd), "ia_na 1") {
+				_ = config.AtomicWriteFile("/etc/dhcpcd.conf", []byte(RenderDHCPCDConf(st.LAN, st.WAN)), 0644)
+				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
+			}
+		}
+		s.syncIPv6SecurityGate(st, ipv6Enabled, false)
 	}
 	restorePersistedEthtool(st.Ethtool)
 	if len(st.CronJobs) > 0 {

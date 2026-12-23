@@ -121,7 +121,7 @@
       '      <div class="field" style="margin-bottom:0;">' +
       '        <div class="ui toggle checkbox" id="q-lan-radvd-chk"><input type="checkbox" id="q-lan-radvd"><label for="q-lan-radvd">Enable IPv6 Router Advertisements (SLAAC via <code>radvd</code>)</label></div>' +
       '      </div>' +
-      '      <p class="q-field-hint" style="margin-top:10px;">Selecting the current WAN port automatically swaps LAN &amp; WAN roles. AdGuardHome DNS/DHCP, Dropbear SSH, and nftables sync atomically (60s auto-rollback).</p>' +
+      '      <p class="q-field-hint" style="margin-top:10px;">IPv6 is opt-in and blocked by the firewall when both DHCPv6-PD and SLAAC are off. Selecting the current WAN port automatically swaps LAN &amp; WAN roles (60s auto-rollback).</p>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
@@ -185,8 +185,9 @@
 
       '      <div class="two fields" style="margin-bottom:0;">' +
       '        <div class="field"><div class="ui toggle checkbox" id="q-wan-pinmac-chk"><input type="checkbox" id="q-wan-pinmac"><label for="q-wan-pinmac">Pin WAN port to MAC (<span class="q-mono" id="q-wan-pinmac-lbl">auto</span>)</label></div></div>' +
-      '        <div class="field"><div class="ui toggle checkbox" id="q-wan-v6pd-chk"><input type="checkbox" id="q-wan-v6pd"><label for="q-wan-v6pd">Enable DHCPv6-PD to LAN</label></div></div>' +
+      '        <div class="field"><div class="ui toggle checkbox" id="q-wan-v6pd-chk"><input type="checkbox" id="q-wan-v6pd"><label for="q-wan-v6pd">Enable IPv6 Prefix Delegation (Opt-in)</label></div></div>' +
       '      </div>' +
+      '      <p class="q-field-hint" style="margin-top:8px;">IPv6 is disabled by default for security. When both IPv6-PD and LAN SLAAC are off, IPv6 traffic is dropped by the firewall and PPPoE/DHCPv6 IPv6 negotiation stays disabled.</p>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
@@ -303,9 +304,10 @@
     state.$root.find('#q-if-lan-summary').text(lanIf + ' · ' + lanSummary);
     state.$root.find('#q-if-wan-summary').text(wanIf + ' · ' + wanProtoLbl);
 
-    // Live IPv6 Dual-Stack Banner (shown automatically whenever IPv6 is detected or PD/SLAAC is enabled)
+    // Live IPv6 Dual-Stack Banner (shown automatically whenever IPv6 is opted-in or detected)
     var v6 = state.ipv6Config || {};
-    var showV6Banner = Boolean(v6.detected || v6.ipv6Pd || v6.radvdEnabled || v6.wanIpv6 || v6.lanPrefixV6);
+    var v6OptedIn = Boolean(v6.enabled || v6.ipv6Pd || v6.radvdEnabled);
+    var showV6Banner = Boolean(v6OptedIn || v6.detected || v6.wanIpv6 || v6.lanPrefixV6);
     var $v6Banner = state.$root.find('#q-if-ipv6-banner');
     if (showV6Banner) {
       var v6StatusBadge = v6.detected
@@ -315,7 +317,10 @@
       $v6Banner.html(
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px;">' +
         '  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><i data-lucide="globe" class="q-icon q-icon-sm q-text-accent"></i><strong>IPv6 Dual-Stack Status</strong>' + v6StatusBadge + secBadge + '</div>' +
-        '  <span class="q-mono q-text-muted" style="font-size:12px;">DHCPv6-PD: ' + (v6.ipv6Pd ? 'Enabled' : 'Off') + ' · SLAAC (radvd): ' + (v6.radvdRunning ? 'Running' : (v6.radvdEnabled ? 'Enabled' : 'Off')) + '</span>' +
+        '  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+        '    <span class="q-mono q-text-muted" style="font-size:12px;">DHCPv6-PD: ' + (v6.ipv6Pd ? 'Enabled' : 'Off') + ' · SLAAC (radvd): ' + (v6.radvdRunning ? 'Running' : (v6.radvdEnabled ? 'Enabled' : 'Off')) + '</span>' +
+        (v6OptedIn ? '    <button type="button" class="ui mini basic negative button" id="q-if-ipv6-disable-btn" style="margin:0;">Disable IPv6</button>' : '') +
+        '  </div>' +
         '</div>' +
         '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;font-size:12.5px;">' +
         '  <div><span class="q-text-muted" style="display:block;font-size:11px;">WAN IPv6</span><span class="q-mono" style="word-break:break-all;">' + esc(v6.wanIpv6 || '—') + '</span></div>' +
@@ -920,6 +925,15 @@
     $container.on('click.qIfaces', '.q-assign-lan-btn', function () { openLanModal($(this).attr('data-dev')); });
     $container.on('click.qIfaces', '.q-assign-wan-btn', function () { openWanModal($(this).attr('data-dev')); });
     $container.on('click.qIfaces', '#q-swap-roles-btn', openSwapModal);
+    $container.on('click.qIfaces', '#q-if-ipv6-disable-btn', function () {
+      Hive.services.interfaces.stageIpv6({ radvdEnabled: false, ipv6Pd: false }).then(function () {
+        Hive.ui.notify({
+          title: 'IPv6 Disable Staged',
+          message: 'Click Apply in the bottom dock to disable IPv6-PD/SLAAC and block all WAN/forwarded IPv6 traffic.',
+          type: 'info'
+        });
+      });
+    });
 
     $container.on('click.qIfaces', '.q-open-eth-btn', function () {
       openEthtoolModal($(this).attr('data-dev'));

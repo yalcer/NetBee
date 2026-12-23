@@ -508,6 +508,23 @@
     } else {
       $badge.attr('class', 'ui label q-badge-square q-mono').text('Offload Disabled');
     }
+
+    var $v6Badge = state.$root.find('#q-fw-ipv6-badge');
+    if ($v6Badge.length) {
+      var v6Cfg = stFull.ipv6Config || {};
+      var v6On = Boolean(v6Cfg.enabled || v6Cfg.ipv6Pd || v6Cfg.radvdEnabled);
+      if (v6On) {
+        $v6Badge
+          .attr('class', 'ui mini label q-status-info q-badge-square q-mono')
+          .attr('title', 'IPv6 active — RFC 4890/6092 stateful WAN drop, RFC 5095 RH0 drop, NDP HopLimit=255, WAN bogon filter, and accept_ra=0 enforced')
+          .text('IPv6 Shield: Stateful · RH0 · NDP HL=255');
+      } else {
+        $v6Badge
+          .attr('class', 'ui mini label q-badge-square q-mono')
+          .attr('title', 'IPv6 is opt-in and disabled by default — all WAN and forwarded IPv6 traffic is blocked by the firewall gate. Enable in Network → Interfaces.')
+          .text('IPv6: Disabled (Blocked)');
+      }
+    }
   }
 
   function renderTable() {
@@ -1116,7 +1133,7 @@
         '        <input type="number" id="q-fw-wgport" class="q-mono" min="1" max="65535" style="width:92px;padding:6px 8px;" value="51820">' +
         '      </div>' +
         '      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-        '        <span class="ui mini label q-status-info q-badge-square q-mono" title="IPv6 RFC 4890/6092 stateful WAN drop, RFC 5095 RH0 drop, NDP HopLimit=255, WAN bogon filter, and accept_ra=0 hardened defaults">IPv6 Shield: Stateful · RH0 · NDP HL=255</span>' +
+        '        <span class="ui mini label q-badge-square q-mono" id="q-fw-ipv6-badge">IPv6: Disabled (Blocked)</span>' +
         '        <button type="submit" class="ui secondary small button" style="margin:0;">Stage Toggles</button>' +
         '      </div>' +
         '    </div>' +

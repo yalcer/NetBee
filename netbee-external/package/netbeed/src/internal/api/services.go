@@ -115,7 +115,92 @@ func (s *Server) handleSetNTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// --- IPv6 (radvd SLAAC + RDNSS + dhcpcd PD + Live Dual-Stack Detection) ---
+// --- IPv6 (radvd SLAAC + RDNSS + dhcpcd PD + Opt-In Security Gate + Live Dual-Stack Detection) ---
+
+const ipv6GateNftPath = "/etc/nftables.d/05-ipv6-gate.nft"
+
+func radvdConfExists() bool {
+	_, err := os.Stat("/etc/radvd.conf")
+	return err == nil
+}
+
+// RenderIPv6GateNFT generates the opt-in IPv6 firewall gate drop-in (/etc/nftables.d/05-ipv6-gate.nft).
+// When IPv6 is disabled (default), all WAN and forwarded IPv6 traffic is dropped by nftables.
+func RenderIPv6GateNFT(ipv6Enabled bool) string {
+	if ipv6Enabled {
+		return "# Managed by NetBee OS (netbeed) - Opt-in IPv6 enabled (RFC 4890/6092/5095 rules active)\n"
+	}
+	return "# Managed by NetBee OS (netbeed) - Opt-in IPv6 Security Gate (disabled by default)\n" +
+		"add rule inet netbee_fw custom_input iifname $WAN_IFS meta nfproto ipv6 counter drop comment \"nb-ipv6-disabled\"\n" +
+		"add rule inet netbee_fw custom_forward meta nfproto ipv6 counter drop comment \"nb-ipv6-disabled\"\n" +
+		"add rule inet netbee_fw custom_output oifname $WAN_IFS meta nfproto ipv6 counter drop comment \"nb-ipv6-disabled\"\n"
+}
+
+func flushGlobalIPv6Addresses(st config.State) {
+	seen := map[string]bool{}
+	devs := []string{st.LAN.Interface, st.WAN.Interface, wanLogicalDev(st.WAN)}
+	if wanUsesPPPoE(st.WAN) {
+		devs = append(devs, "ppp0")
+	}
+	for _, dev := range devs {
+		if dev == "" || seen[dev] || !sys.ValidIface(dev) {
+			continue
+		}
+		seen[dev] = true
+		_, _ = sys.Run(3*time.Second, "ip", "-6", "addr", "flush", "dev", dev, "scope", "global")
+	}
+}
+
+func (s *Server) syncIPv6AdGuardBindHosts(st config.State, ipv6Enabled bool) {
+	wgIPStr := ""
+	if st.WireGuard.Enabled && st.WireGuard.Address != "" {
+		if parsedIP, _, pErr := net.ParseCIDR(st.WireGuard.Address); pErr == nil && parsedIP != nil {
+			wgIPStr = parsedIP.String()
+		}
+	}
+	s.aghMu.Lock()
+	defer s.aghMu.Unlock()
+	rawAG, err := os.ReadFile(adguardYAMLPath)
+	if err != nil {
+		return
+	}
+	updatedAG := UpdateAdGuardIPv6BindHosts(string(rawAG), st.LAN.IP, wgIPStr, st.WireGuard.Enabled, ipv6Enabled)
+	if updatedAG == string(rawAG) {
+		return
+	}
+	aghInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S85adguardhome")
+	_, _ = sys.Run(8*time.Second, aghInit, "stop")
+	if freshAG, fErr := os.ReadFile(adguardYAMLPath); fErr == nil {
+		updatedAG = UpdateAdGuardIPv6BindHosts(string(freshAG), st.LAN.IP, wgIPStr, st.WireGuard.Enabled, ipv6Enabled)
+	}
+	_ = config.AtomicWriteFile(adguardYAMLPath, []byte(updatedAG), 0600)
+	_, _ = sys.Run(8*time.Second, aghInit, "start")
+}
+
+func (s *Server) syncIPv6SecurityGate(st config.State, ipv6Enabled bool, forceReload bool) {
+	if _, err := os.Stat(filepath.Dir(ipv6GateNftPath)); err == nil {
+		want := RenderIPv6GateNFT(ipv6Enabled)
+		cur, readErr := os.ReadFile(ipv6GateNftPath)
+		if forceReload || readErr != nil || string(cur) != want {
+			_ = config.AtomicWriteFile(ipv6GateNftPath, []byte(want), 0644)
+			if _, sErr := os.Stat("/etc/init.d/S35nftables"); sErr == nil {
+				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
+				if st.WireGuardClient.Enabled {
+					_ = applyWireGuardClient(st.WireGuardClient, st.LAN, st)
+				} else if st.Firewall.FlowOffload {
+					if sqmRaw, err := os.ReadFile(sqmConfPath); err != nil || !ParseSQMConf(string(sqmRaw)).Enabled {
+						_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+					}
+				}
+				s.iperfSrv.ReapplyFirewallRules()
+			}
+		}
+	}
+	if !ipv6Enabled {
+		flushGlobalIPv6Addresses(st)
+	}
+	s.syncIPv6AdGuardBindHosts(st, ipv6Enabled)
+}
 
 func lanIPv6Addresses(lanIface string) (globalCIDR, prefixCIDR, linkLocal string, rdnss []string) {
 	if lanIface == "" {
@@ -300,17 +385,21 @@ func inspectLiveIPv6(st config.State) map[string]any {
 }
 
 func (s *Server) handleGetIPv6(w http.ResponseWriter, r *http.Request) {
-	_, err := os.Stat("/etc/radvd.conf")
-	radvdEnabled := err == nil
+	radvdEnabled := radvdConfExists()
 	radvdRunning := false
 	if _, err := sys.Run(2*time.Second, "pidof", "radvd"); err == nil {
 		radvdRunning = true
 	}
 	st := s.Store.Get()
+	ipv6Enabled := radvdEnabled || st.WAN.IPv6PD
 	resp := inspectLiveIPv6(st)
+	resp["enabled"] = ipv6Enabled
 	resp["radvd_enabled"] = radvdEnabled
 	resp["radvd_running"] = radvdRunning
 	resp["ipv6_pd"] = st.WAN.IPv6PD
+	if sec, ok := resp["security"].(map[string]bool); ok {
+		sec["ipv6_gate_blocked"] = !ipv6Enabled
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -323,6 +412,7 @@ func (s *Server) handleSetIPv6(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
+	prevIPv6PD := s.Store.Get().WAN.IPv6PD
 	if err := s.Store.Update(func(st *config.State) error {
 		st.WAN.IPv6PD = req.IPv6PD
 		return nil
@@ -331,9 +421,23 @@ func (s *Server) handleSetIPv6(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := s.Store.Get()
+	ipv6Enabled := req.IPv6PD || req.RadvdEnabled
+
 	if err := config.AtomicWriteFile("/etc/dhcpcd.conf", []byte(RenderDHCPCDConf(st.LAN, st.WAN)), 0644); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if wanUsesPPPoE(st.WAN) && prevIPv6PD != req.IPv6PD {
+		if err := config.AtomicWriteFile("/etc/ppp/peers/wan-pppoe", []byte(RenderPPPoEPeer(st.WAN)), 0644); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		stopPPPDAndWait()
+		wanIf := st.WAN.Interface
+		if wanIf == "" {
+			wanIf = "eth1"
+		}
+		_, _ = sys.Run(10*time.Second, "ifup", "-f", wanIf)
 	}
 	if wanNeedsDHCPCD(st.WAN) {
 		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
@@ -351,7 +455,9 @@ func (s *Server) handleSetIPv6(w http.ResponseWriter, r *http.Request) {
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50radvd", "stop")
 		_ = os.Remove("/etc/radvd.conf")
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+
+	s.syncIPv6SecurityGate(st, ipv6Enabled, true)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "enabled": ipv6Enabled})
 }
 
 // --- SSH (Dropbear & Multi-User Authorized Keys: root + netbee) ---
