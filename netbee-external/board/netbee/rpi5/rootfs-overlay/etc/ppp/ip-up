@@ -21,9 +21,11 @@ if [ -x /usr/bin/vnstat ]; then
 fi
 
 PHYS_WAN="eth1"
+LOGICAL_WAN="eth1"
 if [ -r /etc/netbee/netif.env ]; then
 	. /etc/netbee/netif.env
 	PHYS_WAN="${WAN_IF:-eth1}"
+	LOGICAL_WAN="${WAN_LOGICAL_IF:-$PHYS_WAN}"
 fi
 
 # When opt-in IPv6 Prefix Delegation is enabled on this PPP link, immediately kick dhcpcd
@@ -41,7 +43,7 @@ if [ -r /etc/netbee/sqm.conf ]; then
 	WAN_IF=""
 	. /etc/netbee/sqm.conf
 	if [ "$ENABLED" = "1" ]; then
-		if [ -z "$WAN_IF" ] || [ "$WAN_IF" = "auto" ] || [ "$WAN_IF" = "$IFACE" ] || [ "$WAN_IF" = "$PHYS_WAN" ]; then
+		if [ -z "$WAN_IF" ] || [ "$WAN_IF" = "auto" ] || [ "$WAN_IF" = "$IFACE" ] || [ "$WAN_IF" = "$PHYS_WAN" ] || [ "$WAN_IF" = "$LOGICAL_WAN" ]; then
 			/usr/sbin/netbee-sqm restart >/dev/null 2>&1 || true
 			exit 0
 		fi
