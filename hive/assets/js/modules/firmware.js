@@ -730,8 +730,13 @@
           state.otaUploadPct = 0;
           state.otaJob = null;
           renderOtaSection();
+          var lastUploadRenderAt = 0;
           Hive.services.firmware
             .installOtaBundle(file, function (pct) {
+              var now = Date.now();
+              if (pct === state.otaUploadPct) return;
+              if (pct < 100 && now - lastUploadRenderAt < 200) return;
+              lastUploadRenderAt = now;
               state.otaUploadPct = pct;
               renderOtaSection();
             })

@@ -84,16 +84,6 @@
     });
   }
 
-  function isSingleOrRangePort(val, aliases) {
-    var s = String(val || '').trim();
-    if (!s || s.toLowerCase() === 'any') return true;
-    if (aliases && aliases[s] && Array.isArray(aliases[s].members) && aliases[s].members.length) {
-      s = String(aliases[s].members[0] || '').trim();
-    }
-    if (s.indexOf(',') !== -1) return false;
-    return Hive.validators.isPortSpec(s);
-  }
-
   function resolveSingleAddr(val, aliases) {
     var s = String(val || '').trim();
     if (!s || s.toLowerCase() === 'any') return '';

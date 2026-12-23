@@ -532,7 +532,14 @@
     var ifaces = getAvailableInterfaces(snap);
     var activeObj = ifaces.find(function (x) { return x.name === state.selectedIface; }) || { name: state.selectedIface, label: state.selectedIface };
     var vnEntry = getVnStatInterface(snap, state.selectedIface);
-    var summary = computeTrafficSummary(vnEntry, getPeakResetCutoffMs(snap, state.selectedIface));
+    var resetCutoff = getPeakResetCutoffMs(snap, state.selectedIface);
+    var summary;
+    if (state._summaryCache && state._summaryCache.vn === vnEntry && state._summaryCache.cutoff === resetCutoff) {
+      summary = state._summaryCache.val;
+    } else {
+      summary = computeTrafficSummary(vnEntry, resetCutoff);
+      state._summaryCache = { vn: vnEntry, cutoff: resetCutoff, val: summary };
+    }
     var peak = getPeakEntry(snap, state.selectedIface, summary);
     var ov = snap.overview || {};
     var ovSys = (ov && ov.system) || {};
@@ -657,7 +664,14 @@
     $dd.find('input[type="hidden"]').val(activeObj.name);
 
     var vnEntry = getVnStatInterface(snap, state.selectedIface);
-    var summary = computeTrafficSummary(vnEntry, getPeakResetCutoffMs(snap, state.selectedIface));
+    var resetCutoff = getPeakResetCutoffMs(snap, state.selectedIface);
+    var summary;
+    if (state._summaryCache && state._summaryCache.vn === vnEntry && state._summaryCache.cutoff === resetCutoff) {
+      summary = state._summaryCache.val;
+    } else {
+      summary = computeTrafficSummary(vnEntry, resetCutoff);
+      state._summaryCache = { vn: vnEntry, cutoff: resetCutoff, val: summary };
+    }
     var dns = snap.dnsStats || {};
     var flowSum = extractProtocolCounts(snap.connections);
 

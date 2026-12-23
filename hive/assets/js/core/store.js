@@ -1178,7 +1178,15 @@
     'firewall-counters': true,
     'service-refresh': true,
     'adblock-pause': true,
-    'devices-sync': true
+    'devices-sync': true,
+    'devices-summary': true,
+    'domain-interfaces': true,
+    'domain-dhcp-dns': true,
+    'domain-adblock': true,
+    'domain-sqm': true,
+    'domain-vpn': true,
+    'domain-settings': true,
+    'domain-access': true
   };
 
   function isRuntimeOnlyReason(reason) {

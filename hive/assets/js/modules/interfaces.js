@@ -736,6 +736,7 @@
   }
 
   function openEthtoolModal(dev) {
+    var token = state.mountToken;
     state.ethtoolIface = dev;
     $('#q-eth-dev-lbl').text(dev);
     $('#q-eth-link-summary').html('<div class="q-text-muted">Reading NIC registers via ethtool...</div>');
@@ -745,7 +746,7 @@
     Hive.services.interfaces
       .getEthtool(dev)
       .then(function (data) {
-        state.ethtoolData = data;
+        if (!state.$root || token !== state.mountToken || state.ethtoolIface !== dev) return;
         var esc = Hive.format.escapeHtml;
         var link = data.link || {};
         var offloads = data.offloads || {};
@@ -785,6 +786,7 @@
         $('#q-eth-offloads-list .ui.checkbox').checkbox();
       })
       .catch(function (err) {
+        if (!state.$root || token !== state.mountToken || state.ethtoolIface !== dev) return;
         $('#q-eth-link-summary').html('<div class="q-text-danger">' + Hive.format.escapeHtml(err.message) + '</div>');
       });
   }
@@ -851,7 +853,6 @@
       state.wanConfig = data.wanConfig;
       state.ipv6Config = data.ipv6Config;
 
-      var isMobileView = window.innerWidth <= 768;
       state.viewMode = 'cards';
 
       var html =

@@ -500,7 +500,8 @@
    */
   function toSvg(text, options) {
     var opts = options || {};
-    var border = opts.border !== undefined ? Math.max(2, Number(opts.border) || 4) : 4;
+    var rawBorder = opts.border !== undefined ? opts.border : opts.quietZone;
+    var border = rawBorder !== undefined ? Math.max(2, Number(rawBorder) || 4) : 4;
     var qr = encode(text, opts);
     var viewSize = qr.size + border * 2;
     var parts = [];

@@ -310,6 +310,9 @@
     var $dot = $('#q-notif-dot');
     var $badge = $('#q-notif-count-badge');
     var $list = $('#q-notif-list');
+    var noticeKey = notices.map(function (n) { return n.sev + '|' + n.title + '|' + n.meta + '|' + (n.route || ''); }).join('\n');
+    if (noticeKey === syncRouterHealthIndicators._lastNoticeKey) return;
+    syncRouterHealthIndicators._lastNoticeKey = noticeKey;
     if (notices.length > 0) {
       $dot.removeAttr('hidden');
       $badge.removeClass('q-status-success').addClass('q-status-warning').text(notices.length + ' alert' + (notices.length > 1 ? 's' : ''));
@@ -1008,6 +1011,8 @@
             message: 'Reverted ' + discarded + ' uncommitted ' + (discarded === 1 ? 'edit' : 'edits') + '.',
             type: 'warning'
           });
+        }).catch(function (err) {
+          Hive.ui.notify({ title: 'Discard Failed', message: (err && err.message) || 'Could not discard staged changes.', type: 'error' });
         });
       });
 

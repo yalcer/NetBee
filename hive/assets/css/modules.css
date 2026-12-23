@@ -211,31 +211,11 @@
   margin-bottom: var(--q-space-3);
 }
 
-.q-iface-name-block {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .q-iface-dev {
   font-family: var(--q-font-mono);
   font-size: var(--q-text-base);
   font-weight: var(--q-weight-semibold);
   color: var(--q-text);
-}
-
-.q-iface-label {
-  font-size: var(--q-text-xs);
-  color: var(--q-text-muted);
-}
-
-.q-iface-traffic {
-  display: flex;
-  align-items: center;
-  gap: var(--q-space-3);
-  font-family: var(--q-font-mono);
-  font-size: var(--q-text-xs);
-  color: var(--q-text-secondary);
 }
 
 /* --------------------------------------------------------------------------
@@ -320,13 +300,6 @@
   align-items: end;
 }
 
-.q-scope-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-  gap: var(--q-space-4);
-  margin-bottom: var(--q-space-5);
-}
-
 .q-wg-hero {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -372,13 +345,7 @@
   font-weight: var(--q-weight-semibold);
 }
 
-/* Diagnostics & AdBlock Dual-List Layouts */
-.q-diag-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--q-space-5);
-}
-
+/* AdBlock Dual-List Layouts */
 .q-ab-rules-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

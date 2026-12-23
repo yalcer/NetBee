@@ -326,12 +326,12 @@
     syncViewVisibility('service');
     syncSortHeaders('#q-slog-table', state.serviceSortKey, state.serviceSortDir);
 
-    // 1. Chronological raw terminal output (unaffected by table column sort)
+    // 1. Chronological raw terminal output (populated only when Raw Terminal view is active)
     var $term = state.$root.find('#q-slog-terminal');
-    if ($term.length) {
+    if ($term.length && state.serviceViewMode === 'raw') {
       $term.toggleClass('is-wrapped', state.serviceWrap);
       $term.text(formatRawServiceLines(chronoRows));
-      if (scrollTerminalBottom && state.serviceViewMode === 'raw' && $term[0]) {
+      if (scrollTerminalBottom && $term[0]) {
         $term[0].scrollTop = $term[0].scrollHeight;
       }
     }
@@ -344,12 +344,10 @@
     $loadMore.find('span').text(remaining > 0 ? ('Load More (+' + Math.min(25, remaining) + ')') : 'All Loaded');
 
     if (!shown.length) {
-      if (Hive.lazy) Hive.lazy.disconnect($tbody);
       $tbody.html('<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--q-text-muted);">No syslog entries match the active filters.</td></tr>');
       return;
     }
 
-    if (Hive.lazy) Hive.lazy.disconnect($tbody);
     $tbody.html(shown.map(renderServiceRowHtml).join(''));
     if (Hive.icons) Hive.icons.render($tbody[0]);
   }
@@ -366,12 +364,12 @@
     syncViewVisibility('kernel');
     syncSortHeaders('#q-klog-table', state.kernelSortKey, state.kernelSortDir);
 
-    // 1. Chronological raw terminal output (unaffected by table column sort)
+    // 1. Chronological raw terminal output (populated only when Raw Terminal view is active)
     var $term = state.$root.find('#q-klog-terminal');
-    if ($term.length) {
+    if ($term.length && state.kernelViewMode === 'raw') {
       $term.toggleClass('is-wrapped', state.kernelWrap);
       $term.text(formatRawKernelLines(chronoRows));
-      if (scrollTerminalBottom && state.kernelViewMode === 'raw' && $term[0]) {
+      if (scrollTerminalBottom && $term[0]) {
         $term[0].scrollTop = $term[0].scrollHeight;
       }
     }
@@ -384,12 +382,10 @@
     $loadMore.find('span').text(remaining > 0 ? ('Load More (+' + Math.min(25, remaining) + ')') : 'All Loaded');
 
     if (!shown.length) {
-      if (Hive.lazy) Hive.lazy.disconnect($tbody);
       $tbody.html('<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--q-text-muted);">No kernel ring-buffer messages match the active filters.</td></tr>');
       return;
     }
 
-    if (Hive.lazy) Hive.lazy.disconnect($tbody);
     $tbody.html(shown.map(renderKernelRowHtml).join(''));
     if (Hive.icons) Hive.icons.render($tbody[0]);
   }

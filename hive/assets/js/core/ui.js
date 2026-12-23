@@ -234,7 +234,14 @@
     }
   }
 
+  function isMobileTableViewport() {
+    return typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 768px)').matches
+      : window.innerWidth <= 768;
+  }
+
   function enhanceMobileTables(scope) {
+    if (!isMobileTableViewport()) return;
     var rootEl = scope && scope[0] ? scope[0] : (scope && scope.nodeType ? scope : document);
     if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return;
     var tables = rootEl.querySelectorAll('table.ui.table');
@@ -249,7 +256,17 @@
     if (!mount) return;
     tableObserverStarted = true;
 
+    if (typeof window.matchMedia === 'function') {
+      var mq = window.matchMedia('(max-width: 768px)');
+      var onViewportChange = function (e) {
+        if (e && e.matches) enhanceMobileTables(mount);
+      };
+      if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onViewportChange);
+      else if (typeof mq.addListener === 'function') mq.addListener(onViewportChange);
+    }
+
     var observer = new window.MutationObserver(function (mutations) {
+      if (!isMobileTableViewport()) return;
       var needsPass = false;
       for (var i = 0; i < mutations.length; i++) {
         var m = mutations[i];

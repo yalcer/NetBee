@@ -200,21 +200,12 @@ svg.lucide {
   margin: var(--q-space-1) 0 0;
 }
 
-.q-divider {
-  height: 1px;
-  background-color: var(--q-border-subtle);
-  border: 0;
-  margin: var(--q-space-5) 0;
-}
-
-.q-text-primary { color: var(--q-text); }
 .q-text-secondary { color: var(--q-text-secondary); }
 .q-text-muted { color: var(--q-text-muted); }
 .q-text-accent { color: var(--q-primary-text); }
 .q-text-success { color: var(--q-success-text); }
 .q-text-warning { color: var(--q-warning-text); }
 .q-text-danger { color: var(--q-danger-text); }
-.q-text-info { color: var(--q-info-text); }
 
 /* Live Status Indicator Dot */
 .q-status-dot {

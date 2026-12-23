@@ -368,6 +368,7 @@
     captureCurrentStepInputs();
     showStepError('');
     state.applying = true;
+    var runToken = state.mountToken;
 
     var tasks = [];
     if (state.form.newPass) {
@@ -384,10 +385,10 @@
             state.mustChangePassword = false;
             state.form.curPass = state.form.newPass;
             state.form.newPass = '';
-            state.form.confirmPass = '';
+            state.form.cfmPass = '';
             if (state.$root) {
               state.$root.find('#q-wiz-cur-pass').val(state.form.curPass);
-              state.$root.find('#q-wiz-new-pass, #q-wiz-confirm-pass').val('');
+              state.$root.find('#q-wiz-new-pass, #q-wiz-cfm-pass').val('');
             }
             if (Hive.auth && typeof Hive.auth.clearMustChangePassword === 'function') {
               Hive.auth.clearMustChangePassword();
@@ -541,14 +542,16 @@
     var hadError = false;
     tasks.forEach(function (t) {
       chain = chain.then(function () {
-        if (hadError) return;
+        if (hadError || !state.$root || runToken !== state.mountToken) return;
         setApplyTaskState(t.id, 'running');
         return t.run()
           .then(function () {
+            if (!state.$root || runToken !== state.mountToken) return;
             setApplyTaskState(t.id, 'done', 'Applied');
           })
           .catch(function (err) {
             hadError = true;
+            if (!state.$root || runToken !== state.mountToken) return;
             setApplyTaskState(t.id, 'error', 'Error');
             showStepError((err && err.message) || ('Failed step: ' + t.label));
           });
@@ -557,6 +560,7 @@
 
     chain.then(function () {
       state.applying = false;
+      if (!state.$root || runToken !== state.mountToken) return;
       $finishBtn.removeClass('loading disabled');
       $('#q-wiz-back-btn').prop('disabled', false);
       if (hadError) {

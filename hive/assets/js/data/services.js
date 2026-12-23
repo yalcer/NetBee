@@ -101,6 +101,51 @@
     });
   }
 
+  function applyAdGuardSummaryMetrics(st, dnsMetrics) {
+    if (!st || !st.adblock || !dnsMetrics) return;
+    st.adblock.statistics = clone(dnsMetrics);
+    var totalQ = Number(dnsMetrics.num_dns_queries || 0);
+    var blkQ = Number(dnsMetrics.num_blocked_filtering || 0);
+    var avgRaw = Number(dnsMetrics.avg_processing_time || 0);
+    st.adblock.queriesToday = totalQ;
+    st.adblock.blockedToday = blkQ;
+    st.adblock.blockedPercent = totalQ > 0 ? Number(((blkQ / totalQ) * 100).toFixed(1)) : 0;
+    st.adblock.avgLatencyMs = Number((avgRaw * 1000).toFixed(1));
+  }
+
+  function mapDhcpLeases(dhcpRes, lanIf) {
+    return ((dhcpRes && dhcpRes.leases) || []).map(function (l, i) {
+      return {
+        id: 'lease-' + i + '-' + (l.mac || ''),
+        hostname: l.hostname || 'unknown-host',
+        ip: l.ip || '—',
+        mac: l.mac || '—',
+        iface: (dhcpRes && dhcpRes.interface_name) || lanIf,
+        expires: l.expires ? String(l.expires).replace('T', ' ').slice(0, 19) : 'Active'
+      };
+    });
+  }
+
+  function syncStaticIpState(cleanMac, cleanIp, cleanHost) {
+    var id = 'res-' + cleanMac.replace(/[^a-f0-9]/gi, '').toUpperCase();
+    Hive.store.updateRuntimeState(function (st) {
+      var list = (st.dhcp && Array.isArray(st.dhcp.reservations)) ? st.dhcp.reservations : [];
+      var entry = {
+        id: id,
+        ip: cleanIp,
+        mac: cleanMac.toUpperCase(),
+        hostname: cleanHost || 'client',
+        iface: (st.lanConfig && st.lanConfig.interface) || 'eth0',
+        description: 'Pinned static lease'
+      };
+      var idx = list.findIndex(function (x) { return x.id === id || String(x.mac || '').toLowerCase() === cleanMac; });
+      if (idx !== -1) list[idx] = entry;
+      else list.push(entry);
+      st.dhcp.reservations = list;
+    }, 'devices-sync');
+    domainHydrated.dhcpDns = false;
+  }
+
   function updateRuntime(mutator, reason) {
     if (Hive.store && Hive.store.updateRuntimeState) Hive.store.updateRuntimeState(mutator, reason || 'service-refresh');
   }
@@ -1512,7 +1557,7 @@
           },
           'bootstrap-core'
         );
-        domainHydrated.core = true;
+        domainHydrated.core = res.some(Boolean);
         delete domainInFlight.core;
 
         // Warm historical vnStat graphs asynchronously without blocking login
@@ -1548,8 +1593,8 @@
     domainInFlight[domain] = bootstrapCore()
       .then(function () {
         if (domain === 'interfaces') {
-          return Promise.all([safeGet('/services/ipv6'), safeGet('/dhcp/status')]).then(function (r) {
-            return hydrateSlices({ ipv6Res: r[0], dhcpRes: r[1] }, 'domain-interfaces');
+          return safeGet('/dhcp/status').then(function (dhcpRes) {
+            return { ok: Boolean(dhcpRes), st: hydrateSlices({ dhcpRes: dhcpRes }, 'domain-interfaces') };
           });
         }
         if (domain === 'dhcpDns') {
@@ -1562,13 +1607,16 @@
             safeGet('/dns/encryption'),
             safeGet('/dns/access')
           ]).then(function (r) {
-            return hydrateSlices(
-              {
-                dhcpRes: r[0], dhcpOptRes: r[1], dnsCfgRes: r[2], dnsRewRes: r[3],
-                dnsRewSettingsRes: r[4], dnsEncryptionRes: r[5], dnsAccessRes: r[6]
-              },
-              'domain-dhcp-dns'
-            );
+            return {
+              ok: r.some(Boolean),
+              st: hydrateSlices(
+                {
+                  dhcpRes: r[0], dhcpOptRes: r[1], dnsCfgRes: r[2], dnsRewRes: r[3],
+                  dnsRewSettingsRes: r[4], dnsEncryptionRes: r[5], dnsAccessRes: r[6]
+                },
+                'domain-dhcp-dns'
+              )
+            };
           });
         }
         if (domain === 'adblock') {
@@ -1585,24 +1633,27 @@
             safeGet('/dns/querylog/config'),
             safeGet('/dns/stats/config')
           ]).then(function (r) {
-            return hydrateSlices(
-              {
-                dnsStatRes: r[0], dnsMetrics: r[1], dnsFiltRes: r[2], blkCurRes: r[3], blkAllRes: r[4],
-                safeSearchRes: r[5], safeBrowsingRes: r[6], parentalRes: r[7], dnsClientsRes: r[8],
-                dnsQuerylogConfigRes: r[9], dnsStatsConfigRes: r[10]
-              },
-              'domain-adblock'
-            );
+            return {
+              ok: r.some(Boolean),
+              st: hydrateSlices(
+                {
+                  dnsStatRes: r[0], dnsMetrics: r[1], dnsFiltRes: r[2], blkCurRes: r[3], blkAllRes: r[4],
+                  safeSearchRes: r[5], safeBrowsingRes: r[6], parentalRes: r[7], dnsClientsRes: r[8],
+                  dnsQuerylogConfigRes: r[9], dnsStatsConfigRes: r[10]
+                },
+                'domain-adblock'
+              )
+            };
           });
         }
         if (domain === 'sqm') {
           return safeGet('/qos/sqm').then(function (r) {
-            return hydrateSlices({ sqmRes: r }, 'domain-sqm');
+            return { ok: Boolean(r), st: hydrateSlices({ sqmRes: r }, 'domain-sqm') };
           });
         }
         if (domain === 'vpn') {
           return safeGet('/vpn/wireguard').then(function (r) {
-            return hydrateSlices({ wgRes: r }, 'domain-vpn');
+            return { ok: Boolean(r), st: hydrateSlices({ wgRes: r }, 'domain-vpn') };
           });
         }
         if (domain === 'settings') {
@@ -1614,30 +1665,33 @@
             safeGet('/system/rclocal'),
             safeGet('/system/watchdog')
           ]).then(function (r) {
-            return hydrateSlices(
-              {
-                ntpRes: r[0],
-                tzRes: r[1],
-                cronRes: r[2],
-                sysctlRes: r[3],
-                rcLocalRes: r[4],
-                watchdogRes: r[5]
-              },
-              'domain-settings'
-            );
+            return {
+              ok: r.some(Boolean),
+              st: hydrateSlices(
+                {
+                  ntpRes: r[0],
+                  tzRes: r[1],
+                  cronRes: r[2],
+                  sysctlRes: r[3],
+                  rcLocalRes: r[4],
+                  watchdogRes: r[5]
+                },
+                'domain-settings'
+              )
+            };
           });
         }
         if (domain === 'access') {
           return Promise.all([safeGet('/system/users'), safeGet('/services/ssh'), safeGet('/system/tls')]).then(function (r) {
-            return hydrateSlices({ usersRes: r[0], sshRes: r[1], tlsRes: r[2] }, 'domain-access');
+            return { ok: r.some(Boolean), st: hydrateSlices({ usersRes: r[0], sshRes: r[1], tlsRes: r[2] }, 'domain-access') };
           });
         }
-        return Hive.store.getState();
+        return { ok: true, st: Hive.store.getState() };
       })
-      .then(function (st) {
-        domainHydrated[domain] = true;
+      .then(function (res) {
+        if (res && res.ok) domainHydrated[domain] = true;
         delete domainInFlight[domain];
-        return st;
+        return (res && res.st) || Hive.store.getState();
       })
       .catch(function (err) {
         delete domainInFlight[domain];
@@ -1645,6 +1699,11 @@
       });
 
     return domainInFlight[domain];
+  }
+
+  function refreshDomain(domain) {
+    domainHydrated[domain] = false;
+    return ensureDomain(domain);
   }
 
   /**
@@ -2506,10 +2565,6 @@
         });
       },
 
-      getPendingCommit: function () {
-        return Hive.api.request('/system/pending-commit', { method: 'GET' });
-      },
-
       confirmCommit: function () {
         return Hive.api.request('/system/confirm', { method: 'POST' });
       },
@@ -2638,7 +2693,7 @@
             body: { up: Boolean(up) }
           })
           .then(function (res) {
-            return bootstrapAll().then(function () { return res; });
+            return refreshDomain('core').then(function () { return res; });
           });
       },
 
@@ -2649,7 +2704,7 @@
             body: { label: String(label || '').trim() }
           })
           .then(function (res) {
-            return bootstrapAll().then(function () { return res; });
+            return refreshDomain('core').then(function () { return res; });
           });
       },
 
@@ -2665,7 +2720,7 @@
 
       reconnectWan: function () {
         return Hive.api.request('/network/wan/reconnect', { method: 'POST' }).then(function (res) {
-          return bootstrapAll().then(function () { return res; });
+          return refreshDomain('core').then(function () { return res; });
         });
       },
 
@@ -2677,7 +2732,7 @@
         return Hive.api
           .request('/network/ethtool/' + encodeURIComponent(iface), { method: 'PUT', body: payload })
           .then(function (res) {
-            return bootstrapAll().then(function () {
+            return refreshDomain('core').then(function () {
               if (res && res.pending_commit && window.dispatchEvent) {
                 window.dispatchEvent(new CustomEvent('hive:pendingcommit', { detail: res.pending_commit }));
               }
@@ -2817,21 +2872,21 @@
 
     dhcpDns: {
       getOverview: function () {
+        var alreadyHydrated = Boolean(domainHydrated.dhcpDns);
         return ensureDomain('dhcpDns').then(function () {
+          if (!alreadyHydrated) {
+            var stInit = Hive.store.getState();
+            return {
+              dhcp: clone(stInit.dhcp),
+              dns: clone(stInit.dns),
+              interfaces: clone(stInit.interfaces)
+            };
+          }
           return safeGet('/dhcp/status').then(function (dhcpRes) {
             if (dhcpRes) {
               updateRuntime(function (st) {
                 var lanIf = (st.dhcp.scopes[0] && st.dhcp.scopes[0].iface) || st.lanConfig.interface || 'eth0';
-                st.dhcp.leases = (dhcpRes.leases || []).map(function (l, i) {
-                  return {
-                    id: 'lease-' + i + '-' + (l.mac || ''),
-                    hostname: l.hostname || 'unknown-host',
-                    ip: l.ip || '—',
-                    mac: l.mac || '—',
-                    iface: dhcpRes.interface_name || lanIf,
-                    expires: l.expires ? String(l.expires).replace('T', ' ').slice(0, 19) : 'Active'
-                  };
-                });
+                st.dhcp.leases = mapDhcpLeases(dhcpRes, lanIf);
               }, 'dhcp-refresh');
             }
             var st = Hive.store.getState();
@@ -2848,16 +2903,7 @@
         return Hive.api.request('/dhcp/status', { method: 'GET' }).then(function (dhcpRes) {
           updateRuntime(function (st) {
             var lanIf = (st.dhcp.scopes[0] && st.dhcp.scopes[0].iface) || st.lanConfig.interface || 'eth0';
-            st.dhcp.leases = ((dhcpRes && dhcpRes.leases) || []).map(function (l, i) {
-              return {
-                id: 'lease-' + i + '-' + (l.mac || ''),
-                hostname: l.hostname || 'unknown-host',
-                ip: l.ip || '—',
-                mac: l.mac || '—',
-                iface: (dhcpRes && dhcpRes.interface_name) || lanIf,
-                expires: l.expires ? String(l.expires).replace('T', ' ').slice(0, 19) : 'Active'
-              };
-            });
+            st.dhcp.leases = mapDhcpLeases(dhcpRes, lanIf);
           }, 'dhcp-refresh');
           return clone(Hive.store.getState().dhcp);
         });
@@ -3089,10 +3135,6 @@
         return Hive.api.request('/dns/upstreams/test', { method: 'POST', body: payload });
       },
 
-      getEncryption: function () {
-        return Hive.api.request('/dns/encryption', { method: 'GET' });
-      },
-
       saveEncryption: function (config) {
         return Hive.api.request('/dns/encryption', { method: 'PUT', body: config }).then(function (response) {
           var current = response && response.config;
@@ -3130,15 +3172,9 @@
         var query = '?host=' + encodeURIComponent(String(host || '').trim());
         if (clientId) query += '&client_id=' + encodeURIComponent(String(clientId).trim());
         return Hive.api.request('/dns/mobileconfig/' + kind + query, { method: 'GET', responseType: 'blob' }).then(function (file) {
-          var url = window.URL.createObjectURL(file.blob);
-          var link = document.createElement('a');
-          link.href = url;
-          link.download = file.filename || (kind + '.mobileconfig');
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          window.setTimeout(function () { window.URL.revokeObjectURL(url); }, 0);
-          return link.download;
+          var filename = file.filename || (kind + '.mobileconfig');
+          Hive.ui.downloadBlob(filename, file.blob, file.blob && file.blob.type ? file.blob.type : 'application/x-apple-aspen-config');
+          return filename;
         });
       }
     },
@@ -3923,11 +3959,12 @@
       },
 
       getOverview: function () {
+        var alreadyHydrated = Boolean(domainHydrated.adblock);
         return ensureDomain('adblock').then(function () {
           return Promise.all([
             safeGet('/dns/querylog?limit=20'),
-            safeGet('/dns/stats'),
-            safeGet('/dns/status')
+            alreadyHydrated ? safeGet('/dns/stats') : Promise.resolve(null),
+            alreadyHydrated ? safeGet('/dns/status') : Promise.resolve(null)
           ]);
         }).then(function (arr) {
           var qlRes = arr[0];
@@ -3942,14 +3979,7 @@
                 st.adblock.queryLogHasMore = rows.length >= 20 && Boolean(st.adblock.queryLogOldest);
               }
               if (dnsMetrics) {
-                st.adblock.statistics = clone(dnsMetrics);
-                var totalQ = Number(dnsMetrics.num_dns_queries || 0);
-                var blkQ = Number(dnsMetrics.num_blocked_filtering || 0);
-                var avgRaw = Number(dnsMetrics.avg_processing_time || 0);
-                st.adblock.queriesToday = totalQ;
-                st.adblock.blockedToday = blkQ;
-                st.adblock.blockedPercent = totalQ > 0 ? Number(((blkQ / totalQ) * 100).toFixed(1)) : 0;
-                st.adblock.avgLatencyMs = Number((avgRaw * 1000).toFixed(1));
+                applyAdGuardSummaryMetrics(st, dnsMetrics);
               }
               if (dnsStatRes) {
                 st.adblock.running = Boolean(dnsStatRes.running);
@@ -4020,16 +4050,8 @@
               st.adblock.queryLogHasMore = incoming.length >= reqLimit && Boolean(st.adblock.queryLogOldest);
             }
             if (dnsMetrics) {
-              st.adblock.statistics = clone(dnsMetrics);
-              if (safeRecent === 0) {
-                var totalQ = Number(dnsMetrics.num_dns_queries || 0);
-                var blkQ = Number(dnsMetrics.num_blocked_filtering || 0);
-                var avgRaw = Number(dnsMetrics.avg_processing_time || 0);
-                st.adblock.queriesToday = totalQ;
-                st.adblock.blockedToday = blkQ;
-                st.adblock.blockedPercent = totalQ > 0 ? Number(((blkQ / totalQ) * 100).toFixed(1)) : 0;
-                st.adblock.avgLatencyMs = Number((avgRaw * 1000).toFixed(1));
-              }
+              if (safeRecent === 0) applyAdGuardSummaryMetrics(st, dnsMetrics);
+              else st.adblock.statistics = clone(dnsMetrics);
             }
             if (dnsStatRes) {
               st.adblock.running = Boolean(dnsStatRes.running);
@@ -4052,30 +4074,14 @@
         var url = '/dns/stats' + (reqRecent > 0 ? '?recent=' + encodeURIComponent(reqRecent) : '');
         return Hive.api.request(url, { method: 'GET' }).then(function (metrics) {
           updateRuntime(function (st) {
-            st.adblock.statistics = clone(metrics || {});
-            if (!metrics || reqRecent > 0) return;
-            var totalQ = Number(metrics.num_dns_queries || 0);
-            var blockedQ = Number(metrics.num_blocked_filtering || 0);
-            var avgRaw = Number(metrics.avg_processing_time || 0);
-            st.adblock.queriesToday = totalQ;
-            st.adblock.blockedToday = blockedQ;
-            st.adblock.blockedPercent = totalQ > 0 ? Number(((blockedQ / totalQ) * 100).toFixed(1)) : 0;
-            st.adblock.avgLatencyMs = Number((avgRaw * 1000).toFixed(1));
+            if (!metrics || reqRecent > 0) {
+              st.adblock.statistics = clone(metrics || {});
+              return;
+            }
+            applyAdGuardSummaryMetrics(st, metrics);
           }, 'stats-refresh');
           return clone(metrics || {});
         });
-      },
-
-      toggleEnabled: function (enabled, duration) {
-        Hive.store.stageMutation(
-          { module: 'AdBlock' },
-          function (state) {
-            state.adblock.enabled = Boolean(enabled);
-            if (duration !== undefined) state.adblock.protectionPauseDuration = Math.max(0, Number(duration) || 0);
-          },
-          { reason: 'inline-toggle' }
-        );
-        return Promise.resolve({ enabled: Boolean(enabled) });
       },
 
       toggleForceDns: function (enabled) {
@@ -4100,10 +4106,6 @@
           { reason: 'inline-toggle' }
         );
         return Promise.resolve({ id: id, enabled: Boolean(enabled) });
-      },
-
-      addFeed: function (payload) {
-        return Hive.services.adblock.saveFeed(payload);
       },
 
       saveFeed: function (payload) {
@@ -4164,7 +4166,7 @@
           });
         });
         return chain.then(function () {
-          return bootstrapAll().then(function () { return results; });
+          return refreshDomain('adblock').then(function () { return results; });
         });
       },
 
@@ -4228,13 +4230,6 @@
           state.adblock.passthroughRules = parsed.passthrough;
         });
         return Promise.resolve({ ok: true, count: lines.length });
-      },
-
-      savePassthroughRules: function (rules) {
-        Hive.store.stageMutation({ module: 'AdBlock' }, function (state) {
-          state.adblock.passthroughRules = Array.isArray(rules) ? rules.map(function (rule) { return String(rule).trim(); }).filter(Boolean) : [];
-        });
-        return Promise.resolve({ ok: true });
       },
 
       toggleBlockedService: function (serviceId, blocked) {
@@ -4502,7 +4497,7 @@
             body: { content: String(content || ''), run_now: Boolean(runNow) }
           })
           .then(function (res) {
-            return bootstrapAll().then(function () { return res; });
+            return refreshDomain('settings').then(function () { return res; });
           });
       },
 
@@ -4510,7 +4505,7 @@
         return Hive.api
           .request('/system/watchdog', { method: 'PUT', body: cfg })
           .then(function (res) {
-            return bootstrapAll().then(function () { return res; });
+            return refreshDomain('settings').then(function () { return res; });
           });
       },
 
@@ -4539,19 +4534,19 @@
 
       addCronJob: function (job) {
         return Hive.api.request('/services/cron', { method: 'POST', body: job }).then(function (res) {
-          return bootstrapAll().then(function () { return res; });
+          return refreshDomain('settings').then(function () { return res; });
         });
       },
 
       updateCronJob: function (id, job) {
         return Hive.api.request('/services/cron/' + encodeURIComponent(id), { method: 'PUT', body: job }).then(function (res) {
-          return bootstrapAll().then(function () { return res; });
+          return refreshDomain('settings').then(function () { return res; });
         });
       },
 
       deleteCronJob: function (id) {
         return Hive.api.request('/services/cron/' + encodeURIComponent(id), { method: 'DELETE' }).then(function (res) {
-          return bootstrapAll().then(function () { return res; });
+          return refreshDomain('settings').then(function () { return res; });
         });
       },
 
@@ -4561,7 +4556,7 @@
 
       saveSysctl: function (cfg) {
         return Hive.api.request('/system/sysctl', { method: 'PUT', body: cfg }).then(function (res) {
-          return bootstrapAll().then(function () { return res; });
+          return refreshDomain('settings').then(function () { return res; });
         });
       },
 
@@ -5250,35 +5245,51 @@
         });
       },
 
+      listLanHints: function () {
+        var st = Hive.store.getState();
+        var lanIf = (st.lanConfig && st.lanConfig.interface) || 'eth0';
+        var build = function (dhcpRes, neighRes) {
+          var byIp = {};
+          var add = function (ip, name, mac) {
+            var clean = String(ip || '').trim();
+            if (!clean || clean.indexOf(':') !== -1) return;
+            if (!byIp[clean]) {
+              byIp[clean] = { ip: clean, displayName: name || mac || clean, mac: String(mac || '').toUpperCase(), kind: 'lan' };
+            } else if (name && byIp[clean].displayName === clean) {
+              byIp[clean].displayName = name;
+            }
+          };
+          ((dhcpRes && dhcpRes.static_leases) || (st.dhcp && st.dhcp.reservations) || []).forEach(function (r) {
+            add(r.ip, r.hostname, r.mac);
+          });
+          ((dhcpRes && dhcpRes.leases) || (st.dhcp && st.dhcp.leases) || []).forEach(function (l) {
+            add(l.ip, l.hostname, l.mac);
+          });
+          var neighList = (neighRes && Array.isArray(neighRes.neighbors)) ? neighRes.neighbors : (st.neighbors || []);
+          neighList.forEach(function (n) {
+            var dev = n.dev || n.iface || '';
+            if (dev && dev !== lanIf) return;
+            add(n.dst || n.ip, n.hostname, n.lladdr || n.mac);
+          });
+          return Object.keys(byIp).map(function (k) { return byIp[k]; });
+        };
+        if (domainHydrated.dhcpDns && Array.isArray(st.neighbors) && st.neighbors.length) {
+          return Promise.resolve(build(null, null));
+        }
+        return Promise.all([safeGet('/dhcp/status'), safeGet('/network/neighbors')]).then(function (arr) {
+          return build(arr[0], arr[1]);
+        });
+      },
+
       pinStaticIp: function (mac, ip, hostname) {
         var cleanMac = String(mac || '').trim().toLowerCase();
         var cleanIp = String(ip || '').trim();
         var cleanHost = String(hostname || '').trim();
         return Hive.api.request('/dhcp/leases/static', {
           method: 'POST',
-          body: {
-            mac: cleanMac,
-            ip: cleanIp,
-            hostname: cleanHost
-          }
+          body: { mac: cleanMac, ip: cleanIp, hostname: cleanHost }
         }).then(function (res) {
-          var id = 'res-' + cleanMac.replace(/[^a-f0-9]/gi, '').toUpperCase();
-          Hive.store.updateRuntimeState(function (st) {
-            var list = (st.dhcp && Array.isArray(st.dhcp.reservations)) ? st.dhcp.reservations : [];
-            var entry = {
-              id: id,
-              ip: cleanIp,
-              mac: cleanMac.toUpperCase(),
-              hostname: cleanHost || 'client',
-              iface: (st.lanConfig && st.lanConfig.interface) || 'eth0',
-              description: 'Pinned static lease'
-            };
-            var idx = list.findIndex(function (x) { return x.id === id || String(x.mac || '').toLowerCase() === cleanMac; });
-            if (idx !== -1) list[idx] = entry;
-            else list.push(entry);
-            st.dhcp.reservations = list;
-          }, 'devices-sync');
-          domainHydrated.dhcpDns = false;
+          syncStaticIpState(cleanMac, cleanIp, cleanHost);
           return res;
         });
       },
@@ -5289,29 +5300,9 @@
         var cleanHost = String(hostname || '').trim();
         return Hive.api.request('/dhcp/leases/static', {
           method: 'PUT',
-          body: {
-            mac: cleanMac,
-            ip: cleanIp,
-            hostname: cleanHost
-          }
+          body: { mac: cleanMac, ip: cleanIp, hostname: cleanHost }
         }).then(function (res) {
-          var id = 'res-' + cleanMac.replace(/[^a-f0-9]/gi, '').toUpperCase();
-          Hive.store.updateRuntimeState(function (st) {
-            var list = (st.dhcp && Array.isArray(st.dhcp.reservations)) ? st.dhcp.reservations : [];
-            var entry = {
-              id: id,
-              ip: cleanIp,
-              mac: cleanMac.toUpperCase(),
-              hostname: cleanHost || 'client',
-              iface: (st.lanConfig && st.lanConfig.interface) || 'eth0',
-              description: 'Pinned static lease'
-            };
-            var idx = list.findIndex(function (x) { return x.id === id || String(x.mac || '').toLowerCase() === cleanMac; });
-            if (idx !== -1) list[idx] = entry;
-            else list.push(entry);
-            st.dhcp.reservations = list;
-          }, 'devices-sync');
-          domainHydrated.dhcpDns = false;
+          syncStaticIpState(cleanMac, cleanIp, cleanHost);
           return res;
         });
       },
@@ -5361,14 +5352,7 @@
       },
 
       wakeOnLan: function (mac, iface) {
-        return Hive.api.request('/diag/wol', {
-          method: 'POST',
-          body: {
-            mac: String(mac || '').trim(),
-            interface: String(iface || '').trim(),
-            port: 9
-          }
-        });
+        return Hive.services.diagnostics.wakeOnLan(mac, iface, 9);
       }
     },
 
@@ -5480,9 +5464,6 @@
     staging: {
       list: function () {
         return Hive.store.getStagedChanges();
-      },
-      count: function () {
-        return Hive.store.getPendingCount();
       },
       apply: function () {
         return applyStagedToBackend();

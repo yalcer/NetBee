@@ -257,37 +257,6 @@
   }
 
   /**
-   * Run a callback once when an element enters (or approaches) the viewport.
-   */
-  function observeOnce(el, callback, options) {
-    var node = el && el.jquery ? el[0] : el;
-    if (!node || typeof callback !== 'function') return;
-
-    if (typeof window.IntersectionObserver !== 'function') {
-      callback(node);
-      return;
-    }
-
-    var opts = options || {};
-    var obs = trackObserver(
-      new window.IntersectionObserver(
-        function (entries) {
-          for (var i = 0; i < entries.length; i++) {
-            if (entries[i].isIntersecting) {
-              untrackObserver(obs);
-              callback(node);
-              break;
-            }
-          }
-        },
-        { root: opts.scrollRoot || null, rootMargin: opts.rootMargin || '180px 0px' }
-      ),
-      node
-    );
-    obs.observe(node);
-  }
-
-  /**
    * Render an instant structured shimmer skeleton matching Hive page anatomy
    * so route script loads and async API hydrations never display a blank screen.
    */
@@ -337,7 +306,6 @@
     renderRouteSkeleton: renderRouteSkeleton,
     renderTableRows: renderTableRows,
     renderGrid: renderGrid,
-    observeOnce: observeOnce,
     disconnect: disconnect
   };
 })(window, window.jQuery);

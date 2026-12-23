@@ -76,11 +76,11 @@
     state.lanDevices = fallback;
     populateDevicePicker();
 
-    if (Hive.services && Hive.services.devices && Hive.services.devices.getOverview) {
-      Hive.services.devices.getOverview().then(function (res) {
+    if (Hive.services && Hive.services.devices && Hive.services.devices.listLanHints) {
+      Hive.services.devices.listLanHints().then(function (list) {
         if (!state.$root || token !== state.mountToken) return;
-        if (res && Array.isArray(res.devices) && res.devices.length) {
-          state.lanDevices = res.devices.filter(function (d) { return d && d.ip && d.kind !== 'vpn'; });
+        if (Array.isArray(list) && list.length) {
+          state.lanDevices = list;
           populateDevicePicker();
         }
       }).catch(function () {});

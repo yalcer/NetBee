@@ -759,7 +759,6 @@
   background-color: var(--q-text-secondary) !important;
   box-shadow: none !important;
   transform: translateX(0);
-  will-change: transform;
   transition:
     transform 220ms var(--q-ease-out),
     background-color 200ms ease,
@@ -1367,12 +1366,6 @@ a.ui.active.label:hover,
   background-color: var(--q-firewall-soft);
   color: var(--q-firewall);
   border-color: var(--q-firewall-border);
-}
-
-.ui.label.q-net-ipv6 {
-  background-color: var(--q-ipv6-soft);
-  color: var(--q-ipv6);
-  border-color: var(--q-ipv6-border);
 }
 
 /* --------------------------------------------------------------------------

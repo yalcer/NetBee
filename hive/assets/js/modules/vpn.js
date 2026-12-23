@@ -696,8 +696,8 @@
     cleanupDetachedModals();
     ensureQrCode();
 
-    var devReq = Hive.services.devices
-      ? Hive.services.devices.getOverview().then(function (r) { return (r && r.devices) || []; }).catch(function () { return []; })
+    var devReq = Hive.services.devices && Hive.services.devices.listLanHints
+      ? Hive.services.devices.listLanHints().catch(function () { return []; })
       : Promise.resolve([]);
 
     Promise.all([

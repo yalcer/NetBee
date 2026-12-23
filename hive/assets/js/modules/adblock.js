@@ -67,7 +67,6 @@
     queryPollTimer: null,
     querySearchTimer: null,
     clientSearchResults: [],
-    syncingControls: false,
     stateListener: null
   };
 

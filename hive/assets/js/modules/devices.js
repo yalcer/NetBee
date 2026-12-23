@@ -437,6 +437,8 @@
   }
 
   function loadAndRender() {
+    if (state.loadingOverview) return;
+    state.loadingOverview = true;
     var token = state.mountToken;
     Hive.services.devices.getOverview().then(function (data) {
       if (!state.$root || token !== state.mountToken) return;
@@ -446,6 +448,8 @@
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
       Hive.ui.notify({ title: 'Devices Refresh Failed', message: (err && err.message) || 'Could not refresh connected devices.', type: 'error' });
+    }).finally(function () {
+      state.loadingOverview = false;
     });
   }
 

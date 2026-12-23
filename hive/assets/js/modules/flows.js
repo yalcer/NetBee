@@ -433,7 +433,7 @@
       if (!state.$root || token !== state.mountToken) return;
       state.$root.html(
         '<div class="ui negative message"><div class="header">Unable to Load Active Connections</div><p>' +
-        esc((err && err.message) || 'Failed to read kernel conntrack sessions.') +
+        Hive.format.escapeHtml((err && err.message) || 'Failed to read kernel conntrack sessions.') +
         '</p></div>'
       );
     });

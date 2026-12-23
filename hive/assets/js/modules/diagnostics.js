@@ -17,8 +17,7 @@
     interfaces: [],
     packets: [],
     iperfSrvStatus: { running: false, remaining_seconds: 0 },
-    iperfPollTimer: null,
-    stateListener: null
+    iperfPollTimer: null
   };
 
   function formatMtrOutput(data, target) {

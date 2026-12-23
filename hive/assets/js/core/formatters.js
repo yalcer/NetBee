@@ -89,21 +89,6 @@
     return map[String(zone || '').toLowerCase()] || String(zone || '').toUpperCase();
   }
 
-  function ifaceTypeLabel(type) {
-    var map = {
-      physical: 'Physical NIC',
-      vlan: '802.1Q VLAN',
-      bridge: 'L2 Bridge',
-      bond: 'Bond / LACP',
-      pppoe: 'PPPoE',
-      wireguard: 'WireGuard',
-      loopback: 'Loopback',
-      gre: 'GRE Tunnel',
-      vxlan: 'VXLAN'
-    };
-    return map[String(type || '').toLowerCase()] || 'Interface';
-  }
-
   function actionBadgeClass(action) {
     var map = {
       pass: 'q-act-pass',
@@ -129,7 +114,6 @@
     clockNow: formatClockNow,
     zoneBadgeClass: zoneBadgeClass,
     zoneLabel: zoneLabel,
-    ifaceTypeLabel: ifaceTypeLabel,
     actionBadgeClass: actionBadgeClass,
     progressSeverityClass: progressSeverityClass
   };

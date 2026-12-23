@@ -932,18 +932,6 @@ a.q-kpi-card:hover {
   margin-bottom: var(--q-space-5);
 }
 
-/* --------------------------------------------------------------------------
-   Phase 5: Packet Capture Row Selection
-   -------------------------------------------------------------------------- */
-
-.q-pkt-row {
-  cursor: pointer;
-}
-
-.q-pkt-row.is-selected td {
-  background-color: var(--q-primary-soft) !important;
-}
-
 @media (max-width: 768px) {
   .q-backup-grid {
     grid-template-columns: 1fr;
