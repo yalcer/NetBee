@@ -9,12 +9,27 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/yalcer/netbee/netbeed/internal/config"
 	"github.com/yalcer/netbee/netbeed/internal/sys"
 )
+
+// isIgnoredStatsIface returns true for kernel-internal / virtual shaping devices
+// (loopback, SQM IFB mirror interfaces, tunnel helpers) that should never appear as traffic ports.
+func isIgnoredStatsIface(iface string) bool {
+	if iface == "" || iface == "lo" {
+		return true
+	}
+	for _, pfx := range []string{"ifb", "sit", "ip6tnl", "ip6gre", "gre", "teql", "dummy", "veth", "docker"} {
+		if strings.HasPrefix(iface, pfx) {
+			return true
+		}
+	}
+	return false
+}
 
 // TrafficPeakEntry tracks live throughput plus persisted all-time and session peak speeds for an interface.
 type TrafficPeakEntry struct {
@@ -113,7 +128,7 @@ func (t *trafficPeakTracker) sampleOnce(now time.Time, counters map[string]sys.N
 	nowISO := now.UTC().Format(time.RFC3339)
 
 	for iface, cur := range counters {
-		if iface == "" || iface == "lo" {
+		if isIgnoredStatsIface(iface) {
 			continue
 		}
 		rec, ok := t.records[iface]
@@ -245,7 +260,7 @@ func (t *trafficPeakTracker) loadFromDisk() {
 		t.since = pf.Since
 	}
 	for name, rec := range pf.Interfaces {
-		if name == "" || rec == nil {
+		if isIgnoredStatsIface(name) || rec == nil {
 			continue
 		}
 		cp := *rec
@@ -269,7 +284,7 @@ func (t *trafficPeakTracker) flushLocked() {
 		Interfaces: make(map[string]*TrafficPeakEntry, len(t.records)),
 	}
 	for k, v := range t.records {
-		if v == nil || (v.PeakRxMbps == 0 && v.PeakTxMbps == 0 && v.ResetAt == "") {
+		if isIgnoredStatsIface(k) || v == nil || (v.PeakRxMbps == 0 && v.PeakTxMbps == 0 && v.ResetAt == "") {
 			continue
 		}
 		cp := *v
@@ -295,18 +310,42 @@ func (s *Server) handleGetTrafficPeaks(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	since, recs := s.peaks.Snapshot()
+	since, rawRecs := s.peaks.Snapshot()
+	recs := make(map[string]TrafficPeakEntry, len(rawRecs))
+	for k, v := range rawRecs {
+		if !isIgnoredStatsIface(k) {
+			recs[k] = v
+		}
+	}
 	st := s.Store.Get()
 	wanIface := EffectiveSQMInterface("", st.WAN)
+	if isIgnoredStatsIface(wanIface) {
+		wanIface = ""
+	}
 	if _, ok := recs[wanIface]; !ok {
-		if logDev := wanLogicalDev(st.WAN); logDev != "" {
+		if wanIface == "ppp0" {
+			if _, statErr := os.Stat("/sys/class/net/ppp0"); statErr == nil {
+				// ppp0 is live even if no peak sample has been recorded yet; keep ppp0 as active WAN
+			} else if logDev := wanLogicalDev(st.WAN); logDev != "" && !isIgnoredStatsIface(logDev) {
+				wanIface = logDev
+			}
+		} else if logDev := wanLogicalDev(st.WAN); logDev != "" && !isIgnoredStatsIface(logDev) {
 			if _, okLog := recs[logDev]; okLog {
 				wanIface = logDev
 			}
 		}
 	}
-	if _, ok := recs[wanIface]; !ok && st.WAN.Interface != "" {
-		wanIface = st.WAN.Interface
+	if wanIface == "" {
+		if logDev := wanLogicalDev(st.WAN); logDev != "" && !isIgnoredStatsIface(logDev) {
+			wanIface = logDev
+		} else if st.WAN.Interface != "" && !isIgnoredStatsIface(st.WAN.Interface) {
+			wanIface = st.WAN.Interface
+		}
+	}
+	if _, ok := recs[wanIface]; !ok && wanIface != "ppp0" && st.WAN.Interface != "" && !isIgnoredStatsIface(st.WAN.Interface) {
+		if _, okPhys := recs[st.WAN.Interface]; okPhys {
+			wanIface = st.WAN.Interface
+		}
 	}
 	resp := map[string]any{
 		"since":      since,

@@ -229,7 +229,19 @@
       state.$root.find('#q-ov-dev-right').text('Devices →');
     }
 
-    var ab = state.adblockStats;
+    var storeAb = (Hive.store && Hive.store.getState().adblock) || null;
+    var ab = state.adblockStats || (storeAb ? {
+      queriesToday: Number(storeAb.queriesToday || 0),
+      blockedToday: Number(storeAb.blockedToday || 0),
+      protectionEnabled: storeAb.enabled !== false
+    } : null);
+    if (storeAb && state.adblockStats) {
+      ab = {
+        queriesToday: Number(storeAb.queriesToday || state.adblockStats.queriesToday || 0),
+        blockedToday: Number(storeAb.blockedToday || state.adblockStats.blockedToday || 0),
+        protectionEnabled: storeAb.enabled !== false
+      };
+    }
     var daemons = (snapshot && snapshot.daemons) || (Hive.store ? Hive.store.getState().daemons : []) || [];
     var aghDaemon = daemons.find(function (d) { return d && String(d.name || '').toLowerCase() === 'adguardhome'; });
     var aghUp = aghDaemon ? Boolean(aghDaemon.running) : true;
@@ -451,7 +463,7 @@
     var hasTemp = sys.cpuTempC !== null && sys.cpuTempC !== undefined;
     var tempText = hasTemp ? (Number(sys.cpuTempC).toFixed(1) + '°C') : '';
     state.$root.find('#q-ov-health-val').html(
-      cpuPct + '% <span style="font-size:13px;color:var(--q-text-muted);font-weight:500;">CPU' +
+      Math.round(cpuPct) + '% <span style="font-size:13px;color:var(--q-text-muted);font-weight:500;">CPU' +
       (tempText ? (' · ' + esc(tempText)) : '') + '</span>'
     );
     state.$root.find('#q-ov-health-mem').text('RAM ' + memPct + '% (' + memUsed + '/' + memTotal + ' MB)');
@@ -606,60 +618,36 @@
     if (cachedAb && (cachedAb.queriesToday > 0 || cachedAb.blockedToday > 0)) {
       state.adblockStats = {
         queriesToday: Number(cachedAb.queriesToday || 0),
-        blockedToday: Number(cachedAb.blockedToday || 0)
+        blockedToday: Number(cachedAb.blockedToday || 0),
+        protectionEnabled: cachedAb.enabled !== false
       };
+    }
+    var cachedDev = Hive.store ? Hive.store.getState().devicesSummary : null;
+    if (cachedDev && !state.devicesSummary) {
+      state.devicesSummary = cachedDev;
     }
 
     if (Hive.api && Hive.api.request) {
+      var devPromise = (Hive.services && Hive.services.devices && Hive.services.devices.getSummary)
+        ? Hive.services.devices.getSummary().catch(function () { return null; })
+        : Promise.resolve(null);
       Promise.all([
-        Hive.api.request('/network/neighbors', { method: 'GET' }).catch(function () { return null; }),
-        Hive.api.request('/dhcp/status', { method: 'GET' }).catch(function () { return null; }),
+        devPromise,
         Hive.api.request('/dns/stats', { method: 'GET' }).catch(function () { return null; }),
         Hive.api.request('/dns/status', { method: 'GET' }).catch(function () { return null; })
       ]).then(function (arr) {
         if (!state.$root || token !== state.mountToken) return;
-        var neighRes = arr[0];
-        var leasesRes = arr[1];
-        var stats = arr[2];
-        var dnsStatus = arr[3];
+        var devSummary = arr[0];
+        var stats = arr[1];
+        var dnsStatus = arr[2];
 
-        var seen = {};
-        var onlineCnt = 0;
-        var neighs = (neighRes && Array.isArray(neighRes.neighbors)) ? neighRes.neighbors : [];
-        neighs.forEach(function (n) {
-          if (!n || !n.ip || n.ip.indexOf(':') !== -1) return;
-          var key = (n.mac || n.ip).toLowerCase();
-          var stStr = String(n.state || '').toUpperCase();
-          var isOn = stStr === 'REACHABLE' || stStr === 'DELAY' || stStr === 'PROBE';
-          if (!seen[key]) {
-            seen[key] = isOn;
-            if (isOn) onlineCnt += 1;
-          } else if (isOn && !seen[key]) {
-            seen[key] = true;
-            onlineCnt += 1;
-          }
-        });
-        var leases = []
-          .concat((leasesRes && Array.isArray(leasesRes.leases)) ? leasesRes.leases : [])
-          .concat((leasesRes && Array.isArray(leasesRes.static_leases)) ? leasesRes.static_leases : []);
-        leases.forEach(function (l) {
-          if (!l || (!l.mac && !l.ip)) return;
-          var key = (l.mac || l.ip).toLowerCase();
-          if (seen[key] === undefined) seen[key] = false;
-        });
-        var fwRules = (Hive.store && Hive.store.getState().firewallRules) || [];
-        var pausedCnt = fwRules.filter(function (r) {
-          return r && r.enabled && String(r.action || '').toLowerCase() === 'drop' && String(r.name || '').indexOf('Pause ') === 0;
-        }).length;
-
-        state.devicesSummary = {
-          total: Object.keys(seen).length,
-          online: onlineCnt,
-          paused: pausedCnt,
-          vpn: 0
-        };
-
+        if (devSummary) {
+          state.devicesSummary = devSummary;
+        }
         if (stats || dnsStatus) {
+          if (Hive.services && Hive.services.adblock && Hive.services.adblock.syncMetrics) {
+            Hive.services.adblock.syncMetrics(stats, dnsStatus);
+          }
           state.adblockStats = {
             queriesToday: Number((stats && stats.num_dns_queries) || 0),
             blockedToday: Number((stats && stats.num_blocked_filtering) || 0),

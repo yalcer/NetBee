@@ -149,8 +149,8 @@
     var blocked = [];
     var allowlist = [];
     var passthrough = [];
-    // Matches standard domains, leading wildcards (*.example.com), inline wildcards, and underscore labels
-    var ruleDomainRe = /^(?:\*\.)?(?:[a-z0-9_*][a-z0-9_*-]*\.)+[a-z0-9*-]{2,}$/i;
+    // Matches standard domains, leading wildcards (*.example.com), trailing/TLD wildcards (redlib.*), inline wildcards, and underscore labels
+    var ruleDomainRe = /^(?:\*\.)?(?:[a-z0-9_*][a-z0-9_*-]*\.)+(?:\*|[a-z0-9*-]{2,}|[a-z0-9-]*\*[a-z0-9-]*)$/i;
 
     function splitHostAndMods(rawPart) {
       var s = String(rawPart || '').trim();
@@ -281,7 +281,13 @@
     return out;
   }
 
-  function convertVnstatSeries(vnstatJson, wanDev) {
+  function isIgnoredTrafficIface(name) {
+    var s = String(name || '');
+    if (!s || s === 'lo') return true;
+    return /^(ifb|sit|ip6tnl|ip6gre|gre|teql|dummy|veth|docker)/i.test(s);
+  }
+
+  function convertVnstatSeries(vnstatJson, wanCandidates, lanIf) {
     var fallback = {
       '1h': [{ label: 'Now', rx: 0, tx: 0 }],
       '24h': [{ label: 'Now', rx: 0, tx: 0 }]
@@ -289,9 +295,23 @@
     if (!vnstatJson || !Array.isArray(vnstatJson.interfaces) || !vnstatJson.interfaces.length) {
       return fallback;
     }
-    var ifaceObj =
-      vnstatJson.interfaces.find(function (x) { return x.name === wanDev; }) ||
-      vnstatJson.interfaces[0];
+    var candidates = Array.isArray(wanCandidates) ? wanCandidates : [wanCandidates];
+    var ifaceObj = null;
+    for (var ci = 0; ci < candidates.length; ci++) {
+      var cand = candidates[ci];
+      if (!cand || isIgnoredTrafficIface(cand)) continue;
+      var hit = vnstatJson.interfaces.find(function (x) { return x && x.name === cand; });
+      if (hit) {
+        ifaceObj = hit;
+        break;
+      }
+    }
+    if (!ifaceObj) {
+      // Never silently fall back to LAN or virtual IFB interfaces for WAN throughput charts
+      ifaceObj = vnstatJson.interfaces.find(function (x) {
+        return x && x.name && !isIgnoredTrafficIface(x.name) && x.name !== lanIf;
+      }) || null;
+    }
     if (!ifaceObj || !ifaceObj.traffic) return fallback;
 
     function pad2(n) { return n < 10 ? '0' + n : String(n); }
@@ -972,7 +992,13 @@
 
       // 5. Historical Throughput (vnStat)
       if (vnstatRes !== undefined) {
-        var hist = convertVnstatSeries(vnstatRes, defaultGwDev || wanIf);
+        var wanLogical = (st.wanConfig && (st.wanConfig.vlanEnabled || st.wanConfig.mode === 'ont_vlan'))
+          ? (wanIf + '.' + (st.wanConfig.vlanId || 35))
+          : '';
+        var wanPref = (st.wanConfig && (st.wanConfig.mode === 'pppoe' || st.wanConfig.mode === 'ont_vlan'))
+          ? [defaultGwDev, 'ppp0', wanLogical, wanIf]
+          : [defaultGwDev, wanLogical, wanIf];
+        var hist = convertVnstatSeries(vnstatRes, wanPref, lanIf);
         st.system.throughput['1h'] = hist['1h'];
         st.system.throughput['24h'] = hist['24h'];
       }
@@ -3820,16 +3846,72 @@
     },
 
     adblock: {
+      syncMetrics: function (dnsMetrics, dnsStatRes, opts) {
+        if (!dnsMetrics && !dnsStatRes) return;
+        var customWindow = Boolean(opts && opts.customWindow);
+        updateRuntime(function (st) {
+          if (dnsMetrics) {
+            st.adblock.statistics = clone(dnsMetrics);
+            if (!customWindow) {
+              var totalQ = Number(dnsMetrics.num_dns_queries || 0);
+              var blkQ = Number(dnsMetrics.num_blocked_filtering || 0);
+              var avgRaw = Number(dnsMetrics.avg_processing_time || 0);
+              st.adblock.queriesToday = totalQ;
+              st.adblock.blockedToday = blkQ;
+              st.adblock.blockedPercent = totalQ > 0 ? Number(((blkQ / totalQ) * 100).toFixed(1)) : 0;
+              st.adblock.avgLatencyMs = Number((avgRaw * 1000).toFixed(1));
+            }
+          }
+          if (dnsStatRes) {
+            st.adblock.running = Boolean(dnsStatRes.running);
+            var abCommitted = Hive.store.getCommittedState().adblock;
+            var abWorking = Hive.store.getState().adblock;
+            if (abCommitted && abWorking && abCommitted.enabled === abWorking.enabled) {
+              st.adblock.enabled = dnsStatRes.protection_enabled !== false;
+              st.adblock.protectionPauseDuration = Number(dnsStatRes.protection_disabled_duration || 0);
+            }
+          }
+        }, 'stats-refresh');
+      },
+
       getOverview: function () {
         return ensureDomain('adblock').then(function () {
-          return safeGet('/dns/querylog?limit=20');
-        }).then(function (qlRes) {
-          if (qlRes) {
+          return Promise.all([
+            safeGet('/dns/querylog?limit=20'),
+            safeGet('/dns/stats'),
+            safeGet('/dns/status')
+          ]);
+        }).then(function (arr) {
+          var qlRes = arr[0];
+          var dnsMetrics = arr[1];
+          var dnsStatRes = arr[2];
+          if (qlRes || dnsMetrics || dnsStatRes) {
             updateRuntime(function (st) {
-              var rows = mapQueryLogRows(qlRes);
-              st.adblock.queryLog = rows;
-              st.adblock.queryLogOldest = (qlRes && qlRes.oldest) ? String(qlRes.oldest) : (rows.length ? rows[rows.length - 1].timeRaw : '');
-              st.adblock.queryLogHasMore = rows.length >= 20 && Boolean(st.adblock.queryLogOldest);
+              if (qlRes) {
+                var rows = mapQueryLogRows(qlRes);
+                st.adblock.queryLog = rows;
+                st.adblock.queryLogOldest = (qlRes && qlRes.oldest) ? String(qlRes.oldest) : (rows.length ? rows[rows.length - 1].timeRaw : '');
+                st.adblock.queryLogHasMore = rows.length >= 20 && Boolean(st.adblock.queryLogOldest);
+              }
+              if (dnsMetrics) {
+                st.adblock.statistics = clone(dnsMetrics);
+                var totalQ = Number(dnsMetrics.num_dns_queries || 0);
+                var blkQ = Number(dnsMetrics.num_blocked_filtering || 0);
+                var avgRaw = Number(dnsMetrics.avg_processing_time || 0);
+                st.adblock.queriesToday = totalQ;
+                st.adblock.blockedToday = blkQ;
+                st.adblock.blockedPercent = totalQ > 0 ? Number(((blkQ / totalQ) * 100).toFixed(1)) : 0;
+                st.adblock.avgLatencyMs = Number((avgRaw * 1000).toFixed(1));
+              }
+              if (dnsStatRes) {
+                st.adblock.running = Boolean(dnsStatRes.running);
+                var abCommitted = Hive.store.getCommittedState().adblock;
+                var abWorking = Hive.store.getState().adblock;
+                if (abCommitted && abWorking && abCommitted.enabled === abWorking.enabled) {
+                  st.adblock.enabled = dnsStatRes.protection_enabled !== false;
+                  st.adblock.protectionPauseDuration = Number(dnsStatRes.protection_disabled_duration || 0);
+                }
+              }
             }, 'querylog-refresh');
           }
           return clone(Hive.store.getState().adblock);
@@ -3891,13 +3973,15 @@
             }
             if (dnsMetrics) {
               st.adblock.statistics = clone(dnsMetrics);
-              var totalQ = Number(dnsMetrics.num_dns_queries || 0);
-              var blkQ = Number(dnsMetrics.num_blocked_filtering || 0);
-              var avgRaw = Number(dnsMetrics.avg_processing_time || 0);
-              st.adblock.queriesToday = totalQ;
-              st.adblock.blockedToday = blkQ;
-              st.adblock.blockedPercent = totalQ > 0 ? Number(((blkQ / totalQ) * 100).toFixed(1)) : 0;
-              st.adblock.avgLatencyMs = Number((avgRaw * 1000).toFixed(1));
+              if (safeRecent === 0) {
+                var totalQ = Number(dnsMetrics.num_dns_queries || 0);
+                var blkQ = Number(dnsMetrics.num_blocked_filtering || 0);
+                var avgRaw = Number(dnsMetrics.avg_processing_time || 0);
+                st.adblock.queriesToday = totalQ;
+                st.adblock.blockedToday = blkQ;
+                st.adblock.blockedPercent = totalQ > 0 ? Number(((blkQ / totalQ) * 100).toFixed(1)) : 0;
+                st.adblock.avgLatencyMs = Number((avgRaw * 1000).toFixed(1));
+              }
             }
             if (dnsStatRes) {
               st.adblock.running = Boolean(dnsStatRes.running);
@@ -3921,7 +4005,7 @@
         return Hive.api.request(url, { method: 'GET' }).then(function (metrics) {
           updateRuntime(function (st) {
             st.adblock.statistics = clone(metrics || {});
-            if (!metrics) return;
+            if (!metrics || reqRecent > 0) return;
             var totalQ = Number(metrics.num_dns_queries || 0);
             var blockedQ = Number(metrics.num_blocked_filtering || 0);
             var avgRaw = Number(metrics.avg_processing_time || 0);
@@ -4951,11 +5035,139 @@
             return String(a.displayName).localeCompare(String(b.displayName));
           });
 
+          var summary = {
+            total: list.length,
+            online: list.filter(function (d) { return d.online; }).length,
+            paused: list.filter(function (d) { return d.paused || d.hasSchedule; }).length,
+            vpn: list.filter(function (d) { return d.kind === 'vpn'; }).length
+          };
+          if (Hive.store) {
+            updateRuntime(function (cur) {
+              cur.devicesSummary = summary;
+            }, 'devices-summary');
+          }
+
           return {
             devices: list,
+            summary: summary,
             lanIf: lanIf,
             lanIp: lanIp
           };
+        });
+      },
+
+      getSummary: function () {
+        return Promise.all([
+          safeGet('/network/neighbors'),
+          safeGet('/dhcp/status'),
+          safeGet('/firewall/conntrack'),
+          safeGet('/firewall/config'),
+          safeGet('/vpn/wireguard')
+        ]).then(function (arr) {
+          var neighRes = arr[0] || {};
+          var dhcpRes = arr[1] || {};
+          var ctRes = arr[2] || {};
+          var fwRes = arr[3] || {};
+          var wgRes = arr[4] || {};
+
+          var st = Hive.store ? Hive.store.getState() : {};
+          var lanIf = (st.lanConfig && st.lanConfig.interface) || dhcpRes.interface_name || 'eth0';
+          var lanIp = (st.lanConfig && st.lanConfig.ip) || '192.168.10.1';
+          var lanPrefix = lanIp.split('.').slice(0, 3).join('.') + '.';
+          var byKey = {};
+          var ipToKey = {};
+
+          function normMac(m) {
+            var s = String(m || '').trim().toUpperCase();
+            return /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(s) ? s : '';
+          }
+          function ensureEntry(macRaw, ipRaw, kind) {
+            var mac = normMac(macRaw);
+            var ip = String(ipRaw || '').trim();
+            if (ip === lanIp) return null;
+            var key = mac || (ip ? (ipToKey[ip] || ('IP:' + ip)) : '');
+            if (!key) return null;
+            if (mac && ip && ipToKey[ip] && ipToKey[ip] !== mac && byKey[ipToKey[ip]]) {
+              var old = byKey[ipToKey[ip]];
+              delete byKey[ipToKey[ip]];
+              old.key = mac;
+              byKey[mac] = old;
+            }
+            if (!byKey[key]) {
+              byKey[key] = { key: key, kind: kind || 'lan', online: false, paused: false };
+            }
+            if (ip) ipToKey[ip] = byKey[key].key;
+            return byKey[key];
+          }
+
+          (dhcpRes.static_leases || []).forEach(function (sl) { ensureEntry(sl.mac, sl.ip, 'lan'); });
+          (dhcpRes.leases || []).forEach(function (l) { ensureEntry(l.mac, l.ip, 'lan'); });
+
+          var neighList = Array.isArray(neighRes) ? neighRes : (neighRes && Array.isArray(neighRes.neighbors) ? neighRes.neighbors : []);
+          neighList.forEach(function (n) {
+            var devName = String(n.dev || n.device || '');
+            if (devName && devName !== lanIf) return;
+            var ip = String(n.ip || n.dst || '').trim();
+            if (!ip || ip.indexOf('fe80:') === 0 || ip.indexOf('ff') === 0 || ip === lanIp) return;
+            var rawState = Array.isArray(n.state) ? n.state.join(' ') : String(n.state || '');
+            var stateUp = rawState.toUpperCase();
+            if (stateUp.indexOf('FAILED') !== -1 || stateUp.indexOf('INCOMPLETE') !== -1) return;
+            var d = ensureEntry(n.mac || n.lladdr, ip, 'lan');
+            if (!d) return;
+            if (stateUp.indexOf('REACHABLE') !== -1 || stateUp.indexOf('DELAY') !== -1 || stateUp.indexOf('PROBE') !== -1 || stateUp.indexOf('PERMANENT') !== -1) {
+              d.online = true;
+            }
+          });
+
+          var wgCfgObj = (wgRes && wgRes.config && typeof wgRes.config === 'object') ? wgRes.config : (wgRes || {});
+          var wgLiveMap = {};
+          if (wgRes && wgRes.live_peers) {
+            if (Array.isArray(wgRes.live_peers)) {
+              wgRes.live_peers.forEach(function (lp) { if (lp && lp.public_key) wgLiveMap[lp.public_key] = lp; });
+            } else if (typeof wgRes.live_peers === 'object') {
+              wgLiveMap = wgRes.live_peers;
+            }
+          }
+          (Array.isArray(wgCfgObj.peers) ? wgCfgObj.peers : []).forEach(function (p) {
+            var peerIp = String(p.allowed_ips || '').split(',')[0].split('/')[0].trim();
+            if (!peerIp) return;
+            var d = ensureEntry('', peerIp, 'vpn');
+            if (!d) return;
+            d.kind = 'vpn';
+            var live = (p.public_key && wgLiveMap[p.public_key]) || p;
+            var hs = Number(live.latest_handshake || 0);
+            if (hs > 0 && (Date.now() / 1000 - hs) < 300) d.online = true;
+          });
+
+          (ctRes.flows || []).forEach(function (f) {
+            var src = String(f.src || '').trim();
+            if (!src || src === lanIp) return;
+            var key = ipToKey[src];
+            var d = key ? byKey[key] : (src.indexOf(lanPrefix) === 0 ? ensureEntry('', src, 'lan') : null);
+            if (d) d.online = true;
+          });
+
+          var fwCfgObj = (fwRes && fwRes.config && typeof fwRes.config === 'object') ? fwRes.config : (fwRes || {});
+          (Array.isArray(fwCfgObj.custom_rules) ? fwCfgObj.custom_rules : []).forEach(function (r) {
+            if (!r || !r.enabled || r.action !== 'drop' || r.chain !== 'forward') return;
+            if (String(r.id || '').indexOf('dev_pause_') !== 0) return;
+            var rMac = normMac(r.src_mac);
+            var rIp = String(r.src_addr || '').trim();
+            var matched = (rMac && byKey[rMac]) || (rIp && ipToKey[rIp] && byKey[ipToKey[rIp]]) || ensureEntry(rMac, rIp, 'lan');
+            if (matched) matched.paused = true;
+          });
+
+          var items = Object.keys(byKey).map(function (k) { return byKey[k]; });
+          var summary = {
+            total: items.length,
+            online: items.filter(function (d) { return d.online; }).length,
+            paused: items.filter(function (d) { return d.paused; }).length,
+            vpn: items.filter(function (d) { return d.kind === 'vpn'; }).length
+          };
+          if (Hive.store) {
+            updateRuntime(function (cur) { cur.devicesSummary = summary; }, 'devices-summary');
+          }
+          return summary;
         });
       },
 
@@ -5169,6 +5381,9 @@
           safeGet('/dns/stats'),
           safeGet('/firewall/conntrack')
         ]).then(function (arr) {
+          if (arr[3] && Hive.services && Hive.services.adblock && Hive.services.adblock.syncMetrics) {
+            Hive.services.adblock.syncMetrics(arr[3], null);
+          }
           var st = Hive.store.getState();
           return {
             vnstat: arr[0] || { interfaces: [] },

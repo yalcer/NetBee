@@ -502,7 +502,8 @@
         return;
       }
       Hive.store.updateTelemetry(function (sys, st) {
-        sys.cpuPercent = Math.round(Number(frame.cpu_pct || 0));
+        sys.cpuPercent = Number(Number(frame.cpu_pct || 0).toFixed(1));
+        sys.cpuSampled = true;
         if (frame.cpu_freq_mhz !== undefined) sys.cpuFreqMhz = frame.cpu_freq_mhz;
         if (frame.mem_used_mb !== undefined) sys.memUsedMb = Number(frame.mem_used_mb);
         if (frame.mem_total_mb !== undefined) sys.memTotalMb = Number(frame.mem_total_mb);

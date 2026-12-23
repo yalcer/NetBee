@@ -24,8 +24,34 @@
     liveEnabled: true,
     pollTimer: null,
     pollTickCount: 0,
-    refreshInFlight: false
+    refreshInFlight: false,
+    stateListener: null
   };
+
+  function isIgnoredIface(name) {
+    var s = String(name || '');
+    if (!s || s === 'lo') return true;
+    return /^(ifb|sit|ip6tnl|ip6gre|gre|teql|dummy|veth|docker)/i.test(s);
+  }
+
+  function resolvePreferredWanIface(snap) {
+    var peaksObj = (snap && snap.peaks) || {};
+    var st = (snap && snap.state) || {};
+    var wanCfg = st.wanConfig || {};
+    var wanPhys = wanCfg.interface || '';
+    var wanMode = String(wanCfg.mode || '').toLowerCase();
+    var wanLogical = (wanCfg.vlanEnabled || wanMode === 'ont_vlan') && wanPhys
+      ? (wanPhys + '.' + (wanCfg.vlanId || 35))
+      : '';
+    var gwIface = (st.system && st.system.gateways && st.system.gateways[0] && st.system.gateways[0].iface) || '';
+
+    if (peaksObj.wan_iface && !isIgnoredIface(peaksObj.wan_iface)) return peaksObj.wan_iface;
+    if (gwIface && !isIgnoredIface(gwIface)) return gwIface;
+    if (wanMode === 'pppoe' || wanMode === 'ont_vlan') return 'ppp0';
+    if (wanLogical && !isIgnoredIface(wanLogical)) return wanLogical;
+    if (wanPhys && !isIgnoredIface(wanPhys)) return wanPhys;
+    return 'eth1';
+  }
 
   function fmtBytes(bytes) {
     var b = Math.max(0, Number(bytes || 0));
@@ -79,7 +105,7 @@
     var map = {};
     var order = [];
     function add(name, labelHint) {
-      if (!name || name === 'lo') return;
+      if (isIgnoredIface(name)) return;
       if (!map[name]) {
         map[name] = { name: name, label: labelHint || name };
         order.push(name);
@@ -90,23 +116,33 @@
 
     var peaksObj = (snap && snap.peaks) || {};
     var st = (snap && snap.state) || {};
-    var wanIface = peaksObj.wan_iface || (st.wanConfig && st.wanConfig.interface) || '';
+    var wanCfg = st.wanConfig || {};
+    var wanPhys = wanCfg.interface || '';
+    var wanIface = resolvePreferredWanIface(snap);
     var lanIface = (st.lanConfig && st.lanConfig.interface) || 'eth0';
 
-    if (wanIface) add(wanIface, wanIface + ' (WAN)');
-    if (lanIface) add(lanIface, lanIface + ' (LAN)');
+    function tagFor(name) {
+      if (name === wanIface) return ' (WAN)';
+      if (name === lanIface) return ' (LAN)';
+      if (name === 'ppp0') return ' (WAN PPPoE)';
+      if (wanPhys && name === wanPhys) return ' (WAN Port)';
+      if (wanPhys && name.indexOf(wanPhys + '.') === 0) return ' (WAN VLAN)';
+      if (name.indexOf('wg') === 0) return ' (VPN)';
+      return '';
+    }
+
+    if (wanIface) add(wanIface, wanIface + tagFor(wanIface));
+    if (lanIface) add(lanIface, lanIface + tagFor(lanIface));
 
     var vnIfs = (snap && snap.vnstat && Array.isArray(snap.vnstat.interfaces)) ? snap.vnstat.interfaces : [];
     vnIfs.forEach(function (entry) {
       if (!entry || !entry.name) return;
-      var tag = entry.name === wanIface ? ' (WAN)' : entry.name === lanIface ? ' (LAN)' : (entry.name.indexOf('wg') === 0 ? ' (VPN)' : '');
-      add(entry.name, entry.name + tag);
+      add(entry.name, entry.name + tagFor(entry.name));
     });
 
     var peakIfs = peaksObj.interfaces || {};
     Object.keys(peakIfs).forEach(function (k) {
-      var tag = k === wanIface ? ' (WAN)' : k === lanIface ? ' (LAN)' : (k.indexOf('wg') === 0 ? ' (VPN)' : '');
-      add(k, k + tag);
+      add(k, k + tagFor(k));
     });
 
     return order.map(function (k) { return map[k]; });
@@ -115,17 +151,33 @@
   function pickDefaultIface(snap) {
     var list = getAvailableInterfaces(snap);
     var vnIfs = (snap && snap.vnstat && Array.isArray(snap.vnstat.interfaces)) ? snap.vnstat.interfaces : [];
+    var st = (snap && snap.state) || {};
+    var wanCfg = st.wanConfig || {};
+    var wanPhys = wanCfg.interface || '';
+    var wanLogical = (wanCfg.vlanEnabled || wanCfg.mode === 'ont_vlan') && wanPhys
+      ? (wanPhys + '.' + (wanCfg.vlanId || 35))
+      : '';
+    var wanIface = resolvePreferredWanIface(snap);
+
     var hasVnData = {};
+    var inVn = {};
     vnIfs.forEach(function (e) {
-      if (e && e.name && e.traffic && e.traffic.total && (e.traffic.total.rx > 0 || e.traffic.total.tx > 0)) {
+      if (!e || !e.name || isIgnoredIface(e.name)) return;
+      inVn[e.name] = true;
+      if (e.traffic && e.traffic.total && (e.traffic.total.rx > 0 || e.traffic.total.tx > 0)) {
         hasVnData[e.name] = true;
       }
     });
-    var wanIface = (snap && snap.peaks && snap.peaks.wan_iface) || '';
-    if (wanIface && hasVnData[wanIface]) return wanIface;
-    if (wanIface && list.some(function (x) { return x.name === wanIface; })) {
-      // Prefer WAN even if vnstat just started, unless another WAN/LAN has data and WAN is completely absent from vnstat
-      if (vnIfs.some(function (e) { return e && e.name === wanIface; })) return wanIface;
+
+    // Always prefer the active WAN uplink (ppp0 / eth1.35 / eth1 / swapped WAN) when present
+    var wanPriority = [wanIface, wanLogical, wanPhys];
+    for (var w = 0; w < wanPriority.length; w++) {
+      var cand = wanPriority[w];
+      if (cand && hasVnData[cand]) return cand;
+    }
+    for (var w2 = 0; w2 < wanPriority.length; w2++) {
+      var cand2 = wanPriority[w2];
+      if (cand2 && (inVn[cand2] || list.some(function (x) { return x.name === cand2; }))) return cand2;
     }
     for (var i = 0; i < list.length; i++) {
       if (hasVnData[list[i].name]) return list[i].name;
@@ -262,47 +314,95 @@
   }
 
   function buildBarSeries(summary, range) {
+    var now = new Date();
+
     if (range === '24h') {
-      return summary.hours.map(function (h) {
-        var hr = h.time ? pad2(h.time.hour) + ':00' : '—';
-        var full = (h.date ? dateKey(h.date) + ' ' : '') + hr;
-        var tot = Number(h.rx || 0) + Number(h.tx || 0);
-        return {
-          label: hr,
-          fullLabel: full,
-          a: Number(h.rx || 0),
-          b: Number(h.tx || 0),
-          meta: fmtSpeed(avgMbpsForBytes(tot, 3600))
-        };
+      var hourMap = {};
+      (summary.hours || []).forEach(function (h) {
+        if (!h || !h.date || !h.time) return;
+        hourMap[dateKey(h.date) + ' ' + pad2(h.time.hour)] = h;
       });
+      var hasAnyHour = Object.keys(hourMap).length > 0;
+      if (!hasAnyHour) return [];
+      var curHour = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), 0, 0);
+      var outH = [];
+      for (var hi = 23; hi >= 0; hi--) {
+        var dh = new Date(curHour.getTime() - hi * 3600000);
+        var dStr = dh.getFullYear() + '-' + pad2(dh.getMonth() + 1) + '-' + pad2(dh.getDate());
+        var hLbl = pad2(dh.getHours()) + ':00';
+        var recH = hourMap[dStr + ' ' + pad2(dh.getHours())];
+        var rxH = recH ? Number(recH.rx || 0) : 0;
+        var txH = recH ? Number(recH.tx || 0) : 0;
+        var totH = rxH + txH;
+        outH.push({
+          label: hLbl,
+          fullLabel: dStr + ' ' + hLbl,
+          a: rxH,
+          b: txH,
+          empty: !recH,
+          meta: totH > 0 ? fmtSpeed(avgMbpsForBytes(totH, 3600)) : ''
+        });
+      }
+      return outH;
     }
+
     if (range === '7d' || range === '30d') {
-      var slice = summary.days.slice(range === '7d' ? -7 : -30);
-      return slice.map(function (d) {
-        var lbl = d.date ? (MONTH_SHORT[(d.date.month || 1) - 1] + ' ' + d.date.day) : '—';
-        var full = d.date ? dateKey(d.date) : lbl;
-        var tot = Number(d.rx || 0) + Number(d.tx || 0);
-        return {
-          label: lbl,
-          fullLabel: full,
-          a: Number(d.rx || 0),
-          b: Number(d.tx || 0),
-          meta: fmtSpeed(avgMbpsForBytes(tot, 86400))
-        };
+      var dayMap = {};
+      (summary.days || []).forEach(function (d) {
+        if (!d || !d.date) return;
+        dayMap[dateKey(d.date)] = d;
+      });
+      if (!Object.keys(dayMap).length) return [];
+      var span = range === '7d' ? 7 : 30;
+      var todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      var outD = [];
+      for (var di = span - 1; di >= 0; di--) {
+        var dd = new Date(todayMid.getFullYear(), todayMid.getMonth(), todayMid.getDate() - di);
+        var keyD = dd.getFullYear() + '-' + pad2(dd.getMonth() + 1) + '-' + pad2(dd.getDate());
+        var lblD = MONTH_SHORT[dd.getMonth()] + ' ' + dd.getDate();
+        var recD = dayMap[keyD];
+        var rxD = recD ? Number(recD.rx || 0) : 0;
+        var txD = recD ? Number(recD.tx || 0) : 0;
+        var totD = rxD + txD;
+        outD.push({
+          label: lblD,
+          fullLabel: keyD,
+          a: rxD,
+          b: txD,
+          empty: !recD,
+          meta: totD > 0 ? fmtSpeed(avgMbpsForBytes(totD, 86400)) : ''
+        });
+      }
+      return outD;
+    }
+
+    var monthMap = {};
+    (summary.months || []).forEach(function (m) {
+      if (!m || !m.date) return;
+      monthMap[monthKey(m.date)] = m;
+    });
+    if (!Object.keys(monthMap).length) return [];
+    var outM = [];
+    for (var mi = 11; mi >= 0; mi--) {
+      var dm = new Date(now.getFullYear(), now.getMonth() - mi, 1);
+      var keyM = dm.getFullYear() + '-' + pad2(dm.getMonth() + 1);
+      var lblM = MONTH_SHORT[dm.getMonth()] + ' ' + String(dm.getFullYear()).slice(-2);
+      var fullM = MONTH_SHORT[dm.getMonth()] + ' ' + dm.getFullYear();
+      var recM = monthMap[keyM];
+      var rxM = recM ? Number(recM.rx || 0) : 0;
+      var txM = recM ? Number(recM.tx || 0) : 0;
+      var totM = rxM + txM;
+      var daysInM = new Date(dm.getFullYear(), dm.getMonth() + 1, 0).getDate();
+      outM.push({
+        label: lblM,
+        fullLabel: fullM,
+        a: rxM,
+        b: txM,
+        empty: !recM,
+        meta: totM > 0 ? fmtSpeed(avgMbpsForBytes(totM, 86400 * daysInM)) : ''
       });
     }
-    return summary.months.map(function (m) {
-      var lbl = m.date ? (MONTH_SHORT[(m.date.month || 1) - 1] + ' ' + String(m.date.year).slice(-2)) : '—';
-      var full = m.date ? (MONTH_SHORT[(m.date.month || 1) - 1] + ' ' + m.date.year) : lbl;
-      var tot = Number(m.rx || 0) + Number(m.tx || 0);
-      return {
-        label: lbl,
-        fullLabel: full,
-        a: Number(m.rx || 0),
-        b: Number(m.tx || 0),
-        meta: fmtSpeed(avgMbpsForBytes(tot, 86400 * 30))
-      };
-    });
+    return outM;
   }
 
   function extractProtocolCounts(connsRes) {
@@ -446,7 +546,11 @@
     // Update Dual Speedometer Gauges smoothly in-place (CSS arc + needle transitions)
     var linkMax = 1000;
     var ifaceObjs = (Hive.store && Hive.store.getState().interfaces) || (snap.state && snap.state.interfaces) || [];
+    var wanPhys = (snap.state && snap.state.wanConfig && snap.state.wanConfig.interface) || '';
     var matchedIf = ifaceObjs.find(function (x) { return x && x.device === state.selectedIface; });
+    if ((!matchedIf || !matchedIf.speed || !/\d/.test(String(matchedIf.speed))) && wanPhys && (state.selectedIface === 'ppp0' || state.selectedIface.indexOf(wanPhys + '.') === 0)) {
+      matchedIf = ifaceObjs.find(function (x) { return x && x.device === wanPhys; }) || matchedIf;
+    }
     if (matchedIf && matchedIf.speed) {
       var spM = String(matchedIf.speed).match(/(\d+(?:\.\d+)?)\s*(Gbps|Mbps)/i);
       if (spM) {
@@ -472,20 +576,16 @@
       color: 'var(--q-lan)'
     });
 
-    // Update Hardware & Link Counters smoothly in-place using live /system/overview + SSE store
-    var cpuPct = Math.min(100, Math.max(0, Number(
-      liveSys.cpuPercent !== undefined && liveSys.cpuPercent !== null
-        ? liveSys.cpuPercent
-        : (ovSys.load_avg && ovSys.cpu_cores ? (ovSys.load_avg[0] / ovSys.cpu_cores) * 100 : 0)
-    )));
-    var memTotalMb = Number(ovSys.mem_total_mb || 0);
-    var memUsedMb = Number(ovSys.mem_used_mb || 0);
-    var memPct = 0;
-    if (memTotalMb > 0) {
-      memPct = Math.min(100, Math.max(0, (memUsedMb / memTotalMb) * 100));
-    } else if (Number(liveSys.memoryTotalGb || 0) > 0) {
-      memPct = Math.min(100, Math.max(0, (Number(liveSys.memoryUsedGb || 0) / Number(liveSys.memoryTotalGb)) * 100));
-    }
+    // Update Hardware & Link Counters smoothly in-place using live SSE store + /system/overview
+    var hasSseCpu = Boolean(liveSys.cpuSampled) && liveSys.cpuPercent !== undefined && liveSys.cpuPercent !== null;
+    var loadFallbackCpu = (ovSys.load_avg && ovSys.cpu_cores)
+      ? (Number(ovSys.load_avg[0] || 0) / Math.max(1, Number(ovSys.cpu_cores))) * 100
+      : (Array.isArray(liveSys.loadAvg) && liveSys.cpuCores ? (Number(liveSys.loadAvg[0] || 0) / Math.max(1, Number(liveSys.cpuCores))) * 100 : 0);
+    var cpuPct = Math.min(100, Math.max(0, Number(hasSseCpu ? liveSys.cpuPercent : loadFallbackCpu)));
+
+    var memTotalMb = Number(ovSys.mem_total_mb || liveSys.memTotalMb || 0);
+    var memUsedMb = Number(ovSys.mem_used_mb || liveSys.memUsedMb || 0);
+    var memPct = memTotalMb > 0 ? Math.min(100, Math.max(0, (memUsedMb / memTotalMb) * 100)) : 0;
     var tempC = (ovSys.cpu_temp_c !== undefined && ovSys.cpu_temp_c !== null)
       ? Number(ovSys.cpu_temp_c)
       : ((liveSys.cpuTempC !== undefined && liveSys.cpuTempC !== null) ? Number(liveSys.cpuTempC) : null);
@@ -494,6 +594,9 @@
     var cpuColor = cpuPct >= 80 ? 'var(--q-danger)' : 'var(--q-primary)';
     var memColor = memPct >= 85 ? 'var(--q-warning)' : 'var(--q-lan)';
     var tempColor = tempC >= 70 ? 'var(--q-danger)' : tempC >= 55 ? 'var(--q-warning)' : 'var(--q-success)';
+    var cpuBarW = cpuPct > 0 ? Math.max(2, cpuPct) : 0;
+    var memBarW = memPct > 0 ? Math.max(2, memPct) : 0;
+    var memLabel = memTotalMb > 0 ? (memPct.toFixed(1) + '% (' + Math.round(memUsedMb) + ' / ' + Math.round(memTotalMb) + ' MB)') : '0.0%';
 
     var $hw = state.$root.find('#q-stat-hw-panel');
     if (!$hw.find('[data-q-hw-cpu-val]').length) {
@@ -519,9 +622,9 @@
       );
     }
     $hw.find('[data-q-hw-cpu-val]').text(cpuPct.toFixed(1) + '%');
-    $hw.find('[data-q-hw-cpu-bar]').css({ width: cpuPct.toFixed(1) + '%', background: cpuColor });
-    $hw.find('[data-q-hw-mem-val]').text(memPct.toFixed(1) + '%');
-    $hw.find('[data-q-hw-mem-bar]').css({ width: memPct.toFixed(1) + '%', background: memColor });
+    $hw.find('[data-q-hw-cpu-bar]').css({ width: cpuBarW.toFixed(1) + '%', background: cpuColor });
+    $hw.find('[data-q-hw-mem-val]').text(memLabel);
+    $hw.find('[data-q-hw-mem-bar]').css({ width: memBarW.toFixed(1) + '%', background: memColor });
     $hw.find('[data-q-hw-temp-val]').text(tempC !== null && tempC !== undefined ? (Number(tempC).toFixed(1) + ' °C') : 'N/A');
     $hw.find('[data-q-hw-temp-bar]').css({ width: tempPct.toFixed(1) + '%', background: tempColor });
     $hw.find('[data-q-hw-uptime]').text(Hive.format.uptime(uptimeSec));
@@ -581,7 +684,19 @@
     var bars = buildBarSeries(summary, state.range);
     var periodRx = 0;
     var periodTx = 0;
-    bars.forEach(function (b) { periodRx += b.a; periodTx += b.b; });
+    var recordedSlots = 0;
+    bars.forEach(function (b) {
+      periodRx += b.a;
+      periodTx += b.b;
+      if (!b.empty) recordedSlots += 1;
+    });
+    var rangeSubtitleMap = {
+      '24h': 'Last 24 hours · ' + recordedSlots + ' of 24 hourly slot(s) recorded',
+      '7d': 'Last 7 days · ' + recordedSlots + ' of 7 day(s) recorded',
+      '30d': 'Last 30 days · ' + recordedSlots + ' of 30 day(s) recorded',
+      '12m': 'Last 12 months · ' + recordedSlots + ' of 12 month(s) recorded'
+    };
+    state.$root.find('#q-stat-usage-subtitle').text(rangeSubtitleMap[state.range] || 'Persistent vnStat download vs. upload usage.');
 
     Hive.charts.renderGroupedBars(state.$root.find('#q-stat-usage-chart'), bars, {
       labelA: 'Download (RX)',
@@ -812,7 +927,7 @@
       '      <div class="q-card-header">' +
       '        <div>' +
       '          <h2 class="q-card-title"><i data-lucide="bar-chart-2" class="q-icon q-text-accent"></i><span>Bandwidth Usage History</span> <span class="ui mini label q-mono" id="q-stat-iface-tag">WAN</span></h2>' +
-      '          <p class="q-card-subtitle">Persistent vnStat download vs. upload usage grouped across hourly, daily, and monthly intervals.</p>' +
+      '          <p class="q-card-subtitle" id="q-stat-usage-subtitle">Persistent vnStat download vs. upload usage grouped across hourly, daily, and monthly intervals.</p>' +
       '        </div>' +
       '        <div class="ui small buttons" id="q-stat-range-group" role="group" aria-label="Usage history timeframe">' +
       '          <button type="button" class="ui button' + (state.range === '24h' ? ' active' : '') + '" data-range="24h">24h</button>' +
@@ -993,6 +1108,17 @@
     state.domReady = false;
     state.pollTickCount = 0;
 
+    if (state.stateListener) {
+      window.removeEventListener('hive:statechange', state.stateListener);
+    }
+    state.stateListener = function (e) {
+      var reason = e && e.detail ? e.detail.reason : '';
+      if (reason === 'telemetry' && state.domReady && state.data) {
+        renderLiveTelemetry();
+      }
+    };
+    window.addEventListener('hive:statechange', state.stateListener);
+
     // If we already have a recent snapshot, render immediately and refresh silently in background;
     // otherwise preserve router/lazy.js shimmer skeleton until live data resolves (no 0-value flash).
     if (state.data) {
@@ -1010,6 +1136,10 @@
 
   function unmount() {
     stopPolling();
+    if (state.stateListener) {
+      window.removeEventListener('hive:statechange', state.stateListener);
+      state.stateListener = null;
+    }
     state.mountSeq += 1;
     state.domReady = false;
     if (state.$root) {

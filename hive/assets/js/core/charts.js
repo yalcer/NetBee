@@ -670,10 +670,14 @@
       var total = Number(bItem.a || 0) + Number(bItem.b || 0);
       var html =
         '<div class="q-chart-tooltip-time">' + escHtml(bItem.fullLabel || bItem.label) + '</div>' +
-        '<div class="q-chart-tooltip-row"><span style="color:' + st.colorA + ';">' + escHtml(st.labelA) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(bItem.a || 0)) + '</strong></div>' +
-        '<div class="q-chart-tooltip-row"><span style="color:' + st.colorB + ';">' + escHtml(st.labelB) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(bItem.b || 0)) + '</strong></div>' +
-        '<div class="q-chart-tooltip-row" style="border-top:1px solid var(--q-border-subtle);padding-top:4px;margin-top:4px;"><span>Total</span><strong class="q-mono">' + escHtml(st.fmtValue(total)) + '</strong></div>' +
-        (bItem.meta ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">Avg Rate</span><span class="q-mono q-text-secondary">' + escHtml(bItem.meta) + '</span></div>' : '');
+        (bItem.empty && total === 0
+          ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">No traffic recorded in this period</span></div>'
+          : (
+            '<div class="q-chart-tooltip-row"><span style="color:' + st.colorA + ';">' + escHtml(st.labelA) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(bItem.a || 0)) + '</strong></div>' +
+            '<div class="q-chart-tooltip-row"><span style="color:' + st.colorB + ';">' + escHtml(st.labelB) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(bItem.b || 0)) + '</strong></div>' +
+            '<div class="q-chart-tooltip-row" style="border-top:1px solid var(--q-border-subtle);padding-top:4px;margin-top:4px;"><span>Total</span><strong class="q-mono">' + escHtml(st.fmtValue(total)) + '</strong></div>' +
+            (bItem.meta ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">Avg Rate</span><span class="q-mono q-text-secondary">' + escHtml(bItem.meta) + '</span></div>' : '')
+          ));
       $tip.html(html).removeAttr('hidden');
 
       var rect = $wrap[0].getBoundingClientRect();
