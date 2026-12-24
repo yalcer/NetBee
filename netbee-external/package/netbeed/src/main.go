@@ -30,7 +30,7 @@ import (
 	"github.com/yalcer/netbee/netbeed/internal/sys"
 )
 
-var version = "0.2.8"
+var version = "0.2.9"
 
 // certCoversAutoLANIP checks whether an existing TLS certificate can be reused.
 // Custom user-supplied certificates are always preserved; NetBee-managed leaf

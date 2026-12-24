@@ -50,7 +50,7 @@ if [ ! -f "$SLOT_HOOK" ]; then
 	exit 1
 fi
 
-NETBEE_VER="${NETBEE_VERSION:-0.2.8}"
+NETBEE_VER="${NETBEE_VERSION:-0.2.9}"
 BUILD_STAMP="$(date -u +%Y%m%d%H%M%S)"
 OUT_BUNDLE="${RAUC_OUT_BUNDLE:-${BINARIES_DIR}/netbee-os-${NETBEE_VER}-rpi5.raucb}"
 
