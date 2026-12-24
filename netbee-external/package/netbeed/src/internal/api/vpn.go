@@ -210,13 +210,18 @@ func (s *Server) handleSetWireGuard(w http.ResponseWriter, r *http.Request) {
 			wg.PrivateKey = priv
 			wg.PublicKey = strings.TrimSpace(pubRes.Stdout)
 		}
+		wasEnabled := wg.Enabled
 		wg.Enabled = req.Enabled
 		wg.Address = req.Address
 		wg.ListenPort = req.ListenPort
 		wg.Endpoint = req.Endpoint
 		wg.DNS = req.DNS
 		st.WireGuard = wg
-		if st.Firewall.WireGuardPort != req.ListenPort {
+		if wasEnabled != req.Enabled {
+			st.Firewall.ExposeWireGuard = req.Enabled
+			st.Firewall.WireGuardPort = req.ListenPort
+			syncFW = true
+		} else if st.Firewall.WireGuardPort != req.ListenPort {
 			st.Firewall.WireGuardPort = req.ListenPort
 			syncFW = st.Firewall.ExposeWireGuard
 		}

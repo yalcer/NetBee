@@ -396,6 +396,10 @@
     $('#q-wgs-port').val(wg.listenPort || 51820);
     $('#q-wgs-endpoint').val(wg.endpointHost || '');
     $('#q-wgs-dns').val(wg.dns || '192.168.10.1');
+    $('#q-wgs-enabled-chk').checkbox({
+      onChecked: function () { $('#q-wgs-fw-chk').checkbox('set checked'); },
+      onUnchecked: function () { $('#q-wgs-fw-chk').checkbox('set unchecked'); }
+    });
     $('#q-wgs-enabled-chk').checkbox(wg.enabled ? 'set checked' : 'set unchecked');
     $('#q-wgs-fw-chk').checkbox(fw.exposeWireguard ? 'set checked' : 'set unchecked');
     $('#q-wgs-sub-field, #q-wgs-port-field, #q-wgs-ep-field, #q-wgs-dns-field').removeClass('error');
@@ -882,7 +886,7 @@
           listenPort: wg.listenPort || 51820,
           endpointHost: wg.endpointHost || '',
           dns: wg.dns || '192.168.10.1',
-          exposeWireguard: enabled ? true : Boolean(fw.exposeWireguard)
+          exposeWireguard: Boolean(enabled)
         })
         .then(function () {
           Hive.ui.notify({

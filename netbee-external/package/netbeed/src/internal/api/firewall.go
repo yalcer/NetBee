@@ -185,7 +185,7 @@ func RenderCustomNFTForLAN(fw config.FirewallState, lan config.LANState) string 
 	b.WriteString("# Managed by NetBee OS (netbeed) - Custom Rules, DNAT & Toggles\n")
 
 	if fw.ExposeWireGuard && sys.ValidPort(fw.WireGuardPort) {
-		fmt.Fprintf(&b, "add rule inet netbee_fw custom_input iifname $WAN_IFS udp dport %d accept\n", fw.WireGuardPort)
+		fmt.Fprintf(&b, "add rule inet netbee_fw custom_input iifname $WAN_IFS udp dport %d accept comment \"Allow-WireGuard-WAN\"\n", fw.WireGuardPort)
 	}
 
 	if fw.BlockWANPing {
