@@ -2904,3 +2904,42 @@ func TestStaticGzipPrecompressedAndETag(t *testing.T) {
 		t.Fatalf("unexpected decoded health JSON: %s", string(apiDecoded))
 	}
 }
+
+func TestTelemetryHubFanOutAndIdleStop(t *testing.T) {
+	peaks := newTrafficPeakTracker("")
+	defer peaks.Stop()
+	hub := newTelemetryHub(peaks)
+	defer hub.Stop()
+
+	if hub.subscriberCount() != 0 {
+		t.Fatalf("expected 0 initial subscribers, got %d", hub.subscriberCount())
+	}
+
+	ch1, unsub1 := hub.Subscribe()
+	ch2, unsub2 := hub.Subscribe()
+	if hub.subscriberCount() != 2 {
+		t.Fatalf("expected 2 subscribers, got %d", hub.subscriberCount())
+	}
+
+	sample := []byte(`data: {"cpu_pct":12.5}` + "\n\n")
+	hub.broadcast(sample)
+
+	for idx, ch := range []chan []byte{ch1, ch2} {
+		select {
+		case got := <-ch:
+			if !bytes.Equal(got, sample) {
+				t.Fatalf("subscriber %d got %q, want %q", idx+1, got, sample)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("subscriber %d timed out waiting for broadcast", idx+1)
+		}
+	}
+
+	unsub1()
+	unsub2()
+	if hub.subscriberCount() != 0 {
+		t.Fatalf("expected 0 subscribers after unsubscribe, got %d", hub.subscriberCount())
+	}
+	hub.Stop()
+	hub.Stop() // idempotent
+}

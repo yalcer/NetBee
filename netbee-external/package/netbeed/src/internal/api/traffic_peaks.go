@@ -88,7 +88,6 @@ func newTrafficPeakTracker(storePath string) *trafficPeakTracker {
 	}
 	t.loadFromDisk()
 	t.sampleOnce(time.Now(), sys.ReadAllNetCounters())
-	go t.loop()
 	return t
 }
 
@@ -104,19 +103,6 @@ func (t *trafficPeakTracker) Stop() {
 		}
 		t.mu.Unlock()
 	})
-}
-
-func (t *trafficPeakTracker) loop() {
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-t.stopCh:
-			return
-		case now := <-ticker.C:
-			t.sampleOnce(now, sys.ReadAllNetCounters())
-		}
-	}
 }
 
 func (t *trafficPeakTracker) sampleOnce(now time.Time, counters map[string]sys.NetCounters) {

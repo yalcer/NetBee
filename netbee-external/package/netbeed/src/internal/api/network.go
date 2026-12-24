@@ -1034,10 +1034,11 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S41dhcpcd", "stop")
 	}
 	_, _ = sys.Run(10*time.Second, "ifup", "-f", req.Interface)
-	_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", req.Interface)
-	if logDev := wanLogicalDev(req); logDev != "" && logDev != req.Interface {
-		_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", logDev)
+	vnWanDev := wanLogicalDev(req)
+	if vnWanDev == "" {
+		vnWanDev = req.Interface
 	}
+	_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", vnWanDev)
 	if wanNeedsDHCPCD(req) {
 		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
 	}
@@ -1660,10 +1661,11 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 			_, _ = sys.Run(10*time.Second, "ifup", "-f", curLAN.Interface)
 			_, _ = sys.Run(10*time.Second, "ifup", "-f", nextWAN.Interface)
 			_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", curLAN.Interface)
-			_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", nextWAN.Interface)
-			if logDev := wanLogicalDev(nextWAN); logDev != "" && logDev != nextWAN.Interface {
-				_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", logDev)
+			vnWanDev := wanLogicalDev(nextWAN)
+			if vnWanDev == "" {
+				vnWanDev = nextWAN.Interface
 			}
+			_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", vnWanDev)
 			_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-packet-steering", "start")
 			if etCfg, ok := stateSnap.Ethtool[curLAN.Interface]; ok {
 				_ = applyEthtoolConfig(curLAN.Interface, etCfg)

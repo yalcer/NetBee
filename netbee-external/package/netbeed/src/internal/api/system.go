@@ -242,49 +242,104 @@ func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSystemStream sends Server-Sent Events (SSE) every 2 seconds with live CPU %, RAM, temp, fan RPM, conntrack & per-iface bps.
-func (s *Server) handleSystemStream(w http.ResponseWriter, r *http.Request) {
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		writeErr(w, http.StatusInternalServerError, "streaming unsupported")
+// telemetryHub runs a single shared 2-second sampling ticker for both trafficPeakTracker
+// and all active /api/v1/system/stream SSE subscribers. When no browser tabs are connected,
+// it skips CPU/thermal/meminfo reads and JSON marshaling completely to minimize idle overhead.
+type telemetryHub struct {
+	mu       sync.Mutex
+	subs     map[chan []byte]struct{}
+	peaks    *trafficPeakTracker
+	stopCh   chan struct{}
+	stopOnce sync.Once
+}
+
+func newTelemetryHub(peaks *trafficPeakTracker) *telemetryHub {
+	h := &telemetryHub{
+		subs:   make(map[chan []byte]struct{}),
+		peaks:  peaks,
+		stopCh: make(chan struct{}),
+	}
+	go h.loop()
+	return h
+}
+
+func (h *telemetryHub) Stop() {
+	if h == nil {
 		return
 	}
-	select {
-	case s.sseSem <- struct{}{}:
-		defer func() { <-s.sseSem }()
-	default:
-		writeErr(w, http.StatusTooManyRequests, "too many concurrent telemetry streams")
-		return
+	h.stopOnce.Do(func() {
+		close(h.stopCh)
+	})
+}
+
+func (h *telemetryHub) Subscribe() (chan []byte, func()) {
+	ch := make(chan []byte, 4)
+	h.mu.Lock()
+	h.subs[ch] = struct{}{}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		delete(h.subs, ch)
+		h.mu.Unlock()
 	}
-	rc := http.NewResponseController(w)
-	_ = rc.SetWriteDeadline(time.Time{})
+}
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	_, _ = fmt.Fprint(w, ": connected\n\n")
-	flusher.Flush()
+func (h *telemetryHub) subscriberCount() int {
+	h.mu.Lock()
+	n := len(h.subs)
+	h.mu.Unlock()
+	return n
+}
 
+func (h *telemetryHub) broadcast(payload []byte) {
+	h.mu.Lock()
+	for ch := range h.subs {
+		select {
+		case ch <- payload:
+		default:
+			// Drop stale frame for slow clients rather than blocking other subscribers
+		}
+	}
+	h.mu.Unlock()
+}
+
+func (h *telemetryHub) loop() {
 	prevCPU := sys.ReadCPUTimes()
 	prevNet := sys.ReadAllNetCounters()
 	prevAt := time.Now()
+	hadSubs := false
 
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 
 	for {
 		select {
-		case <-r.Context().Done():
+		case <-h.stopCh:
 			return
 		case now := <-ticker.C:
-			if _, ok := s.Auth.Authenticate(r); !ok {
-				return
+			curNet := sys.ReadAllNetCounters()
+			if h.peaks != nil {
+				h.peaks.sampleOnce(now, curNet)
 			}
+
+			if h.subscriberCount() == 0 {
+				hadSubs = false
+				prevNet = curNet
+				prevAt = now
+				continue
+			}
+
+			curCPU := sys.ReadCPUTimes()
+			if !hadSubs {
+				// First tick after idle period: refresh baseline CPU delta cleanly
+				prevCPU = curCPU
+				hadSubs = true
+			}
+
 			dt := now.Sub(prevAt).Seconds()
 			if dt <= 0 {
 				dt = 1
 			}
-			curCPU := sys.ReadCPUTimes()
-			curNet := sys.ReadAllNetCounters()
 
 			cpuPct := 0.0
 			if curCPU.Total > prevCPU.Total {
@@ -330,17 +385,61 @@ func (s *Server) handleSystemStream(w http.ResponseWriter, r *http.Request) {
 				"interfaces":      rates,
 			}
 			if b, err := json.Marshal(frame); err == nil {
-				_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-				if _, wErr := fmt.Fprintf(w, "data: %s\n\n", b); wErr != nil {
-					return
-				}
-				flusher.Flush()
-				_ = rc.SetWriteDeadline(time.Time{})
+				payload := make([]byte, 0, len(b)+8)
+				payload = append(payload, "data: "...)
+				payload = append(payload, b...)
+				payload = append(payload, '\n', '\n')
+				h.broadcast(payload)
 			}
 
 			prevCPU = curCPU
 			prevNet = curNet
 			prevAt = now
+		}
+	}
+}
+
+func (s *Server) handleSystemStream(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	select {
+	case s.sseSem <- struct{}{}:
+		defer func() { <-s.sseSem }()
+	default:
+		writeErr(w, http.StatusTooManyRequests, "too many concurrent telemetry streams")
+		return
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	_, _ = fmt.Fprint(w, ": connected\n\n")
+	flusher.Flush()
+
+	ch, unsub := s.hub.Subscribe()
+	defer unsub()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-s.hub.stopCh:
+			return
+		case payload := <-ch:
+			if _, ok := s.Auth.Authenticate(r); !ok {
+				return
+			}
+			_ = rc.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if _, wErr := w.Write(payload); wErr != nil {
+				return
+			}
+			flusher.Flush()
+			_ = rc.SetWriteDeadline(time.Time{})
 		}
 	}
 }

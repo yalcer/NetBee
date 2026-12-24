@@ -48,6 +48,7 @@ type Server struct {
 	ddns       *ddnsManager
 	notifier   *notificationManager
 	peaks      *trafficPeakTracker
+	hub        *telemetryHub
 	telemetry  *localTelemetry
 	aghMu      sync.Mutex // serializes AdGuardHome.yaml read-modify-write and daemon reloads
 	netApplyMu sync.Mutex // serializes WAN/LAN interface reconfigurations and rollback hooks
@@ -59,7 +60,8 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 	if cfg.StatePath != "" {
 		peaksPath = filepath.Join(filepath.Dir(cfg.StatePath), "traffic-peaks.json")
 	}
-	return &Server{
+	peaks := newTrafficPeakTracker(peaksPath)
+	srv := &Server{
 		Cfg:      cfg,
 		Store:    store,
 		Auth:     authMgr,
@@ -88,12 +90,17 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 			}
 			return nil
 		}(),
-		peaks:     newTrafficPeakTracker(peaksPath),
+		peaks:     peaks,
+		hub:       newTelemetryHub(peaks),
 		telemetry: newLocalTelemetry(cfg.StatePath, version),
 	}
+	return srv
 }
 
 func (s *Server) Close() {
+	if s.hub != nil {
+		s.hub.Stop()
+	}
 	if s.iperfSrv != nil {
 		s.iperfSrv.Stop()
 	}

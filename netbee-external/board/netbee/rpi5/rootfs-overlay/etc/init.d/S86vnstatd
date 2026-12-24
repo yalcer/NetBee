@@ -15,12 +15,15 @@ WAN_MODE="dhcp"
 start() {
 	printf "Starting %s: " "$DAEMON"
 	mkdir -p "$DBDIR"
-	# Register primary LAN/WAN (and VLAN/PPPoE logical interface if configured) without duplicate calls
-	seen_ifs=""
-	cand_ifs="$LAN_IF $WAN_IF $WAN_LOGICAL_IF"
+	# Track only LAN + the active logical WAN uplink (avoids triple-counting eth1/eth1.35/ppp0 into SQLite)
+	active_wan="$WAN_IF"
 	if [ "$WAN_MODE" = "pppoe" ] || [ "$WAN_MODE" = "ont_vlan" ] || [ -d /sys/class/net/ppp0 ]; then
-		cand_ifs="$cand_ifs ppp0"
+		active_wan="ppp0"
+	elif [ -n "$WAN_LOGICAL_IF" ]; then
+		active_wan="$WAN_LOGICAL_IF"
 	fi
+	seen_ifs=""
+	cand_ifs="$LAN_IF $active_wan"
 	for iface in $cand_ifs; do
 		[ -n "$iface" ] || continue
 		case " $seen_ifs " in
