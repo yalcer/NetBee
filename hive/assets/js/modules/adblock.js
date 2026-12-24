@@ -2094,6 +2094,7 @@
           stopQueryLivePolling();
           return;
         }
+        if (document.hidden) return;
         if (state.$root.find('.ui.tab[data-tab="queries"]').hasClass('active')) {
           // Pause live re-render while the user is actively inspecting an expanded query details panel
           if (state.$root.find('#q-ab-qlog-tbody details[open]').length > 0) return;

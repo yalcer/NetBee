@@ -6,12 +6,15 @@ package api
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -322,7 +325,7 @@ func (s *Server) Handler() http.Handler {
 	// Static User Frontend Hosting (SPA fallback from web_dir)
 	mux.HandleFunc("/", s.handleStaticFrontend)
 
-	return s.lanOnlyGuard(s.corsMiddleware(s.securityHeaders(mux)))
+	return s.lanOnlyGuard(s.corsMiddleware(s.securityHeaders(s.gzipMiddleware(mux))))
 }
 
 // LANOnlyGuard provides defense-in-depth by rejecting HTTP/HTTPS requests arriving on
@@ -692,6 +695,144 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+var gzipWriterPool = sync.Pool{
+	New: func() any {
+		gw, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		return gw
+	},
+}
+
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gw          *gzip.Writer
+	wroteHeader bool
+	bypass      bool
+}
+
+func (g *gzipResponseWriter) Unwrap() http.ResponseWriter {
+	return g.ResponseWriter
+}
+
+func (g *gzipResponseWriter) WriteHeader(code int) {
+	if g.wroteHeader {
+		return
+	}
+	g.wroteHeader = true
+	if code == http.StatusNoContent || code == http.StatusNotModified || g.Header().Get("Content-Encoding") != "" {
+		g.bypass = true
+		g.ResponseWriter.WriteHeader(code)
+		return
+	}
+	g.Header().Del("Content-Length")
+	g.Header().Set("Content-Encoding", "gzip")
+	g.Header().Add("Vary", "Accept-Encoding")
+	g.ResponseWriter.WriteHeader(code)
+}
+
+func (g *gzipResponseWriter) Write(p []byte) (int, error) {
+	if !g.wroteHeader {
+		if g.Header().Get("Content-Type") == "" {
+			g.Header().Set("Content-Type", http.DetectContentType(p))
+		}
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.bypass {
+		return g.ResponseWriter.Write(p)
+	}
+	if g.gw == nil {
+		gw := gzipWriterPool.Get().(*gzip.Writer)
+		gw.Reset(g.ResponseWriter)
+		g.gw = gw
+	}
+	return g.gw.Write(p)
+}
+
+func (g *gzipResponseWriter) Flush() {
+	if g.gw != nil {
+		_ = g.gw.Flush()
+	}
+	if fl, ok := g.ResponseWriter.(http.Flusher); ok {
+		fl.Flush()
+	}
+}
+
+func (g *gzipResponseWriter) Close() {
+	if g.gw != nil {
+		_ = g.gw.Close()
+		g.gw.Reset(io.Discard)
+		gzipWriterPool.Put(g.gw)
+		g.gw = nil
+	}
+}
+
+func isPrecompressedExt(ext string) bool {
+	switch strings.ToLower(ext) {
+	case ".woff2", ".woff", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".gz", ".br", ".xz", ".raucb", ".nbak":
+		return true
+	}
+	return false
+}
+
+func isCompressibleStaticExt(ext string) bool {
+	switch strings.ToLower(ext) {
+	case ".js", ".css", ".html", ".svg", ".json":
+		return true
+	}
+	return false
+}
+
+// gzipMiddleware transparently compresses JSON API and text static responses
+// while bypassing SSE streams, binary downloads, range requests, and pre-compressed assets.
+func (s *Server) gzipMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead ||
+			r.Header.Get("Range") != "" ||
+			!strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		p := r.URL.Path
+		if p == "/api/v1/system/stream" ||
+			p == "/api/v1/system/backup" ||
+			p == "/api/v1/diag/capture" ||
+			p == "/api/v1/system/tls/ca.crt" ||
+			strings.HasPrefix(p, "/api/v1/dns/mobileconfig/") ||
+			isPrecompressedExt(filepath.Ext(p)) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		grw := &gzipResponseWriter{ResponseWriter: w}
+		defer grw.Close()
+		next.ServeHTTP(grw, r)
+	})
+}
+
+func (s *Server) serveStaticWithCaching(w http.ResponseWriter, r *http.Request, target string, info os.FileInfo, cacheControl string) {
+	etag := fmt.Sprintf(`"nb-%s-%d-%d"`, s.Version, info.Size(), info.ModTime().Unix())
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", cacheControl)
+
+	if inm := r.Header.Get("If-None-Match"); inm != "" && strings.Contains(inm, etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+
+	ext := filepath.Ext(target)
+	if isCompressibleStaticExt(ext) && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") && r.Header.Get("Range") == "" {
+		gzTarget := target + ".gz"
+		if gzInfo, err := os.Stat(gzTarget); err == nil && !gzInfo.IsDir() {
+			if ct := mime.TypeByExtension(ext); ct != "" {
+				w.Header().Set("Content-Type", ct)
+			}
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Header().Add("Vary", "Accept-Encoding")
+			http.ServeFile(w, r, gzTarget)
+			return
+		}
+	}
+	http.ServeFile(w, r, target)
+}
+
 func (s *Server) handleStaticFrontend(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		writeErr(w, http.StatusNotFound, "endpoint not found")
@@ -699,7 +840,8 @@ func (s *Server) handleStaticFrontend(w http.ResponseWriter, r *http.Request) {
 	}
 	baseDir := filepath.Clean(s.Cfg.WebDir)
 	indexPath := filepath.Join(baseDir, "index.html")
-	if _, err := os.Stat(indexPath); err != nil {
+	indexInfo, err := os.Stat(indexPath)
+	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"service": "netbeed",
 			"version": s.Version,
@@ -715,18 +857,17 @@ func (s *Server) handleStaticFrontend(w http.ResponseWriter, r *http.Request) {
 	target := filepath.Join(baseDir, clean)
 	if strings.HasPrefix(target, baseDir+string(os.PathSeparator)) {
 		if info, err := os.Stat(target); err == nil && !info.IsDir() {
+			cacheControl := "no-cache"
 			if strings.HasPrefix(clean, "/assets/vendor/") {
-				w.Header().Set("Cache-Control", "public, max-age=86400")
-			} else {
-				// Always revalidate Hive JS/CSS/HTML after OTA updates (304 via Last-Modified when unchanged)
-				w.Header().Set("Cache-Control", "no-cache")
+				cacheControl = "public, max-age=604800, immutable"
+			} else if r.URL.Query().Get("v") != "" {
+				cacheControl = "public, max-age=31536000, immutable"
 			}
-			http.ServeFile(w, r, target)
+			s.serveStaticWithCaching(w, r, target, info, cacheControl)
 			return
 		}
 	}
-	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeFile(w, r, indexPath)
+	s.serveStaticWithCaching(w, r, indexPath, indexInfo, "no-cache")
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

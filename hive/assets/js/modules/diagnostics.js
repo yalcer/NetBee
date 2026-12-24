@@ -345,7 +345,7 @@
       }
 
       state.iperfPollTimer = window.setInterval(function () {
-        if (state.iperfSrvStatus && state.iperfSrvStatus.running) refreshIperfServer();
+        if (!document.hidden && state.iperfSrvStatus && state.iperfSrvStatus.running) refreshIperfServer();
       }, 3000);
     });
 

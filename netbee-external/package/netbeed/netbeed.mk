@@ -33,6 +33,7 @@ define NETBEED_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/netbee/web/index.html
 	cp -a $(NETBEED_PKGDIR)/../../../hive/assets \
 		$(TARGET_DIR)/usr/share/netbee/web/assets
+	find $(TARGET_DIR)/usr/share/netbee/web -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' \) -size +1024c -exec gzip -9 -k -f {} +
 	$(INSTALL) -D -m 0644 $(NETBEED_PKGDIR)/../../../LICENSE \
 		$(TARGET_DIR)/usr/share/licenses/netbee/LICENSE
 	$(INSTALL) -D -m 0644 $(NETBEED_PKGDIR)/../../../NOTICE \

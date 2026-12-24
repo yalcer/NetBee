@@ -1376,6 +1376,15 @@ a.q-kpi-card:hover {
   white-space: nowrap;
 }
 
+/* Skip offscreen layout/paint on long log, query, and connection tables */
+#q-ab-qlog-tbody > tr,
+#q-slog-tbody > tr,
+#q-klog-tbody > tr,
+#q-flows-tbody > tr {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 42px;
+}
+
 /* Read-Only Auto-Detected Uplink Pill (SQM) */
 .q-readonly-pill {
   display: inline-flex;

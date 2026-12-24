@@ -766,7 +766,7 @@
     var mountTok = state.mountToken;
     if (state.pollTimer) window.clearInterval(state.pollTimer);
     state.pollTimer = window.setInterval(function () {
-      if (!state.$root || mountTok !== state.mountToken) return;
+      if (document.hidden || !state.$root || mountTok !== state.mountToken) return;
       if ($('#q-svc-log-modal.active, #q-kern-log-modal.active').length) return;
       loadServiceLogs(false, false);
       loadKernelLogs(false, false);

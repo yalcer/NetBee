@@ -907,7 +907,7 @@ func TestHiveStaticWebCachingAndSingleFlowConntrackValidation(t *testing.T) {
 	// Bundled offline vendor asset uses public max-age caching
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/vendor/jquery.min.js", nil))
-	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "public, max-age=86400" {
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "public, max-age=604800, immutable" {
 		t.Fatalf("expected 200 + vendor Cache-Control on /assets/vendor/jquery.min.js, got %d (%q)", rec.Code, rec.Header().Get("Cache-Control"))
 	}
 
@@ -2818,5 +2818,89 @@ func TestIPv6HardeningRadvdPPPoEAndConntrack(t *testing.T) {
 		!strings.Contains(rec.Body.String(), `"enabled":false`) ||
 		!strings.Contains(rec.Body.String(), `"ipv6_gate_blocked":true`) {
 		t.Fatalf("GET /api/v1/services/ipv6 missing expected opt-in dual-stack fields: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestStaticGzipPrecompressedAndETag(t *testing.T) {
+	webDir := t.TempDir()
+	vendorDir := filepath.Join(webDir, "assets", "vendor")
+	if err := os.MkdirAll(vendorDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<!doctype html><html><body>Hive</body></html>"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rawJS := strings.Repeat("console.log('netbee-hive-payload');\n", 120)
+	jsPath := filepath.Join(vendorDir, "app.js")
+	if err := os.WriteFile(jsPath, []byte(rawJS), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var gzBuf bytes.Buffer
+	gw := gzip.NewWriter(&gzBuf)
+	_, _ = gw.Write([]byte(rawJS))
+	_ = gw.Close()
+	if err := os.WriteFile(jsPath+".gz", gzBuf.Bytes(), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	srv, _ := newTestServer(t, "")
+	defer srv.Close()
+	srv.Cfg.WebDir = webDir
+	h := srv.Handler()
+
+	// 1. Pre-compressed .gz served directly with original JS Content-Type, immutable vendor cache, and strong ETag
+	req := httptest.NewRequest(http.MethodGet, "/assets/vendor/app.js", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for precompressed asset, got %d", rec.Code)
+	}
+	if rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected Content-Encoding: gzip, got %q", rec.Header().Get("Content-Encoding"))
+	}
+	if !strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("expected immutable Cache-Control on vendor asset, got %q", rec.Header().Get("Cache-Control"))
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" {
+		t.Fatalf("expected non-empty ETag")
+	}
+	gr, err := gzip.NewReader(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("response is not valid gzip: %v", err)
+	}
+	decoded, _ := io.ReadAll(gr)
+	_ = gr.Close()
+	if string(decoded) != rawJS {
+		t.Fatalf("decoded gzip mismatch: got %d bytes, want %d bytes", len(decoded), len(rawJS))
+	}
+
+	// 2. If-None-Match returns instant 304 Not Modified with 0-byte body
+	req304 := httptest.NewRequest(http.MethodGet, "/assets/vendor/app.js", nil)
+	req304.Header.Set("Accept-Encoding", "gzip")
+	req304.Header.Set("If-None-Match", etag)
+	rec304 := httptest.NewRecorder()
+	h.ServeHTTP(rec304, req304)
+	if rec304.Code != http.StatusNotModified || rec304.Body.Len() != 0 {
+		t.Fatalf("expected 304 with empty body, got %d (%d bytes)", rec304.Code, rec304.Body.Len())
+	}
+
+	// 3. Dynamic JSON API (/api/v1/health) compresses cleanly when Accept-Encoding: gzip is set
+	reqAPI := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	reqAPI.Header.Set("Accept-Encoding", "gzip")
+	recAPI := httptest.NewRecorder()
+	h.ServeHTTP(recAPI, reqAPI)
+	if recAPI.Code != http.StatusOK || recAPI.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected gzipped /api/v1/health, got %d enc=%q", recAPI.Code, recAPI.Header().Get("Content-Encoding"))
+	}
+	gr2, err := gzip.NewReader(bytes.NewReader(recAPI.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("api response is not valid gzip: %v", err)
+	}
+	apiDecoded, _ := io.ReadAll(gr2)
+	_ = gr2.Close()
+	if !strings.Contains(string(apiDecoded), `"ok"`) {
+		t.Fatalf("unexpected decoded health JSON: %s", string(apiDecoded))
 	}
 }

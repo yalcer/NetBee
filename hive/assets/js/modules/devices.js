@@ -514,7 +514,7 @@
       // Skip background table refreshes while the device editor modal is open
       // so unsaved schedule or static-IP form edits are not disrupted.
       state.refreshTimer = window.setInterval(function () {
-        if (!state.$root || token !== state.mountToken) return;
+        if (document.hidden || !state.$root || token !== state.mountToken) return;
         if ($('#q-dev-modal').hasClass('active')) return;
         loadAndRender();
       }, 15000);

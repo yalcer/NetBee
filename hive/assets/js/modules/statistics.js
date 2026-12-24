@@ -860,7 +860,7 @@
   }
 
   function pollLiveTick() {
-    if (!state.$root || !state.domReady || !state.liveEnabled || !state.data || state.refreshInFlight) return;
+    if (document.hidden || !state.$root || !state.domReady || !state.liveEnabled || !state.data || state.refreshInFlight) return;
     var seq = state.mountSeq;
     state.pollTickCount += 1;
     // Every 15 ticks (~60s), smoothly refresh full vnStat/DNS/flow snapshot in background

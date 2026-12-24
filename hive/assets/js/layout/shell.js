@@ -494,7 +494,7 @@
 
   function startTelemetryStream() {
     stopTelemetryStream();
-    if (!window.EventSource || !Hive.auth || !Hive.auth.isAuthenticated()) return;
+    if (document.hidden || !window.EventSource || !Hive.auth || !Hive.auth.isAuthenticated()) return;
 
     try {
       sseSource = new window.EventSource('/api/v1/system/stream');
@@ -1410,6 +1410,17 @@
       } else if (e.altKey && (e.key === 't' || e.key === 'T')) {
         e.preventDefault();
         Hive.theme.toggle({ notify: false });
+      }
+    });
+
+    // Pause SSE telemetry while the browser tab is backgrounded to avoid idle router CPU/wakeups,
+    // and reconnect immediately when the operator brings the tab back to the foreground.
+    document.addEventListener('visibilitychange', function () {
+      if (!Hive.auth || !Hive.auth.isAuthenticated()) return;
+      if (document.hidden) {
+        stopTelemetryStream();
+      } else if (!sseSource) {
+        startTelemetryStream();
       }
     });
 

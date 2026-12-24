@@ -314,7 +314,7 @@
     if (!state.liveEnabled) return;
     var token = state.mountToken;
     state.timerId = window.setInterval(function () {
-      if (!state.$root || token !== state.mountToken || $('#q-flow-inspect-modal').hasClass('active')) return;
+      if (document.hidden || !state.$root || token !== state.mountToken || $('#q-flow-inspect-modal').hasClass('active')) return;
       Hive.services.flows.list().then(function (list) {
         if (!state.$root || token !== state.mountToken) return;
         state.flows = list;
