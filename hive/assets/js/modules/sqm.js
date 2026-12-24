@@ -172,6 +172,7 @@
     if (!ok) return;
 
     Hive.services.sqm.update(draft).then(function () {
+      if (Hive.ui && Hive.ui.clearDirtyCards) Hive.ui.clearDirtyCards(state.$root);
       Hive.ui.notify({
         title: 'Smart Queue Settings Queued',
         message: 'Download ' + (draft.downloadKbps / 1000).toFixed(1) + ' Mbps / Upload ' + (draft.uploadKbps / 1000).toFixed(1) + ' Mbps on ' + draft.iface + ' queued — click Apply to activate.',
@@ -218,7 +219,7 @@
         '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Framing Overhead</span><span class="q-kpi-icon"><i data-lucide="layers" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-sqm-kpi-ovh">+44 B</div><div class="q-kpi-sub"><span id="q-sqm-kpi-iso">dual-srchost / dsthost</span><span>NAT aware</span></div></div>' +
         '</div>' +
 
-        '<form class="ui form" id="q-sqm-form" novalidate>' +
+        '<form class="ui form" id="q-sqm-form" data-q-dirty-track novalidate>' +
         '  <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '    <div class="q-card-header">' +
         '      <div>' +
@@ -293,7 +294,7 @@
         '    <div class="q-collapsible-body" id="q-sqm-advanced-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
         '      <div class="four fields">' +
         '      <div class="field">' +
-        '        <label>DiffServ Priority Tins</label>' +
+        '        <label>DiffServ Priority Tins <button type="button" class="q-help-tip" data-q-popup data-content="Separates traffic into priority queues using DSCP tags (Voice, Video, Best Effort, Bulk) so calls and games stay responsive during downloads." aria-label="Help: DiffServ Priority Tins">?</button></label>' +
         '        <div class="ui fluid selection dropdown" id="q-sqm-diffserv-dd" data-q-manual-init>' +
         '          <input type="hidden" id="q-sqm-diffserv" value="diffserv4"><i class="dropdown icon"></i><div class="text">diffserv4</div>' +
         '          <div class="menu">' +
@@ -305,7 +306,7 @@
         '        </div>' +
         '      </div>' +
         '      <div class="field">' +
-        '        <label>Host &amp; Flow Isolation</label>' +
+        '        <label>Host &amp; Flow Isolation <button type="button" class="q-help-tip" data-q-popup data-content="Dual-Host shares bandwidth fairly per LAN device first, then per flow inside each device, preventing one heavy downloader from starving other devices." aria-label="Help: Host and Flow Isolation">?</button></label>' +
         '        <div class="ui fluid selection dropdown" id="q-sqm-isolation-dd" data-q-manual-init>' +
         '          <input type="hidden" id="q-sqm-isolation" value="dual_host"><i class="dropdown icon"></i><div class="text">dual_host</div>' +
         '          <div class="menu">' +
@@ -317,21 +318,21 @@
         '        </div>' +
         '      </div>' +
         '      <div class="field" id="q-sqm-mpu-field">' +
-        '        <label for="q-sqm-mpu">Min Packet Unit — MPU (0–256 B)</label>' +
+        '        <label for="q-sqm-mpu">Min Packet Unit — MPU (0–256 B) <button type="button" class="q-help-tip" data-q-popup data-content="Minimum wire frame size accounted per packet. Leave 0 for automatic defaults, or 84 for strict Ethernet + inter-frame gap accounting." aria-label="Help: MPU">?</button></label>' +
         '        <input id="q-sqm-mpu" type="number" class="q-mono" min="0" max="256" value="0">' +
         '        <span class="q-field-hint">0 = auto, 84 = Ethernet+IFG</span>' +
         '        <span class="q-field-error" id="q-sqm-mpu-err" hidden>Enter 0 – 256 bytes.</span>' +
         '      </div>' +
         '      <div class="field" id="q-sqm-rtt-field">' +
-        '        <label for="q-sqm-rtt">AQM Target RTT (1–1000 ms)</label>' +
+        '        <label for="q-sqm-rtt">AQM Target RTT (1–1000 ms) <button type="button" class="q-help-tip" data-q-popup data-content="Expected round-trip latency to typical internet peers. Lowering to 50 ms reacts faster to bufferbloat on fiber/cable links." aria-label="Help: AQM Target RTT">?</button></label>' +
         '        <input id="q-sqm-rtt" type="number" class="q-mono" min="1" max="1000" value="50">' +
         '        <span class="q-field-hint">50 ms default (fiber/cable, 100 ms DSL, 300 ms satellite)</span>' +
         '        <span class="q-field-error" id="q-sqm-rtt-err" hidden>Enter 1 – 1000 ms.</span>' +
         '      </div>' +
         '    </div>' +
         '    <div style="display:flex;gap:24px;flex-wrap:wrap;margin-top:4px;">' +
-        '      <div class="ui toggle checkbox" id="q-sqm-ack-chk"><input type="checkbox" id="q-sqm-ack"><label for="q-sqm-ack">Egress TCP ACK-Filter (<code>ack-filter</code>)</label></div>' +
-        '      <div class="ui toggle checkbox" id="q-sqm-wash-chk"><input type="checkbox" id="q-sqm-wash" checked><label for="q-sqm-wash">Wash Inbound ISP DSCP (<code>wash</code>)</label></div>' +
+        '      <div class="ui toggle checkbox" id="q-sqm-ack-chk"><input type="checkbox" id="q-sqm-ack"><label for="q-sqm-ack">Egress TCP ACK-Filter (<code>ack-filter</code>) <button type="button" class="q-help-tip" data-q-popup data-content="Drops redundant duplicate TCP ACK packets on asymmetric upload links (e.g. cable/VDSL) to keep downloads fast. Usually unnecessary on symmetric fiber." aria-label="Help: ACK-Filter">?</button></label></div>' +
+        '      <div class="ui toggle checkbox" id="q-sqm-wash-chk"><input type="checkbox" id="q-sqm-wash" checked><label for="q-sqm-wash">Wash Inbound ISP DSCP (<code>wash</code>) <button type="button" class="q-help-tip" data-q-popup data-content="Resets untrusted ISP QoS markings on incoming internet packets to Best Effort before queueing so external markings cannot starve LAN traffic." aria-label="Help: Wash DSCP">?</button></label></div>' +
         '    </div>' +
         '    </div>' +
         '  </div>' +

@@ -1524,7 +1524,10 @@
         '    <div class="q-card">' +
         '      <div class="q-card-header">' +
         '        <div><h2 class="q-card-title"><i data-lucide="users" class="q-icon q-text-accent"></i><span>Per-Client DNS Filtering &amp; Parental Profiles</span></h2><p class="q-card-subtitle">Assign device-specific filtering, SafeSearch, Parental Control, or app blocks by IP, CIDR, or MAC address.</p></div>' +
-        '        <button type="button" class="ui primary small button" id="q-ab-open-client-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Client Profile</span></button>' +
+        '        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '          <a href="#/overview/devices" class="ui secondary small button"><i data-lucide="laptop" class="q-icon q-icon-sm"></i><span>Connected Devices</span></a>' +
+        '          <button type="button" class="ui primary small button" id="q-ab-open-client-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Client Profile</span></button>' +
+        '        </div>' +
         '      </div>' +
         '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Client Name</th><th>Matched IP / CIDR / MAC</th><th>Effective Policy</th><th style="width:86px;">Edit</th></tr></thead><tbody id="q-ab-clients-tbody"></tbody></table></div>' +
         '    </div>' +

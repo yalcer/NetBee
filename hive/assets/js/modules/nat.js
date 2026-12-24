@@ -141,7 +141,7 @@
       '      </div>' +
       '      <div class="two fields">' +
       '        <div class="field" id="q-pf-src-field">' +
-      '          <label for="q-pf-src">Allowed Source IPv4 / CIDR (Optional)</label>' +
+      '          <label for="q-pf-src">Allowed Source IPv4 / CIDR (Optional) <button type="button" class="q-help-tip" data-q-popup data-content="Restricts who on the internet can reach this forwarded port (e.g. an office IP or subnet). Leave empty to allow any WAN client." aria-label="Help: Allowed Source IP">?</button></label>' +
       '          <input id="q-pf-src" type="text" class="q-mono" placeholder="Any WAN source (or 203.0.113.0/24)">' +
       '          <span class="q-field-error" id="q-pf-src-err" hidden>Enter a valid IPv4 address or CIDR, or leave blank.</span>' +
       '        </div>' +
@@ -151,7 +151,7 @@
       '        </div>' +
       '      </div>' +
       '      <div class="field">' +
-      '        <div class="ui toggle checkbox" id="q-pf-loopback-chk"><input type="checkbox" id="q-pf-loopback" checked><label for="q-pf-loopback">Enable NAT Loopback (allow LAN devices to reach this server via your WAN IP or DDNS)</label></div>' +
+      '        <div class="ui toggle checkbox" id="q-pf-loopback-chk"><input type="checkbox" id="q-pf-loopback" checked><label for="q-pf-loopback">Enable NAT Loopback (Hairpin NAT) <button type="button" class="q-help-tip" data-q-popup data-content="Allows devices inside your home LAN to connect to this forwarded service using your public WAN IP or DDNS domain name." aria-label="Help: NAT Loopback">?</button></label></div>' +
       '      </div>' +
       '      <div class="field" style="margin-bottom:0;">' +
       '        <div class="ui toggle checkbox" id="q-pf-enabled-chk"><input type="checkbox" id="q-pf-enabled" checked><label for="q-pf-enabled">Rule enabled (automatically allows inbound traffic to this port)</label></div>' +
@@ -187,7 +187,16 @@
     state.$root.find('[data-nat-count="dnat"]').text(list.length);
 
     if (!list.length) {
-      state.$root.find('#q-nat-dnat-tbody').html('<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--q-text-muted);">No inbound port forwarding rules configured. All unsolicited inbound WAN traffic is dropped.</td></tr>');
+      var $natBody = state.$root.find('#q-nat-dnat-tbody');
+      $natBody.html(Hive.ui.renderEmptyRow({
+        colspan: 7,
+        icon: 'arrow-left-right',
+        title: 'No inbound port forwards configured',
+        message: 'All unsolicited inbound WAN traffic is safely dropped. Forward a port only when hosting a service on your LAN.',
+        ctaLabel: 'Add Port Forward',
+        ctaTrigger: '#q-add-pf-btn'
+      }));
+      if (Hive.icons) Hive.icons.render($natBody[0]);
       return;
     }
 

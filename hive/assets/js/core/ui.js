@@ -54,9 +54,35 @@
       if (Hive.icons) Hive.icons.render($btn[0]);
     });
 
+  function initPopups($scope, skipHiddenTabs) {
+    if (!$scope || !$scope.length) return;
+    $scope.find('[data-q-popup]').each(function () {
+      var $trigger = $(this);
+      if ($trigger.data('modulePopup')) return;
+      if (skipHiddenTabs && $trigger.closest('.ui.tab:not(.active)').length) return;
+      var position = $trigger.attr('data-position') || 'top center';
+      var htmlTarget = $trigger.attr('data-popup-target');
+
+      var popupOpts = {
+        position: position,
+        hoverable: true,
+        variation: 'small',
+        delay: { show: 120, hide: 80 }
+      };
+
+      if (htmlTarget) {
+        popupOpts.popup = $(htmlTarget);
+        popupOpts.on = $trigger.attr('data-popup-on') || 'hover';
+      }
+
+      $trigger.popup(popupOpts);
+    });
+  }
+
   function initWidgetsInPane($pane) {
     $pane.find('img:not([loading])').attr({ loading: 'lazy', decoding: 'async' });
     enhancePasswordInputs($pane);
+    initPopups($pane);
 
     // Dropdowns (skip ones flagged with data-q-manual-init)
     $pane.find('.ui.dropdown:not([data-q-manual-init])').each(function () {
@@ -197,25 +223,8 @@
       }
     });
 
-    // Tooltips / Popups
-    $root.find('[data-q-popup]').each(function () {
-      var $trigger = $(this);
-      var position = $trigger.attr('data-position') || 'top center';
-      var htmlTarget = $trigger.attr('data-popup-target');
-
-      var popupOpts = {
-        position: position,
-        hoverable: true,
-        delay: { show: 120, hide: 80 }
-      };
-
-      if (htmlTarget) {
-        popupOpts.popup = $(htmlTarget);
-        popupOpts.on = $trigger.attr('data-popup-on') || 'hover';
-      }
-
-      $trigger.popup(popupOpts);
-    });
+    // Tooltips / Popups (visible elements now; inactive tabs initialize via initWidgetsInPane)
+    initPopups($root, true);
 
     // Dismissible Alerts (.ui.message)
     $root.off('click.qMessage').on('click.qMessage', '.ui.message .q-message-close', function () {
@@ -446,6 +455,7 @@
             }
           });
           enhancePasswordInputs($modal);
+          initPopups($modal);
           enhanceMobileTables($modal);
         }
       },
@@ -513,6 +523,77 @@
       window.URL.revokeObjectURL(url);
     }, 1000);
   }
+
+  /**
+   * Build an action-oriented table empty state row with icon, brief benefit text,
+   * and an optional CTA button wired to an existing trigger selector.
+   */
+  function renderEmptyRow(opts) {
+    var o = opts || {};
+    var cols = Math.max(1, Number(o.colspan || 1));
+    var icon = safeEscape(o.icon || 'inbox');
+    var title = safeEscape(o.title || 'Nothing configured yet');
+    var msg = safeEscape(o.message || '');
+    var ctaHtml = o.ctaLabel && o.ctaTrigger
+      ? '<button type="button" class="ui mini secondary button" data-q-trigger="' + safeEscape(o.ctaTrigger) + '" style="margin-top:4px;"><i data-lucide="plus" class="q-icon q-icon-xs"></i><span>' + safeEscape(o.ctaLabel) + '</span></button>'
+      : '';
+    return (
+      '<tr class="q-row-empty"><td colspan="' + cols + '" style="padding:0;">' +
+      '  <div class="q-empty-state">' +
+      '    <span class="q-empty-state-icon"><i data-lucide="' + icon + '" class="q-icon"></i></span>' +
+      '    <div class="q-empty-state-title">' + title + '</div>' +
+      (msg ? '    <div class="q-empty-state-desc">' + msg + '</div>' : '') +
+      ctaHtml +
+      '  </div>' +
+      '</td></tr>'
+    );
+  }
+
+  // Forward [data-q-trigger="#btn"] clicks to existing action triggers (used by empty-state CTAs)
+  $(document)
+    .off('click.qTriggerForward')
+    .on('click.qTriggerForward', '[data-q-trigger]', function (e) {
+      e.preventDefault();
+      var sel = $(this).attr('data-q-trigger');
+      if (sel) $(sel).first().trigger('click');
+    });
+
+  // Mark configuration form cards visually dirty on trusted user edits and clear on submit/reset
+  function markCardDirtyFromEl(el) {
+    if (!el) return;
+    var $el = $(el);
+    if ($el.closest('.ui.modal, .q-toolbar').length) return;
+    if ($el.is('input[type="search"], [data-q-no-dirty]')) return;
+    var $form = $el.closest('form.ui.form:not([data-q-no-dirty])');
+    if (!$form.length) return;
+    if (!$form.is('[data-q-dirty-track]') && !$form.find('button[type="submit"], input[type="submit"]').length) return;
+    var $card = $el.closest('.q-card');
+    if (!$card.length) $card = $form.find('.q-card').first();
+    if ($card.length) $card.addClass('is-dirty');
+  }
+
+  function clearDirtyCards($scope) {
+    var $root = $scope && $scope.length ? $scope : $('#q-module-mount');
+    $root.find('.q-card.is-dirty').removeClass('is-dirty');
+    if ($root.hasClass('q-card')) $root.removeClass('is-dirty');
+  }
+
+  $(document)
+    .off('input.qDirtyTrack click.qDirtyTrack submit.qDirtyTrack reset.qDirtyTrack')
+    .on('input.qDirtyTrack', '#q-module-mount form.ui.form input, #q-module-mount form.ui.form textarea, #q-module-mount form.ui.form select', function (e) {
+      if (e.originalEvent && e.originalEvent.isTrusted) {
+        markCardDirtyFromEl(this);
+      }
+    })
+    .on('click.qDirtyTrack', '#q-module-mount form.ui.form .ui.checkbox, #q-module-mount form.ui.form .ui.dropdown .menu .item', function (e) {
+      if (e.originalEvent && e.originalEvent.isTrusted) {
+        markCardDirtyFromEl(this);
+      }
+    })
+    .on('submit.qDirtyTrack reset.qDirtyTrack', '#q-module-mount form.ui.form', function () {
+      var $form = $(this);
+      clearDirtyCards($form.closest('.q-card').length ? $form.closest('.q-card') : $form);
+    });
 
   // Handle modal header close (X) buttons cleanly across all inline and body-detached modals
   $(document)
@@ -702,6 +783,8 @@
     openModal: openModal,
     confirm: confirm,
     downloadBlob: downloadBlob,
+    renderEmptyRow: renderEmptyRow,
+    clearDirtyCards: clearDirtyCards,
     showReconnectOverlay: showReconnectOverlay,
     enhanceMobileTables: enhanceMobileTables
   };

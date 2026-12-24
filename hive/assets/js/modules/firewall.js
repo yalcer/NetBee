@@ -557,8 +557,15 @@
     $tbody.find('[data-q-popup]').popup('destroy');
 
     if (!rows.length) {
-      $tbody.html('<tr><td colspan="10" style="text-align:center;padding:28px;color:var(--q-text-muted);">No custom firewall rules configured in this view. Base hardened nftables policy remains active.</td></tr>');
-      if (Hive.icons) Hive.icons.render();
+      $tbody.html(Hive.ui.renderEmptyRow({
+        colspan: 10,
+        icon: 'shield-check',
+        title: 'No custom firewall rules in this view',
+        message: 'NetBee base hardened nftables protection remains active. Add a custom rule to allow, block, or schedule specific traffic.',
+        ctaLabel: 'Add Rule',
+        ctaTrigger: '#q-fw-add-btn'
+      }));
+      if (Hive.icons) Hive.icons.render($tbody[0]);
       return;
     }
 
@@ -1112,9 +1119,9 @@
         '  </div>' +
         '  <form class="ui form" id="q-fw-toggles-form">' +
         '    <div class="q-fw-posture-grid">' +
-        '      <div class="ui toggle checkbox" id="q-fw-offload-chk"><input type="checkbox" id="q-fw-offload"><label for="q-fw-offload">Gigabit Flowtable Offload</label></div>' +
-        '      <div class="ui toggle checkbox" id="q-fw-tdns-chk"><input type="checkbox" id="q-fw-tdns"><label for="q-fw-tdns">Transparent LAN DNS (:53)</label></div>' +
-        '      <div class="ui toggle checkbox" id="q-fw-wanping-chk"><input type="checkbox" id="q-fw-wanping"><label for="q-fw-wanping">Stealth WAN (Drop Ping)</label></div>' +
+        '      <div class="ui toggle checkbox" id="q-fw-offload-chk"><input type="checkbox" id="q-fw-offload"><label for="q-fw-offload">Gigabit Flowtable Offload <button type="button" class="q-help-tip" data-q-popup data-content="Fastpath bypasses full netfilter inspection for established flows to cut CPU usage at gigabit speeds. Automatically pauses while SQM CAKE is active." aria-label="Help: Flowtable Offload">?</button></label></div>' +
+        '      <div class="ui toggle checkbox" id="q-fw-tdns-chk"><input type="checkbox" id="q-fw-tdns"><label for="q-fw-tdns">Transparent LAN DNS (:53) <button type="button" class="q-help-tip" data-q-popup data-content="Redirects LAN devices that hardcode external DNS servers (like 8.8.8.8) back into NetBee AdGuard Home on port 53." aria-label="Help: Transparent LAN DNS">?</button></label></div>' +
+        '      <div class="ui toggle checkbox" id="q-fw-wanping-chk"><input type="checkbox" id="q-fw-wanping"><label for="q-fw-wanping">Stealth WAN (Drop Ping) <button type="button" class="q-help-tip" data-q-popup data-content="Silently drops unsolicited ICMP ping probes from the internet so your router appears offline to automated port scanners." aria-label="Help: Stealth WAN">?</button></label></div>' +
         '      <div class="ui toggle checkbox" id="q-fw-wgexp-chk"><input type="checkbox" id="q-fw-wgexp"><label for="q-fw-wgexp">Allow WireGuard on WAN</label></div>' +
         '    </div>' +
         '    <div class="q-fw-posture-footer">' +

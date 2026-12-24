@@ -54,7 +54,7 @@
       '        <div class="field"><label>Egress Interface</label>' +
       '          <div class="ui fluid selection dropdown" id="q-rt-iface-dd"><input type="hidden" id="q-rt-iface" value="eth0"><i class="dropdown icon"></i><div class="text">eth0</div><div class="menu">' + ifaceOptions + '</div></div>' +
       '        </div>' +
-      '        <div class="field required" id="q-rt-metric-field"><label for="q-rt-metric">Metric (0 – 65535)</label><input id="q-rt-metric" type="number" class="q-mono" value="100" min="0" max="65535"><span class="q-field-error" id="q-rt-metric-err" hidden>Enter an integer metric between 0 and 65535.</span></div>' +
+      '        <div class="field required" id="q-rt-metric-field"><label for="q-rt-metric">Metric (0 – 65535) <button type="button" class="q-help-tip" data-q-popup data-content="Route priority tie-breaker when two routes share the same prefix length: lower numbers are preferred first." aria-label="Help: Route Metric">?</button></label><input id="q-rt-metric" type="number" class="q-mono" value="100" min="0" max="65535"><span class="q-field-error" id="q-rt-metric-err" hidden>Enter an integer metric between 0 and 65535.</span></div>' +
       '      </div>' +
       '      <div class="field"><label for="q-rt-desc">Description</label><input id="q-rt-desc" type="text" placeholder="Remote subnet via LAN router or VPN"></div>' +
       '      <div class="field" style="margin-bottom:0;"><div class="ui toggle checkbox" id="q-rt-enabled-chk"><input type="checkbox" id="q-rt-enabled" checked><label for="q-rt-enabled">Route enabled</label></div></div>' +
@@ -123,8 +123,17 @@
             );
           })
           .join('')
-      : '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--q-text-muted);">No persisted static routes configured.</td></tr>';
-    state.$root.find('#q-rt-static-tbody').html(staticRows);
+      : Hive.ui.renderEmptyRow({
+          colspan: 7,
+          icon: 'route',
+          title: 'No static routes configured',
+          message: 'Add a static IPv4 or IPv6 route to reach downstream subnets behind another LAN router or VPN peer.',
+          ctaLabel: 'Add Static Route',
+          ctaTrigger: '#q-rt-add-btn'
+        });
+    var $rtBody = state.$root.find('#q-rt-static-tbody');
+    $rtBody.html(staticRows);
+    if (Hive.icons) Hive.icons.render($rtBody[0]);
 
     var connRows = state.connectedRoutes.length
       ? state.connectedRoutes

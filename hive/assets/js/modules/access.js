@@ -164,7 +164,16 @@
         );
       })
       .join('');
-    state.$root.find('#q-ssh-tbody').html(keyRows || '<tr><td colspan="4" style="text-align:center;padding:24px;color:var(--q-text-muted);">No SSH public keys authorized yet. Add an Ed25519 key before disabling password authentication.</td></tr>');
+    var $sshTbody = state.$root.find('#q-ssh-tbody');
+    $sshTbody.html(keyRows || Hive.ui.renderEmptyRow({
+      colspan: 4,
+      icon: 'key-round',
+      title: 'No SSH public keys authorized yet',
+      message: 'Add an Ed25519 or RSA key for passwordless admin login before disabling SSH password authentication.',
+      ctaLabel: 'Add SSH Key',
+      ctaTrigger: '#q-open-ssh-btn'
+    }));
+    if (Hive.icons) Hive.icons.render($sshTbody[0]);
 
     // Tab 3: HTTPS / TLS Certificate Metadata
     var sanList = [].concat(tls.dnsNames || [], tls.ipAddresses || []);

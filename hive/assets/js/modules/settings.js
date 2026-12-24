@@ -1171,7 +1171,7 @@
         '      <form class="ui form" id="q-sysctl-form" novalidate>' +
         '        <div class="three fields">' +
         '          <div class="field">' +
-        '            <label for="q-sc-ctmax">Max Conntrack Entries (4096 – 1048576)</label>' +
+        '            <label for="q-sc-ctmax">Max Conntrack Entries (4096 – 1048576) <button type="button" class="q-help-tip" data-q-popup data-content="Maximum simultaneous stateful NAT/firewall connections tracked in RAM. 131072 is ideal for busy home gigabit networks." aria-label="Help: Max Conntrack Entries">?</button></label>' +
         '            <input id="q-sc-ctmax" type="number" class="q-mono" min="4096" max="1048576" value="131072">' +
         '            <small class="q-text-muted q-mono" id="q-sc-ctcur"></small>' +
         '          </div>' +
@@ -1187,7 +1187,7 @@
         '            </div>' +
         '          </div>' +
         '          <div class="field">' +
-        '            <label>Packet Steering (RPS / RFS / XPS)</label>' +
+        '            <label>Packet Steering (RPS / RFS / XPS) <button type="button" class="q-help-tip" data-q-popup data-content="Spreads network packet processing across Raspberry Pi 5 CPU worker cores to keep throughput high and reduce latency spikes." aria-label="Help: Packet Steering">?</button></label>' +
         '            <div class="ui fluid selection dropdown" id="q-sc-psteer-dd">' +
         '              <input type="hidden" id="q-sc-psteer" value="enabled"><i class="dropdown icon"></i><div class="text">Worker Cores (CPU1..3)</div>' +
         '              <div class="menu">' +

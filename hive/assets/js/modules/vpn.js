@@ -328,8 +328,16 @@
     );
 
     if (!peers.length) {
-      state.$root.find('#q-wg-peers-tbody').html('<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--q-text-muted);">No WireGuard peers configured. Click <strong>Add WireGuard Peer</strong> to generate a client profile.</td></tr>');
-      if (Hive.icons) Hive.icons.render();
+      var $wgBody = state.$root.find('#q-wg-peers-tbody');
+      $wgBody.html(Hive.ui.renderEmptyRow({
+        colspan: 7,
+        icon: 'lock-keyhole',
+        title: 'No WireGuard VPN peers yet',
+        message: 'Create a peer profile with instant QR code and config download to connect phones or laptops securely from anywhere.',
+        ctaLabel: 'Add WireGuard Peer',
+        ctaTrigger: '#q-add-wg-btn'
+      }));
+      if (Hive.icons) Hive.icons.render($wgBody[0]);
       return;
     }
 

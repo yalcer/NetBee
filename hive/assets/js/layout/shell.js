@@ -718,6 +718,28 @@
         });
       });
 
+      // Connected LAN devices (from hydrated DHCP leases & static reservations)
+      var seenDev = {};
+      var dhcpLeases = (st.dhcp && st.dhcp.leases) || [];
+      var dhcpResv = (st.dhcp && st.dhcp.reservations) || [];
+      dhcpLeases.concat(dhcpResv).forEach(function (d) {
+        if (!d || (!d.ip && !d.mac)) return;
+        var key = String(d.mac || d.ip).toLowerCase();
+        if (seenDev[key]) return;
+        seenDev[key] = true;
+        var name = d.hostname || d.name || d.ip || d.mac;
+        all.push({
+          group: 'Connected Devices',
+          label: name,
+          sub: (d.ip || '—') + (d.mac ? ' · ' + d.mac : ''),
+          icon: 'laptop',
+          keywords: (name + ' ' + (d.ip || '') + ' ' + (d.mac || '') + ' device client lan lease').toLowerCase(),
+          run: function () {
+            if (Hive.router) Hive.router.navigate('/overview/devices');
+          }
+        });
+      });
+
       (st.daemons || []).forEach(function (svc) {
         all.push({
           group: 'System Daemons',
@@ -726,53 +748,125 @@
           icon: 'cpu',
           keywords: (svc.name + ' ' + svc.description + ' daemon service restart').toLowerCase(),
           run: function () {
-            if (Hive.router) Hive.router.navigate('/system/settings');
+            if (Hive.router) Hive.router.navigate('/system/settings?tab=daemons');
           }
         });
       });
     }
 
+    // Direct Sub-Tab Deep Links
+    [
+      { label: 'Ad/Tracker Block → Blocked Apps', sub: '/security/adblock?tab=services', icon: 'shield-ban', kw: 'adblock blocked apps youtube tiktok gaming instagram social' },
+      { label: 'Ad/Tracker Block → Custom Rules & Allowlist', sub: '/security/adblock?tab=rules', icon: 'list-filter', kw: 'adblock custom rules allowlist whitelist blocklist domain' },
+      { label: 'Ad/Tracker Block → Client Profiles', sub: '/security/adblock?tab=clients', icon: 'users', kw: 'adblock client profiles parental kids device policy' },
+      { label: 'Ad/Tracker Block → Live Query Log', sub: '/security/adblock?tab=queries', icon: 'activity', kw: 'adblock live dns query log history audit' },
+      { label: 'DHCP & DNS → Static Leases', sub: '/network/services?tab=reservations', icon: 'pin', kw: 'dhcp static lease reservation mac ip pin' },
+      { label: 'DHCP & DNS → Upstream DNS & Rewrites', sub: '/network/services?tab=dns', icon: 'globe', kw: 'dns upstream doh dot quad9 cloudflare rewrites local domain' },
+      { label: 'WireGuard VPN → Outbound VPN Client (wg1)', sub: '/security/vpn?tab=client', icon: 'globe-lock', kw: 'vpn client wg1 outbound tunnel kill switch split tunneling' },
+      { label: 'Diagnostics → Packet Capture (tcpdump)', sub: '/system/diagnostics?tab=capture', icon: 'radar', kw: 'diagnostics packet capture tcpdump pcap sniff' },
+      { label: 'Diagnostics → Bandwidth Benchmark (iperf3)', sub: '/system/diagnostics?tab=iperf', icon: 'gauge', kw: 'diagnostics iperf3 speedtest bandwidth benchmark throughput' },
+      { label: 'Diagnostics → Wake-on-LAN (WoL)', sub: '/system/diagnostics?tab=wol', icon: 'power', kw: 'diagnostics wol wake on lan magic packet' },
+      { label: 'Users & Access → Dropbear SSH & Keys', sub: '/system/access?tab=ssh', icon: 'key-round', kw: 'ssh dropbear authorized keys public key root' },
+      { label: 'Users & Access → HTTPS / TLS Certificate', sub: '/system/access?tab=tls', icon: 'shield-check', kw: 'https tls ssl certificate local ca root trust' },
+      { label: 'General & Services → System Daemons', sub: '/system/settings?tab=daemons', icon: 'server', kw: 'system daemons services start stop restart autostart' },
+      { label: 'General & Services → Scheduled Tasks (Cron)', sub: '/system/settings?tab=cron', icon: 'calendar-clock', kw: 'cron scheduled tasks automation script' },
+      { label: 'General & Services → Dynamic DNS (DDNS)', sub: '/system/settings?tab=ddns', icon: 'globe', kw: 'ddns dynamic dns duckdns cloudflare noip remote vpn hostname' },
+      { label: 'General & Services → Kernel Tuning & Power', sub: '/system/settings?tab=sysctl', icon: 'sliders-horizontal', kw: 'kernel sysctl rps rfs packet steering conntrack power fan' },
+      { label: 'System Logs → Service Logs (Syslog)', sub: '/system/service-logs', icon: 'scroll-text', kw: 'system service logs syslog messages daemon audit' },
+      { label: 'System Logs → Kernel Logs (dmesg)', sub: '/system/kernel-logs', icon: 'cpu', kw: 'system kernel logs dmesg ring buffer driver nftables' },
+      { label: 'First-Boot Setup Wizard', sub: '/setup', icon: 'sparkles', kw: 'setup wizard onboarding first boot password timezone wan' }
+    ].forEach(function (t) {
+      all.push({
+        group: 'Quick Jump',
+        label: t.label,
+        sub: t.sub,
+        icon: t.icon,
+        keywords: (t.label + ' ' + t.sub + ' ' + t.kw).toLowerCase(),
+        run: function () {
+          if (Hive.router) Hive.router.navigate(t.sub);
+        }
+      });
+    });
+
+    // Live Operational Quick Actions
+    var adblockActive = !(Hive.store && Hive.store.getState().adblock && Hive.store.getState().adblock.enabled === false);
     all.push({
-      group: 'Navigation',
-      label: 'System Logs → Service Logs (Syslog)',
-      sub: '/system/service-logs',
-      icon: 'scroll-text',
-      keywords: 'system service logs syslog messages daemon audit',
+      group: 'Actions',
+      label: adblockActive ? 'Pause Ad/Tracker Block (15 minutes)' : 'Resume Ad/Tracker Block Protection',
+      sub: adblockActive ? 'Instant 15m Pause' : 'Re-enable DNS Shield',
+      icon: adblockActive ? 'pause-circle' : 'play-circle',
+      keywords: 'adblock pause resume protection disable enable 15m shield dns',
       run: function () {
-        if (Hive.router) Hive.router.navigate('/system/service-logs');
+        var nextEnabled = !adblockActive;
+        var duration = nextEnabled ? 0 : 900000;
+        Hive.api.request('/dns/protection', {
+          method: 'POST',
+          body: { enabled: nextEnabled, duration: duration }
+        }).then(function () {
+          if (Hive.store && Hive.store.updateRuntimeState) {
+            Hive.store.updateRuntimeState(function (s) {
+              if (s.adblock) {
+                s.adblock.enabled = nextEnabled;
+                s.adblock.protectionPauseDuration = duration;
+              }
+            }, 'cmd-adblock-toggle');
+          }
+          Hive.ui.notify({
+            title: nextEnabled ? 'Ad Protection Resumed' : 'Ad Protection Paused',
+            message: nextEnabled ? 'Network-wide DNS filtering is active again.' : 'DNS ad & tracker filtering paused for 15 minutes.',
+            type: nextEnabled ? 'success' : 'warning'
+          });
+        }).catch(function (err) {
+          Hive.ui.notify({ title: 'AdBlock Action Failed', message: (err && err.message) || 'Could not update protection state.', type: 'error' });
+        });
       }
     });
 
     all.push({
-      group: 'Navigation',
-      label: 'System Logs → Kernel Logs (dmesg)',
-      sub: '/system/kernel-logs',
-      icon: 'cpu',
-      keywords: 'system kernel logs dmesg ring buffer driver nftables',
+      group: 'Actions',
+      label: 'Flush DNS Cache',
+      sub: 'AdGuard Home Resolver',
+      icon: 'eraser',
+      keywords: 'flush clear dns cache resolver adguard refresh',
       run: function () {
-        if (Hive.router) Hive.router.navigate('/system/kernel-logs');
+        if (!Hive.services || !Hive.services.dns || !Hive.services.dns.clearCache) return;
+        Hive.services.dns.clearCache().then(function () {
+          Hive.ui.notify({ title: 'DNS Cache Cleared', message: 'Flushed all cached DNS records.', type: 'success' });
+        }).catch(function (err) {
+          Hive.ui.notify({ title: 'DNS Cache Flush Failed', message: (err && err.message) || 'Could not clear DNS cache.', type: 'error' });
+        });
       }
     });
 
     all.push({
-      group: 'Navigation',
-      label: 'Dynamic DNS (DDNS)',
-      sub: '/system/settings',
-      icon: 'globe',
-      keywords: 'ddns dynamic dns duckdns cloudflare noip remote vpn hostname',
+      group: 'Actions',
+      label: 'Reconnect WAN Uplink',
+      sub: 'Renew DHCP / PPPoE',
+      icon: 'plug-zap',
+      keywords: 'wan reconnect renew dhcp pppoe internet uplink reset',
       run: function () {
-        if (Hive.router) Hive.router.navigate('/system/settings');
+        if (!Hive.services || !Hive.services.interfaces || !Hive.services.interfaces.reconnectWan) return;
+        Hive.services.interfaces.reconnectWan().then(function () {
+          Hive.ui.notify({ title: 'WAN Reconnect Triggered', message: 'Renewing active WAN uplink session.', type: 'info' });
+        }).catch(function (err) {
+          Hive.ui.notify({ title: 'WAN Reconnect Failed', message: (err && err.message) || 'Could not reconnect WAN.', type: 'error' });
+        });
       }
     });
 
     all.push({
-      group: 'Navigation',
-      label: 'First-Boot Setup Wizard',
-      sub: '/setup',
-      icon: 'sparkles',
-      keywords: 'setup wizard onboarding first boot password timezone wan',
+      group: 'Actions',
+      label: 'Reload Firewall Policy',
+      sub: 'nftables Live Reload',
+      icon: 'shield-check',
+      keywords: 'reload firewall nftables rules policy apply refresh',
       run: function () {
-        if (Hive.router) Hive.router.navigate('/setup');
+        if (!Hive.services || !Hive.services.firewall || !Hive.services.firewall.reload) return;
+        Hive.services.firewall.reload().then(function () {
+          Hive.ui.notify({ title: 'Firewall Reloaded', message: 'Active nftables ruleset reloaded cleanly.', type: 'success' });
+        }).catch(function (err) {
+          Hive.ui.notify({ title: 'Firewall Reload Failed', message: (err && err.message) || 'Could not reload firewall.', type: 'error' });
+        });
       }
     });
 
