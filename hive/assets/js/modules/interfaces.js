@@ -359,7 +359,11 @@
             '  <div class="q-kv-list" style="margin:12px 0;">' +
             '    <div class="q-kv-row"><span class="q-kv-label">Label / Driver</span><span class="q-kv-value">' + esc(it.label + drvMeta) + '</span></div>' +
             '    <div class="q-kv-row"><span class="q-kv-label">Mode</span><span class="q-kv-value q-mono">' + esc(it.mode) + '</span></div>' +
-            '    <div class="q-kv-row"><span class="q-kv-label">IPv4</span><span class="q-kv-value q-mono">' + esc(it.ipv4) + '</span></div>' +
+            (function () {
+              var ai = fmt.interfaceAddrLabel(it, state.interfaces, state.wanConfig);
+              var cls = ai.isMeta ? 'q-kv-value q-mono q-text-muted' : 'q-kv-value q-mono';
+              return '    <div class="q-kv-row"><span class="q-kv-label">IPv4</span><span class="' + cls + '" title="' + esc(ai.title || ai.text) + '">' + esc(ai.text) + '</span></div>';
+            })() +
             (hasV6 ? '    <div class="q-kv-row"><span class="q-kv-label">IPv6</span><span class="q-kv-value q-mono" style="word-break:break-all;font-size:12px;">' + esc(it.ipv6) + '</span></div>' : '') +
             '    <div class="q-kv-row"><span class="q-kv-label">Link / MTU</span><span class="q-kv-value q-mono">' + esc(it.speed) + ' · ' + it.mtu + '</span></div>' +
             '    <div class="q-kv-row"><span class="q-kv-label">Live Rate</span><span class="q-kv-value q-mono" data-if-rate>↓ ' + fmt.mbps(it.rxMbps) + ' · ↑ ' + fmt.mbps(it.txMbps) + '</span></div>' +
@@ -395,7 +399,13 @@
           '  <td><div style="display:flex;align-items:center;gap:8px;"><span class="q-status-dot ' + (isUp ? 'is-success' : 'is-danger') + '"></span><div><strong class="q-mono">' + esc(it.device) + '</strong><span class="q-rule-desc">' + subMeta + '</span></div></div></td>' +
           '  <td><span class="ui label ' + fmt.zoneBadgeClass(it.zone) + ' q-badge-square q-mono">' + esc(fmt.zoneLabel(it.zone)) + '</span></td>' +
           '  <td class="q-mono">' + esc(it.mode) + '</td>' +
-          '  <td class="q-mono"><strong>' + esc(it.ipv4) + '</strong><span class="q-rule-desc">' + esc(it.ipv6 !== '—' ? it.ipv6 : (it.gateway !== '—' ? 'GW ' + it.gateway : '')) + '</span></td>' +
+          (function () {
+            var ai = fmt.interfaceAddrLabel(it, state.interfaces, state.wanConfig);
+            var mainHtml = ai.isMeta
+              ? '<span class="q-text-muted" title="' + esc(ai.title || ai.text) + '">' + esc(ai.text) + '</span>'
+              : '<strong>' + esc(ai.text) + '</strong>';
+            return '  <td class="q-mono">' + mainHtml + '<span class="q-rule-desc">' + esc(it.ipv6 !== '—' ? it.ipv6 : (it.gateway !== '—' ? 'GW ' + it.gateway : '')) + '</span></td>';
+          })() +
           '  <td class="q-mono">' + esc(it.speed) + '<span class="q-rule-desc">MTU ' + it.mtu + '</span></td>' +
           '  <td class="q-mono" data-if-rate>↓ ' + fmt.mbps(it.rxMbps) + ' / ↑ ' + fmt.mbps(it.txMbps) + '<span class="q-rule-desc">Total ↓' + fmt.bytesGb(it.rxTotalGb) + ' · ↑' + fmt.bytesGb(it.txTotalGb) + '</span></td>' +
           '  <td><span class="ui label ' + (isUp ? 'q-status-success' : 'q-status-danger') + '">' + (isUp ? 'UP' : 'DOWN') + '</span></td>' +

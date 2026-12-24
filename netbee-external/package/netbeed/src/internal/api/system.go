@@ -232,10 +232,12 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
+	st := s.Store.Get()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"system":         sys.ReadOverview(),
-		"services":       sys.ListServicesWithDisabled(s.Store.Get().DisabledServices),
-		"pending_commit": s.Rollback.Status(),
+		"system":           sys.ReadOverview(),
+		"services":         sys.ListServicesWithDisabled(st.DisabledServices),
+		"watchdog_enabled": st.Watchdog.Enabled,
+		"pending_commit":   s.Rollback.Status(),
 	})
 }
 

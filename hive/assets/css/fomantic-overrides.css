@@ -432,6 +432,60 @@
   outline: none;
 }
 
+/* Override browser password-manager autofill paint (prevents bright light-theme glare in Dark Honey) */
+.ui.input > input:-webkit-autofill,
+.ui.input > input:-webkit-autofill:hover,
+.ui.form input:-webkit-autofill,
+.ui.form input:-webkit-autofill:hover,
+.ui.form textarea:-webkit-autofill,
+.ui.form select:-webkit-autofill,
+.q-login-card input:-webkit-autofill,
+.q-login-card input:-webkit-autofill:hover {
+  -webkit-text-fill-color: var(--q-text) !important;
+  caret-color: var(--q-text) !important;
+  background-color: var(--q-input-bg) !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--q-input-bg) inset !important;
+  box-shadow: 0 0 0 1000px var(--q-input-bg) inset !important;
+  border-color: var(--q-border-strong) !important;
+  transition: background-color 99999s ease-in-out 0s;
+}
+
+.ui.input > input:-webkit-autofill:focus,
+.ui.input > input:-webkit-autofill:active,
+.ui.form input:-webkit-autofill:focus,
+.ui.form input:-webkit-autofill:active,
+.q-login-card input:-webkit-autofill:focus,
+.q-login-card input:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--q-text) !important;
+  caret-color: var(--q-text) !important;
+  background-color: var(--q-input-bg) !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--q-input-bg) inset, var(--q-focus-ring) !important;
+  box-shadow: 0 0 0 1000px var(--q-input-bg) inset, var(--q-focus-ring) !important;
+  border-color: var(--q-primary) !important;
+  transition: background-color 99999s ease-in-out 0s;
+}
+
+.ui.input > input:autofill,
+.ui.form input:autofill,
+.q-login-card input:autofill {
+  background-color: var(--q-input-bg) !important;
+  color: var(--q-text) !important;
+  box-shadow: 0 0 0 1000px var(--q-input-bg) inset !important;
+}
+
+.q-login-card .ui.action.input > .button {
+  background-color: var(--q-input-bg) !important;
+  border: 1px solid var(--q-border) !important;
+  border-left: 0 !important;
+  color: var(--q-text-muted) !important;
+}
+
+.q-login-card .ui.action.input > .button:hover,
+.q-login-card .ui.action.input > .button:focus-visible {
+  background-color: var(--q-elevated) !important;
+  color: var(--q-text) !important;
+}
+
 /* Input with Lucide Icon */
 .ui.input.q-input-icon {
   position: relative;

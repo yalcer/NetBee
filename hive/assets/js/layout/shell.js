@@ -611,11 +611,9 @@
     }
     if (Hive.icons) Hive.icons.render();
 
-    // Warm target route and setup wizard scripts while user enters credentials so login renders in 0ms
+    // Warm Overview and Setup Wizard scripts while user enters credentials so post-login renders in 0ms
     if (Hive.router && typeof Hive.router.prefetch === 'function') {
-      var targetHash = window.location.hash ? window.location.hash.slice(1) : '/overview/system';
-      if (!targetHash || targetHash === '/') targetHash = '/overview/system';
-      Hive.router.prefetch(targetHash.charAt(0) === '/' ? targetHash : '/' + targetHash);
+      Hive.router.prefetch(Hive.router.defaultRoute || '/overview/system');
       Hive.router.prefetch('/setup');
     }
 
@@ -624,7 +622,8 @@
     }, 50);
   }
 
-  function enterAuthenticatedShell(session) {
+  function enterAuthenticatedShell(session, opts) {
+    var fromLogin = Boolean(opts && opts.fromLogin);
     $('#q-login-screen').attr('hidden', true);
     $('#q-login-error').attr('hidden', true);
     resetLoginPasswordInput();
@@ -633,11 +632,13 @@
     syncHostnameDisplay();
 
     var mustSetup = Boolean(session && session.mustChangePassword);
-    if (mustSetup && window.location.hash !== '#/setup') {
+    var defaultHash = '#' + ((Hive.router && Hive.router.defaultRoute) || '/overview/system');
+    var desiredHash = mustSetup ? '#/setup' : (fromLogin ? defaultHash : '');
+    if (desiredHash && window.location.hash !== desiredHash) {
       if (window.history && typeof window.history.replaceState === 'function') {
-        window.history.replaceState(null, '', '#/setup');
+        window.history.replaceState(null, '', desiredHash);
       } else {
-        window.location.hash = '#/setup';
+        window.location.hash = desiredHash;
       }
     }
 
@@ -995,7 +996,7 @@
       Hive.auth
         .login(user, pass)
         .then(function (sess) {
-          enterAuthenticatedShell(sess);
+          enterAuthenticatedShell(sess, { fromLogin: true });
         })
         .catch(function (err) {
           $('#q-login-error').text(err && err.message ? err.message : 'Invalid username or password.').removeAttr('hidden');

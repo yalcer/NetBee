@@ -798,6 +798,13 @@
       }
 
       // 2. System Overview & Daemons
+      if (sysOv && sysOv.watchdog_enabled !== undefined) {
+        if (!st.watchdog) st.watchdog = { config: {}, status: {} };
+        if (!st.watchdog.config) st.watchdog.config = {};
+        if (!st.watchdog.status) st.watchdog.status = {};
+        st.watchdog.config.enabled = Boolean(sysOv.watchdog_enabled);
+        st.watchdog.status.running = Boolean(sysOv.watchdog_enabled);
+      }
       if (sysOv && sysOv.system) {
         var s = sysOv.system;
         var os = s.os || {};
@@ -2552,6 +2559,13 @@
               sys.disks = Array.isArray(s.disks) ? s.disks : [];
               if (Array.isArray(ov.services)) {
                 st.daemons = ov.services.map(mapServiceDaemon);
+              }
+              if (ov.watchdog_enabled !== undefined) {
+                if (!st.watchdog) st.watchdog = { config: {}, status: {} };
+                if (!st.watchdog.config) st.watchdog.config = {};
+                if (!st.watchdog.status) st.watchdog.status = {};
+                st.watchdog.config.enabled = Boolean(ov.watchdog_enabled);
+                st.watchdog.status.running = Boolean(ov.watchdog_enabled);
               }
             });
           }

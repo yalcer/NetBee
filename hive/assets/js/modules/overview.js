@@ -115,21 +115,26 @@
     );
   }
 
-  function buildIfacesMiniHtml(ifaces) {
+  function buildIfacesMiniHtml(ifaces, wanCfg) {
     var fmt = Hive.format;
     var esc = fmt.escapeHtml;
-    return (ifaces || [])
+    var list = ifaces || [];
+    return list
       .slice(0, 6)
       .map(function (iface) {
         var dot = iface.status === 'up' ? 'is-success' : 'is-danger';
         var hasV6 = isGlobalV6(iface.ipv6);
-        var ipText = iface.ipv4 !== '—' ? iface.ipv4 : (hasV6 ? iface.ipv6 : '—');
+        var addrInfo = iface.ipv4 !== '—'
+          ? { text: iface.ipv4, isMeta: false, title: iface.ipv4 }
+          : (hasV6 ? { text: iface.ipv6, isMeta: false, title: iface.ipv6 } : fmt.interfaceAddrLabel(iface, list, wanCfg));
+        var ipCls = addrInfo.isMeta ? 'q-text-muted' : 'q-text-secondary';
+        var ipTitle = (addrInfo.title || addrInfo.text) + (hasV6 && iface.ipv4 !== '—' ? (' · ' + iface.ipv6) : '');
         var v6Tag = hasV6 ? ' <span class="ui mini label q-status-info q-badge-square q-mono" style="margin-left:4px;" title="' + esc(iface.ipv6) + '">v6</span>' : '';
         return (
           '<div class="q-iface-mini-row">' +
           '  <span style="display:inline-flex;align-items:center;gap:8px;"><span class="q-status-dot ' + dot + '"></span><strong class="q-mono">' + esc(iface.device) + '</strong></span>' +
           '  <span><span class="ui label ' + fmt.zoneBadgeClass(iface.zone) + ' q-badge-square q-mono">' + esc(fmt.zoneLabel(iface.zone)) + '</span>' + v6Tag + '</span>' +
-          '  <span class="q-mono q-text-secondary" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;" title="' + esc(ipText + (hasV6 && iface.ipv4 !== '—' ? (' · ' + iface.ipv6) : '')) + '">' + esc(ipText) + '</span>' +
+          '  <span class="q-mono ' + ipCls + '" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;" title="' + esc(ipTitle) + '">' + esc(addrInfo.text) + '</span>' +
           '  <span class="q-mono q-text-muted" style="font-size:12px;white-space:nowrap;">↓ ' + fmt.mbps(iface.rxMbps) + ' · ↑ ' + fmt.mbps(iface.txMbps) + '</span>' +
           '</div>'
         );
@@ -137,7 +142,7 @@
       .join('');
   }
 
-  function buildServicesMiniHtml(daemons, fwCfg, wanCfg) {
+  function buildServicesMiniHtml(daemons, fwCfg, wanCfg, watchdogCfg) {
     var esc = Hive.format.escapeHtml;
     var list = Array.isArray(daemons) ? daemons : [];
     var byName = {};
@@ -161,7 +166,7 @@
       wanClientSpec,
       { keys: ['chronyd', 'chrony'], label: 'NTP Sync', activeText: 'Running', offText: 'Stopped', optional: false },
       { keys: ['dropbear'], label: 'SSH Server', activeText: 'Enabled', offText: 'Disabled', optional: true },
-      { keys: ['watchdog'], label: 'Watchdog', activeText: 'Armed', offText: 'Disabled', optional: true }
+      { customUp: Boolean(watchdogCfg && watchdogCfg.config && watchdogCfg.config.enabled), label: 'Watchdog', activeText: 'Armed', offText: 'Disabled', optional: true }
     ];
 
     var runningCount = 0;
@@ -171,6 +176,8 @@
         var isUp = false;
         if (sp.staticMode) {
           isUp = true;
+        } else if (sp.customUp !== undefined) {
+          isUp = Boolean(sp.customUp);
         } else {
           var found = null;
           (sp.keys || []).forEach(function (k) {
@@ -593,8 +600,8 @@
     }
 
     setHtmlIfChanged(state.$root.find('#q-ov-gateways'), buildGatewaysHtml(sys.gateways, wanEntry, wanCfg, v6Cfg));
-    setHtmlIfChanged(state.$root.find('#q-ov-ifaces-mini'), buildIfacesMiniHtml(ifaces));
-    var svcView = buildServicesMiniHtml(snapshot.daemons, fwCfg, wanCfg);
+    setHtmlIfChanged(state.$root.find('#q-ov-ifaces-mini'), buildIfacesMiniHtml(ifaces, wanCfg));
+    var svcView = buildServicesMiniHtml(snapshot.daemons, fwCfg, wanCfg, stFull.watchdog);
     setHtmlIfChanged(state.$root.find('#q-ov-services-mini'), svcView.html);
     state.$root
       .find('#q-ov-svc-summary')

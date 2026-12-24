@@ -105,6 +105,69 @@
     return 'success';
   }
 
+  /**
+   * Return a meaningful display label for an interface's IPv4 column when no L3 IPv4
+   * address is assigned (e.g., eth1 carrying eth1.35 VLAN trunk, or eth1.35 carrying ppp0).
+   */
+  function interfaceAddrLabel(iface, allIfaces, wanCfg) {
+    if (!iface) return { text: '—', isMeta: true, title: '' };
+    var rawV4 = String(iface.ipv4 || '').trim();
+    if (rawV4 && rawV4 !== '—' && rawV4 !== '-') {
+      return { text: rawV4, isMeta: false, title: rawV4 };
+    }
+    var dev = String(iface.device || '');
+    var list = Array.isArray(allIfaces) ? allIfaces : [];
+    var wanMode = String((wanCfg && wanCfg.mode) || '').toLowerCase();
+    var hasPpp = wanMode === 'pppoe' || wanMode === 'ont_vlan' || list.some(function (x) {
+      return x && String(x.device || '').indexOf('ppp') === 0;
+    });
+    var pppDev = 'ppp0';
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && String(list[i].device || '').indexOf('ppp') === 0) {
+        pppDev = list[i].device;
+        break;
+      }
+    }
+
+    // Physical NIC carrying an 802.1Q VLAN subinterface (e.g. eth1 -> eth1.35)
+    var childPrefix = dev + '.';
+    for (var j = 0; j < list.length; j++) {
+      var cand = list[j] && String(list[j].device || '');
+      if (cand && cand.indexOf(childPrefix) === 0) {
+        var vid = cand.slice(childPrefix.length);
+        return {
+          text: 'VLAN ' + vid + ' Carrier',
+          isMeta: true,
+          title: 'Layer-2 physical uplink carrying ' + cand
+        };
+      }
+    }
+
+    // VLAN subinterface or WAN NIC carrying PPPoE session (e.g. eth1.35 -> ppp0)
+    var dotIdx = dev.indexOf('.');
+    if (dotIdx > 0 && hasPpp) {
+      return {
+        text: 'PPPoE Carrier (' + pppDev + ')',
+        isMeta: true,
+        title: '802.1Q VLAN ' + dev.slice(dotIdx + 1) + ' transport for ' + pppDev
+      };
+    }
+    if (iface.zone === 'wan' && dev.indexOf('ppp') !== 0 && hasPpp) {
+      return {
+        text: 'PPPoE Carrier (' + pppDev + ')',
+        isMeta: true,
+        title: 'Layer-2 WAN transport for ' + pppDev
+      };
+    }
+    if (iface.status === 'down') {
+      return { text: 'Link Down', isMeta: true, title: 'No carrier signal' };
+    }
+    if (dotIdx > 0) {
+      return { text: 'VLAN L2 Link', isMeta: true, title: 'No IPv4 assigned on ' + dev };
+    }
+    return { text: 'Layer-2 Only', isMeta: true, title: 'No IPv4 address assigned' };
+  }
+
   Hive.format = {
     escapeHtml: escapeHtml,
     number: formatNumber,
@@ -115,7 +178,8 @@
     zoneBadgeClass: zoneBadgeClass,
     zoneLabel: zoneLabel,
     actionBadgeClass: actionBadgeClass,
-    progressSeverityClass: progressSeverityClass
+    progressSeverityClass: progressSeverityClass,
+    interfaceAddrLabel: interfaceAddrLabel
   };
 })(window);
 
