@@ -241,6 +241,21 @@
   scrollbar-width: thin;
 }
 
+.q-zone-tabs-bar .ui.secondary.pointing.menu.is-scroll-right:not(.is-scroll-left) {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+}
+
+.q-zone-tabs-bar .ui.secondary.pointing.menu.is-scroll-left:not(.is-scroll-right) {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 100%);
+}
+
+.q-zone-tabs-bar .ui.secondary.pointing.menu.is-scroll-left.is-scroll-right {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 22px, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 22px, #000 calc(100% - 28px), transparent 100%);
+}
+
 .q-zone-tabs-bar .ui.secondary.pointing.menu .item {
   flex-shrink: 0;
   white-space: nowrap;
@@ -1110,7 +1125,6 @@
 
 .q-setup-mode .q-sidebar,
 .q-setup-mode .q-topbar,
-.q-setup-mode .q-mobile-breadcrumb,
 .q-setup-mode .q-staged-banner,
 .q-setup-mode .q-staged-dock {
   display: none !important;

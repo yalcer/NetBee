@@ -311,7 +311,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">Routing &amp; Gateways</h1>' +
-        '    <p class="q-page-subtitle">Upstream WAN gateway reachability, persisted static IPv4/IPv6 routes, longest-prefix path resolution, and live ARP/NDP neighbor tables.</p>' +
+        '    <p class="q-page-subtitle">Inspect WAN gateways, manage static IPv4/IPv6 routes, and view active network neighbors.</p>' +
         '  </div>' +
         '</div>' +
 

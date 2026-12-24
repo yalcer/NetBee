@@ -10,8 +10,53 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  /**
+   * Automatically enhance standalone password/secret inputs with a show/hide eye toggle,
+   * skipping inputs that already have an explicit .ui.action.input wrapper or opt-out flag.
+   */
+  function enhancePasswordInputs($scope) {
+    if (!$scope || !$scope.length) return;
+    $scope.find('input[type="password"]').each(function () {
+      var $input = $(this);
+      if (
+        $input.is('[data-q-no-pw-toggle]') ||
+        $input.closest('.ui.action.input').length ||
+        $input.parent('.q-pw-wrap').length
+      ) {
+        return;
+      }
+      var $wrap = $('<div class="q-pw-wrap"></div>');
+      var $btn = $(
+        '<button type="button" class="q-pw-toggle-btn" aria-label="Show password" aria-pressed="false" title="Show password">' +
+        '<i data-lucide="eye" class="q-icon q-icon-sm"></i>' +
+        '</button>'
+      );
+      $input.wrap($wrap);
+      $input.after($btn);
+      if (Hive.icons) Hive.icons.render($input.parent()[0]);
+    });
+  }
+
+  $(document)
+    .off('click.qPwToggle')
+    .on('click.qPwToggle', '.q-pw-toggle-btn', function (e) {
+      e.preventDefault();
+      var $btn = $(this);
+      var $input = $btn.siblings('input').first();
+      if (!$input.length) return;
+      var revealing = $input.attr('type') === 'password';
+      $input.attr('type', revealing ? 'text' : 'password');
+      $btn
+        .attr('aria-pressed', revealing ? 'true' : 'false')
+        .attr('aria-label', revealing ? 'Hide password' : 'Show password')
+        .attr('title', revealing ? 'Hide password' : 'Show password')
+        .html('<i data-lucide="' + (revealing ? 'eye-off' : 'eye') + '" class="q-icon q-icon-sm"></i>');
+      if (Hive.icons) Hive.icons.render($btn[0]);
+    });
+
   function initWidgetsInPane($pane) {
     $pane.find('img:not([loading])').attr({ loading: 'lazy', decoding: 'async' });
+    enhancePasswordInputs($pane);
 
     // Dropdowns (skip ones flagged with data-q-manual-init)
     $pane.find('.ui.dropdown:not([data-q-manual-init])').each(function () {
@@ -81,23 +126,63 @@
       }
     });
 
-    // Tabs: initialize each menu's items as a single collection and lazy-init widgets on tab reveal
+    function updateTabScrollAffordance(menuEl) {
+      if (!menuEl || menuEl.nodeType !== 1) return;
+      var maxScroll = menuEl.scrollWidth - menuEl.clientWidth;
+      var canLeft = menuEl.scrollLeft > 4;
+      var canRight = maxScroll > 6 && (menuEl.scrollLeft < maxScroll - 4);
+      menuEl.classList.toggle('is-scroll-left', canLeft);
+      menuEl.classList.toggle('is-scroll-right', canRight);
+    }
+
+    // Tabs: initialize each menu's items as a single collection, persist primary page tabs via ?tab=,
+    // and lazy-init widgets on tab reveal
     $root.find('.ui.menu:not([data-q-manual-init])').each(function () {
       var $menu = $(this);
       var $items = $menu.find('.item[data-tab]');
       if (!$items.length || $items.first().data('moduleTab')) return;
       var context = $menu.attr('data-tab-context');
+      var isPrimaryTabs = Boolean($menu.closest('.q-zone-tabs-bar').length && !$menu.closest('.ui.modal').length);
+      var defaultTab = $items.first().attr('data-tab') || '';
 
       $items.tab({
         context: context || 'parent',
         autoTabActivation: false,
-        onVisible: function () {
+        onVisible: function (tabPath) {
           var $pane = $(this);
           if (Hive.icons) Hive.icons.render($pane[0]);
           initWidgetsInPane($pane);
+          if (isPrimaryTabs && tabPath && Hive.router && typeof Hive.router.setQueryParam === 'function') {
+            Hive.router.setQueryParam('tab', tabPath === defaultTab ? '' : tabPath);
+          }
+          $menu.trigger('hive:tab-visible', [tabPath, $pane]);
         }
       });
+
+      if (isPrimaryTabs && Hive.router && typeof Hive.router.getQueryParam === 'function') {
+        var savedTab = Hive.router.getQueryParam('tab');
+        if (savedTab && $items.filter(function () { return $(this).attr('data-tab') === savedTab; }).length) {
+          $items.tab('change tab', savedTab);
+        }
+      }
+
+      if ($menu.closest('.q-zone-tabs-bar').length) {
+        var menuEl = $menu[0];
+        $menu.off('scroll.qTabFade').on('scroll.qTabFade', function () {
+          updateTabScrollAffordance(menuEl);
+        });
+        window.requestAnimationFrame(function () {
+          updateTabScrollAffordance(menuEl);
+        });
+      }
     });
+
+    // Keep horizontal scroll fade masks updated on viewport resize
+    $(window)
+      .off('resize.qTabFade')
+      .on('resize.qTabFade', function () {
+        document.querySelectorAll('.q-zone-tabs-bar .ui.secondary.pointing.menu').forEach(updateTabScrollAffordance);
+      });
 
     // Progress bars outside inactive tabs
     $root.find('.ui.progress').filter(function () {
@@ -149,6 +234,7 @@
       }
     });
 
+    enhancePasswordInputs($root);
     enhanceMobileTables($root);
     ensureTableObserver();
   }
@@ -359,6 +445,7 @@
               $chk.checkbox();
             }
           });
+          enhancePasswordInputs($modal);
           enhanceMobileTables($modal);
         }
       },

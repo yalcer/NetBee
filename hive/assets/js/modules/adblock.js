@@ -1355,7 +1355,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">Ad/Tracker Block</h1>' +
-        '    <p class="q-page-subtitle">Network-wide DNS threat &amp; tracker filtering, 1-click application controls, family safety policies, per-device profiles, and live query auditing.</p>' +
+        '    <p class="q-page-subtitle">Block ads, trackers, and apps network-wide with per-device profiles and live DNS query logs.</p>' +
         '  </div>' +
         '  <div class="q-page-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
         '    <span id="q-ab-header-pill"></span>' +
@@ -1606,6 +1606,9 @@
       $container.html(html);
       if (Hive.icons) Hive.icons.render();
       if (Hive.ui) Hive.ui.init($container);
+      if (state.$root.find('.ui.tab[data-tab="queries"]').hasClass('active')) {
+        fetchQueryLog(true, { preserveLoaded: true });
+      }
 
       $('#q-ab-qact-dd').dropdown({
         onChange: function (v) {

@@ -59,10 +59,10 @@
           '    <div class="q-text-muted" style="font-size:12px;margin-top:6px;">' + esc(gw.role || 'Primary WAN') + ' · Dev <span class="q-mono">' + esc(gw.iface) + '</span></div>' +
           '  </div>' +
           '  <div class="q-gateway-metrics">' +
-          '    <div><span class="q-gateway-metric-label">WAN IPv4</span><span class="q-gateway-metric-val q-mono">' + esc(wanIp) + '</span></div>' +
+          '    <div><span class="q-gateway-metric-label">WAN IPv4</span><span class="q-gateway-metric-val q-mono q-copy-inline">' + esc(wanIp) + (wanIp && wanIp !== '—' ? '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(wanIp) + '" data-q-copy-label="WAN IPv4" aria-label="Copy WAN IPv4" title="Copy WAN IPv4"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button>' : '') + '</span></div>' +
           '    <div><span class="q-gateway-metric-label">Next Hop</span><span class="q-gateway-metric-val q-mono">' + esc(gw.address || '—') + '</span></div>' +
-          (hasV6 ? '    <div><span class="q-gateway-metric-label">WAN IPv6</span><span class="q-gateway-metric-val q-mono" style="word-break:break-all;">' + esc(wanV6 || 'Link-Local / PD') + '</span></div>' : '') +
-          (hasV6 && (lanV6Prefix || v6Gw) ? '    <div><span class="q-gateway-metric-label">' + (lanV6Prefix ? 'LAN IPv6 Prefix' : 'IPv6 Gateway') + '</span><span class="q-gateway-metric-val q-mono" style="word-break:break-all;">' + esc(lanV6Prefix || v6Gw) + '</span></div>' : '') +
+          (hasV6 ? '    <div><span class="q-gateway-metric-label">WAN IPv6</span><span class="q-gateway-metric-val q-mono q-copy-inline" style="word-break:break-all;">' + esc(wanV6 || 'Link-Local / PD') + (wanV6 ? '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(wanV6) + '" data-q-copy-label="WAN IPv6" aria-label="Copy WAN IPv6" title="Copy WAN IPv6"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button>' : '') + '</span></div>' : '') +
+          (hasV6 && (lanV6Prefix || v6Gw) ? '    <div><span class="q-gateway-metric-label">' + (lanV6Prefix ? 'LAN IPv6 Prefix' : 'IPv6 Gateway') + '</span><span class="q-gateway-metric-val q-mono q-copy-inline" style="word-break:break-all;">' + esc(lanV6Prefix || v6Gw) + '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(lanV6Prefix || v6Gw) + '" data-q-copy-label="' + (lanV6Prefix ? 'LAN IPv6 Prefix' : 'IPv6 Gateway') + '" aria-label="Copy IPv6 address" title="Copy"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button></span></div>' : '') +
           '    <div><span class="q-gateway-metric-label">Interface</span><span class="q-gateway-metric-val q-mono">' + esc(gw.iface || 'eth1') + '</span></div>' +
           '    <div><span class="q-gateway-metric-label">Link Mode</span><span class="q-gateway-metric-val q-mono">' + esc(modeLabel) + '</span></div>' +
           '  </div>' +
@@ -615,6 +615,7 @@
     }
     $el.data('qLastHtml', html);
     $el.html(html);
+    if (Hive.icons) Hive.icons.render($el[0]);
   }
 
   function snapshotFromStore() {

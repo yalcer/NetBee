@@ -908,7 +908,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">General &amp; Services</h1>' +
-        '    <p class="q-page-subtitle">Appliance identity, NTP time synchronization, managed system services, scheduled automation, connectivity watchdog, and kernel tuning.</p>' +
+        '    <p class="q-page-subtitle">Manage router identity, NTP time, system services, schedules, watchdog, and kernel tuning.</p>' +
         '  </div>' +
         '</div>' +
 

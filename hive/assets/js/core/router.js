@@ -23,10 +23,62 @@
     registry[route] = moduleDef;
   }
 
+  function parseHashParts(explicitRaw) {
+    var raw = explicitRaw !== undefined && explicitRaw !== null
+      ? String(explicitRaw)
+      : (window.location.hash ? window.location.hash.slice(1) : '');
+    if (raw.charAt(0) === '#') raw = raw.slice(1);
+    var qIdx = raw.indexOf('?');
+    var pathPart = qIdx >= 0 ? raw.slice(0, qIdx) : raw;
+    var queryPart = qIdx >= 0 ? raw.slice(qIdx + 1) : '';
+    if (!pathPart || pathPart === '/') pathPart = DEFAULT_ROUTE;
+    else if (pathPart.charAt(0) !== '/') pathPart = '/' + pathPart;
+    return { path: pathPart, query: queryPart };
+  }
+
   function parseHash() {
-    var raw = window.location.hash ? window.location.hash.slice(1) : '';
-    if (!raw || raw === '/') return DEFAULT_ROUTE;
-    return raw.charAt(0) === '/' ? raw : '/' + raw;
+    return parseHashParts().path;
+  }
+
+  function getQueryParam(key) {
+    if (!key) return '';
+    var q = parseHashParts().query;
+    if (!q) return '';
+    if (typeof window.URLSearchParams === 'function') {
+      return window.URLSearchParams ? (new window.URLSearchParams(q).get(key) || '') : '';
+    }
+    var pairs = q.split('&');
+    for (var i = 0; i < pairs.length; i++) {
+      var kv = pairs[i].split('=');
+      if (decodeURIComponent(kv[0] || '') === key) {
+        return decodeURIComponent(kv.slice(1).join('=') || '');
+      }
+    }
+    return '';
+  }
+
+  function setQueryParam(key, value) {
+    if (!key) return;
+    var parts = parseHashParts();
+    var nextQuery = '';
+    if (typeof window.URLSearchParams === 'function') {
+      var params = new window.URLSearchParams(parts.query);
+      if (value === undefined || value === null || value === '') {
+        params.delete(key);
+      } else {
+        params.set(key, String(value));
+      }
+      nextQuery = params.toString();
+    } else if (value !== undefined && value !== null && value !== '') {
+      nextQuery = encodeURIComponent(key) + '=' + encodeURIComponent(String(value));
+    }
+    var nextHash = '#' + parts.path + (nextQuery ? '?' + nextQuery : '');
+    if (window.location.hash === nextHash) return;
+    try {
+      window.history.replaceState(null, '', nextHash);
+    } catch (e) {
+      // Fallback ignored to avoid recursive hashchange navigation on restricted origins
+    }
   }
 
   function findNavItem(route) {
@@ -187,7 +239,7 @@
   }
 
   function resolve(explicitRoute) {
-    var route = explicitRoute || parseHash();
+    var route = explicitRoute ? parseHashParts(explicitRoute).path : parseHash();
     if (route === '/foundation/shell') {
       route = DEFAULT_ROUTE;
     }
@@ -281,6 +333,8 @@
     navigate: navigate,
     prefetch: prefetch,
     resolve: resolve,
+    getQueryParam: getQueryParam,
+    setQueryParam: setQueryParam,
     current: function () { return activeRoute; },
     start: start
   };

@@ -1081,28 +1081,81 @@
       });
     }
 
-    // Generic copy-to-clipboard (only claim success when clipboard write succeeds)
-    $(document).on('click', '[data-q-copy], [data-q-copy-host]', function () {
+    // Generic copy-to-clipboard with textarea fallback and instant icon confirmation
+    $(document).on('click', '[data-q-copy], [data-q-copy-target], [data-q-copy-host]', function (e) {
+      e.stopPropagation();
       var $el = $(this);
-      var text = $el.attr('data-q-copy') || $el.attr('data-q-copy-host') || 'netbee';
+      var targetSel = $el.attr('data-q-copy-target');
+      var text = '';
+      if (targetSel) {
+        var $target = $(targetSel).first();
+        if ($target.length) {
+          text = $target.is('input, textarea') ? String($target.val() || '') : String($target.text() || '');
+        }
+      } else {
+        text = $el.attr('data-q-copy') || $el.attr('data-q-copy-host') || 'netbee';
+      }
+      text = String(text || '').trim();
+      if (!text) return;
+
       var label = $el.attr('data-q-copy-label') || 'Value';
       var preview = text.length > 26 ? text.slice(0, 22) + '...' : text;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () {
-          Hive.ui.notify({
-            title: 'Copied to Clipboard',
-            message: label + ' (' + preview + ') copied.',
-            type: 'success',
-            displayTime: 2200
-          });
-        }).catch(function () {
-          Hive.ui.notify({
-            title: 'Clipboard Unavailable',
-            message: 'Browser blocked clipboard access. Copy manually.',
-            type: 'warning',
-            displayTime: 3000
-          });
+
+      function flashCopiedState() {
+        var prevTimer = $el.data('qCopyTimer');
+        if (prevTimer) window.clearTimeout(prevTimer);
+        if ($el.hasClass('icon') || $el.hasClass('q-copy-inline-btn')) {
+          if (!$el.data('qCopyOrigHtml')) {
+            $el.data('qCopyOrigHtml', $el.html());
+          }
+          $el.addClass('is-copied').html('<i data-lucide="check" class="q-icon q-icon-xs"></i>');
+          if (Hive.icons) Hive.icons.render($el[0]);
+          $el.data('qCopyTimer', window.setTimeout(function () {
+            var orig = $el.data('qCopyOrigHtml');
+            $el.removeClass('is-copied');
+            if (orig) $el.html(orig);
+            $el.removeData('qCopyOrigHtml').removeData('qCopyTimer');
+          }, 1400));
+        }
+        Hive.ui.notify({
+          title: 'Copied to Clipboard',
+          message: label + ' (' + preview + ') copied.',
+          type: 'success',
+          displayTime: 2200
         });
+      }
+
+      function fallbackExecCopy() {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;';
+          document.body.appendChild(ta);
+          ta.select();
+          var copied = document.execCommand && document.execCommand('copy');
+          document.body.removeChild(ta);
+          return Boolean(copied);
+        } catch (err) {
+          return false;
+        }
+      }
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(flashCopiedState).catch(function () {
+          if (fallbackExecCopy()) {
+            flashCopiedState();
+          } else {
+            Hive.ui.notify({
+              title: 'Clipboard Unavailable',
+              message: 'Browser blocked clipboard access. Copy manually.',
+              type: 'warning',
+              displayTime: 3000
+            });
+          }
+        });
+      } else if (fallbackExecCopy()) {
+        flashCopiedState();
       } else {
         Hive.ui.notify({
           title: 'Clipboard Unavailable',

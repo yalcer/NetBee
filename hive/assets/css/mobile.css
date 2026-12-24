@@ -149,15 +149,22 @@ body.q-drawer-scroll-lock {
 
   .q-topbar-right .q-topbar-cmd-btn {
     order: 2;
-    height: 32px;
-    min-width: 32px;
-    width: 32px;
+    height: 36px;
+    min-width: 36px;
+    width: 36px;
     padding: 0;
     justify-content: center;
   }
 
   .q-topbar-right .q-notif-dropdown {
     order: 3;
+  }
+
+  .q-topbar-right .q-notif-btn,
+  .q-topbar-right .q-theme-toggle {
+    height: 36px;
+    min-width: 36px;
+    width: 36px;
   }
 
   .q-topbar-right .q-theme-toggle {
@@ -178,14 +185,14 @@ body.q-drawer-scroll-lock {
   }
 
   .q-pending-btn {
-    height: 32px;
-    padding: 0 8px;
-    font-size: 11.5px;
+    height: 36px;
+    padding: 0 9px;
+    font-size: 12px;
   }
 
   .q-profile-trigger.ui.dropdown {
-    height: 34px;
-    padding: 0 6px;
+    height: 36px;
+    padding: 0 7px;
     gap: 4px;
   }
 
@@ -207,19 +214,6 @@ body.q-drawer-scroll-lock {
   .q-notif-dropdown.ui.pointing.dropdown > .menu::after,
   .q-profile-trigger.ui.pointing.dropdown > .menu::after {
     display: none !important;
-  }
-
-  /* ---- Mobile Breadcrumb Bar ---- */
-  .q-mobile-breadcrumb {
-    display: block;
-    padding: 7px 14px;
-    overflow-x: auto;
-    white-space: nowrap;
-    scrollbar-width: none;
-  }
-
-  .q-mobile-breadcrumb::-webkit-scrollbar {
-    display: none;
   }
 
   /* ---- Main Workspace Spacing (leaves room for bottom nav + safe area) ---- */
@@ -502,7 +496,7 @@ body.q-drawer-scroll-lock {
     background: transparent;
     color: var(--q-text-muted);
     font-family: var(--q-font-sans);
-    font-size: 10.5px;
+    font-size: 11.5px;
     font-weight: var(--q-weight-medium);
     text-decoration: none;
     cursor: pointer;
@@ -1404,9 +1398,17 @@ body.q-drawer-scroll-lock {
 
 @media (max-width: 380px) {
   .q-mobile-wan-chip {
-    max-width: 132px;
+    max-width: 122px;
     padding: 0 7px;
-    font-size: 10.5px;
+    font-size: 11px;
+  }
+
+  .q-topbar-right .q-topbar-cmd-btn,
+  .q-topbar-right .q-notif-btn,
+  .q-topbar-right .q-theme-toggle {
+    height: 34px;
+    min-width: 34px;
+    width: 34px;
   }
 
   .q-svc-mini-grid {

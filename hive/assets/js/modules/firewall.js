@@ -1096,7 +1096,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">Firewall Rules</h1>' +
-        '    <p class="q-page-subtitle">Stateful zone and interface access control, hardware/software fastpath flow acceleration, packet match simulation, and custom security policies.</p>' +
+        '    <p class="q-page-subtitle">Control traffic across LAN, WAN, and VPN zones with fastpath offload and rule testing.</p>' +
         '  </div>' +
         '</div>' +
 

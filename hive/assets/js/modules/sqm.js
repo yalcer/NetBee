@@ -107,36 +107,18 @@
     var s = state.sqm;
     var esc = Hive.format.escapeHtml;
 
-    var seenDevices = {};
     var stStore = Hive.store ? Hive.store.getState() : {};
     var lanIf = (stStore.lanConfig && stStore.lanConfig.interface) || 'eth0';
     var wanCfg = stStore.wanConfig || {};
     var wanIf = wanCfg.interface || (lanIf === 'eth1' ? 'eth0' : 'eth1');
-    var nonLan = state.interfaces.filter(function (i) { return i.zone !== 'lan' && i.device !== lanIf; });
-    nonLan.forEach(function (i) { seenDevices[i.device] = true; });
-    if (wanIf && wanIf !== lanIf && !seenDevices[wanIf]) {
-      nonLan.push({ device: wanIf, label: 'WAN Ethernet Interface' });
-      seenDevices[wanIf] = true;
-    }
-    if ((wanCfg.vlanEnabled || wanCfg.mode === 'ont_vlan') && Number(wanCfg.vlanId || 0) > 0 && wanCfg.mode !== 'pppoe' && wanCfg.mode !== 'ont_vlan') {
-      var vlanDev = wanIf + '.' + Number(wanCfg.vlanId);
-      if (!seenDevices[vlanDev]) {
-        nonLan.push({ device: vlanDev, label: 'WAN VLAN ' + Number(wanCfg.vlanId) });
-        seenDevices[vlanDev] = true;
-      }
-    }
-    if (!seenDevices.ppp0) {
-      nonLan.push({ device: 'ppp0', label: 'PPPoE / Fiber ONT Session' });
-    }
-    var ifaceHtml = nonLan
-      .map(function (i) {
-        return '<div class="item" data-value="' + esc(i.device) + '"><span class="q-mono">' + esc(i.device) + '</span> — ' + esc(i.label) + '</div>';
-      })
-      .join('');
-    var $ifDd = $('#q-sqm-iface-dd');
-    $ifDd.find('.menu').html(ifaceHtml);
     var desiredIface = (s.iface && s.iface !== lanIf) ? s.iface : wanIf;
-    $ifDd.dropdown('refresh').dropdown('set selected', desiredIface);
+    var ifaceMatch = state.interfaces.filter(function (i) { return i.device === desiredIface; })[0];
+    var ifaceDesc = (ifaceMatch && ifaceMatch.label)
+      ? ifaceMatch.label
+      : (desiredIface === 'ppp0' ? 'PPPoE / Fiber ONT Session' : 'Active WAN Uplink');
+    $('#q-sqm-iface').val(desiredIface);
+    $('#q-sqm-iface-label').text(desiredIface);
+    $('#q-sqm-iface-desc').text(ifaceDesc);
 
     $('#q-sqm-enabled-chk').checkbox(s.enabled ? 'set checked' : 'set unchecked');
     $('#q-sqm-down').val(kbpsToMbpsInput(s.downloadKbps));
@@ -253,13 +235,16 @@
         '    </div>' +
 
         '    <div class="two fields">' +
-        '      <div class="field required">' +
-        '        <label>WAN Uplink Interface <span class="q-text-muted">(Auto-Detected)</span></label>' +
-        '        <div class="ui fluid disabled selection dropdown" id="q-sqm-iface-dd" data-q-manual-init title="Automatically matched to your active WAN uplink (PPP / VLAN / Ethernet)">' +
-        '          <input type="hidden" id="q-sqm-iface" value="eth1"><i class="dropdown icon"></i><div class="text">eth1</div>' +
-        '          <div class="menu"></div>' +
+        '      <div class="field">' +
+        '        <label>Target WAN Uplink</label>' +
+        '        <input type="hidden" id="q-sqm-iface" value="eth1">' +
+        '        <div class="q-readonly-pill" title="Automatically matched to your active WAN uplink (PPP / VLAN / Ethernet)">' +
+        '          <span class="q-status-dot is-success"></span>' +
+        '          <strong class="q-mono" id="q-sqm-iface-label">eth1</strong>' +
+        '          <span class="q-text-muted" id="q-sqm-iface-desc">Active WAN Uplink</span>' +
+        '          <span class="ui mini label q-status-neutral" style="margin-left:auto;">Auto</span>' +
         '        </div>' +
-        '        <span class="q-field-hint">Automatically targets your active WAN uplink (<code>ppp0</code> for PPPoE/ONT, VLAN subinterface, or primary WAN port).</span>' +
+        '        <span class="q-field-hint">Tracks your active WAN interface automatically (<code>ppp0</code>, VLAN, or Ethernet).</span>' +
         '      </div>' +
         '      <div class="field required" id="q-sqm-overhead-field">' +
         '        <label for="q-sqm-overhead">Link Layer Overhead (0 – 128 bytes)</label>' +
@@ -298,7 +283,7 @@
         '    <div class="q-collapsible-toggle-bar">' +
         '      <div>' +
         '        <h2 class="q-card-title"><i data-lucide="cpu" class="q-icon q-text-accent"></i><span>Advanced CAKE Queue &amp; Fairness Discipline</span></h2>' +
-        '        <p class="q-card-subtitle">Fine-tune DiffServ priority tins, per-LAN-host isolation, TCP ACK thinning, DSCP washing, MPU, and AQM target RTT (<span class="q-mono" id="q-sqm-adv-summary">diffserv4 · dual-srchost / dsthost · RTT 100 ms</span>).</p>' +
+        '        <p class="q-card-subtitle">Fine-tune DiffServ priority tins, per-LAN-host isolation, TCP ACK thinning, DSCP washing, MPU, and AQM target RTT (<span class="q-mono" id="q-sqm-adv-summary">diffserv4 · dual-srchost / dsthost · RTT 50 ms</span>).</p>' +
         '      </div>' +
         '      <button type="button" class="ui secondary small button" id="q-sqm-adv-toggle" aria-expanded="false" aria-controls="q-sqm-advanced-body">' +
         '        <span id="q-sqm-adv-icon"><i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i></span>' +
@@ -339,8 +324,8 @@
         '      </div>' +
         '      <div class="field" id="q-sqm-rtt-field">' +
         '        <label for="q-sqm-rtt">AQM Target RTT (1–1000 ms)</label>' +
-        '        <input id="q-sqm-rtt" type="number" class="q-mono" min="1" max="1000" value="100">' +
-        '        <span class="q-field-hint">100 ms default (50 LAN/Metro, 300 Sat)</span>' +
+        '        <input id="q-sqm-rtt" type="number" class="q-mono" min="1" max="1000" value="50">' +
+        '        <span class="q-field-hint">50 ms default (fiber/cable, 100 ms DSL, 300 ms satellite)</span>' +
         '        <span class="q-field-error" id="q-sqm-rtt-err" hidden>Enter 1 – 1000 ms.</span>' +
         '      </div>' +
         '    </div>' +
@@ -355,6 +340,7 @@
         '<div class="q-card" style="margin-top:var(--q-space-5);">' +
         '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);">' +
         '    <div><h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Effective CAKE Qdisc &amp; Runtime Status</span></h2></div>' +
+        '    <button type="button" class="ui mini secondary button" data-q-copy-target="#q-sqm-preview-code" data-q-copy-label="CAKE policy"><i data-lucide="copy" class="q-icon q-icon-xs"></i><span>Copy Policy</span></button>' +
         '  </div>' +
         '  <pre class="q-code-block" id="q-sqm-preview-code"></pre>' +
         '</div>';
@@ -363,7 +349,7 @@
       if (Hive.icons) Hive.icons.render();
       if (Hive.ui) Hive.ui.init($container);
 
-      $('#q-sqm-iface-dd, #q-sqm-diffserv-dd, #q-sqm-isolation-dd').dropdown({
+      $('#q-sqm-diffserv-dd, #q-sqm-isolation-dd').dropdown({
         onChange: function () { updateLivePreviewAndKpis(readDraftFromForm()); }
       });
 

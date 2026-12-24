@@ -1210,5 +1210,99 @@ a.q-kpi-card:hover {
   font-size: var(--q-text-sm);
 }
 
+/* Automatic Password Visibility Toggle Wrapper */
+.q-pw-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.q-pw-wrap > input {
+  width: 100%;
+  padding-right: 38px !important;
+}
+
+.q-pw-toggle-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--q-radius-sm);
+  background: transparent;
+  color: var(--q-text-muted);
+  cursor: pointer;
+  transition: color var(--q-transition-fast), background-color var(--q-transition-fast);
+}
+
+.q-pw-toggle-btn:hover,
+.q-pw-toggle-btn:focus-visible {
+  color: var(--q-text);
+  background-color: var(--q-hover);
+  outline: none;
+}
+
+.q-pw-toggle-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--q-primary-border);
+}
+
+/* Inline One-Click Copy Button */
+.q-copy-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.q-copy-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--q-radius-sm);
+  background: transparent;
+  color: var(--q-text-muted);
+  cursor: pointer;
+  transition: color var(--q-transition-fast), background-color var(--q-transition-fast);
+}
+
+.q-copy-inline-btn:hover,
+.q-copy-inline-btn:focus-visible {
+  color: var(--q-text);
+  background-color: var(--q-hover);
+  outline: none;
+}
+
+.q-copy-inline-btn.is-copied,
+.ui.button.is-copied {
+  color: var(--q-success-text) !important;
+}
+
+/* Read-Only Auto-Detected Uplink Pill (SQM) */
+.q-readonly-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: var(--q-radius-md);
+  border: 1px solid var(--q-border);
+  background-color: var(--q-bg-subtle);
+  color: var(--q-text);
+  font-size: var(--q-text-sm);
+}
+
 
 

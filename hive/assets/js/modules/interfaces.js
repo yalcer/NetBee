@@ -859,7 +859,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">Network Interfaces</h1>' +
-        '    <p class="q-page-subtitle">Physical and virtual port assignment, atomic LAN/WAN role swap, 802.1Q VLAN tagging, DHCP / Static / PPPoE uplinks, IPv6, and hardware NIC offloads.</p>' +
+        '    <p class="q-page-subtitle">Configure LAN/WAN ports, uplinks (DHCP, PPPoE, VLAN), IPv6, and NIC offloads.</p>' +
         '  </div>' +
         '</div>' +
 

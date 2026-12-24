@@ -485,7 +485,7 @@
       '<div class="q-page-header">' +
       '  <div>' +
       '    <h1 class="q-page-title">System Logs</h1>' +
-      '    <p class="q-page-subtitle">System service event logs and Linux kernel ring buffer diagnostics (<span class="q-mono">' + esc(kernelName) + '</span>) with structured table and raw terminal views.</p>' +
+      '    <p class="q-page-subtitle">Inspect system service logs and Linux kernel messages (<span class="q-mono">' + esc(kernelName) + '</span>).</p>' +
       '  </div>' +
       '</div>' +
 

@@ -896,7 +896,7 @@
       '<div class="q-page-header">' +
       '  <div>' +
       '    <h1 class="q-page-title">Statistics</h1>' +
-      '    <p class="q-page-subtitle">Live bandwidth accounting (Daily / Weekly / Monthly), all-time peak download &amp; upload speed records, DNS analytics, and hardware utilization.</p>' +
+      '    <p class="q-page-subtitle">Track daily, weekly, and monthly bandwidth usage, peak speeds, DNS activity, and hardware load.</p>' +
       '  </div>' +
       '  <div class="q-page-actions">' +
       '    <div class="ui selection dropdown" id="q-stat-iface-dd" data-q-manual-init style="min-width:160px;">' +

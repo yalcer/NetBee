@@ -803,7 +803,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">DHCP &amp; DNS Services</h1>' +
-        '    <p class="q-page-subtitle">Unified LAN DHCPv4 address allocation, deterministic MAC reservations, encrypted upstream DNS resolvers, and local domain rewrites.</p>' +
+        '    <p class="q-page-subtitle">Manage LAN DHCP leases, static IP reservations, encrypted upstream DNS, and local rewrites.</p>' +
         '  </div>' +
         '</div>' +
 

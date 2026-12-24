@@ -185,8 +185,8 @@
 
           <!-- Dynamic Router Health Notices Dropdown -->
           <div class="ui top right pointing dropdown q-header-dropdown q-notif-dropdown" data-q-manual-init>
-            <button type="button" class="ui small icon button q-btn-ghost q-notif-btn" aria-label="Router health notices">
-              <i data-lucide="bell" class="q-icon q-icon-md"></i>
+            <button type="button" class="ui small icon button q-btn-ghost q-notif-btn" aria-label="Router health status">
+              <i data-lucide="heart-pulse" class="q-icon q-icon-md"></i>
               <span class="q-notif-dot" id="q-notif-dot" hidden aria-hidden="true"></span>
             </button>
             <div class="menu">
@@ -230,10 +230,6 @@
                 <i data-lucide="keyboard" class="q-icon"></i>
                 <span>Keyboard Shortcuts</span>
               </div>
-              <div class="item" data-q-action="toggle-theme">
-                <i data-lucide="contrast" class="q-icon"></i>
-                <span>Switch Theme (<span data-q-theme-label>Dark Honey</span>)</span>
-              </div>
               <div class="divider"></div>
               <div class="item" data-q-action="reboot-router">
                 <i data-lucide="refresh-cw" class="q-icon q-text-warning"></i>
@@ -251,11 +247,6 @@
           </div>
         </div>
       </header>
-
-      <!-- Mobile Breadcrumb Bar -->
-      <div class="q-mobile-breadcrumb">
-        <nav class="q-breadcrumb" aria-label="Breadcrumb" data-q-breadcrumbs></nav>
-      </div>
 
       <!-- Main Workspace -->
       <main id="main-content" class="q-main-content" tabindex="-1">

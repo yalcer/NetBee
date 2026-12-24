@@ -191,7 +191,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">Network Diagnostics</h1>' +
-        '    <p class="q-page-subtitle">Real-time ICMP reachability, MTR hop-by-hop path analysis, DNS resolution checks, bounded packet inspection, throughput benchmarks, and Wake-on-LAN.</p>' +
+        '    <p class="q-page-subtitle">Run ping, MTR traceroute, DNS lookups, packet capture, speed tests, and Wake-on-LAN.</p>' +
         '  </div>' +
         '</div>' +
 

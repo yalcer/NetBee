@@ -791,14 +791,6 @@
   visibility: visible;
 }
 
-/* Mobile Breadcrumb Bar (shown below header on small viewports) */
-.q-mobile-breadcrumb {
-  display: none;
-  padding: var(--q-space-2) var(--q-content-padding);
-  background-color: var(--q-surface);
-  border-bottom: 1px solid var(--q-border-subtle);
-}
-
 /* --------------------------------------------------------------------------
    Responsive Breakpoints
    -------------------------------------------------------------------------- */
@@ -883,10 +875,6 @@
   .q-profile-meta,
   .q-topbar .q-breadcrumb {
     display: none;
-  }
-
-  .q-mobile-breadcrumb {
-    display: block;
   }
 
   .q-profile-trigger.ui.dropdown {
