@@ -364,7 +364,7 @@
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-sc-save-btn">Stage DHCP Pool</button>' +
+      '    <button type="button" class="ui primary button" id="q-sc-save-btn">Save DHCP Pool</button>' +
       '  </div>' +
       '</div>' +
 
@@ -384,7 +384,7 @@
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-res-save-btn">Stage Static Lease</button>' +
+      '    <button type="button" class="ui primary button" id="q-res-save-btn">Save Static Lease</button>' +
       '  </div>' +
       '</div>' +
 
@@ -401,7 +401,7 @@
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-dns-ov-save-btn">Stage Rewrite</button>' +
+      '    <button type="button" class="ui primary button" id="q-dns-ov-save-btn">Save Rewrite</button>' +
       '  </div>' +
       '</div>'
     );
@@ -665,7 +665,7 @@
 
     Hive.services.dhcpDns.updateScope(state.editingScopeId, { rangeStart: rangeStart, rangeEnd: rangeEnd, leaseHours: leaseHours, v6RangeStart: v6RangeStart, v6LeaseHours: v6LeaseHours, options: optLines, enabled: enabled }).then(function () {
       $('#q-scope-modal').modal('hide');
-      Hive.ui.notify({ title: 'DHCP Pool Staged', message: 'Click Apply to commit AdGuardHome DHCP pool & options.', type: 'info' });
+      Hive.ui.notify({ title: 'DHCP Pool Saved', message: 'Click Apply Changes to update LAN DHCP pool & options.', type: 'info' });
     }).catch(function (err) { notifyError('DHCP Pool Save Failed', err); });
   }
 
@@ -715,7 +715,7 @@
     Hive.services.dhcpDns.saveReservation({ id: state.editingResId, hostname: hostname, mac: mac, ip: ip }).then(function () {
       $('#q-res-modal').modal('hide');
       $('#q-svc-tabs-ctx .ui.secondary.pointing.menu .item[data-tab="reservations"]').tab('change tab', 'reservations');
-      Hive.ui.notify({ title: 'Static Lease Staged', message: hostname + ' (' + ip + ') queued.', type: 'success' });
+      Hive.ui.notify({ title: 'Static Lease Saved', message: hostname + ' (' + ip + ') ready — click Apply Changes.', type: 'success' });
     }).catch(function (err) { notifyError('Static Lease Save Failed', err); });
   }
 
@@ -769,7 +769,7 @@
       if (rewritesEl && typeof rewritesEl.scrollIntoView === 'function') {
         rewritesEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
-      Hive.ui.notify({ title: 'DNS Rewrite Staged', message: hostname + ' -> ' + value, type: 'success' });
+      Hive.ui.notify({ title: 'DNS Rewrite Saved', message: hostname + ' -> ' + value + ' (click Apply Changes).', type: 'success' });
     }).catch(function (err) { notifyError('DNS Rewrite Save Failed', err); });
   }
 
@@ -1098,7 +1098,7 @@
 
         '        <div class="q-dns-stage-bar">' +
         '          <span class="q-text-secondary" style="font-size:12.5px;">Changes to Resolvers, Cache, Blocking, and Advanced Tuning are staged together until you click Apply.</span>' +
-        '          <button type="submit" class="ui primary button"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Stage DNS Settings</span></button>' +
+        '          <button type="submit" class="ui primary button"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Save DNS Settings</span></button>' +
         '        </div>' +
         '      </form>' +
         '    </section>' +
@@ -1541,7 +1541,7 @@
 
     $container.on('click.qDhcpDns', '.q-promote-lease-btn', function () {
       Hive.services.dhcpDns.promoteLease($(this).attr('data-id')).then(function (res) {
-        if (res.ok) Hive.ui.notify({ title: 'Static Lease Staged', message: res.hostname + ' (' + res.ip + ') pinned.', type: 'success' });
+        if (res.ok) Hive.ui.notify({ title: 'Static Lease Saved', message: res.hostname + ' (' + res.ip + ') pinned — click Apply Changes.', type: 'success' });
         else Hive.ui.notify({ title: 'Notice', message: res.reason, type: 'warning' });
       }).catch(function (err) { notifyError('Lease Promotion Failed', err); });
     });
@@ -1615,7 +1615,7 @@
       $(this).addClass('active');
       Hive.ui.notify({
         title: preset.label + ' Loaded',
-        message: 'Click "Stage DNS Settings" below (and Apply) to activate these resolvers.',
+        message: 'Click "Save DNS Settings" below and then Apply Changes to activate these resolvers.',
         type: 'info',
         displayTime: 3200
       });
@@ -1722,7 +1722,7 @@
           cacheSize: cacheSize
         })
         .then(function () {
-          Hive.ui.notify({ title: 'DNS Settings Staged', message: 'Upstream, fallback/bootstrap, blocking, cache & rate-limit settings queued.', type: 'success' });
+          Hive.ui.notify({ title: 'DNS Settings Saved', message: 'Click Apply Changes below to activate updated DNS settings.', type: 'success' });
         }).catch(function (err) {
           notifyError('DNS Settings Failed', err);
         });

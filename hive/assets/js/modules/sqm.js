@@ -174,8 +174,8 @@
     Hive.services.sqm.update(draft).then(function () {
       if (Hive.ui && Hive.ui.clearDirtyCards) Hive.ui.clearDirtyCards(state.$root);
       Hive.ui.notify({
-        title: 'Smart Queue Settings Queued',
-        message: 'Download ' + (draft.downloadKbps / 1000).toFixed(1) + ' Mbps / Upload ' + (draft.uploadKbps / 1000).toFixed(1) + ' Mbps on ' + draft.iface + ' queued — click Apply to activate.',
+        title: 'Smart Queue Settings Saved',
+        message: 'Download ' + (draft.downloadKbps / 1000).toFixed(1) + ' Mbps / Upload ' + (draft.uploadKbps / 1000).toFixed(1) + ' Mbps on ' + draft.iface + ' saved — click Apply Changes to activate.',
         type: 'success'
       });
     });
@@ -231,7 +231,7 @@
         '          <input type="checkbox" id="q-sqm-enabled">' +
         '          <label for="q-sqm-enabled">Enable Smart Queue (QoS)</label>' +
         '        </div>' +
-        '        <button type="button" class="ui primary small button" id="q-sqm-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Stage Queue Settings</span></button>' +
+        '        <button type="button" class="ui primary small button" id="q-sqm-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Save Queue Settings</span></button>' +
         '      </div>' +
         '    </div>' +
 

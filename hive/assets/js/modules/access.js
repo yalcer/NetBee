@@ -289,7 +289,7 @@
         '          </div>' +
         '          <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">' +
         '            <div class="field" style="margin:0;width:210px;"><label for="q-ssh-timeout">Idle Timeout (sec, 0 = none)</label><input id="q-ssh-timeout" type="number" class="q-mono" min="0" max="86400" value="600"></div>' +
-        '            <button type="submit" class="ui primary small button" style="height:38px;">Stage SSH Policy</button>' +
+        '            <button type="submit" class="ui primary small button" style="height:38px;">Save SSH Policy</button>' +
         '          </div>' +
         '        </div>' +
         '      </form>' +
@@ -470,7 +470,7 @@
       Hive.services.access
         .stageSshPolicy({ passwordAuth: pwAuth, allowRootLogin: curAllowRoot, idleTimeout: idle })
         .then(function () {
-          Hive.ui.notify({ title: 'SSH Policy Staged', message: 'SSH policy queued in pending changes.', type: 'success' });
+          Hive.ui.notify({ title: 'SSH Policy Saved', message: 'Click Apply Changes below to activate SSH policy.', type: 'success' });
         });
     });
 

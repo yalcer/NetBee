@@ -126,7 +126,7 @@
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-lan-save-btn">Stage LAN Settings</button>' +
+      '    <button type="button" class="ui primary button" id="q-lan-save-btn">Save LAN Settings</button>' +
       '  </div>' +
       '</div>' +
 
@@ -192,7 +192,7 @@
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-wan-save-btn">Stage WAN Settings</button>' +
+      '    <button type="button" class="ui primary button" id="q-wan-save-btn">Save WAN Settings</button>' +
       '  </div>' +
       '</div>' +
 
@@ -514,7 +514,7 @@
       Hive.services.interfaces.stageIpv6({ radvdEnabled: radvd, ipv6Pd: state.ipv6Config ? state.ipv6Config.ipv6Pd : false })
     ]).then(function () {
       $('#q-lan-modal').modal('hide');
-      Hive.ui.notify({ title: 'LAN Settings Staged', message: 'Click Apply in the bottom dock to commit LAN changes.', type: 'info' });
+      Hive.ui.notify({ title: 'LAN Settings Saved', message: 'Click Apply Changes below to activate on your router.', type: 'info' });
     });
   }
 
@@ -669,7 +669,7 @@
 
     Hive.services.interfaces.stageWan(patch).then(function () {
       $('#q-wan-modal').modal('hide');
-      Hive.ui.notify({ title: 'WAN Settings Staged', message: 'Click Apply in the bottom dock to commit WAN changes.', type: 'info' });
+      Hive.ui.notify({ title: 'WAN Settings Saved', message: 'Click Apply Changes below to activate on your router.', type: 'info' });
     });
   }
 
@@ -929,7 +929,7 @@
     $container.on('click.qIfaces', '#q-if-ipv6-disable-btn', function () {
       Hive.services.interfaces.stageIpv6({ radvdEnabled: false, ipv6Pd: false }).then(function () {
         Hive.ui.notify({
-          title: 'IPv6 Disable Staged',
+          title: 'IPv6 Disable Saved',
           message: 'Click Apply in the bottom dock to disable IPv6-PD/SLAAC and block all WAN/forwarded IPv6 traffic.',
           type: 'info'
         });

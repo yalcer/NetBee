@@ -62,7 +62,7 @@
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-rt-save-btn">Stage Route</button>' +
+      '    <button type="button" class="ui primary button" id="q-rt-save-btn">Save Route</button>' +
       '  </div>' +
       '</div>'
     );
@@ -251,7 +251,7 @@
       .saveRoute({ id: state.editingRouteId, destination: destination, gateway: gateway, iface: iface, metric: metric, description: description, enabled: enabled })
       .then(function () {
         $('#q-rt-modal').modal('hide');
-        Hive.ui.notify({ title: 'Route Staged', message: destination + ' queued for commit.', type: 'success' });
+        Hive.ui.notify({ title: 'Static Route Saved', message: destination + ' ready — click Apply Changes.', type: 'success' });
       });
   }
 
@@ -448,7 +448,7 @@
 
     $container.on('click.qRouting', '.q-rt-del-btn', function () {
       Hive.services.routing.deleteRoute($(this).attr('data-id')).then(function () {
-        Hive.ui.notify({ title: 'Route Removal Staged', message: 'Static route queued for deletion.', type: 'warning' });
+        Hive.ui.notify({ title: 'Static Route Removed', message: 'Click Apply Changes below to delete this route.', type: 'warning' });
       });
     });
 

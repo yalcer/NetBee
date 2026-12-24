@@ -941,7 +941,7 @@
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
         '          <div class="ui toggle checkbox" id="q-set-ntp-lan-chk"><input type="checkbox" id="q-set-ntp-lan"><label for="q-set-ntp-lan">Serve NTP time to LAN clients on <span class="q-mono" id="q-set-ntp-lan-subnet">192.168.10.0/24</span> (UDP/123)</label></div>' +
-        '          <button type="submit" class="ui primary small button">Stage Identity &amp; NTP</button>' +
+        '          <button type="submit" class="ui primary small button">Save Identity &amp; NTP</button>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
@@ -1246,7 +1246,7 @@
         return;
       }
       $('#q-set-tz-dd').dropdown('set selected', bTz);
-      Hive.ui.notify({ title: 'Timezone Selected', message: 'Selected ' + bTz + ' — click Stage Identity & NTP to save.', type: 'info', displayTime: 3000 });
+      Hive.ui.notify({ title: 'Timezone Selected', message: 'Selected ' + bTz + ' — click Save Identity & NTP below.', type: 'info', displayTime: 3000 });
     });
 
     $container.on('submit.qSettings', '#q-set-general-form', function (e) {
@@ -1277,7 +1277,7 @@
       Hive.services.settings
         .updateGeneral({ hostname: hostname, timezone: timezone, ntpServers: ntpServers, ntpServeLan: serveLan })
         .then(function () {
-          Hive.ui.notify({ title: 'Identity & NTP Staged', message: hostname + ' (' + timezone + ') queued in pending changes.', type: 'success' });
+          Hive.ui.notify({ title: 'Identity & NTP Saved', message: hostname + ' (' + timezone + ') ready — click Apply Changes.', type: 'success' });
         });
     });
 

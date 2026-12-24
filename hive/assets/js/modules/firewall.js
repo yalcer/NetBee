@@ -411,7 +411,7 @@
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-fw-save-btn">Stage Rule</button>' +
+      '    <button type="button" class="ui primary button" id="q-fw-save-btn">Save Rule</button>' +
       '  </div>' +
       '</div>' +
 
@@ -954,7 +954,7 @@
       .then(function () {
         $('#q-fw-rule-modal').modal('hide');
         Hive.ui.notify({
-          title: 'Firewall Rule Staged',
+          title: 'Firewall Rule Saved',
           message: 'Rule queued in pending changes (validated via nft -c on Apply).',
           type: 'success'
         });
@@ -1131,7 +1131,7 @@
         '      </div>' +
         '      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
         '        <span class="ui mini label q-badge-square q-mono" id="q-fw-ipv6-badge">IPv6: Disabled (Blocked)</span>' +
-        '        <button type="submit" class="ui secondary small button" style="margin:0;">Stage Toggles</button>' +
+        '        <button type="submit" class="ui primary small button" style="margin:0;">Save Security Posture</button>' +
         '      </div>' +
         '    </div>' +
         '  </form>' +
@@ -1296,7 +1296,7 @@
           wireguardPort: wgPort
         })
         .then(function () {
-          Hive.ui.notify({ title: 'Firewall Toggles Staged', message: 'Global fastpath & port toggles added to pending changes.', type: 'success' });
+          Hive.ui.notify({ title: 'Security Posture Saved', message: 'Click Apply Changes below to activate firewall toggles.', type: 'success' });
         });
     });
 
@@ -1504,7 +1504,7 @@
       var id = $(this).attr('data-id');
       Hive.services.firewall.deleteRule(id).then(function () {
         Hive.ui.notify({
-          title: 'Rule Deletion Staged',
+          title: 'Firewall Rule Removed',
           message: 'Rule ' + id + ' queued for removal.',
           type: 'warning',
           displayTime: 2200

@@ -299,7 +299,7 @@
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-ab-feed-save-btn">Stage Filter List</button>' +
+      '    <button type="button" class="ui primary button" id="q-ab-feed-save-btn">Save Filter List</button>' +
       '  </div>' +
       '</div>' +
 
@@ -321,7 +321,7 @@
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-ab-rule-save-btn">Stage Rule</button>' +
+      '    <button type="button" class="ui primary button" id="q-ab-rule-save-btn">Save Rule</button>' +
       '  </div>' +
       '</div>' +
 
@@ -387,7 +387,7 @@
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-ab-client-save-btn">Stage Client Profile</button>' +
+      '    <button type="button" class="ui primary button" id="q-ab-client-save-btn">Save Client Profile</button>' +
       '  </div>' +
       '</div>'
     );
@@ -1104,7 +1104,7 @@
         }
         $('#q-ab-client-modal').modal('hide');
         Hive.ui.notify({
-          title: state.editingClientId ? 'Client Profile Updated' : 'Client Profile Staged',
+          title: state.editingClientId ? 'Client Profile Updated' : 'Client Profile Saved',
           message: '"' + name + '" queued in pending changes.',
           type: 'success'
         });
@@ -1146,7 +1146,7 @@
       }
       $('#q-ab-feed-modal').modal('hide');
       Hive.ui.notify({
-        title: state.editingFeedId ? 'Filter List Updated' : 'Filter List Staged',
+        title: state.editingFeedId ? 'Filter List Updated' : 'Filter List Saved',
         message: '"' + name + '" queued in pending changes.',
         type: 'success'
       });
@@ -1177,7 +1177,7 @@
       $('#q-ab-rule-modal').modal('hide');
       $('#q-ab-tabs-ctx .ui.menu .item[data-tab="rules"]').tab('change tab', 'rules');
       Hive.ui.notify({
-        title: parsed.listType === 'allow' ? 'Allowlist Rule Staged' : 'Block Rule Staged',
+        title: parsed.listType === 'allow' ? 'Allowlist Rule Saved' : 'Block Rule Saved',
         message: parsed.domain + ' queued for commit.',
         type: 'success'
       });
@@ -1402,7 +1402,7 @@
         '            <input type="number" min="1" max="720" id="q-ab-filter-interval" class="q-mono" value="24" style="width:76px;padding:6px 8px;">' +
         '            <span class="q-text-muted" style="font-size:12px;">hrs</span>' +
         '          </div>' +
-        '          <button type="submit" class="ui mini primary button" style="margin:0;">Stage Filtering Settings</button>' +
+        '          <button type="submit" class="ui mini primary button" style="margin:0;">Save Filtering Settings</button>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
@@ -1442,7 +1442,7 @@
         '      <div class="q-collapsible-body" id="q-ab-rawrules-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
         '        <form class="ui form" id="q-ab-advanced-rules-form">' +
         '          <div class="field"><label for="q-ab-advanced-rules">One AdGuard rule per line</label><textarea id="q-ab-advanced-rules" rows="6" class="q-mono" placeholder="||ads.example.com^&#10;@@||safe.example.com^&#10;||example.org^$important"></textarea><div class="q-text-muted" style="font-size:11px;">Edits here automatically sync with the tables above. Click Apply in the pending changes bar to push to AdGuardHome.</div></div>' +
-        '          <div style="display:flex;justify-content:flex-end;"><button type="submit" class="ui mini primary button">Stage Rules</button></div>' +
+        '          <div style="display:flex;justify-content:flex-end;"><button type="submit" class="ui mini primary button">Save Rules</button></div>' +
         '        </form>' +
         '      </div>' +
         '    </div>' +
@@ -1487,7 +1487,7 @@
         '          </details>' +
         '          <div style="display:flex;justify-content:flex-end;gap:8px;">' +
         '            <button type="button" class="ui mini secondary button" id="q-ab-sched-clear-btn">Clear Schedule</button>' +
-        '            <button type="submit" class="ui mini primary button">Stage Schedule</button>' +
+        '            <button type="submit" class="ui mini primary button">Save Schedule</button>' +
         '          </div>' +
         '        </form>' +
         '      </div>' +
@@ -1643,7 +1643,7 @@
         return;
       }
       Hive.services.adblock.saveCombinedUserRules(rules).then(function () {
-        Hive.ui.notify({ title: 'AdGuard Rules Staged', message: 'Combined custom rules synced and queued for Apply.', type: 'success' });
+        Hive.ui.notify({ title: 'AdGuard Rules Saved', message: 'Custom rules synced — click Apply Changes to activate.', type: 'success' });
       }).catch(function (err) {
         Hive.ui.notify({ title: 'AdGuard Rules Failed', message: err.message || 'Could not stage rules.', type: 'error' });
       });
@@ -1654,7 +1654,7 @@
       var rawInt = Number(state.$root.find('#q-ab-filter-interval').val());
       var interval = Number.isFinite(rawInt) ? Math.max(0, Math.min(720, Math.round(rawInt))) : 24;
       Hive.services.adblock.setFilteringConfig(state.$root.find('#q-ab-filtering-enabled').is(':checked'), interval).then(function () {
-        Hive.ui.notify({ title: 'Filtering Settings Staged', message: 'Global filtering and filter refresh interval queued for Apply.', type: 'success' });
+        Hive.ui.notify({ title: 'Filtering Settings Saved', message: 'Click Apply Changes below to activate filtering settings.', type: 'success' });
       }).catch(function (err) {
         Hive.ui.notify({ title: 'Filtering Settings Failed', message: err.message || 'Could not stage filtering settings.', type: 'error' });
       });
@@ -1755,7 +1755,7 @@
         }
       }
       Hive.services.adblock.saveBlockedServicesSchedule(schedule).then(function () {
-        Hive.ui.notify({ title: 'Schedule Staged', message: 'Blocked-service schedule queued for Apply.', type: 'success' });
+        Hive.ui.notify({ title: 'Schedule Saved', message: 'Blocked-service schedule ready — click Apply Changes.', type: 'success' });
       }).catch(function (err) {
         Hive.ui.notify({ title: 'Schedule Save Failed', message: err.message || 'Could not stage blocked-service schedule.', type: 'error' });
       });
@@ -1860,7 +1860,7 @@
       if (state.adblock) state.adblock.forceDns = enabled;
       updateKpis();
       Hive.services.adblock.toggleForceDns(enabled).then(function () {
-        Hive.ui.notify({ title: 'Transparent DNS Staged', message: 'Port 53 redirect ' + (enabled ? 'enabled' : 'disabled') + ' in pending changes.', type: 'info', displayTime: 2200 });
+        Hive.ui.notify({ title: 'Transparent DNS Saved', message: 'Port 53 redirect ' + (enabled ? 'enabled' : 'disabled') + ' — click Apply Changes.', type: 'info', displayTime: 2200 });
       }).catch(function (err) { notifyActionError('Transparent DNS Update Failed', err); });
     });
 
@@ -1900,7 +1900,7 @@
 
     $container.on('click.qAdblock', '.q-ab-client-del', function () {
       Hive.services.adblock.deleteClient($(this).attr('data-id')).then(function () {
-        Hive.ui.notify({ title: 'Client Profile Removal Staged', message: 'Client policy queued for removal.', type: 'warning' });
+        Hive.ui.notify({ title: 'Client Profile Removed', message: 'Click Apply Changes below to remove this client profile.', type: 'warning' });
       }).catch(function (err) { notifyActionError('Client Profile Removal Failed', err); });
     });
 
@@ -2158,14 +2158,14 @@
 
     $container.on('click.qAdblock', '.q-ab-feed-del', function () {
       Hive.services.adblock.deleteFeed($(this).attr('data-id')).then(function () {
-        Hive.ui.notify({ title: 'Filter List Removal Staged', message: 'Subscription queued for removal.', type: 'warning' });
+        Hive.ui.notify({ title: 'Filter List Removed', message: 'Click Apply Changes below to remove this filter list.', type: 'warning' });
       }).catch(function (err) { notifyActionError('Filter List Removal Failed', err); });
     });
 
     $container.on('click.qAdblock', '.q-ab-rule-del', function () {
       var listType = $(this).attr('data-list');
       Hive.services.adblock.deleteRule(listType, $(this).attr('data-id')).then(function () {
-        Hive.ui.notify({ title: 'Rule Removal Staged', message: 'Domain rule queued for deletion.', type: 'warning' });
+        Hive.ui.notify({ title: 'Rule Removed', message: 'Click Apply Changes below to remove this domain rule.', type: 'warning' });
       }).catch(function (err) { notifyActionError('Rule Removal Failed', err); });
     });
 
@@ -2173,7 +2173,7 @@
       var dom = $.trim($(this).attr('data-domain') || '');
       if (!dom || dom === '—') return;
       Hive.services.adblock.addRule('allow', { domain: dom, reason: 'Allowed from query log' }).then(function (res) {
-        if (res.ok) Hive.ui.notify({ title: 'Allowlist Staged', message: dom + ' added to Allowlist. Click Apply to enforce in AdGuardHome.', type: 'success' });
+        if (res.ok) Hive.ui.notify({ title: 'Added to Allowlist', message: dom + ' saved — click Apply Changes to enforce.', type: 'success' });
         else Hive.ui.notify({ title: 'Allowlist Not Changed', message: res.reason || 'Could not add allowlist rule.', type: 'warning' });
       }).catch(function (err) { notifyActionError('Allowlist Update Failed', err); });
     });
@@ -2182,7 +2182,7 @@
       var dom = $.trim($(this).attr('data-domain') || '');
       if (!dom || dom === '—') return;
       Hive.services.adblock.addRule('block', { domain: dom, reason: 'Blocked from query log' }).then(function (res) {
-        if (res.ok) Hive.ui.notify({ title: 'Block Rule Staged', message: dom + ' added to Custom Blocked Domains. Click Apply to enforce in AdGuardHome.', type: 'warning' });
+        if (res.ok) Hive.ui.notify({ title: 'Added to Blocklist', message: dom + ' saved — click Apply Changes to enforce.', type: 'warning' });
         else Hive.ui.notify({ title: 'Block Rule Not Changed', message: res.reason || 'Could not add block rule.', type: 'warning' });
       }).catch(function (err) { notifyActionError('Block Rule Update Failed', err); });
     });

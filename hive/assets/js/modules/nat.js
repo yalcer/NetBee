@@ -374,7 +374,7 @@
       .then(function () {
         $('#q-pf-modal').modal('hide');
         Hive.ui.notify({
-          title: 'Port Forward Queued',
+          title: 'Port Forward Saved',
           message: 'Port forwarding rule queued — click Apply to activate.',
           type: 'success'
         });
@@ -482,7 +482,7 @@
       Hive.ui.confirm({
         title: 'Delete Port Forward',
         message: 'Stage deletion of "' + label + '"? Click Apply to remove it from WAN.',
-        confirmText: 'Stage Deletion',
+        confirmText: 'Remove Rule',
         danger: true,
         onConfirm: function () {
           Hive.services.nat.deletePortForward(id).then(function () {

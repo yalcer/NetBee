@@ -171,10 +171,10 @@
             <kbd>Ctrl K</kbd>
           </button>
 
-          <!-- Staged Pending Changes Indicator -->
-          <button type="button" class="q-pending-btn" id="q-pending-btn" data-q-open-staged hidden aria-label="Review staged configuration changes">
-            <i data-lucide="git-commit-horizontal" class="q-icon q-icon-sm"></i>
-            <span><span data-q-pending-count>0</span> Pending</span>
+          <!-- Unapplied Changes Indicator -->
+          <button type="button" class="q-pending-btn" id="q-pending-btn" data-q-open-staged hidden aria-label="Review unapplied configuration changes">
+            <i data-lucide="layers" class="q-icon q-icon-sm"></i>
+            <span><span data-q-pending-count>0</span> Unapplied</span>
           </button>
 
           <!-- Live WAN Status Indicator -->
@@ -309,20 +309,20 @@
     </nav>
   </div>
 
-  <!-- Floating Bottom-Right Uncommitted Changes Dock -->
+  <!-- Floating Bottom-Right Unapplied Changes Dock -->
   <aside class="q-staged-dock" id="q-staged-banner" role="status" aria-live="polite" aria-hidden="true">
     <div class="q-staged-dock-head">
       <div class="q-staged-dock-badge" aria-hidden="true">
-        <i data-lucide="git-commit-horizontal" class="q-icon"></i>
+        <i data-lucide="layers" class="q-icon"></i>
       </div>
       <div class="q-staged-dock-meta">
         <div class="q-staged-dock-title-row">
-          <span class="q-staged-dock-title">Unsaved Changes</span>
+          <span class="q-staged-dock-title">Ready to Apply</span>
           <span class="q-staged-dock-count" data-q-pending-count>0</span>
         </div>
-        <div class="q-staged-dock-summary" data-q-pending-summary>Changes queued — click Apply to activate on your router.</div>
+        <div class="q-staged-dock-summary" data-q-pending-summary>Click Apply Changes to activate on your router.</div>
       </div>
-      <button type="button" class="ui mini icon button q-btn-ghost q-staged-min-btn" data-q-staged-minimize aria-expanded="true" aria-label="Minimize unsaved changes panel" title="Minimize / Expand">
+      <button type="button" class="ui mini icon button q-btn-ghost q-staged-min-btn" data-q-staged-minimize aria-expanded="true" aria-label="Minimize pending changes panel" title="Minimize / Expand">
         <i data-lucide="chevron-down" class="q-icon q-icon-sm"></i>
       </button>
     </div>
@@ -330,13 +330,13 @@
       <div class="q-staged-dock-left">
         <button type="button" class="ui mini button q-btn-ghost" data-q-open-staged>
           <i data-lucide="list" class="q-icon q-icon-sm"></i>
-          <span>Review &amp; Apply</span>
+          <span>Review</span>
         </button>
         <button type="button" class="ui mini button q-btn-ghost q-text-danger" data-q-discard-staged>Discard</button>
       </div>
       <button type="button" class="ui mini primary button" data-q-apply-staged>
         <i data-lucide="check" class="q-icon q-icon-sm"></i>
-        <span>Apply</span>
+        <span>Apply Changes</span>
       </button>
     </div>
   </aside>
@@ -391,12 +391,12 @@
     </div>
   </div>
 
-  <!-- Shared Modal: Review & Apply Staged Changes -->
+  <!-- Shared Modal: Review & Apply Pending Changes -->
   <div class="ui small modal q-shell-modal" id="q-staged-modal" role="dialog" aria-labelledby="q-staged-title">
     <div class="header">
       <span class="q-modal-header-title" id="q-staged-title">
-        <i data-lucide="git-commit-horizontal" class="q-icon q-text-accent"></i>
-        <span>Review Unsaved Changes</span>
+        <i data-lucide="layers" class="q-icon q-text-accent"></i>
+        <span>Review Changes Before Applying</span>
       </span>
       <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close">
         <i data-lucide="x" class="q-icon"></i>
@@ -404,7 +404,7 @@
     </div>
     <div class="content">
       <p style="margin-bottom: var(--q-space-3);">
-        Applying activates these queued changes on your router. Network and firewall updates automatically arm a 60-second anti-lockout rollback timer until confirmed.
+        Applying activates all listed settings on your router. Network, firewall, and SSH changes automatically arm a 60-second anti-lockout rollback timer until you confirm.
       </p>
       <div class="q-diff-list" id="q-staged-diff-list"></div>
     </div>

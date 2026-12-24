@@ -206,7 +206,7 @@
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-wgs-save-btn">Stage Server Settings</button>' +
+      '    <button type="button" class="ui primary button" id="q-wgs-save-btn">Save Server Settings</button>' +
       '  </div>' +
       '</div>' +
 
@@ -451,7 +451,7 @@
       .then(function () {
         $('#q-wg-srv-modal').modal('hide');
         Hive.ui.notify({
-          title: 'WireGuard Server Staged',
+          title: 'WireGuard Server Saved',
           message: 'Server configuration queued in pending changes.',
           type: 'success'
         });
@@ -470,7 +470,7 @@
     $('#q-wg-psk-chk').checkbox('set checked');
     $('#q-wg-enabled-wrap').toggle(isEdit);
     $('#q-wg-enabled-chk').checkbox(!p || p.enabled ? 'set checked' : 'set unchecked');
-    $('#q-wg-save-btn').text(isEdit ? 'Stage Peer Update' : 'Generate & Add Peer');
+    $('#q-wg-save-btn').text(isEdit ? 'Save Peer Changes' : 'Generate & Add Peer');
 
     $('#q-wg-name-field, #q-wg-pub-field, #q-wg-ips-field').removeClass('error');
     $('#q-wg-name-err, #q-wg-pub-err, #q-wg-ips-err').attr('hidden', true);
@@ -528,7 +528,7 @@
         .saveWgPeer({ id: state.editingPeerId, name: name, allowedIps: allowedIps, enabled: enabled })
         .then(function () {
           $('#q-wg-peer-modal').modal('hide');
-          Hive.ui.notify({ title: 'Peer Update Staged', message: 'Changes for ' + name + ' added to pending diff.', type: 'success' });
+          Hive.ui.notify({ title: 'Peer Changes Saved', message: 'Updates for ' + name + ' ready — click Apply Changes.', type: 'success' });
         });
       return;
     }
@@ -942,12 +942,12 @@
       Hive.ui.confirm({
         title: 'Remove WireGuard Peer',
         message: 'Stage removal of peer "' + label + '"? Click Apply to revoke its tunnel access.',
-        confirmText: 'Stage Removal',
+        confirmText: 'Remove Peer',
         danger: true,
         onConfirm: function () {
           if (id && sessionPeerConfigs[id]) delete sessionPeerConfigs[id];
           Hive.services.vpn.deleteWgPeer(id).then(function () {
-            Hive.ui.notify({ title: 'Peer Removal Staged', message: 'WireGuard peer queued for removal.', type: 'warning' });
+            Hive.ui.notify({ title: 'Peer Removed', message: 'Click Apply Changes below to revoke this peer.', type: 'warning' });
           });
         }
       });

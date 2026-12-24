@@ -358,10 +358,13 @@
 
     if (count > 0 && !rollbackVisible) {
       var latest = list[0];
-      var summary = latest ? latest.summary : 'Staged edits ready to apply.';
-      if (count > 1) {
-        summary += ' (+' + (count - 1) + ' more)';
-      }
+      var mods = [];
+      list.forEach(function (item) {
+        if (item && item.module && mods.indexOf(item.module) === -1) mods.push(item.module);
+      });
+      var summary = count === 1 && latest
+        ? latest.summary
+        : (mods.length ? (mods.join(', ') + ' — ' + count + ' changes ready') : (count + ' changes ready to apply'));
       $('[data-q-pending-summary]').text(summary).attr('title', summary);
       $btn.removeAttr('hidden');
       if (!wasVisible) {
@@ -1077,10 +1080,11 @@
             } else {
               Hive.ui.notify({
                 title: 'Changes Applied',
-                message: 'Committed ' + result.count + ' configuration ' + (result.count === 1 ? 'change' : 'changes') + ' to NetBee OS.',
+                message: 'Activated ' + result.count + ' configuration ' + (result.count === 1 ? 'change' : 'changes') + ' on your router.',
                 type: 'success'
               });
             }
+            if (Hive.ui && Hive.ui.clearDirtyCards) Hive.ui.clearDirtyCards();
           })
           .catch(function (err) {
             Hive.ui.notify({
@@ -1099,14 +1103,15 @@
         if (!Hive.services || !Hive.services.staging) return;
         Hive.services.staging.discard().then(function (discarded) {
           $('#q-staged-modal').modal('hide');
+          if (Hive.ui && Hive.ui.clearDirtyCards) Hive.ui.clearDirtyCards();
           if (!discarded) return;
           Hive.ui.notify({
-            title: 'Staged Changes Discarded',
-            message: 'Reverted ' + discarded + ' uncommitted ' + (discarded === 1 ? 'edit' : 'edits') + '.',
+            title: 'Changes Discarded',
+            message: 'Reverted ' + discarded + ' unapplied ' + (discarded === 1 ? 'change' : 'changes') + '.',
             type: 'warning'
           });
         }).catch(function (err) {
-          Hive.ui.notify({ title: 'Discard Failed', message: (err && err.message) || 'Could not discard staged changes.', type: 'error' });
+          Hive.ui.notify({ title: 'Discard Failed', message: (err && err.message) || 'Could not discard changes.', type: 'error' });
         });
       });
 
@@ -1124,8 +1129,8 @@
             dismissedRollbackAtMs = Date.now();
             clearRollbackTimer();
             Hive.ui.notify({
-              title: 'Configuration Confirmed',
-              message: 'Changes permanently committed; auto-rollback timer disarmed.',
+              title: 'Changes Confirmed',
+              message: 'Settings saved permanently; auto-rollback timer disarmed.',
               type: 'success'
             });
           })
@@ -1374,6 +1379,14 @@
         if (Hive.auth && Hive.auth.isAuthenticated()) {
           e.preventDefault();
           openCommandPalette();
+        }
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+        if (Hive.auth && Hive.auth.isAuthenticated() && Hive.store && Hive.store.getPendingCount && Hive.store.getPendingCount() > 0) {
+          e.preventDefault();
+          openStagedReviewModal();
         }
         return;
       }
