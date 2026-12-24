@@ -90,11 +90,13 @@
       $btn.toggleClass('active', Number($btn.attr('data-overhead')) === Number(cfg.overheadBytes));
     });
 
+    var egGsoArg = Number(cfg.uploadKbps) >= 200000 ? ' no-split-gso memlimit 32Mb' : ' split-gso';
+    var igGsoArg = Number(cfg.downloadKbps) >= 200000 ? ' no-split-gso memlimit 32Mb' : ' split-gso';
     var preview = [
       '# Active CAKE Traffic Shaping Policy',
       'STATE=' + (cfg.enabled ? 'ACTIVE' : 'STANDBY') + '  UPLINK="' + cfg.iface + '"  DIFFSERV="' + diffserv + '"  ISOLATION="' + (cfg.isolation || 'dual_host') + '"  RTT=' + rttVal + 'ms',
-      'tc qdisc replace dev ' + cfg.iface + ' root cake bandwidth ' + cfg.uploadKbps + 'kbit ' + diffserv + ' ' + iso.eg + ' nat nowash' + ackArg + ' split-gso overhead ' + cfg.overheadBytes + mpuArg + rttArg,
-      'tc qdisc replace dev ifb0 root cake bandwidth ' + cfg.downloadKbps + 'kbit ' + diffserv + ' ' + iso.ig + ' nat' + washArg + ' ingress split-gso overhead ' + cfg.overheadBytes + mpuArg + rttArg
+      'tc qdisc replace dev ' + cfg.iface + ' root cake bandwidth ' + cfg.uploadKbps + 'kbit ' + diffserv + ' ' + iso.eg + ' nat nowash' + ackArg + egGsoArg + ' overhead ' + cfg.overheadBytes + mpuArg + rttArg,
+      'tc qdisc replace dev ifb0 root cake bandwidth ' + cfg.downloadKbps + 'kbit ' + diffserv + ' ' + iso.ig + ' nat' + washArg + ' ingress' + igGsoArg + ' overhead ' + cfg.overheadBytes + mpuArg + rttArg
     ];
     if (state.sqm && state.sqm.statusOutput) {
       preview.push('', '# Live kernel qdisc status:', state.sqm.statusOutput.trim());

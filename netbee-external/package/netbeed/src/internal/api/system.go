@@ -911,7 +911,10 @@ func RenderRouterSysctlConf(c RouterSysctlConfig) string {
 			"net.core.bpf_jit_enable = 1\n"+
 			"net.core.bpf_jit_harden = 2\n"+
 			"net.core.default_qdisc = fq_codel\n"+
+			"net.ipv4.tcp_congestion_control = bbr\n"+
 			"net.core.netdev_max_backlog = 4096\n"+
+			"net.core.netdev_budget = 600\n"+
+			"net.core.netdev_budget_usecs = 8000\n"+
 			"net.ipv4.ip_forward = %d\n"+
 			"net.ipv4.ip_nonlocal_bind = 1\n"+
 			"net.ipv6.conf.all.forwarding = %d\n"+

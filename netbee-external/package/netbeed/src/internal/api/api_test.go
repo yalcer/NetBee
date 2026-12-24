@@ -1047,7 +1047,10 @@ func TestApplianceHardeningRejectSyntaxVirtualEthtoolAndRollbackIsolation(t *tes
 	for _, want := range []string{
 		"kernel.panic = 3",
 		"net.core.default_qdisc = fq_codel",
+		"net.ipv4.tcp_congestion_control = bbr",
 		"net.core.netdev_max_backlog = 4096",
+		"net.core.netdev_budget = 600",
+		"net.core.netdev_budget_usecs = 8000",
 		"net.netfilter.nf_conntrack_tcp_timeout_established = 7440",
 	} {
 		if !strings.Contains(sysConf, want) {
