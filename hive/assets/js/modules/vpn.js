@@ -337,7 +337,7 @@
         ctaLabel: 'Add WireGuard Peer',
         ctaTrigger: '#q-add-wg-btn'
       }));
-      if (Hive.icons) Hive.icons.render($wgBody[0]);
+      if (Hive.icons) Hive.icons.render(state.$root[0]);
       return;
     }
 

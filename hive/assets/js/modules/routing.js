@@ -133,7 +133,7 @@
         });
     var $rtBody = state.$root.find('#q-rt-static-tbody');
     $rtBody.html(staticRows);
-    if (Hive.icons) Hive.icons.render($rtBody[0]);
+    if (Hive.icons) Hive.icons.render(state.$root[0]);
 
     var connRows = state.connectedRoutes.length
       ? state.connectedRoutes

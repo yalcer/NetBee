@@ -30,6 +30,12 @@
     var hasScope = scope && (scope.nodeType === 1 || scope.nodeType === 9);
     var root = hasScope ? scope : document;
     var rawOpts = hasScope ? options : scope;
+    if (root && root !== document && root.nodeType === 1) {
+      var mountEl = document.getElementById('q-module-mount');
+      if (mountEl && mountEl.contains(root)) {
+        root = mountEl;
+      }
+    }
     var nodes = root.querySelectorAll('i[data-lucide]');
     if (!nodes || !nodes.length) return;
 

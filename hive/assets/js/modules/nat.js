@@ -196,7 +196,7 @@
         ctaLabel: 'Add Port Forward',
         ctaTrigger: '#q-add-pf-btn'
       }));
-      if (Hive.icons) Hive.icons.render($natBody[0]);
+      if (Hive.icons) Hive.icons.render(state.$root[0]);
       return;
     }
 

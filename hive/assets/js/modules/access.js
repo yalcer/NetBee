@@ -173,7 +173,7 @@
       ctaLabel: 'Add SSH Key',
       ctaTrigger: '#q-open-ssh-btn'
     }));
-    if (Hive.icons) Hive.icons.render($sshTbody[0]);
+    if (Hive.icons) Hive.icons.render(state.$root[0]);
 
     // Tab 3: HTTPS / TLS Certificate Metadata
     var sanList = [].concat(tls.dnsNames || [], tls.ipAddresses || []);

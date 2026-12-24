@@ -565,7 +565,7 @@
         ctaLabel: 'Add Rule',
         ctaTrigger: '#q-fw-add-btn'
       }));
-      if (Hive.icons) Hive.icons.render($tbody[0]);
+      if (Hive.icons) Hive.icons.render(state.$root[0]);
       return;
     }
 
