@@ -641,7 +641,7 @@
   }
 
   function renderAll() {
-    if (!state.$root || !state.domReady || !state.data) return;
+    if (!state.$root || !state.domReady || !state.data || !Hive.charts) return;
     var snap = state.data;
     var ifaces = getAvailableInterfaces(snap);
     if (!state.selectedIface || !ifaces.some(function (x) { return x.name === state.selectedIface; })) {
@@ -1135,16 +1135,24 @@
 
     // If we already have a recent snapshot, render immediately and refresh silently in background;
     // otherwise preserve router/lazy.js shimmer skeleton until live data resolves (no 0-value flash).
+    var chartsReady = Hive.lazy && Hive.lazy.ensureCharts ? Hive.lazy.ensureCharts().catch(function () {}) : Promise.resolve();
+    var mountSeq = state.mountSeq;
+
     if (state.data) {
-      initializeDom($container);
-      renderAll();
-      if (state.liveEnabled) startPolling();
-      refreshSnapshot(true);
+      chartsReady.then(function () {
+        if (!state.$root || mountSeq !== state.mountSeq) return;
+        initializeDom($container);
+        renderAll();
+        if (state.liveEnabled) startPolling();
+        refreshSnapshot(true);
+      });
       return;
     }
 
-    refreshSnapshot(true).then(function () {
-      if (state.$root && state.domReady && state.liveEnabled) startPolling();
+    Promise.all([refreshSnapshot(true), chartsReady]).then(function () {
+      if (!state.$root || mountSeq !== state.mountSeq) return;
+      if (state.data && state.domReady) renderAll();
+      if (state.domReady && state.liveEnabled) startPolling();
     });
   }
 

@@ -615,6 +615,9 @@
     if (Hive.router && typeof Hive.router.prefetch === 'function') {
       Hive.router.prefetch(Hive.router.defaultRoute || '/overview/system');
       Hive.router.prefetch('/setup');
+      if (Hive.lazy && Hive.lazy.prefetchScript) {
+        Hive.lazy.prefetchScript('assets/js/core/charts.js');
+      }
     }
 
     window.setTimeout(function () {

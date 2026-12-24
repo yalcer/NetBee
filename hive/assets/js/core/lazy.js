@@ -302,9 +302,15 @@
     );
   }
 
+  function ensureCharts() {
+    if (Hive.charts) return Promise.resolve();
+    return loadScript('assets/js/core/charts.js');
+  }
+
   Hive.lazy = {
     loadScript: loadScript,
     prefetchScript: prefetchScript,
+    ensureCharts: ensureCharts,
     renderRouteSkeleton: renderRouteSkeleton,
     renderTableRows: renderTableRows,
     renderGrid: renderGrid,

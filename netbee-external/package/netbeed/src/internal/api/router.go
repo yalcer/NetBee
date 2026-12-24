@@ -128,6 +128,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleMe))
 	mux.HandleFunc("POST /api/v1/auth/password", s.requireAuth(s.handleChangePassword))
 
+	// Unified initial UI bootstrap (combines 7 core read slices into one HTTP round-trip)
+	mux.HandleFunc("GET /api/v1/bootstrap", s.requireAuth(s.handleBootstrap))
+
 	// System, Hardware Telemetry, Sysctl, TLS, Logs, Rollback & Backup
 	mux.HandleFunc("GET /api/v1/system/overview", s.requireAuth(s.handleSystemOverview))
 	mux.HandleFunc("GET /api/v1/system/stream", s.requireAuth(s.handleSystemStream))

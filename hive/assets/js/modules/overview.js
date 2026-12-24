@@ -537,7 +537,7 @@
       state.$root.find('#q-ov-rx-peak').text('(peak ' + fmt.mbps(peakRx) + ')');
       state.$root.find('#q-ov-tx-now').text(fmt.mbps(latestPt.tx));
       state.$root.find('#q-ov-tx-peak').text('(peak ' + fmt.mbps(peakTx) + ')');
-      Hive.charts.renderThroughput(state.$root.find('#q-ov-throughput-chart'), series);
+      if (Hive.charts) Hive.charts.renderThroughput(state.$root.find('#q-ov-throughput-chart'), series);
     }
 
     var $wanAlert = state.$root.find('#q-ov-wan-alert');
@@ -722,7 +722,9 @@
     };
     window.addEventListener('hive:statechange', state.stateListener);
 
-    Hive.services.system.getSnapshot().then(function (snap) {
+    var chartsReady = Hive.lazy && Hive.lazy.ensureCharts ? Hive.lazy.ensureCharts().catch(function () {}) : Promise.resolve();
+    Promise.all([Hive.services.system.getSnapshot(), chartsReady]).then(function (arr) {
+      var snap = arr[0];
       if (!state.$root || token !== state.mountToken) return;
       var fullSnap = Object.assign({ wanConfig: (Hive.store ? Hive.store.getState().wanConfig : {}) }, snap);
       if (!state.rendered) {

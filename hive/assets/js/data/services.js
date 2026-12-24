@@ -1544,15 +1544,29 @@
     if (domainInFlight.core) {
       return domainInFlight.core;
     }
-    domainInFlight.core = Promise.all([
-      safeGet('/system/overview'),
-      safeGet('/network/interfaces'),
-      safeGet('/network/lan'),
-      safeGet('/network/wan'),
-      safeGet('/network/routes'),
-      safeGet('/firewall/config'),
-      safeGet('/services/ipv6')
-    ])
+    domainInFlight.core = safeGet('/bootstrap')
+      .then(function (bundle) {
+        if (bundle && (bundle.overview || bundle.interfaces || bundle.lan || bundle.wan)) {
+          return [
+            bundle.overview || null,
+            bundle.interfaces || null,
+            bundle.lan || null,
+            bundle.wan || null,
+            bundle.routes || null,
+            bundle.firewall || null,
+            bundle.ipv6 || null
+          ];
+        }
+        return Promise.all([
+          safeGet('/system/overview'),
+          safeGet('/network/interfaces'),
+          safeGet('/network/lan'),
+          safeGet('/network/wan'),
+          safeGet('/network/routes'),
+          safeGet('/firewall/config'),
+          safeGet('/services/ipv6')
+        ]);
+      })
       .then(function (res) {
         var st = hydrateSlices(
           {

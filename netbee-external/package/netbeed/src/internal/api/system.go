@@ -231,6 +231,80 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type jsonCaptureWriter struct {
+	hdr  http.Header
+	code int
+	buf  bytes.Buffer
+}
+
+func (c *jsonCaptureWriter) Header() http.Header {
+	if c.hdr == nil {
+		c.hdr = make(http.Header)
+	}
+	return c.hdr
+}
+
+func (c *jsonCaptureWriter) WriteHeader(statusCode int) {
+	c.code = statusCode
+}
+
+func (c *jsonCaptureWriter) Write(p []byte) (int, error) {
+	if c.code == 0 {
+		c.code = http.StatusOK
+	}
+	return c.buf.Write(p)
+}
+
+func captureRawJSON(fn http.HandlerFunc, r *http.Request) json.RawMessage {
+	cw := &jsonCaptureWriter{}
+	fn(cw, r)
+	if cw.code != 0 && cw.code >= 400 {
+		return nil
+	}
+	raw := bytes.TrimSpace(cw.buf.Bytes())
+	if len(raw) == 0 || !json.Valid(raw) {
+		return nil
+	}
+	return json.RawMessage(raw)
+}
+
+// handleBootstrap coalesces the 7 initial Hive startup reads into a single concurrent
+// response so login/reload completes in 1 HTTP round-trip instead of 7.
+func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
+	type sliceJob struct {
+		key string
+		fn  http.HandlerFunc
+	}
+	jobs := []sliceJob{
+		{key: "overview", fn: s.handleSystemOverview},
+		{key: "interfaces", fn: s.handleInterfaces},
+		{key: "lan", fn: s.handleGetLAN},
+		{key: "wan", fn: s.handleGetWAN},
+		{key: "routes", fn: s.handleRoutes},
+		{key: "firewall", fn: s.handleGetFirewallConfig},
+		{key: "ipv6", fn: s.handleGetIPv6},
+	}
+
+	results := make(map[string]json.RawMessage, len(jobs))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	wg.Add(len(jobs))
+	for _, job := range jobs {
+		job := job
+		go func() {
+			defer wg.Done()
+			subReq := r.Clone(r.Context())
+			if raw := captureRawJSON(job.fn, subReq); raw != nil {
+				mu.Lock()
+				results[job.key] = raw
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	writeJSON(w, http.StatusOK, results)
+}
+
 func (s *Server) handleSystemOverview(w http.ResponseWriter, r *http.Request) {
 	st := s.Store.Get()
 	writeJSON(w, http.StatusOK, map[string]any{

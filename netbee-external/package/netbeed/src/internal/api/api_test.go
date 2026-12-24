@@ -2943,3 +2943,31 @@ func TestTelemetryHubFanOutAndIdleStop(t *testing.T) {
 	hub.Stop()
 	hub.Stop() // idempotent
 }
+
+func TestBootstrapUnifiedEndpoint(t *testing.T) {
+	srv, _ := newTestServer(t, "")
+	defer srv.Close()
+	h := srv.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"netbee"}`)))
+	var lr struct{ Token string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &lr)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/bootstrap", nil)
+	req.Header.Set("Authorization", "Bearer "+lr.Token)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/bootstrap returned %d: %s", rec.Code, rec.Body.String())
+	}
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("invalid JSON from /api/v1/bootstrap: %v", err)
+	}
+	for _, key := range []string{"overview", "lan", "wan", "firewall", "ipv6"} {
+		if len(payload[key]) == 0 {
+			t.Fatalf("/api/v1/bootstrap missing key %q in keys=%v", key, payload)
+		}
+	}
+}
