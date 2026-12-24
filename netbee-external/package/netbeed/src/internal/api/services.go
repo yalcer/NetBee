@@ -366,10 +366,7 @@ func inspectLiveIPv6(st config.State) map[string]any {
 
 func (s *Server) handleGetIPv6(w http.ResponseWriter, r *http.Request) {
 	radvdEnabled := radvdConfExists()
-	radvdRunning := false
-	if _, err := sys.Run(2*time.Second, "pidof", "radvd"); err == nil {
-		radvdRunning = true
-	}
+	radvdRunning := sys.ProcessRunning("radvd")
 	st := s.Store.Get()
 	ipv6Enabled := radvdEnabled || st.WAN.IPv6PD
 	resp := inspectLiveIPv6(st)
@@ -1068,10 +1065,7 @@ func (s *Server) syncRootCrontab(jobs []config.CronJob) error {
 }
 
 func (s *Server) handleGetCron(w http.ResponseWriter, r *http.Request) {
-	crondRunning := false
-	if _, err := sys.Run(2*time.Second, "pidof", "crond"); err == nil {
-		crondRunning = true
-	}
+	crondRunning := sys.ProcessRunning("crond")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"crond_running":     crondRunning,
 		"system_jobs":       []string{systemLogrotateJob},

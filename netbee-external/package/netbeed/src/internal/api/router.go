@@ -520,7 +520,7 @@ func (s *Server) RestoreRuntimeOnBoot() {
 		} else {
 			log.Printf("boot restore WireGuard (%s) active", st.WireGuard.Interface)
 			// Ensure AdGuardHome is running and listening on wg0 if it exited before wg0 came up
-			if _, pErr := sys.Run(2*time.Second, "pidof", "AdGuardHome"); pErr != nil {
+			if !sys.ProcessRunning("AdGuardHome") {
 				aghInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S85adguardhome")
 				if _, sErr := os.Stat(aghInit); sErr == nil {
 					_, _ = sys.Run(8*time.Second, aghInit, "start")
@@ -578,84 +578,103 @@ func readSysfsCarrier(iface string) (int, bool) {
 
 // StartLinkMonitor watches physical LAN and WAN carrier transitions (0 -> 1) so unplug/replug
 // or downstream router / ONT reboots recover DHCP/PPPoE, IPv6 RA, and RPS immediately.
+func (s *Server) checkCarrierTransitions(prev map[string]int) {
+	st := s.Store.Get()
+	lanIf := st.LAN.Interface
+	if lanIf == "" {
+		lanIf = "eth0"
+	}
+	wanIf := st.WAN.Interface
+	if wanIf == "" {
+		wanIf = "eth1"
+	}
+
+	if cur, ok := readSysfsCarrier(lanIf); ok {
+		old, seen := prev[lanIf]
+		prev[lanIf] = cur
+		if seen && old == 0 && cur == 1 {
+			log.Printf("link monitor: LAN (%s) carrier restored", lanIf)
+			if _, err := os.Stat("/usr/sbin/netbee-packet-steering"); err == nil {
+				_, _ = sys.Run(3*time.Second, "/usr/sbin/netbee-packet-steering", "start")
+			}
+			if _, err := os.Stat("/etc/radvd.conf"); err == nil && sys.ProcessRunning("radvd") {
+				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50radvd", "reload")
+			}
+			restorePersistedRoutes(st.StaticRoutes)
+		}
+	}
+
+	if cur, ok := readSysfsCarrier(wanIf); ok {
+		old, seen := prev[wanIf]
+		prev[wanIf] = cur
+		if seen && old == 1 && cur == 0 {
+			log.Printf("link monitor: WAN (%s) carrier lost", wanIf)
+		} else if seen && old == 0 && cur == 1 {
+			log.Printf("link monitor: WAN (%s) carrier restored", wanIf)
+			if _, err := os.Stat("/usr/sbin/netbee-packet-steering"); err == nil {
+				_, _ = sys.Run(3*time.Second, "/usr/sbin/netbee-packet-steering", "start")
+			}
+			if st.WAN.Mode == "dhcp" {
+				if sys.ProcessRunning("dhcpcd") {
+					_, _ = sys.Run(5*time.Second, "dhcpcd", "-n", wanLogicalDev(st.WAN))
+				}
+			} else if st.WAN.Mode == "pppoe" || st.WAN.Mode == "ont_vlan" {
+				if !sys.ProcessRunning("pppd") {
+					_, _ = sys.Run(10*time.Second, "ifup", "-f", wanIf)
+				}
+			}
+			if len(st.StaticRoutes) > 0 || (st.WireGuardClient.Enabled && st.WireGuardClient.PrivateKey != "") {
+				go func() {
+					time.Sleep(3 * time.Second)
+					cur := s.Store.Get()
+					if len(cur.StaticRoutes) > 0 {
+						restorePersistedRoutes(cur.StaticRoutes)
+					}
+					if cur.WireGuardClient.Enabled && cur.WireGuardClient.PrivateKey != "" {
+						wgIf := cur.WireGuardClient.Interface
+						if wgIf == "" {
+							wgIf = "wg1"
+						}
+						if _, sErr := os.Stat("/sys/class/net/" + wgIf); sErr != nil {
+							if err := applyWireGuardClient(cur.WireGuardClient, cur.LAN, cur); err == nil {
+								log.Printf("link monitor: restored WireGuard Client (%s) after WAN recovery", wgIf)
+							}
+						}
+					}
+				}()
+			}
+		}
+	}
+}
+
 func (s *Server) StartLinkMonitor(ctx context.Context) {
-	ticker := time.NewTicker(2 * time.Second)
+	prev := make(map[string]int)
+	s.checkCarrierTransitions(prev)
+
+	// Prefer event-driven kernel Netlink RTMGRP_LINK notifications (~<5 ms reaction,
+	// 60s safety-net tick = 97% fewer idle wakeups); fall back to 2s polling if unavailable.
+	nlCh, nlOK := sys.WatchLinkEvents(ctx)
+	interval := 2 * time.Second
+	if nlOK {
+		interval = 60 * time.Second
+	}
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
-	prev := make(map[string]int)
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case _, open := <-nlCh:
+			if !open {
+				// Netlink socket closed unexpectedly: degrade gracefully to 2s polling
+				nlCh = nil
+				ticker.Reset(2 * time.Second)
+				continue
+			}
+			s.checkCarrierTransitions(prev)
 		case <-ticker.C:
-			st := s.Store.Get()
-			lanIf := st.LAN.Interface
-			if lanIf == "" {
-				lanIf = "eth0"
-			}
-			wanIf := st.WAN.Interface
-			if wanIf == "" {
-				wanIf = "eth1"
-			}
-
-			if cur, ok := readSysfsCarrier(lanIf); ok {
-				old, seen := prev[lanIf]
-				prev[lanIf] = cur
-				if seen && old == 0 && cur == 1 {
-					log.Printf("link monitor: LAN (%s) carrier restored", lanIf)
-					if _, err := os.Stat("/usr/sbin/netbee-packet-steering"); err == nil {
-						_, _ = sys.Run(3*time.Second, "/usr/sbin/netbee-packet-steering", "start")
-					}
-					if _, err := os.Stat("/etc/radvd.conf"); err == nil {
-						if _, pErr := sys.Run(2*time.Second, "pidof", "radvd"); pErr == nil {
-							_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50radvd", "reload")
-						}
-					}
-					restorePersistedRoutes(st.StaticRoutes)
-				}
-			}
-
-			if cur, ok := readSysfsCarrier(wanIf); ok {
-				old, seen := prev[wanIf]
-				prev[wanIf] = cur
-				if seen && old == 1 && cur == 0 {
-					log.Printf("link monitor: WAN (%s) carrier lost", wanIf)
-				} else if seen && old == 0 && cur == 1 {
-					log.Printf("link monitor: WAN (%s) carrier restored", wanIf)
-					if _, err := os.Stat("/usr/sbin/netbee-packet-steering"); err == nil {
-						_, _ = sys.Run(3*time.Second, "/usr/sbin/netbee-packet-steering", "start")
-					}
-					if st.WAN.Mode == "dhcp" {
-						if _, pErr := sys.Run(2*time.Second, "pidof", "dhcpcd"); pErr == nil {
-							_, _ = sys.Run(5*time.Second, "dhcpcd", "-n", wanLogicalDev(st.WAN))
-						}
-					} else if st.WAN.Mode == "pppoe" || st.WAN.Mode == "ont_vlan" {
-						if _, pErr := sys.Run(2*time.Second, "pidof", "pppd"); pErr != nil {
-							_, _ = sys.Run(10*time.Second, "ifup", "-f", wanIf)
-						}
-					}
-					if len(st.StaticRoutes) > 0 || (st.WireGuardClient.Enabled && st.WireGuardClient.PrivateKey != "") {
-						go func() {
-							time.Sleep(3 * time.Second)
-							cur := s.Store.Get()
-							if len(cur.StaticRoutes) > 0 {
-								restorePersistedRoutes(cur.StaticRoutes)
-							}
-							if cur.WireGuardClient.Enabled && cur.WireGuardClient.PrivateKey != "" {
-								wgIf := cur.WireGuardClient.Interface
-								if wgIf == "" {
-									wgIf = "wg1"
-								}
-								if _, sErr := os.Stat("/sys/class/net/" + wgIf); sErr != nil {
-									if err := applyWireGuardClient(cur.WireGuardClient, cur.LAN, cur); err == nil {
-										log.Printf("link monitor: restored WireGuard Client (%s) after WAN recovery", wgIf)
-									}
-								}
-							}
-						}()
-					}
-				}
-			}
+			s.checkCarrierTransitions(prev)
 		}
 	}
 }

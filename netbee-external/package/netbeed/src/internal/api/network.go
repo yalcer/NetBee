@@ -573,10 +573,7 @@ func (s *Server) handleNeighbors(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetWAN(w http.ResponseWriter, r *http.Request) {
 	st := s.Store.Get().WAN
 	st.PPPoEPassword = "" // never return stored password in GET
-	pppRunning := false
-	if _, err := sys.Run(2*time.Second, "pidof", "pppd"); err == nil {
-		pppRunning = true
-	}
+	pppRunning := sys.ProcessRunning("pppd")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"config":       st,
 		"pppd_running": pppRunning,
@@ -767,7 +764,7 @@ func stopPPPDAndWait() {
 	_, _ = sys.Run(3*time.Second, "killall", "pppd")
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := sys.Run(1*time.Second, "pidof", "pppd"); err != nil {
+		if !sys.ProcessRunning("pppd") {
 			return
 		}
 		time.Sleep(150 * time.Millisecond)

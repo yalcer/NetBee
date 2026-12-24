@@ -5,6 +5,7 @@
 package sys
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -196,5 +197,34 @@ func TestRunCommandAndTimeout(t *testing.T) {
 	_, err = Run(150*time.Millisecond, "sleep", "5")
 	if err == nil {
 		t.Fatalf("expected timeout error from sleep 5")
+	}
+}
+
+func TestProcessRunningAndWatchLinkEvents(t *testing.T) {
+	selfName := filepath.Base(os.Args[0])
+	if !ProcessRunning(selfName) {
+		t.Fatalf("expected ProcessRunning(%q) to be true for current test binary", selfName)
+	}
+	if ProcessRunning("") || ProcessRunning("netbee-nonexistent-daemon-xyz-99999") {
+		t.Fatalf("expected ProcessRunning to return false for empty/nonexistent process")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	ch, ok := WatchLinkEvents(ctx)
+	cancel()
+	if ok {
+		select {
+		case _, open := <-ch:
+			if open {
+				// Drain one buffered notification if kernel emitted a link event before cancel
+				select {
+				case <-ch:
+				case <-time.After(2 * time.Second):
+					t.Fatalf("WatchLinkEvents channel did not close after cancel")
+				}
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("WatchLinkEvents goroutine did not exit cleanly after context cancel")
+		}
 	}
 }
