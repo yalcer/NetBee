@@ -837,15 +837,20 @@
       .then(function (snap) {
         if (!state.$root || state.mountSeq !== seq) return;
         state.data = snap;
-        if (!state.domReady) {
-          initializeDom(state.$root);
+        if (Hive.charts) {
+          if (!state.domReady) initializeDom(state.$root);
+          renderAll();
         }
-        renderAll();
       })
       .catch(function (err) {
         if (!state.$root || state.mountSeq !== seq) return;
-        if (!state.domReady) {
-          initializeDom(state.$root);
+        if (!state.domReady && !state.data) {
+          Hive.ui.renderErrorState(state.$root, {
+            title: 'Failed to Load Statistics',
+            message: (err && err.message) || 'Could not load vnStat traffic and speed telemetry.',
+            onRetry: function () { mount(state.$root); }
+          });
+          return;
         }
         if (!silent) {
           Hive.ui.notify({ title: 'Statistics Refresh Failed', message: (err && err.message) || 'Could not load telemetry.', type: 'error' });
@@ -1151,8 +1156,11 @@
 
     Promise.all([refreshSnapshot(true), chartsReady]).then(function () {
       if (!state.$root || mountSeq !== state.mountSeq) return;
-      if (state.data && state.domReady) renderAll();
-      if (state.domReady && state.liveEnabled) startPolling();
+      if (state.data) {
+        if (!state.domReady) initializeDom($container);
+        renderAll();
+        if (state.liveEnabled) startPolling();
+      }
     });
   }
 

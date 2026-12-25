@@ -1245,7 +1245,7 @@ a.q-kpi-card:hover {
 .q-pw-toggle-btn:hover,
 .q-pw-toggle-btn:focus-visible {
   color: var(--q-text);
-  background-color: var(--q-hover);
+  background-color: var(--q-surface-hover);
   outline: none;
 }
 
@@ -1280,7 +1280,7 @@ a.q-kpi-card:hover {
 .q-copy-inline-btn:hover,
 .q-copy-inline-btn:focus-visible {
   color: var(--q-text);
-  background-color: var(--q-hover);
+  background-color: var(--q-surface-hover);
   outline: none;
 }
 
@@ -1300,7 +1300,7 @@ a.q-kpi-card:hover {
   padding: 0;
   border: 1px solid var(--q-border-strong);
   border-radius: 50%;
-  background: var(--q-bg-subtle);
+  background: var(--q-elevated);
   color: var(--q-text-muted);
   font-family: var(--q-font-sans);
   font-size: 10.5px;
@@ -1337,7 +1337,7 @@ a.q-kpi-card:hover {
   width: 40px;
   height: 40px;
   border-radius: var(--q-radius-lg);
-  background: var(--q-bg-subtle);
+  background: var(--q-elevated);
   border: 1px solid var(--q-border);
   color: var(--q-primary-text);
   margin-bottom: 2px;
@@ -1367,7 +1367,7 @@ a.q-kpi-card:hover {
   align-items: center;
   gap: 5px;
   padding: 2px 8px;
-  border-radius: var(--q-radius-pill);
+  border-radius: var(--q-radius-full);
   background: var(--q-warning-soft);
   border: 1px solid var(--q-warning-border);
   color: var(--q-warning-text);
@@ -1380,7 +1380,7 @@ a.q-kpi-card:hover {
 #q-ab-qlog-tbody > tr,
 #q-slog-tbody > tr,
 #q-klog-tbody > tr,
-#q-flows-tbody > tr {
+#q-fl-tbody > tr {
   content-visibility: auto;
   contain-intrinsic-size: auto 42px;
 }
@@ -1395,7 +1395,7 @@ a.q-kpi-card:hover {
   padding: 6px 12px;
   border-radius: var(--q-radius-md);
   border: 1px solid var(--q-border);
-  background-color: var(--q-bg-subtle);
+  background-color: var(--q-elevated);
   color: var(--q-text);
   font-size: var(--q-text-sm);
 }

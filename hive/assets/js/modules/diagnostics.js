@@ -347,6 +347,13 @@
       state.iperfPollTimer = window.setInterval(function () {
         if (!document.hidden && state.iperfSrvStatus && state.iperfSrvStatus.running) refreshIperfServer();
       }, 3000);
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      Hive.ui.renderErrorState($container, {
+        title: 'Failed to Load Network Diagnostics',
+        message: (err && err.message) || 'Could not query router interfaces for diagnostics.',
+        onRetry: function () { mount($container); }
+      });
     });
 
     $container.on('submit.qDiag', '#q-dg-ping-form', function (e) {

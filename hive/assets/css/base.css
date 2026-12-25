@@ -157,6 +157,7 @@ svg.lucide {
   stroke-width: 1.75;
 }
 
+.q-icon-xs { width: 12px; height: 12px; }
 .q-icon-sm { width: 14px; height: 14px; }
 .q-icon-md { width: 18px; height: 18px; }
 .q-icon-lg { width: 20px; height: 20px; }

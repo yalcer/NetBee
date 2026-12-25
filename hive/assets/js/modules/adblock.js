@@ -1622,7 +1622,12 @@
       renderAllTabs();
       startQueryLivePolling();
     }).catch(function (err) {
-      if (token === state.mountToken) Hive.ui.notify({ title: 'AdBlock Load Failed', message: err.message || 'Could not load AdGuardHome settings.', type: 'error' });
+      if (!state.$root || token !== state.mountToken) return;
+      Hive.ui.renderErrorState($container, {
+        title: 'Failed to Load Ad/Tracker Block',
+        message: (err && err.message) || 'Could not connect to AdGuardHome filtering engine.',
+        onRetry: function () { mount($container); }
+      });
     });
 
     $container.on('click.qAdblock', '.q-ab-adv-toggle', function () {

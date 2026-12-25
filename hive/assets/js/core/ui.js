@@ -203,13 +203,6 @@
       }
     });
 
-    // Keep horizontal scroll fade masks updated on viewport resize
-    $(window)
-      .off('resize.qTabFade')
-      .on('resize.qTabFade', function () {
-        document.querySelectorAll('.q-zone-tabs-bar .ui.secondary.pointing.menu').forEach(updateTabScrollAffordance);
-      });
-
     // Progress bars outside inactive tabs
     $root.find('.ui.progress').filter(function () {
       return !$(this).closest('.ui.tab:not(.active)').length;
@@ -225,23 +218,6 @@
 
     // Tooltips / Popups (visible elements now; inactive tabs initialize via initWidgetsInPane)
     initPopups($root, true);
-
-    // Dismissible Alerts (.ui.message)
-    $root.off('click.qMessage').on('click.qMessage', '.ui.message .q-message-close', function () {
-      $(this).closest('.ui.message').transition('fade');
-    });
-
-    // Scrollable mobile tab bar: center active tab smoothly on tap
-    $root.off('click.qMobileTabScroll').on('click.qMobileTabScroll', '.ui.secondary.pointing.menu > .item', function () {
-      if (window.innerWidth > 768) return;
-      if (typeof this.scrollIntoView === 'function') {
-        try {
-          this.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
-        } catch (err) {
-          this.scrollIntoView(false);
-        }
-      }
-    });
 
     enhancePasswordInputs($root);
     enhanceMobileTables($root);
@@ -430,12 +406,17 @@
       window.innerWidth <= 768 ||
       (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
 
+    var opts = options || {};
+    var userOnShow = typeof opts.onShow === 'function' ? opts.onShow : null;
     var config = Object.assign(
       {
         autofocus: !isTouchViewport,
         restoreFocus: true,
         transition: 'scale',
-        duration: 180,
+        duration: 180
+      },
+      opts,
+      {
         onShow: function () {
           if (Hive.icons) {
             Hive.icons.render($modal[0]);
@@ -457,9 +438,11 @@
           enhancePasswordInputs($modal);
           initPopups($modal);
           enhanceMobileTables($modal);
+          if (userOnShow) {
+            return userOnShow.apply(this, arguments);
+          }
         }
-      },
-      options || {}
+      }
     );
 
     $modal.modal(config).modal('show');
@@ -777,6 +760,60 @@
     reconnectState.pollTimer = window.setTimeout(probeOnce, waitBeforePollMs);
   }
 
+  // One-time document/window bindings (prevents double-firing across document + #q-module-mount)
+  $(window)
+    .off('resize.qTabFade')
+    .on('resize.qTabFade', function () {
+      document.querySelectorAll('.q-zone-tabs-bar .ui.secondary.pointing.menu').forEach(updateTabScrollAffordance);
+    });
+
+  $(document)
+    .off('click.qMessage')
+    .on('click.qMessage', '.ui.message .q-message-close', function () {
+      $(this).closest('.ui.message').transition('fade');
+    })
+    .off('click.qMobileTabScroll')
+    .on('click.qMobileTabScroll', '.ui.secondary.pointing.menu > .item', function () {
+      if (window.innerWidth > 768) return;
+      if (typeof this.scrollIntoView === 'function') {
+        try {
+          this.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        } catch (err) {
+          this.scrollIntoView(false);
+        }
+      }
+    });
+
+  /**
+   * Render a standardized load-error card with optional Retry action so failed
+   * module mounts never strand the user on an infinite shimmer skeleton.
+   */
+  function renderErrorState($container, opts) {
+    if (!$container || !$container.length) return;
+    var o = opts || {};
+    var title = safeEscape(o.title || 'Failed to Load View');
+    var msg = safeEscape(o.message || 'Could not reach the router API. Check your connection and try again.');
+    var retryHtml = typeof o.onRetry === 'function'
+      ? '<button type="button" class="ui small primary button q-error-retry-btn" style="margin-top:8px;"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Retry</span></button>'
+      : '';
+    $container.html(
+      '<div class="q-card" role="alert">' +
+      '  <div class="q-empty-state">' +
+      '    <span class="q-empty-state-icon" style="color:var(--q-danger-text);border-color:var(--q-danger-border);background:var(--q-danger-soft);"><i data-lucide="alert-triangle" class="q-icon q-icon-md"></i></span>' +
+      '    <div class="q-empty-state-title">' + title + '</div>' +
+      '    <div class="q-empty-state-desc">' + msg + '</div>' +
+      '    ' + retryHtml +
+      '  </div>' +
+      '</div>'
+    );
+    if (Hive.icons) Hive.icons.render($container[0]);
+    if (typeof o.onRetry === 'function') {
+      $container.off('click.qErrRetry').on('click.qErrRetry', '.q-error-retry-btn', function () {
+        o.onRetry();
+      });
+    }
+  }
+
   Hive.ui = {
     init: init,
     notify: notify,
@@ -784,6 +821,7 @@
     confirm: confirm,
     downloadBlob: downloadBlob,
     renderEmptyRow: renderEmptyRow,
+    renderErrorState: renderErrorState,
     clearDirtyCards: clearDirtyCards,
     showReconnectOverlay: showReconnectOverlay,
     enhanceMobileTables: enhanceMobileTables

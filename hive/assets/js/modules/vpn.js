@@ -189,7 +189,7 @@
       '        <div class="field" id="q-wgs-ep-field">' +
       '          <label for="q-wgs-endpoint">Public Endpoint Host / IP (For Client Profiles)</label>' +
       '          <input id="q-wgs-endpoint" type="text" class="q-mono" placeholder="vpn.example.com or 203.0.113.10">' +
-      '          <div class="q-field-hint">Using a dynamic home IP? <a href="#/system/settings" style="text-decoration:underline;">Configure Dynamic DNS (DDNS) →</a></div>' +
+      '          <div class="q-field-hint">Using a dynamic home IP? <a href="#/system/settings?tab=ddns" class="q-wg-ddns-link" style="text-decoration:underline;">Configure Dynamic DNS (DDNS) →</a></div>' +
       '          <span class="q-field-error" id="q-wgs-ep-err" hidden>Enter a valid hostname or public IP.</span>' +
       '        </div>' +
       '        <div class="field" id="q-wgs-dns-field">' +
@@ -872,6 +872,13 @@
       $('#q-wgc-route-mode-dd').dropdown({ onChange: syncClientRouteModeUI });
       renderContent();
       renderClientSection();
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      Hive.ui.renderErrorState($container, {
+        title: 'Failed to Load WireGuard VPN',
+        message: (err && err.message) || 'Could not load WireGuard server and client state.',
+        onRetry: function () { mount($container); }
+      });
     });
 
     $container.on('change.qVpn', '#q-wg-top-enabled', function () {
@@ -1122,6 +1129,7 @@
     });
 
     $(document).on('click.qVpnModal', '#q-wgs-save-btn', saveServerModal);
+    $(document).on('click.qVpnModal', '.q-wg-ddns-link', function () { $('#q-wg-srv-modal').modal('hide'); });
     $(document).on('submit.qVpnModal', '#q-wg-srv-form', function (e) { e.preventDefault(); saveServerModal(); });
     $(document).on('click.qVpnModal', '#q-wg-save-btn', saveWgPeerModal);
     $(document).on('submit.qVpnModal', '#q-wg-peer-form', function (e) { e.preventDefault(); saveWgPeerModal(); });

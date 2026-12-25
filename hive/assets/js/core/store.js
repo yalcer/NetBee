@@ -883,7 +883,7 @@
       'mode', 'interface', 'vlanEnabled', 'vlanId',
       'staticIp', 'staticNetmask', 'staticGateway',
       'pppoeUser', 'pppoePassword', 'peerDns', 'dnsServers',
-      'macClone', 'pinMac', 'mtu', 'ipv6Pd'
+      'macClone', 'pinMac', 'mtu'
     ];
     var lanClean = equalKeys(prev.lanConfig, workingState.lanConfig, lanKeys);
     var wanClean = equalKeys(prev.wanConfig, workingState.wanConfig, wanKeys);
@@ -957,8 +957,7 @@
       'cacheOptimistic', 'cacheEnabled', 'cacheTtlMin', 'cacheTtlMax',
       'ednsCsEnabled', 'ednsCsUseCustom', 'ednsCsCustomIp', 'disableIpv6',
       'dnssecEnabled', 'cacheSize', 'usePrivatePtrResolvers', 'resolveClients',
-      'localPtrUpstreams', 'upstreamTimeout', 'upstreamDnsFile',
-      'rewritesEnabled', 'encryption', 'access'
+      'localPtrUpstreams', 'upstreamTimeout', 'upstreamDnsFile'
     ];
     if (equalKeys(prev.dns, workingState.dns, dnsCleanKeys)) {
       dnsCleanKeys.forEach(function (key) {

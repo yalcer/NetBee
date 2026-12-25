@@ -819,6 +819,7 @@
       state.serviceViewMode = mode;
       syncViewVisibility('service');
       if (mode === 'raw') {
+        renderServiceView(true);
         var el = $container.find('#q-slog-terminal')[0];
         if (el) el.scrollTop = el.scrollHeight;
       }
@@ -958,6 +959,7 @@
       state.kernelViewMode = mode;
       syncViewVisibility('kernel');
       if (mode === 'raw') {
+        renderKernelView(true);
         var el = $container.find('#q-klog-terminal')[0];
         if (el) el.scrollTop = el.scrollHeight;
       }

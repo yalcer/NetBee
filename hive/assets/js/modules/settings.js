@@ -1224,12 +1224,19 @@
         renderModalsHtml();
 
       $container.html(html);
-      if (Hive.icons) Hive.icons.render();
+      if (Hive.icons) Hive.icons.render($container[0]);
       if (Hive.ui) Hive.ui.init($container);
       $('#q-wd-action-dd').dropdown({ onChange: syncWatchdogRebootField });
       $('#q-ddns-provider-dd').dropdown({ onChange: syncDdnsProviderFields });
       if (NOTIFICATIONS_UI_ENABLED) $('#q-notif-provider-dd').dropdown({ onChange: syncNotifProviderFields });
       renderAll();
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      Hive.ui.renderErrorState($container, {
+        title: 'Failed to Load General & Services',
+        message: (err && err.message) || 'Could not load system settings and daemon status.',
+        onRetry: function () { mount($container); }
+      });
     });
 
     // Tab 1 Submit

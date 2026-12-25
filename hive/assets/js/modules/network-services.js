@@ -1283,7 +1283,12 @@
         // Fallback interfaces already populated cleanly
       });
     }).catch(function (err) {
-      if (token === state.mountToken) notifyError('DHCP & DNS Load Failed', err);
+      if (!state.$root || token !== state.mountToken) return;
+      Hive.ui.renderErrorState($container, {
+        title: 'Failed to Load DHCP & DNS Services',
+        message: (err && err.message) || 'Could not load DHCP leases and upstream DNS configuration.',
+        onRetry: function () { mount($container); }
+      });
     });
 
     $container.on('change.qDhcpDns', '#q-dns-blocking-mode', syncBlockingModeFields);

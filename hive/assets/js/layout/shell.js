@@ -373,10 +373,9 @@
       }
       $dock.addClass('is-visible').attr('aria-hidden', 'false');
     } else {
-      if (count === 0) $btn.attr('hidden', true);
-      else $btn.removeAttr('hidden');
+      $btn.attr('hidden', true);
       $dock.removeClass('is-visible is-minimized').attr('aria-hidden', 'true');
-      if (count === 0 && $('#q-staged-modal').hasClass('active')) {
+      if ((count === 0 || rollbackVisible) && $('#q-staged-modal').hasClass('active')) {
         $('#q-staged-modal').modal('hide');
       }
     }
@@ -770,9 +769,9 @@
       { label: 'DHCP & DNS → Static Leases', sub: '/network/services?tab=reservations', icon: 'pin', kw: 'dhcp static lease reservation mac ip pin' },
       { label: 'DHCP & DNS → Upstream DNS & Rewrites', sub: '/network/services?tab=dns', icon: 'globe', kw: 'dns upstream doh dot quad9 cloudflare rewrites local domain' },
       { label: 'WireGuard VPN → Outbound VPN Client (wg1)', sub: '/security/vpn?tab=client', icon: 'globe-lock', kw: 'vpn client wg1 outbound tunnel kill switch split tunneling' },
-      { label: 'Diagnostics → Packet Capture (tcpdump)', sub: '/system/diagnostics?tab=capture', icon: 'radar', kw: 'diagnostics packet capture tcpdump pcap sniff' },
-      { label: 'Diagnostics → Bandwidth Benchmark (iperf3)', sub: '/system/diagnostics?tab=iperf', icon: 'gauge', kw: 'diagnostics iperf3 speedtest bandwidth benchmark throughput' },
-      { label: 'Diagnostics → Wake-on-LAN (WoL)', sub: '/system/diagnostics?tab=wol', icon: 'power', kw: 'diagnostics wol wake on lan magic packet' },
+      { label: 'Diagnostics → Packet Capture (tcpdump)', sub: '/network/diagnostics?tab=capture', icon: 'radar', kw: 'diagnostics packet capture tcpdump pcap sniff' },
+      { label: 'Diagnostics → Bandwidth Benchmark (iperf3)', sub: '/network/diagnostics?tab=iperf', icon: 'gauge', kw: 'diagnostics iperf3 speedtest bandwidth benchmark throughput' },
+      { label: 'Diagnostics → Wake-on-LAN (WoL)', sub: '/network/diagnostics?tab=wol', icon: 'power', kw: 'diagnostics wol wake on lan magic packet' },
       { label: 'Users & Access → Dropbear SSH & Keys', sub: '/system/access?tab=ssh', icon: 'key-round', kw: 'ssh dropbear authorized keys public key root' },
       { label: 'Users & Access → HTTPS / TLS Certificate', sub: '/system/access?tab=tls', icon: 'shield-check', kw: 'https tls ssl certificate local ca root trust' },
       { label: 'General & Services → System Daemons', sub: '/system/settings?tab=daemons', icon: 'server', kw: 'system daemons services start stop restart autostart' },
@@ -1388,7 +1387,8 @@
       }
 
       if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
-        if (Hive.auth && Hive.auth.isAuthenticated() && Hive.store && Hive.store.getPendingCount && Hive.store.getPendingCount() > 0) {
+        var rollbackActive = $('#q-rollback-banner').hasClass('is-visible');
+        if (!rollbackActive && Hive.auth && Hive.auth.isAuthenticated() && Hive.store && Hive.store.getPendingCount && Hive.store.getPendingCount() > 0) {
           e.preventDefault();
           openStagedReviewModal();
         }

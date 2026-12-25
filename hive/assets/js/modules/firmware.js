@@ -491,9 +491,8 @@
         '    <div class="q-fw-subpanel">' +
         '      <div class="q-fw-subpanel-title">Export Backup</div>' +
         '      <p class="q-text-muted q-fw-subpanel-desc">Leave blank for plain <code>.tar.gz</code>, or enter &amp; confirm an 8+ character passphrase for AES-256-GCM <code>.nbak</code>.</p>' +
-        '      <div class="ui fluid action input" style="margin-bottom:8px;">' +
-        '        <input type="password" id="q-fw-backup-pass" autocomplete="new-password" placeholder="Optional encryption passphrase (min 8 chars)">' +
-        '        <button type="button" class="ui icon button q-btn-ghost" id="q-fw-backup-pass-eye" aria-label="Show backup passphrase"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button>' +
+        '      <div class="ui fluid input" style="margin-bottom:8px;">' +
+        '        <input type="password" id="q-fw-backup-pass" aria-label="Optional backup encryption passphrase" autocomplete="new-password" placeholder="Optional encryption passphrase (min 8 chars)">' +
         '      </div>' +
         '      <div class="ui fluid input" id="q-fw-backup-pass2-wrap" hidden style="margin-bottom:10px;"><input type="password" id="q-fw-backup-pass2" autocomplete="new-password" placeholder="Confirm encryption passphrase"></div>' +
         '      <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
@@ -597,9 +596,16 @@
         '</div>';
 
       $container.html(html);
-      if (Hive.icons) Hive.icons.render();
+      if (Hive.icons) Hive.icons.render($container[0]);
       if (Hive.ui) Hive.ui.init($container);
       renderContent();
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      Hive.ui.renderErrorState($container, {
+        title: 'Failed to Load Firmware & Backup',
+        message: (err && err.message) || 'Could not load system firmware and backup telemetry.',
+        onRetry: function () { mount($container); }
+      });
     });
 
     $container.on('click.qFirmware', '#q-ota-logs-toggle-btn', function () {
@@ -824,15 +830,6 @@
       if (!hasVal) state.$root.find('#q-fw-backup-pass2').val('');
     });
 
-    $container.on('click.qFirmware', '#q-fw-backup-pass-eye', function () {
-      var $inp = state.$root.find('#q-fw-backup-pass');
-      var reveal = $inp.attr('type') === 'password';
-      $inp.attr('type', reveal ? 'text' : 'password');
-      state.$root.find('#q-fw-backup-pass2').attr('type', reveal ? 'text' : 'password');
-      $(this).html('<i data-lucide="' + (reveal ? 'eye-off' : 'eye') + '" class="q-icon q-icon-sm"></i>');
-      if (Hive.icons) Hive.icons.render(this);
-    });
-
     $container.on('click.qFirmware', '#q-fw-backup-dl-btn', function () {
       var $btn = $(this);
       if ($btn.hasClass('loading')) return;
@@ -1043,7 +1040,7 @@
   }
 
   Hive.router.register('/system/firmware', {
-    title: 'System & Backup',
+    title: 'Firmware & Backup',
     group: 'System',
     mount: mount,
     unmount: unmount

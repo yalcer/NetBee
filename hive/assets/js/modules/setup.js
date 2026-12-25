@@ -243,7 +243,9 @@
 
     var wanDesc = 'Keep Current (' + String((state.initial.wan && state.initial.wan.mode) || 'DHCP').toUpperCase() + ')';
     if (state.form.wanChoice === 'dhcp') {
-      wanDesc = 'DHCP (Automatic IPv4 + IPv6-PD)';
+      wanDesc = (state.initial.wan && state.initial.wan.ipv6_pd)
+        ? 'DHCP (Automatic IPv4 + IPv6-PD)'
+        : 'DHCP (Automatic IPv4)';
     } else if (state.form.wanChoice === 'pppoe') {
       wanDesc = 'PPPoE (' + state.form.pppoeUser + ')' + (state.form.vlanEnabled ? (' · VLAN ' + state.form.vlanId) : '');
     }
@@ -645,10 +647,7 @@
       '          <div class="two fields">' +
       '            <div class="field">' +
       '              <label for="q-wiz-new-pass">New Administrator Password</label>' +
-      '              <div class="ui action input">' +
-      '                <input id="q-wiz-new-pass" type="password" autocomplete="new-password" placeholder="Minimum 8 characters">' +
-      '                <button type="button" class="ui icon button q-btn-ghost" id="q-wiz-toggle-pw" aria-label="Toggle password visibility"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button>' +
-      '              </div>' +
+      '              <input id="q-wiz-new-pass" type="password" autocomplete="new-password" placeholder="Minimum 8 characters">' +
       '              <div class="q-pw-meter"><div class="q-pw-meter-track"><div class="q-pw-meter-fill" id="q-wiz-pw-fill"></div></div><span class="q-pw-meter-label" id="q-wiz-pw-label">Not set</span></div>' +
       '            </div>' +
       '            <div class="field">' +
@@ -696,11 +695,11 @@
       '          <div class="q-setup-info-box" style="margin-bottom:0;flex-direction:column;align-items:flex-start;gap:6px;">' +
       '            <div style="display:flex;align-items:center;gap:10px;">' +
       '              <i data-lucide="network" class="q-icon q-icon-sm q-text-accent"></i>' +
-      '              <span style="font-size:12.5px;color:var(--q-text-secondary);"><strong>LAN (<code class="q-mono">eth0</code> built-in port):</strong> <strong class="q-mono" style="color:var(--q-text);">' + esc(((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1')) + '/24</strong> — connect your PC, Ethernet switch, or Wi-Fi Access Point.</span>' +
+      '              <span style="font-size:12.5px;color:var(--q-text-secondary);"><strong>LAN (<code class="q-mono">' + esc((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.interface) || 'eth0') + '</code> port):</strong> <strong class="q-mono" style="color:var(--q-text);">' + esc(((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1')) + '/24</strong> — connect your PC, Ethernet switch, or Wi-Fi Access Point.</span>' +
       '            </div>' +
       '            <div style="display:flex;align-items:center;gap:10px;">' +
       '              <i data-lucide="cable" class="q-icon q-icon-sm q-text-accent"></i>' +
-      '              <span style="font-size:12.5px;color:var(--q-text-secondary);"><strong>WAN (<code class="q-mono">eth1</code> USB 3.0 / PCIe NIC):</strong> connect your ISP cable modem or Fiber ONT.</span>' +
+      '              <span style="font-size:12.5px;color:var(--q-text-secondary);"><strong>WAN (<code class="q-mono">' + esc((Hive.store && Hive.store.getState().wanConfig && Hive.store.getState().wanConfig.interface) || 'eth1') + '</code> uplink):</strong> connect your ISP cable modem or Fiber ONT.</span>' +
       '            </div>' +
       '          </div>' +
       '        </div>' +
@@ -745,7 +744,7 @@
       '        </div>' +
       '        <div class="q-setup-info-box" style="margin-bottom:0;align-items:flex-start;gap:10px;">' +
       '          <i data-lucide="wifi-off" class="q-icon q-icon-sm q-text-accent" style="margin-top:2px;flex-shrink:0;"></i>' +
-      '          <span style="font-size:12.5px;color:var(--q-text-secondary);line-height:1.45;"><strong>Need Home Wi-Fi?</strong> Raspberry Pi 5 onboard Wi-Fi &amp; Bluetooth are disabled by design for dedicated wired routing and security. Plug any dedicated Access Point or existing Wi-Fi router (set to <strong>AP / Bridge Mode</strong>) into the LAN port (<code class="q-mono">eth0</code>) or a LAN switch.</span>' +
+      '          <span style="font-size:12.5px;color:var(--q-text-secondary);line-height:1.45;"><strong>Need Home Wi-Fi?</strong> Raspberry Pi 5 onboard Wi-Fi &amp; Bluetooth are disabled by design for dedicated wired routing and security. Plug any dedicated Access Point or existing Wi-Fi router (set to <strong>AP / Bridge Mode</strong>) into the LAN port (<code class="q-mono">' + esc((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.interface) || 'eth0') + '</code>) or a LAN switch.</span>' +
       '        </div>' +
       '      </div>' +
 
@@ -930,16 +929,6 @@
     // Event bindings
     $container.on('click.qSetup', '#q-setup-back-dash-btn', function () {
       returnToDashboard();
-    });
-
-    $container.on('click.qSetup', '#q-wiz-toggle-pw', function () {
-      var $btn = $(this);
-      var $inp = $('#q-wiz-new-pass');
-      var reveal = $inp.attr('type') === 'password';
-      $inp.attr('type', reveal ? 'text' : 'password');
-      $('#q-wiz-cfm-pass').attr('type', reveal ? 'text' : 'password');
-      $btn.html('<i data-lucide="' + (reveal ? 'eye-off' : 'eye') + '" class="q-icon q-icon-sm"></i>');
-      if (Hive.icons) Hive.icons.render($btn[0]);
     });
 
     $container.on('input.qSetup', '#q-wiz-new-pass', updatePasswordMeter);

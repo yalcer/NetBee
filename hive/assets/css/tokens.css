@@ -30,8 +30,8 @@
 
   /* Typography */
   --text-primary: #F3F4F6;
-  --text-secondary: #9299A1;
-  --text-muted: #9199A3;
+  --text-secondary: #B8BFC7;
+  --text-muted: #98A0AA;
   --text-inverse: #191C1F;
 
   /* Borders */
@@ -42,7 +42,7 @@
   /* Status */
   --success: #22C55E;
   --success-soft: #163B29;
-  --danger: #EF4444;
+  --danger: #DC2626;
   --danger-soft: #421F22;
   --warning: #F97316;
   --warning-soft: #422B1B;
@@ -129,7 +129,7 @@
   --q-wan: var(--primary);
   --q-wan-soft: var(--primary-soft);
   --q-wan-border: rgba(234, 175, 36, 0.38);
-  --q-lan: var(--info);
+  --q-lan: #60A5FA;
   --q-lan-soft: var(--info-soft);
   --q-lan-border: rgba(59, 130, 246, 0.36);
   --q-vlan: var(--accent);
@@ -225,10 +225,10 @@
 [data-theme="light-honey"] {
   color-scheme: light;
 
-  /* Brand (calibrated burnished honey tones — zero glare, WCAG-compliant contrast) */
-  --primary: #B5780A;
-  --primary-hover: #9E6707;
-  --primary-active: #875705;
+  /* Brand (calibrated burnished honey tones — zero glare, WCAG AA compliant contrast) */
+  --primary: #9C6406;
+  --primary-hover: #865504;
+  --primary-active: #724703;
   --primary-soft: #F6E9C8;
   --accent: #C78A14;
 
@@ -249,20 +249,20 @@
   /* Borders (crisp component boundaries on warm light surfaces) */
   --border: #D2C7B0;
   --border-hover: #B5A68A;
-  --border-active: #B5780A;
+  --border-active: #9C6406;
 
   /* Status (grounded saturation — clear without eye strain) */
   --success: #157A42;
   --success-soft: #E4F3EA;
   --danger: #C92A2A;
   --danger-soft: #FAE7E7;
-  --warning: #C06404;
+  --warning: #A65203;
   --warning-soft: #F9EBD4;
   --info: #1D58D8;
   --info-soft: #E6EEFD;
 
   /* Components */
-  --button-primary-bg: #A86D07;
+  --button-primary-bg: #945E05;
   --button-primary-text: #FFFFFF;
   --button-secondary-bg: #EFE9DC;
   --button-secondary-text: #1F1D1A;

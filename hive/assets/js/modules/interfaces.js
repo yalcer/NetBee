@@ -907,7 +907,7 @@
         renderModalsHtml();
 
       $container.html(html);
-      if (Hive.icons) Hive.icons.render();
+      if (Hive.icons) Hive.icons.render($container[0]);
       if (Hive.ui) Hive.ui.init($container);
 
       $('#q-if-zone-filter').dropdown({
@@ -918,6 +918,13 @@
       });
 
       renderViewContent();
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      Hive.ui.renderErrorState($container, {
+        title: 'Failed to Load Network Interfaces',
+        message: (err && err.message) || 'Could not query LAN/WAN interfaces from router.',
+        onRetry: function () { mount($container); }
+      });
     });
 
     $container.on('input.qIfaces', '#q-if-search', function () {

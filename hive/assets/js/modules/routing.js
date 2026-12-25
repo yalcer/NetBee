@@ -391,9 +391,16 @@
         renderModalsHtml();
 
       $container.html(html);
-      if (Hive.icons) Hive.icons.render();
+      if (Hive.icons) Hive.icons.render($container[0]);
       if (Hive.ui) Hive.ui.init($container);
       renderContent();
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      Hive.ui.renderErrorState($container, {
+        title: 'Failed to Load Routing & Gateways',
+        message: (err && err.message) || 'Could not fetch kernel routes and neighbors.',
+        onRetry: function () { mount($container); }
+      });
     });
 
     $container.on('input.qRouting', '#q-rt-search', function () {

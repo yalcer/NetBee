@@ -243,7 +243,7 @@
         resetAliasForm();
         Hive.ui.notify({
           title: 'Alias Saved',
-          message: 'Alias ' + name + ' updated.' + (origName ? ' Referenced rules staged — click Apply to sync nftables.' : ''),
+          message: 'Alias ' + name + ' updated.' + (hasRefs ? ' Referenced rules staged — click Apply to sync nftables.' : ''),
           type: 'success'
         });
       });
@@ -1246,6 +1246,13 @@
 
       renderTogglesCard();
       renderTable();
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      Hive.ui.renderErrorState($container, {
+        title: 'Failed to Load Firewall Rules',
+        message: (err && err.message) || 'Could not load nftables ruleset and posture.',
+        onRetry: function () { mount($container); }
+      });
     });
 
     // Global Toggles & WireGuard Port Auto-Stage

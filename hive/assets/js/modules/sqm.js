@@ -349,7 +349,7 @@
         '</div>';
 
       $container.html(html);
-      if (Hive.icons) Hive.icons.render();
+      if (Hive.icons) Hive.icons.render($container[0]);
       if (Hive.ui) Hive.ui.init($container);
 
       $('#q-sqm-diffserv-dd, #q-sqm-isolation-dd').dropdown({
@@ -357,6 +357,13 @@
       });
 
       populateFormFromState();
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      Hive.ui.renderErrorState($container, {
+        title: 'Failed to Load Smart Queue (QoS)',
+        message: (err && err.message) || 'Could not load CAKE traffic shaping settings.',
+        onRetry: function () { mount($container); }
+      });
     });
 
     $container.on('input.qSqm', '#q-sqm-down, #q-sqm-up, #q-sqm-overhead, #q-sqm-mpu, #q-sqm-rtt', function () {

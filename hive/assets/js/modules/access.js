@@ -351,9 +351,16 @@
         renderModalsHtml();
 
       $container.html(html);
-      if (Hive.icons) Hive.icons.render();
+      if (Hive.icons) Hive.icons.render($container[0]);
       if (Hive.ui) Hive.ui.init($container);
       renderTables();
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      Hive.ui.renderErrorState($container, {
+        title: 'Failed to Load Users & Access',
+        message: (err && err.message) || 'Could not load accounts, SSH, and TLS status.',
+        onRetry: function () { mount($container); }
+      });
     });
 
     // Web Password Change
