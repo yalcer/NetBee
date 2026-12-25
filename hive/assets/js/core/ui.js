@@ -25,13 +25,18 @@
       ) {
         return;
       }
-      var $wrap = $('<div class="q-pw-wrap"></div>');
       var $btn = $(
         '<button type="button" class="q-pw-toggle-btn" aria-label="Show password" aria-pressed="false" title="Show password">' +
         '<i data-lucide="eye" class="q-icon q-icon-sm"></i>' +
         '</button>'
       );
-      $input.wrap($wrap);
+      var $parent = $input.parent();
+      if ($parent.hasClass('ui') && $parent.hasClass('input')) {
+        // Keep <input> a direct child of .ui.input so Fomantic's `.ui.input > input` rules stay intact
+        $parent.addClass('q-pw-wrap');
+      } else {
+        $input.wrap('<div class="q-pw-wrap"></div>');
+      }
       $input.after($btn);
       if (Hive.icons) Hive.icons.render($input.parent()[0]);
     });
