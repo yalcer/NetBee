@@ -430,28 +430,45 @@
     $container.on('change.qAccess', '#q-ssh-svc-toggle', function () {
       if (state.syncingSshSvc) return;
       var wantStart = this.checked;
-      var req = wantStart
-        ? Hive.services.settings.toggleServiceAutostart('dropbear', true).then(function () {
-            return Hive.services.settings.serviceAction('dropbear', 'start');
+      var executeToggle = function () {
+        var req = wantStart
+          ? Hive.services.settings.toggleServiceAutostart('dropbear', true).then(function () {
+              return Hive.services.settings.serviceAction('dropbear', 'start');
+            })
+          : Hive.services.settings.serviceAction('dropbear', 'stop').then(function () {
+              return Hive.services.settings.toggleServiceAutostart('dropbear', false);
+            });
+        req
+          .then(function () {
+            Hive.ui.notify({
+              title: wantStart ? 'SSH Server Enabled' : 'SSH Server Disabled',
+              message: wantStart
+                ? 'Dropbear SSH daemon is now running on LAN :22 and enabled on boot.'
+                : 'Dropbear SSH daemon has been stopped and disabled on boot.',
+              type: wantStart ? 'success' : 'warning'
+            });
+            loadAndRender();
           })
-        : Hive.services.settings.serviceAction('dropbear', 'stop').then(function () {
-            return Hive.services.settings.toggleServiceAutostart('dropbear', false);
+          .catch(function (err) {
+            Hive.ui.notify({ title: 'SSH Toggle Failed', message: (err && err.message) || 'Could not toggle Dropbear SSH service.', type: 'error' });
+            loadAndRender();
           });
-      req
-        .then(function () {
-          Hive.ui.notify({
-            title: wantStart ? 'SSH Server Enabled' : 'SSH Server Disabled',
-            message: wantStart
-              ? 'Dropbear SSH daemon is now running on LAN :22 and enabled on boot.'
-              : 'Dropbear SSH daemon has been stopped and disabled on boot.',
-            type: wantStart ? 'success' : 'warning'
-          });
-          loadAndRender();
-        })
-        .catch(function (err) {
-          Hive.ui.notify({ title: 'SSH Toggle Failed', message: (err && err.message) || 'Could not toggle Dropbear SSH service.', type: 'error' });
-          loadAndRender();
+      };
+      if (!wantStart) {
+        // Revert visually until confirmed
+        state.syncingSshSvc = true;
+        $('#q-ssh-svc-chk').checkbox('set checked');
+        state.syncingSshSvc = false;
+        Hive.ui.confirm({
+          title: 'Disable Dropbear SSH Server?',
+          message: 'Stopping Dropbear SSH immediately terminates SSH listener on LAN :22 and disables SSH autostart on boot. Hive Web UI remains accessible.',
+          confirmText: 'Disable SSH',
+          danger: true,
+          onConfirm: executeToggle
         });
+        return;
+      }
+      executeToggle();
     });
 
     // Stage Dropbear SSH Policy
@@ -530,7 +547,17 @@
         .then(function () {
           $('#q-tls-cert, #q-tls-key').val('');
           Hive.ui.notify({ title: 'TLS Certificate Installed', message: 'X.509 certificate verified and persisted.', type: 'success' });
-          loadAndRender();
+          if (reload && Hive.ui && Hive.ui.showReconnectOverlay) {
+            Hive.ui.showReconnectOverlay({
+              title: 'Reconnecting With New TLS Certificate',
+              message: 'The HTTPS listener reloaded with your new certificate. If your browser prompts for trust, open the URL directly.',
+              targetUrl: window.location.origin + '/#/system/access?tab=tls',
+              waitBeforePollMs: 2500,
+              maxWaitMs: 30000
+            });
+          } else {
+            loadAndRender();
+          }
         })
         .catch(function (err) {
           Hive.ui.notify({ title: 'Certificate Validation Failed', message: err.message || 'Mismatched or malformed PEM.', type: 'error', displayTime: 4800 });
@@ -569,7 +596,17 @@
             .deleteTls()
             .then(function () {
               Hive.ui.notify({ title: 'Custom TLS Removed', message: 'Reverted to automatic self-signed ECDSA certificate.', type: 'info' });
-              loadAndRender();
+              if (Hive.ui && Hive.ui.showReconnectOverlay) {
+                Hive.ui.showReconnectOverlay({
+                  title: 'Reconnecting With Self-Signed TLS',
+                  message: 'HTTPS listener reverted to the automatic NetBee OS certificate.',
+                  targetUrl: window.location.origin + '/#/system/access?tab=tls',
+                  waitBeforePollMs: 2500,
+                  maxWaitMs: 30000
+                });
+              } else {
+                loadAndRender();
+              }
             })
             .catch(function (err) {
               Hive.ui.notify({ title: 'TLS Reset Error', message: err.message || 'Could not reset certificate.', type: 'error' });

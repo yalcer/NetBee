@@ -718,8 +718,11 @@
     state.kernelLvlFilter = 'all';
     state.kernelWrap = false;
 
+    var qTab = (Hive.router && Hive.router.getQueryParam) ? Hive.router.getQueryParam('tab') : '';
     if (forcedTab === 'service' || forcedTab === 'kernel') {
       state.activeTab = forcedTab;
+    } else if (qTab === 'service' || qTab === 'kernel') {
+      state.activeTab = qTab;
     }
 
     cleanupDetachedModals();
@@ -736,6 +739,7 @@
       onVisible: function (tabPath) {
         if (Hive.icons) Hive.icons.render(this);
         activateLogTab(tabPath);
+        if (Hive.router && Hive.router.setQueryParam) Hive.router.setQueryParam('tab', tabPath);
       }
     });
 
@@ -760,16 +764,19 @@
     if (cached && Array.isArray(cached.kernelLogs) && cached.kernelLogs.length) {
       $container.find('[data-log-count="kernel"]').text(cached.kernelLogs.length);
     }
-    loadServiceLogs(state.activeTab === 'service', true);
-    loadKernelLogs(state.activeTab === 'kernel', true);
+    if (state.activeTab === 'kernel') {
+      loadKernelLogs(true, true);
+    } else {
+      loadServiceLogs(true, true);
+    }
 
     var mountTok = state.mountToken;
     if (state.pollTimer) window.clearInterval(state.pollTimer);
     state.pollTimer = window.setInterval(function () {
       if (document.hidden || !state.$root || mountTok !== state.mountToken) return;
       if ($('#q-svc-log-modal.active, #q-kern-log-modal.active').length) return;
-      loadServiceLogs(false, false);
-      loadKernelLogs(false, false);
+      if (state.activeTab === 'kernel') loadKernelLogs(false, false);
+      else loadServiceLogs(false, false);
     }, 15000);
 
     // ---- Service Logs Events ----
@@ -987,9 +994,9 @@
 
     state.stateListener = function (e) {
       var reason = e && e.detail ? e.detail.reason : '';
-      if (Hive.store.isRuntimeOnlyReason(reason)) return;
-      loadServiceLogs(false, false);
-      loadKernelLogs(false, false);
+      if (reason !== 'commit' && reason !== 'rollback') return;
+      if (state.activeTab === 'kernel') loadKernelLogs(false, false);
+      else loadServiceLogs(false, false);
     };
     window.addEventListener('hive:statechange', state.stateListener);
   }

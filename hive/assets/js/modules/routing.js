@@ -454,8 +454,19 @@
     });
 
     $container.on('click.qRouting', '.q-rt-del-btn', function () {
-      Hive.services.routing.deleteRoute($(this).attr('data-id')).then(function () {
-        Hive.ui.notify({ title: 'Static Route Removed', message: 'Click Apply Changes below to delete this route.', type: 'warning' });
+      var id = $(this).attr('data-id');
+      var rt = (state.staticRoutes || []).find(function (r) { return r.id === id; });
+      var label = (rt && rt.destination) ? rt.destination : id;
+      Hive.ui.confirm({
+        title: 'Delete Static Route?',
+        message: 'Queue static route "' + label + '" for removal? Changes take effect when you click Apply Changes.',
+        confirmText: 'Queue Removal',
+        danger: true,
+        onConfirm: function () {
+          Hive.services.routing.deleteRoute(id).then(function () {
+            Hive.ui.notify({ title: 'Static Route Removed', message: 'Click Apply Changes below to delete this route.', type: 'warning' });
+          });
+        }
       });
     });
 

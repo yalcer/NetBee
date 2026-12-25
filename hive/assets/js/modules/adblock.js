@@ -665,8 +665,8 @@
         return (
           '<div class="q-service-block-item" style="' + (ss.enabled ? (isOn ? 'border-color:var(--q-primary-border);background:var(--q-primary-soft);' : '') : 'opacity:0.6;') + '">' +
           '  <div><div style="font-weight:600;color:var(--q-text);">' + esc(e.label) + '</div><div class="q-mono q-text-muted" style="font-size:11px;">' + esc(e.key) + '</div></div>' +
-          '  <div class="ui fitted toggle checkbox q-ab-ss-eng" data-eng="' + esc(e.key) + '">' +
-          '    <input type="checkbox"' + (isOn ? ' checked' : '') + ' aria-label="SafeSearch ' + esc(e.label) + '"><label></label>' +
+          '  <div class="ui fitted toggle checkbox q-ab-ss-eng' + (ss.enabled ? '' : ' disabled') + '" data-eng="' + esc(e.key) + '">' +
+          '    <input type="checkbox"' + (isOn ? ' checked' : '') + (ss.enabled ? '' : ' disabled') + ' aria-label="SafeSearch ' + esc(e.label) + '"><label></label>' +
           '  </div>' +
           '</div>'
         );
@@ -852,6 +852,7 @@
     var esc = fmt.escapeHtml;
 
     state.$root.find('#q-ab-force-chk').checkbox(ab.forceDns ? 'set checked' : 'set unchecked');
+    state.$root.find('#q-ab-force-status').text(ab.forceDns ? 'Active (:53 intercepted)' : 'Disabled').toggleClass('q-status-success', Boolean(ab.forceDns));
     $('#q-ab-filtering-enabled-chk').checkbox(ab.filteringEnabled !== false ? 'set checked' : 'set unchecked');
     if (!state.$root.find('#q-ab-filtering-form')[0] || !state.$root.find('#q-ab-filtering-form')[0].contains(document.activeElement)) {
       state.$root.find('#q-ab-filter-interval').val(ab.filteringInterval || 24);
@@ -1541,13 +1542,15 @@
 
         // Tab 6: Live Query Log & Transparent DNS Redirect
         '  <div class="ui tab q-tab-plain" data-tab="queries">' +
-        '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
-        '        <div>' +
-        '          <h2 class="q-card-title" style="margin-bottom:4px;">Enforce Router DNS (Intercept Hardcoded :53 Bypasses)</h2>' +
-        '          <p class="q-card-subtitle">Transparently redirects outbound LAN TCP/UDP port 53 queries aimed at external resolvers into the local DNS filtering engine.</p>' +
+        '    <div class="q-card" style="margin-bottom:var(--q-space-4);padding:12px 16px;">' +
+        '      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
+        '        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+        '          <i data-lucide="shield-check" class="q-icon q-icon-sm q-text-accent"></i>' +
+        '          <span style="font-size:13px;color:var(--q-text-secondary);">Transparent LAN DNS (<code>:53</code>) redirect is managed in Firewall Posture:</span>' +
+        '          <div class="ui toggle checkbox" id="q-ab-force-chk" hidden><input type="checkbox" id="q-ab-force"></div>' +
+        '          <span class="ui mini label q-mono" id="q-ab-force-status">—</span>' +
         '        </div>' +
-        '        <div class="ui toggle checkbox" id="q-ab-force-chk"><input type="checkbox" id="q-ab-force"><label for="q-ab-force">Transparent :53 Redirect</label></div>' +
+        '        <a href="#/security/firewall" class="ui mini secondary button"><i data-lucide="shield" class="q-icon q-icon-xs"></i><span>Manage in Firewall →</span></a>' +
         '      </div>' +
         '    </div>' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
@@ -1559,7 +1562,7 @@
         '        <form class="ui form" id="q-ab-history-form"><div class="two fields">' +
         '          <div class="field"><div class="ui toggle checkbox" id="q-ab-qlog-enabled-chk"><input type="checkbox" id="q-ab-qlog-enabled"><label for="q-ab-qlog-enabled">Enable query log</label></div><label for="q-ab-qlog-interval" style="margin-top:10px;">Query history window (days, 1–365)</label><input id="q-ab-qlog-interval" type="number" min="1" max="365" class="q-mono" value="1"><div class="q-field-hint">RAM-only ring buffer (up to 5,000 recent queries; clears on reboot to protect microSD flash).</div><div class="ui toggle checkbox" id="q-ab-qlog-anon-chk" style="margin-top:10px;"><input type="checkbox" id="q-ab-qlog-anon"><label for="q-ab-qlog-anon">Anonymize client IPs</label></div><div class="ui toggle checkbox" id="q-ab-qlog-ignored-enabled-chk" style="margin-top:10px;"><input type="checkbox" id="q-ab-qlog-ignored-enabled"><label for="q-ab-qlog-ignored-enabled">Apply ignored domains</label></div><label for="q-ab-qlog-ignored" style="margin-top:10px;">Ignored query-log domains (one per line)</label><textarea id="q-ab-qlog-ignored" rows="3" class="q-mono"></textarea></div>' +
         '          <div class="field"><div class="ui toggle checkbox" id="q-ab-stats-enabled-chk"><input type="checkbox" id="q-ab-stats-enabled"><label for="q-ab-stats-enabled">Enable DNS statistics</label></div><label for="q-ab-stats-interval" style="margin-top:10px;">Statistics history interval (days, 1–365)</label><input id="q-ab-stats-interval" type="number" min="1" max="365" class="q-mono" value="1"><div class="ui toggle checkbox" id="q-ab-stats-ignored-enabled-chk" style="margin-top:10px;"><input type="checkbox" id="q-ab-stats-ignored-enabled"><label for="q-ab-stats-ignored-enabled">Apply ignored domains</label></div><label for="q-ab-stats-ignored" style="margin-top:10px;">Ignored statistics domains (one per line)</label><textarea id="q-ab-stats-ignored" rows="3" class="q-mono"></textarea></div>' +
-        '        </div><div style="display:flex;justify-content:flex-end;"><button type="submit" class="ui mini primary button">Save History Settings</button></div></form>' +
+        '        </div><div style="display:flex;justify-content:flex-end;"><button type="submit" class="ui small primary button">Save &amp; Apply Retention</button></div></form>' +
         '      </div>' +
         '    </div>' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
@@ -1904,9 +1907,18 @@
     });
 
     $container.on('click.qAdblock', '.q-ab-client-del', function () {
-      Hive.services.adblock.deleteClient($(this).attr('data-id')).then(function () {
-        Hive.ui.notify({ title: 'Client Profile Removed', message: 'Click Apply Changes below to remove this client profile.', type: 'warning' });
-      }).catch(function (err) { notifyActionError('Client Profile Removal Failed', err); });
+      var id = $(this).attr('data-id');
+      Hive.ui.confirm({
+        title: 'Delete Client Profile?',
+        message: 'Queue per-device filtering & parental profile "' + id + '" for removal? Changes apply when you click Apply Changes.',
+        confirmText: 'Queue Removal',
+        danger: true,
+        onConfirm: function () {
+          Hive.services.adblock.deleteClient(id).then(function () {
+            Hive.ui.notify({ title: 'Client Profile Removed', message: 'Click Apply Changes below to remove this client profile.', type: 'warning' });
+          }).catch(function (err) { notifyActionError('Client Profile Removal Failed', err); });
+        }
+      });
     });
 
     $container.on('change.qAdblock', '.q-ab-feed-toggle input', function () {
@@ -2101,8 +2113,9 @@
         }
         if (document.hidden) return;
         if (state.$root.find('.ui.tab[data-tab="queries"]').hasClass('active')) {
-          // Pause live re-render while the user is actively inspecting an expanded query details panel
+          // Pause live re-render while inspecting an expanded query row or browsing paginated history (>20 rows)
           if (state.$root.find('#q-ab-qlog-tbody details[open]').length > 0) return;
+          if (state.adblock && Array.isArray(state.adblock.queryLog) && state.adblock.queryLog.length > 20) return;
           fetchQueryLog(true, { preserveLoaded: true });
         }
       }, 5000);
@@ -2163,9 +2176,20 @@
     });
 
     $container.on('click.qAdblock', '.q-ab-feed-del', function () {
-      Hive.services.adblock.deleteFeed($(this).attr('data-id')).then(function () {
-        Hive.ui.notify({ title: 'Filter List Removed', message: 'Click Apply Changes below to remove this filter list.', type: 'warning' });
-      }).catch(function (err) { notifyActionError('Filter List Removal Failed', err); });
+      var id = $(this).attr('data-id');
+      var feed = ((state.adblock && state.adblock.feeds) || []).find(function (f) { return String(f.id) === String(id); });
+      var label = (feed && feed.name) ? feed.name : ('Feed #' + id);
+      Hive.ui.confirm({
+        title: 'Remove Blocklist Feed?',
+        message: 'Queue DNSBL subscription "' + label + '" for removal? Changes apply when you click Apply Changes.',
+        confirmText: 'Queue Removal',
+        danger: true,
+        onConfirm: function () {
+          Hive.services.adblock.deleteFeed(id).then(function () {
+            Hive.ui.notify({ title: 'Filter List Removed', message: 'Click Apply Changes below to remove this filter list.', type: 'warning' });
+          }).catch(function (err) { notifyActionError('Filter List Removal Failed', err); });
+        }
+      });
     });
 
     $container.on('click.qAdblock', '.q-ab-rule-del', function () {
@@ -2220,6 +2244,7 @@
           state.$root.find('[data-ab-count="services"]').text((state.adblock.blockedServices || []).length);
           state.$root.find('[data-ab-count="clients"]').text((state.adblock.clients || []).length);
           $('#q-ab-force-chk').checkbox(state.adblock.forceDns ? 'set checked' : 'set unchecked');
+          state.$root.find('#q-ab-force-status').text(state.adblock.forceDns ? 'Active (:53 intercepted)' : 'Disabled').toggleClass('q-status-success', Boolean(state.adblock.forceDns));
           updateKpis();
         }
         return;

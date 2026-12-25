@@ -205,7 +205,7 @@
       '  <div class="content">' +
       '    <p style="margin-top:0;">This atomically exchanges the physical ports assigned to <strong>LAN</strong> and <strong>WAN</strong> (for example, promoting a 2.5GbE USB/PCIe NIC to LAN and moving WAN to built-in <code>eth0</code>):</p>' +
       '    <div class="q-kv-list" id="q-swap-preview" style="margin:12px 0;"></div>' +
-      '    <p class="q-field-hint" style="margin-bottom:0;">Protected by the 60-second auto-rollback timer: move your LAN cable to the new LAN port and click <strong>Keep Changes</strong> in the banner within 60 seconds.</p>' +
+      '    <p class="q-field-hint" style="margin-bottom:0;">Protected by the 60-second auto-rollback timer: move your LAN cable to the new LAN port and click <strong>Confirm &amp; Keep</strong> in the banner within 60 seconds.</p>' +
       '  </div>' +
       '  <div class="actions">' +
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +

@@ -71,7 +71,7 @@
     if (!state.$root) return;
     var all = state.devices || [];
     var onlineCount = all.filter(function (d) { return d.online; }).length;
-    var pausedCount = all.filter(function (d) { return d.paused || d.hasSchedule; }).length;
+    var pausedCount = all.filter(function (d) { return d.paused; }).length;
     var staticCount = all.filter(function (d) { return d.staticLease; }).length;
 
     state.$root.find('#q-dev-kpi-online').text(onlineCount);
@@ -104,6 +104,8 @@
         statusBadge = d.hasSchedule
           ? '<span class="ui mini label q-status-danger"><span class="q-status-dot is-danger"></span>Bedtime Active</span>'
           : '<span class="ui mini label q-status-danger"><span class="q-status-dot is-danger"></span>Paused</span>';
+      } else if (d.hasSchedule && d.online) {
+        statusBadge = '<span class="ui mini label q-status-warning"><span class="q-status-dot is-warning"></span>Scheduled</span>';
       } else if (d.online) {
         statusBadge = '<span class="ui mini label q-status-success"><span class="q-status-dot is-success"></span>Online</span>';
       } else if (d.idle) {
@@ -499,7 +501,7 @@
         '  </div>' +
         '  <div class="q-table-wrap">' +
         '    <table class="ui selectable striped table">' +
-        '      <thead><tr><th>Device</th><th style="width:128px;">Status</th><th style="width:185px;">IPv4 Address</th><th style="width:155px;">MAC Address</th><th style="width:135px;">Live Activity</th><th style="width:196px;">Controls</th></tr></thead>' +
+        '      <thead><tr><th>Device</th><th style="width:128px;">Status</th><th style="width:185px;">IP Address</th><th style="width:155px;">MAC Address</th><th style="width:135px;">Live Activity</th><th style="width:196px;">Actions</th></tr></thead>' +
         '      <tbody id="q-dev-tbody"></tbody>' +
         '    </table>' +
         '  </div>' +

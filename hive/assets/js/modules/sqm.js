@@ -233,7 +233,7 @@
         '          <input type="checkbox" id="q-sqm-enabled">' +
         '          <label for="q-sqm-enabled">Enable Smart Queue (QoS)</label>' +
         '        </div>' +
-        '        <button type="button" class="ui primary small button" id="q-sqm-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Save Queue Settings</span></button>' +
+        '        <button type="submit" class="ui primary small button" id="q-sqm-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Stage Queue Settings</span></button>' +
         '      </div>' +
         '    </div>' +
 
@@ -375,18 +375,9 @@
     });
 
     $container.on('change.qSqm', '#q-sqm-enabled', function () {
-      var draft = readDraftFromForm();
-      updateLivePreviewAndKpis(draft);
-      if (Number.isInteger(draft.downloadKbps) && draft.downloadKbps >= 500 && draft.downloadKbps <= 10000000 &&
-          Number.isInteger(draft.uploadKbps) && draft.uploadKbps >= 250 && draft.uploadKbps <= 10000000 &&
-          Number.isInteger(draft.overheadBytes) && draft.overheadBytes >= 0 && draft.overheadBytes <= 128) {
-        Hive.services.sqm.update(draft, { reason: 'inline-toggle' });
-      } else {
-        Hive.services.sqm.toggleEnabled(this.checked);
-      }
+      updateLivePreviewAndKpis(readDraftFromForm());
+      stageForm();
     });
-
-    $container.on('click.qSqm', '#q-sqm-save-btn', stageForm);
     $container.on('submit.qSqm', '#q-sqm-form', function (e) { e.preventDefault(); stageForm(); });
 
     $container.on('click.qSqm', '#q-sqm-adv-toggle', function () {

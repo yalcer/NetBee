@@ -240,18 +240,6 @@
       '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
       '    <button type="button" class="ui primary button" id="q-cron-save-btn">Save Schedule</button>' +
       '  </div>' +
-      '</div>' +
-
-      // Power Action Confirmation Modal
-      '<div class="ui mini modal" id="q-power-modal" role="dialog" aria-labelledby="q-power-title">' +
-      '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-power-title"><i data-lucide="power" class="q-icon q-text-danger"></i><span id="q-power-heading">Confirm Power Action</span></span>' +
-      '  </div>' +
-      '  <div class="content"><p id="q-power-desc"></p></div>' +
-      '  <div class="actions">' +
-      '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui negative button" id="q-power-confirm-btn">Confirm</button>' +
-      '  </div>' +
       '</div>'
     );
   }
@@ -921,7 +909,7 @@
         '      <a class="item" data-tab="watchdog">Connectivity Watchdog</a>' +
         '      <a class="item" data-tab="ddns">Dynamic DNS (DDNS)</a>' +
         (NOTIFICATIONS_UI_ENABLED ? '      <a class="item" data-tab="notifications">Alert Notifications</a>' : '') +
-        '      <a class="item" data-tab="sysctl">Kernel Tuning &amp; Power</a>' +
+        '      <a class="item" data-tab="sysctl">Kernel Tuning</a>' +
         '    </div>' +
         '  </div>' +
 
@@ -967,7 +955,7 @@
         '        <div class="field"><textarea id="q-rclocal-editor" rows="7" class="q-mono" spellcheck="false"></textarea></div>' +
         '        <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">' +
         '          <button type="button" class="ui secondary small button" id="q-rclocal-run-btn"><i data-lucide="play" class="q-icon q-icon-sm"></i><span>Save &amp; Run Now</span></button>' +
-        '          <button type="button" class="ui primary small button" id="q-rclocal-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Save Startup Script</span></button>' +
+        '          <button type="button" class="ui primary small button" id="q-rclocal-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Save &amp; Apply Script</span></button>' +
         '        </div>' +
         '      </div>' +
         '      <pre class="q-code-block" id="q-rclocal-out" style="margin-top:var(--q-space-3);" hidden></pre>' +
@@ -1032,7 +1020,7 @@
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
         '          <div class="ui toggle checkbox" id="q-wd-enabled-chk"><input type="checkbox" id="q-wd-enabled"><label for="q-wd-enabled">Enable background connectivity watchdog</label></div>' +
-        '          <button type="submit" class="ui primary small button" id="q-wd-save-btn">Save Watchdog Policy</button>' +
+        '          <button type="submit" class="ui primary small button" id="q-wd-save-btn">Save &amp; Apply Watchdog</button>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
@@ -1093,7 +1081,7 @@
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
         '          <div class="ui toggle checkbox" id="q-ddns-enabled-chk"><input type="checkbox" id="q-ddns-enabled"><label for="q-ddns-enabled">Enable background Dynamic DNS updates</label></div>' +
-        '          <button type="submit" class="ui primary small button" id="q-ddns-save-btn">Save DDNS Policy</button>' +
+        '          <button type="submit" class="ui primary small button" id="q-ddns-save-btn">Save &amp; Apply DDNS</button>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
@@ -1205,19 +1193,11 @@
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
         '          <div style="display:flex;gap:24px;flex-wrap:wrap;">' +
         '            <div class="ui toggle disabled checkbox" id="q-sc-v4fwd-chk" title="Required for router LAN-to-WAN forwarding"><input type="checkbox" id="q-sc-v4fwd" checked disabled><label for="q-sc-v4fwd">IPv4 Packet Forwarding <span class="q-text-muted">(Required)</span></label></div>' +
-        '            <div class="ui toggle checkbox" id="q-sc-v6fwd-chk"><input type="checkbox" id="q-sc-v6fwd"><label for="q-sc-v6fwd">IPv6 Packet Forwarding</label></div>' +
+        '            <div class="ui toggle checkbox" id="q-sc-v6fwd-chk"><input type="checkbox" id="q-sc-v6fwd"><label for="q-sc-v6fwd">IPv6 Packet Forwarding <span class="q-text-muted">(requires IPv6 enabled in <a href="#/network/interfaces" style="text-decoration:underline;">Interfaces</a>)</span></label></div>' +
         '          </div>' +
         '          <button type="submit" class="ui primary small button" id="q-sc-save-btn">Apply Kernel Parameters</button>' +
         '        </div>' +
         '      </form>' +
-        '    </div>' +
-
-        '    <div class="q-card">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="power" class="q-icon q-text-danger"></i><span>Appliance Power Management</span></h2><p class="q-card-subtitle">Gracefully reboot or halt the Raspberry Pi 5 hardware.</p></div></div>' +
-        '      <div style="display:flex;gap:12px;flex-wrap:wrap;">' +
-        '        <button type="button" class="ui secondary button" id="q-pwr-reboot-btn"><i data-lucide="rotate-ccw" class="q-icon q-icon-sm"></i><span>Reboot Router</span></button>' +
-        '        <button type="button" class="ui basic negative button" id="q-pwr-halt-btn"><i data-lucide="power" class="q-icon q-icon-sm"></i><span>Power Off Router</span></button>' +
-        '      </div>' +
         '    </div>' +
         '  </div>' +
         '</div>' +
@@ -1541,6 +1521,37 @@
         custom_url: $.trim($('#q-ddns-custom-url').val()),
         interval_min: intervalMin
       };
+      if (payload.enabled) {
+        var curHasToken = Boolean(state.ddns && state.ddns.config && state.ddns.config.has_token);
+        if (provider === 'custom') {
+          if (!payload.custom_url || !/^https?:\/\//i.test(payload.custom_url)) {
+            Hive.ui.notify({ title: 'Custom URL Required', message: 'Enter a valid HTTPS/HTTP webhook URL containing the {ip} placeholder.', type: 'error' });
+            $('#q-ddns-custom-url').trigger('focus');
+            return;
+          }
+        } else {
+          if (!payload.hostname) {
+            Hive.ui.notify({ title: 'Hostname Required', message: 'Enter your Dynamic DNS hostname / FQDN.', type: 'error' });
+            $('#q-ddns-hostname').trigger('focus');
+            return;
+          }
+          if (!payload.token && !curHasToken) {
+            Hive.ui.notify({ title: 'API Token Required', message: 'Enter your provider API token or password.', type: 'error' });
+            $('#q-ddns-token').trigger('focus');
+            return;
+          }
+          if (provider === 'cloudflare' && !payload.zone_id) {
+            Hive.ui.notify({ title: 'Zone ID Required', message: 'Enter your 32-character Cloudflare Zone ID.', type: 'error' });
+            $('#q-ddns-zone-id').trigger('focus');
+            return;
+          }
+          if (provider === 'noip' && !payload.username) {
+            Hive.ui.notify({ title: 'Username Required', message: 'Enter your No-IP account username or email.', type: 'error' });
+            $('#q-ddns-username').trigger('focus');
+            return;
+          }
+        }
+      }
       var $btn = $('#q-ddns-save-btn').addClass('loading disabled');
       Hive.services.ddns
         .saveConfig(payload)

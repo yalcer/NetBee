@@ -3804,7 +3804,7 @@
             });
           })
           .then(function (res) {
-            return bootstrapAll().then(function () {
+            return Promise.all([refreshDomain('vpn'), refreshDomain('firewall')]).then(function () {
               return {
                 peer: res.peer,
                 clientConfig: res.client_config || ''

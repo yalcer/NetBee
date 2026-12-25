@@ -1552,9 +1552,18 @@
     });
 
     $container.on('click.qDhcpDns', '.q-res-del-btn', function () {
-      Hive.services.dhcpDns.deleteReservation($(this).attr('data-id')).then(function () {
-        Hive.ui.notify({ title: 'Static Lease Removed', message: 'Queued for deletion.', type: 'warning' });
-      }).catch(function (err) { notifyError('Static Lease Removal Failed', err); });
+      var id = $(this).attr('data-id');
+      Hive.ui.confirm({
+        title: 'Delete Static Lease?',
+        message: 'Queue static DHCP reservation "' + id + '" for removal? Changes apply when you click Apply Changes.',
+        confirmText: 'Queue Removal',
+        danger: true,
+        onConfirm: function () {
+          Hive.services.dhcpDns.deleteReservation(id).then(function () {
+            Hive.ui.notify({ title: 'Static Lease Removed', message: 'Queued for deletion — click Apply Changes below.', type: 'warning' });
+          }).catch(function (err) { notifyError('Static Lease Removal Failed', err); });
+        }
+      });
     });
 
     $container.on('click.qDhcpDns', '.q-res-wol-btn', function () {
@@ -1577,9 +1586,18 @@
     });
 
     $container.on('click.qDhcpDns', '.q-dns-del-btn', function () {
-      Hive.services.dhcpDns.deleteDnsOverride($(this).attr('data-id')).then(function () {
-        Hive.ui.notify({ title: 'DNS Rewrite Removed', message: 'Queued for deletion.', type: 'warning' });
-      }).catch(function (err) { notifyError('DNS Rewrite Removal Failed', err); });
+      var id = $(this).attr('data-id');
+      Hive.ui.confirm({
+        title: 'Delete DNS Rewrite?',
+        message: 'Queue local DNS rewrite "' + id + '" for removal? Changes apply when you click Apply Changes.',
+        confirmText: 'Queue Removal',
+        danger: true,
+        onConfirm: function () {
+          Hive.services.dhcpDns.deleteDnsOverride(id).then(function () {
+            Hive.ui.notify({ title: 'DNS Rewrite Removed', message: 'Queued for deletion — click Apply Changes below.', type: 'warning' });
+          }).catch(function (err) { notifyError('DNS Rewrite Removal Failed', err); });
+        }
+      });
     });
 
     var DNS_UPSTREAM_PRESETS = {

@@ -887,11 +887,11 @@
     });
 
     $container.on('click.qFirmware', '#q-fw-reboot-btn', function () {
-      $('[data-q-action="reboot-router"]').first().trigger('click');
+      if (Hive.shell && Hive.shell.confirmReboot) Hive.shell.confirmReboot();
     });
 
     $container.on('click.qFirmware', '#q-fw-poweroff-btn', function () {
-      $('[data-q-action="poweroff-router"]').first().trigger('click');
+      if (Hive.shell && Hive.shell.confirmPoweroff) Hive.shell.confirmPoweroff();
     });
 
     $container.on('click.qFirmware', '#q-fw-factory-reset-btn', function () {

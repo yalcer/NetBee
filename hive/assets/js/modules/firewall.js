@@ -1117,21 +1117,22 @@
         '      <button type="button" class="ui mini secondary button" id="q-fw-reload-btn"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i><span>Reload Policy</span></button>' +
         '    </div>' +
         '  </div>' +
-        '  <form class="ui form" id="q-fw-toggles-form">' +
+        '  <form class="ui form" id="q-fw-toggles-form" data-q-no-dirty>' +
         '    <div class="q-fw-posture-grid">' +
-        '      <div class="ui toggle checkbox" id="q-fw-offload-chk"><input type="checkbox" id="q-fw-offload"><label for="q-fw-offload">Gigabit Flowtable Offload <button type="button" class="q-help-tip" data-q-popup data-content="Fastpath bypasses full netfilter inspection for established flows to cut CPU usage at gigabit speeds. Automatically pauses while SQM CAKE is active." aria-label="Help: Flowtable Offload">?</button></label></div>' +
-        '      <div class="ui toggle checkbox" id="q-fw-tdns-chk"><input type="checkbox" id="q-fw-tdns"><label for="q-fw-tdns">Transparent LAN DNS (:53) <button type="button" class="q-help-tip" data-q-popup data-content="Redirects LAN devices that hardcode external DNS servers (like 8.8.8.8) back into NetBee AdGuard Home on port 53." aria-label="Help: Transparent LAN DNS">?</button></label></div>' +
-        '      <div class="ui toggle checkbox" id="q-fw-wanping-chk"><input type="checkbox" id="q-fw-wanping"><label for="q-fw-wanping">Stealth WAN (Drop Ping) <button type="button" class="q-help-tip" data-q-popup data-content="Silently drops unsolicited ICMP ping probes from the internet so your router appears offline to automated port scanners." aria-label="Help: Stealth WAN">?</button></label></div>' +
+        '      <div class="ui toggle checkbox" id="q-fw-offload-chk"><input type="checkbox" id="q-fw-offload"><label for="q-fw-offload">Gigabit Flowtable Offload<button type="button" class="q-help-tip" data-q-popup data-content="Fastpath bypasses full netfilter inspection for established flows to cut CPU usage at gigabit speeds. Automatically pauses while SQM CAKE is active." aria-label="Help: Flowtable Offload">?</button></label></div>' +
+        '      <div class="ui toggle checkbox" id="q-fw-tdns-chk"><input type="checkbox" id="q-fw-tdns"><label for="q-fw-tdns">Transparent LAN DNS (:53)<button type="button" class="q-help-tip" data-q-popup data-content="Redirects LAN devices that hardcode external DNS servers (like 8.8.8.8) back into NetBee AdGuard Home on port 53." aria-label="Help: Transparent LAN DNS">?</button></label></div>' +
+        '      <div class="ui toggle checkbox" id="q-fw-wanping-chk"><input type="checkbox" id="q-fw-wanping"><label for="q-fw-wanping">Stealth WAN (Drop Ping)<button type="button" class="q-help-tip" data-q-popup data-content="Silently drops unsolicited ICMP ping probes from the internet so your router appears offline to automated port scanners." aria-label="Help: Stealth WAN">?</button></label></div>' +
         '      <div class="ui toggle checkbox" id="q-fw-wgexp-chk"><input type="checkbox" id="q-fw-wgexp"><label for="q-fw-wgexp">Allow WireGuard on WAN</label></div>' +
         '    </div>' +
         '    <div class="q-fw-posture-footer">' +
-        '      <div class="q-fw-wgport-inline" title="Opens this UDP port on the WAN firewall; must match the WireGuard Server listen port">' +
+        '      <div class="q-fw-wgport-inline" title="Synced with the WireGuard Server (wg0) listen port — edit in WireGuard VPN">' +
         '        <label for="q-fw-wgport" class="q-text-secondary" style="font-size:12.5px;font-weight:500;margin:0;">WireGuard WAN UDP Port</label>' +
-        '        <input type="number" id="q-fw-wgport" class="q-mono" min="1" max="65535" style="width:92px;padding:6px 8px;" value="51820">' +
+        '        <input type="number" id="q-fw-wgport" class="q-mono" readonly aria-readonly="true" style="width:86px;padding:5px 8px;opacity:0.85;cursor:default;" value="51820">' +
+        '        <a href="#/security/vpn" class="q-text-muted" style="font-size:12px;text-decoration:underline;">Edit in VPN →</a>' +
         '      </div>' +
-        '      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+        '        <span class="q-text-muted" style="font-size:12px;">Changes queue automatically for Apply</span>' +
         '        <span class="ui mini label q-badge-square q-mono" id="q-fw-ipv6-badge">IPv6: Disabled (Blocked)</span>' +
-        '        <button type="submit" class="ui primary small button" style="margin:0;">Save Security Posture</button>' +
         '      </div>' +
         '    </div>' +
         '  </form>' +
@@ -1148,7 +1149,7 @@
         '  <form class="ui form q-sim-grid" id="q-sim-form" novalidate>' +
         '    <div class="field" style="margin:0;"><label>Chain</label>' +
         '      <div class="ui fluid selection dropdown" id="q-sim-chain-dd"><input type="hidden" id="q-sim-chain" value="forward"><i class="dropdown icon"></i><div class="text">forward</div>' +
-        '        <div class="menu"><div class="item" data-value="forward">forward</div><div class="item" data-value="output">output</div><div class="item" data-value="input">input</div></div>' +
+        '        <div class="menu"><div class="item" data-value="forward">forward (LAN transit + outbound)</div><div class="item" data-value="output">output (router self + outbound)</div><div class="item" data-value="input">input (to router)</div></div>' +
         '      </div>' +
         '    </div>' +
         '    <div class="field" style="margin:0;"><label>In Interface</label>' +
@@ -1509,13 +1510,23 @@
 
     $container.on('click.qFirewall', '.q-fw-del-btn', function () {
       var id = $(this).attr('data-id');
-      Hive.services.firewall.deleteRule(id).then(function () {
-        Hive.ui.notify({
-          title: 'Firewall Rule Removed',
-          message: 'Rule ' + id + ' queued for removal.',
-          type: 'warning',
-          displayTime: 2200
-        });
+      var rule = (state.rules || []).find(function (r) { return r.id === id; });
+      var desc = (rule && rule.description) ? ('"' + rule.description + '"') : ('Rule ' + id);
+      Hive.ui.confirm({
+        title: 'Delete Firewall Rule?',
+        message: 'Queue ' + desc + ' for removal? You can still review or cancel it in Pending Changes before applying.',
+        confirmText: 'Queue Removal',
+        danger: true,
+        onConfirm: function () {
+          Hive.services.firewall.deleteRule(id).then(function () {
+            Hive.ui.notify({
+              title: 'Firewall Rule Removed',
+              message: desc + ' queued for removal — click Apply Changes below.',
+              type: 'warning',
+              displayTime: 2600
+            });
+          });
+        }
       });
     });
 
@@ -1581,9 +1592,17 @@
         });
         return;
       }
-      Hive.services.firewall.deleteAlias(name).then(function () {
-        if (state.editingAliasName === name) resetAliasForm();
-        Hive.ui.notify({ title: 'Alias Removed', message: 'Alias ' + name + ' deleted.', type: 'warning' });
+      Hive.ui.confirm({
+        title: 'Delete Alias?',
+        message: 'Delete unused alias "' + name + '" from your saved alias catalog?',
+        confirmText: 'Delete Alias',
+        danger: true,
+        onConfirm: function () {
+          Hive.services.firewall.deleteAlias(name).then(function () {
+            if (state.editingAliasName === name) resetAliasForm();
+            Hive.ui.notify({ title: 'Alias Removed', message: 'Alias ' + name + ' deleted.', type: 'warning' });
+          });
+        }
       });
     });
 

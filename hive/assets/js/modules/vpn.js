@@ -1085,20 +1085,60 @@
       }
       var rawPsk = $.trim($('#q-wgc-psk').val());
       var keepExistingPsk = Boolean(curCfg.has_psk && !rawPsk && !state.importedClientClearPsk);
+      var endpointVal = $.trim($('#q-wgc-endpoint').val());
+      var addressVal = $.trim($('#q-wgc-address').val());
+      var privKeyVal = $.trim($('#q-wgc-privkey').val());
+      var pubKeyVal = $.trim($('#q-wgc-pubkey').val());
+      var mtuVal = Number($('#q-wgc-mtu').val() || 1420);
+      var keepaliveVal = Number($('#q-wgc-keepalive').val() || 25);
+
+      if (wantEnabled) {
+        if (!endpointVal || endpointVal.indexOf(':') === -1) {
+          Hive.ui.notify({ title: 'Endpoint Required', message: 'Enter a WireGuard server endpoint in host:port format (e.g. vpn.provider.net:51820).', type: 'error' });
+          $('#q-wgc-endpoint').trigger('focus');
+          return;
+        }
+        if (!addressVal || addressVal.indexOf('/') === -1) {
+          Hive.ui.notify({ title: 'Tunnel Address Required', message: 'Enter a tunnel interface CIDR (e.g. 10.64.0.2/32).', type: 'error' });
+          $('#q-wgc-address').trigger('focus');
+          return;
+        }
+        if (!privKeyVal && !curCfg.has_private_key) {
+          Hive.ui.notify({ title: 'Private Key Required', message: 'Provide the client WireGuard private key (or import a provider .conf file).', type: 'error' });
+          $('#q-wgc-privkey').trigger('focus');
+          return;
+        }
+        if (!pubKeyVal) {
+          Hive.ui.notify({ title: 'Server Public Key Required', message: 'Enter the remote VPN server WireGuard public key.', type: 'error' });
+          $('#q-wgc-pubkey').trigger('focus');
+          return;
+        }
+      }
+      if (!Number.isInteger(mtuVal) || mtuVal < 1280 || mtuVal > 1500) {
+        Hive.ui.notify({ title: 'Invalid WireGuard MTU', message: 'MTU must be an integer between 1280 and 1500 (recommended: 1420).', type: 'error' });
+        $('#q-wgc-mtu').trigger('focus');
+        return;
+      }
+      if (!Number.isInteger(keepaliveVal) || keepaliveVal < 0 || keepaliveVal > 600) {
+        Hive.ui.notify({ title: 'Invalid Keepalive', message: 'Persistent keepalive must be between 0 and 600 seconds.', type: 'error' });
+        $('#q-wgc-keepalive').trigger('focus');
+        return;
+      }
+
       var payload = {
         enabled: wantEnabled,
         interface: 'wg1',
         name: $.trim($('#q-wgc-name').val()),
-        endpoint: $.trim($('#q-wgc-endpoint').val()),
-        address: $.trim($('#q-wgc-address').val()),
-        private_key: $.trim($('#q-wgc-privkey').val()),
-        peer_public_key: $.trim($('#q-wgc-pubkey').val()),
+        endpoint: endpointVal,
+        address: addressVal,
+        private_key: privKeyVal,
+        peer_public_key: pubKeyVal,
         preshared_key: rawPsk,
         has_psk: Boolean(rawPsk) || keepExistingPsk,
         allowed_ips: state.importedClientAllowedIps || curCfg.allowed_ips || '0.0.0.0/0, ::/0',
         dns: $.trim($('#q-wgc-dns').val()),
-        mtu: Number($('#q-wgc-mtu').val() || 1420),
-        persistent_keepalive: Number($('#q-wgc-keepalive').val() || 25),
+        mtu: mtuVal,
+        persistent_keepalive: keepaliveVal,
         route_mode: routeMode,
         routed_devices: routed,
         kill_switch: $('#q-wgc-killswitch').is(':checked')

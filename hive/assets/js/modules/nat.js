@@ -25,7 +25,7 @@
   var PORT_FORWARD_PRESETS = [
     { key: 'https', label: 'HTTPS (443)', proto: 'TCP', port: '443', desc: 'HTTPS Web Server' },
     { key: 'http', label: 'HTTP (80)', proto: 'TCP', port: '80', desc: 'HTTP Web Server' },
-    { key: 'wg', label: 'WireGuard (51820)', proto: 'UDP', port: '51820', desc: 'WireGuard VPN' },
+    { key: 'ha', label: 'Home Assistant (8123)', proto: 'TCP', port: '8123', desc: 'Home Assistant' },
     { key: 'ssh', label: 'SSH (22)', proto: 'TCP', port: '22', desc: 'SSH Server' },
     { key: 'minecraft', label: 'Minecraft (25565)', proto: 'TCP+UDP', port: '25565', desc: 'Minecraft Server' },
     { key: 'plex', label: 'Plex (32400)', proto: 'TCP', port: '32400', desc: 'Plex Media Server' }

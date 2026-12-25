@@ -186,27 +186,30 @@
     state.$root.find('#q-fl-kpi-top-zone').text(topZone ? fmt.zoneLabel(topZone) : '—');
     state.$root.find('#q-fl-kpi-top-vol').text(topZone ? (state.flows.filter(function (f) { return f.zone === topZone; }).length + ' sessions') : 'No active flows');
 
-    var buckets = { tcp: 0, udp: 0, vpn: 0, icmp: 0 };
+    var buckets = { tcp: 0, udp: 0, icmp: 0, other: 0 };
+    var vpnCount = 0;
     state.flows.forEach(function (f) {
-      if (f.zone === 'vpn') buckets.vpn += 1;
-      else if (f.protocol === 'TCP') buckets.tcp += 1;
-      else if (f.protocol === 'UDP') buckets.udp += 1;
-      else buckets.icmp += 1;
+      if (f.zone === 'vpn') vpnCount += 1;
+      var p = String(f.protocol || '').toUpperCase();
+      if (p === 'TCP') buckets.tcp += 1;
+      else if (p === 'UDP') buckets.udp += 1;
+      else if (p === 'ICMP' || p === 'ICMPV6') buckets.icmp += 1;
+      else buckets.other += 1;
     });
-    var sum = Math.max(1, buckets.tcp + buckets.udp + buckets.vpn + buckets.icmp);
+    var sum = Math.max(1, buckets.tcp + buckets.udp + buckets.icmp + buckets.other);
     var pTcp = Math.round((buckets.tcp / sum) * 100);
-    var pVpn = Math.round((buckets.vpn / sum) * 100);
     var pUdp = Math.round((buckets.udp / sum) * 100);
-    var pIcmp = Math.max(0, 100 - pTcp - pVpn - pUdp);
+    var pIcmp = Math.round((buckets.icmp / sum) * 100);
+    var pOther = Math.max(0, 100 - pTcp - pUdp - pIcmp);
 
     state.$root.find('#q-fl-seg-tcp').css('width', pTcp + '%');
-    state.$root.find('#q-fl-seg-vpn').css('width', pVpn + '%');
     state.$root.find('#q-fl-seg-udp').css('width', pUdp + '%');
     state.$root.find('#q-fl-seg-icmp').css('width', pIcmp + '%');
+    state.$root.find('#q-fl-seg-vpn').css('width', pOther + '%');
     state.$root.find('#q-fl-leg-tcp').text(pTcp + '%');
-    state.$root.find('#q-fl-leg-vpn').text(pVpn + '%');
     state.$root.find('#q-fl-leg-udp').text(pUdp + '%');
     state.$root.find('#q-fl-leg-icmp').text(pIcmp + '%');
+    state.$root.find('#q-fl-leg-vpn').text(pOther + '%' + (vpnCount ? (' · ' + vpnCount + ' VPN') : ''));
 
     state.$root.find('#q-fl-live-toggle').attr('aria-pressed', String(state.liveEnabled));
     state.$root.find('#q-fl-live-label').text(state.liveEnabled ? 'Pause Refresh' : 'Resume Refresh');
@@ -363,20 +366,20 @@
 
         '<div class="q-card" style="margin-bottom: var(--q-space-5);">' +
         '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);">' +
-        '    <div><h2 class="q-card-title" style="font-size:var(--q-text-base);">Session Distribution by Protocol &amp; Tunnel</h2></div>' +
+        '    <div><h2 class="q-card-title" style="font-size:var(--q-text-base);">Live Protocol Distribution (L4)</h2></div>' +
         '    <span class="ui label q-mono" id="q-fl-count"></span>' +
         '  </div>' +
         '  <div class="q-proto-bar" role="img" aria-label="Protocol distribution">' +
-        '    <div class="q-proto-seg is-vpn" id="q-fl-seg-vpn"></div>' +
         '    <div class="q-proto-seg is-tcp" id="q-fl-seg-tcp"></div>' +
         '    <div class="q-proto-seg is-udp" id="q-fl-seg-udp"></div>' +
         '    <div class="q-proto-seg is-icmp" id="q-fl-seg-icmp"></div>' +
+        '    <div class="q-proto-seg is-vpn" id="q-fl-seg-vpn"></div>' +
         '  </div>' +
         '  <div class="q-proto-legend">' +
-        '    <span class="q-legend-item"><span class="q-legend-dot is-vpn"></span> WireGuard <strong class="q-mono" id="q-fl-leg-vpn"></strong></span>' +
         '    <span class="q-legend-item"><span class="q-legend-dot is-rx"></span> TCP <strong class="q-mono" id="q-fl-leg-tcp"></strong></span>' +
         '    <span class="q-legend-item"><span class="q-legend-dot is-tx"></span> UDP <strong class="q-mono" id="q-fl-leg-udp"></strong></span>' +
-        '    <span class="q-legend-item"><span class="q-legend-dot is-icmp"></span> ICMP / Other <strong class="q-mono" id="q-fl-leg-icmp"></strong></span>' +
+        '    <span class="q-legend-item"><span class="q-legend-dot is-icmp"></span> ICMP <strong class="q-mono" id="q-fl-leg-icmp"></strong></span>' +
+        '    <span class="q-legend-item"><span class="q-legend-dot is-vpn"></span> Other <strong class="q-mono" id="q-fl-leg-vpn"></strong></span>' +
         '  </div>' +
         '</div>' +
 

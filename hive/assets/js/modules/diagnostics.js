@@ -161,6 +161,8 @@
     if (!state.$root) return;
     var esc = Hive.format.escapeHtml;
     state.$root.find('#q-cap-count').text(state.packets.length + ' packets');
+    var hasPkts = state.packets.length > 0;
+    state.$root.find('#q-cap-export-btn').prop('disabled', !hasPkts).toggleClass('disabled', !hasPkts);
     if (summary) state.$root.find('#q-cap-summary').text(summary);
 
     var $tbody = state.$root.find('#q-cap-tbody');
@@ -256,7 +258,7 @@
         '        </div>' +
         '        <div style="display:flex;gap:8px;margin-top:12px;">' +
         '          <button type="submit" class="ui primary small button" id="q-cap-run-btn"><i data-lucide="radio" class="q-icon q-icon-sm"></i><span>Capture Packets</span></button>' +
-        '          <button type="button" class="ui secondary small button" id="q-cap-export-btn"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Export .txt</span></button>' +
+        '          <button type="button" class="ui secondary small button disabled" id="q-cap-export-btn" disabled><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Export .txt</span></button>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
@@ -361,7 +363,11 @@
       var tool = $('#q-dg-tool').val() || 'ping';
       var host = $.trim($('#q-dg-target').val());
       var count = Math.max(1, Math.min(10, Number($('#q-dg-count').val()) || 4));
-      if (!host) return;
+      if (!host) {
+        Hive.ui.notify({ title: 'Target Host Required', message: 'Enter an IP address or hostname to probe.', type: 'warning' });
+        $('#q-dg-target').trigger('focus');
+        return;
+      }
       var $btn = $('#q-dg-run-btn').addClass('loading disabled');
       var $out = $('#q-dg-console').addClass('q-console-running').text('Running ' + tool + ' against ' + host + ' ...');
       $('#q-dg-console-status').text('running...');
@@ -404,7 +410,11 @@
       e.preventDefault();
       var host = $.trim($('#q-dg-dns-host').val());
       var srv = $.trim($('#q-dg-dns-srv').val());
-      if (!host) return;
+      if (!host) {
+        Hive.ui.notify({ title: 'Domain Required', message: 'Enter a domain name to resolve (e.g. cloudflare.com).', type: 'warning' });
+        $('#q-dg-dns-host').trigger('focus');
+        return;
+      }
       var $btn = $('#q-dg-dns-btn').addClass('loading disabled');
       $('#q-dg-dns-st').text('resolving...');
       Hive.services.diagnostics

@@ -777,7 +777,7 @@
       { label: 'General & Services → System Daemons', sub: '/system/settings?tab=daemons', icon: 'server', kw: 'system daemons services start stop restart autostart' },
       { label: 'General & Services → Scheduled Tasks (Cron)', sub: '/system/settings?tab=cron', icon: 'calendar-clock', kw: 'cron scheduled tasks automation script' },
       { label: 'General & Services → Dynamic DNS (DDNS)', sub: '/system/settings?tab=ddns', icon: 'globe', kw: 'ddns dynamic dns duckdns cloudflare noip remote vpn hostname' },
-      { label: 'General & Services → Kernel Tuning & Power', sub: '/system/settings?tab=sysctl', icon: 'sliders-horizontal', kw: 'kernel sysctl rps rfs packet steering conntrack power fan' },
+      { label: 'General & Services → Kernel Tuning', sub: '/system/settings?tab=sysctl', icon: 'sliders-horizontal', kw: 'kernel sysctl rps rfs packet steering conntrack fan' },
       { label: 'System Logs → Service Logs (Syslog)', sub: '/system/service-logs', icon: 'scroll-text', kw: 'system service logs syslog messages daemon audit' },
       { label: 'System Logs → Kernel Logs (dmesg)', sub: '/system/kernel-logs', icon: 'cpu', kw: 'system kernel logs dmesg ring buffer driver nftables' },
       { label: 'First-Boot Setup Wizard', sub: '/setup', icon: 'sparkles', kw: 'setup wizard onboarding first boot password timezone wan' }
@@ -1104,17 +1104,29 @@
 
       $(document).on('click', '[data-q-discard-staged]', function () {
         if (!Hive.services || !Hive.services.staging) return;
-        Hive.services.staging.discard().then(function (discarded) {
-          $('#q-staged-modal').modal('hide');
-          if (Hive.ui && Hive.ui.clearDirtyCards) Hive.ui.clearDirtyCards();
-          if (!discarded) return;
-          Hive.ui.notify({
-            title: 'Changes Discarded',
-            message: 'Reverted ' + discarded + ' unapplied ' + (discarded === 1 ? 'change' : 'changes') + '.',
-            type: 'warning'
+        var pending = Hive.services.staging.list();
+        var count = pending.length;
+        if (!count) return;
+        var doDiscard = function () {
+          Hive.services.staging.discard().then(function (discarded) {
+            $('#q-staged-modal').modal('hide');
+            if (Hive.ui && Hive.ui.clearDirtyCards) Hive.ui.clearDirtyCards();
+            if (!discarded) return;
+            Hive.ui.notify({
+              title: 'Changes Discarded',
+              message: 'Reverted ' + discarded + ' unapplied ' + (discarded === 1 ? 'change' : 'changes') + '.',
+              type: 'warning'
+            });
+          }).catch(function (err) {
+            Hive.ui.notify({ title: 'Discard Failed', message: (err && err.message) || 'Could not discard changes.', type: 'error' });
           });
-        }).catch(function (err) {
-          Hive.ui.notify({ title: 'Discard Failed', message: (err && err.message) || 'Could not discard changes.', type: 'error' });
+        };
+        Hive.ui.confirm({
+          title: 'Discard Unapplied Changes?',
+          message: 'Revert ' + count + ' unapplied ' + (count === 1 ? 'change' : 'changes') + ' back to the router\'s currently running configuration? This cannot be undone.',
+          confirmText: 'Discard Changes',
+          danger: true,
+          onConfirm: doDiscard
         });
       });
 
@@ -1295,54 +1307,8 @@
       }
     });
 
-    $(document).on('click', '[data-q-action="reboot-router"]', function () {
-      Hive.ui.confirm({
-        title: 'Reboot NetBee OS Router',
-        message: 'Active LAN/WAN sessions will pause briefly (~25 seconds) while the Raspberry Pi 5 restarts.',
-        confirmText: 'Reboot Now',
-        danger: true,
-        onConfirm: function () {
-          Hive.services.settings
-            .reboot()
-            .then(function () {
-              Hive.ui.showReconnectOverlay({
-                title: 'Router Is Rebooting',
-                message: 'NetBee OS is restarting (~25 seconds). This page will automatically reconnect once the router is back online.',
-                targetUrl: window.location.origin + '/',
-                waitBeforePollMs: 8000,
-                maxWaitMs: 180000
-              });
-            })
-            .catch(function (err) {
-              Hive.ui.notify({ title: 'Reboot Failed', message: err.message, type: 'error' });
-            });
-        }
-      });
-    });
-
-    $(document).on('click', '[data-q-action="poweroff-router"]', function () {
-      Hive.ui.confirm({
-        title: 'Power Off NetBee OS Router',
-        message: 'Warning: Shutting down the router halts all internet routing and web/SSH access until you cycle physical power.',
-        confirmText: 'Power Off',
-        danger: true,
-        onConfirm: function () {
-          Hive.services.settings
-            .poweroff()
-            .then(function () {
-              Hive.ui.notify({
-                title: 'Shutting Down Router',
-                message: 'NetBee OS is powering off cleanly.',
-                type: 'warning',
-                displayTime: 8000
-              });
-            })
-            .catch(function (err) {
-              Hive.ui.notify({ title: 'Shutdown Failed', message: err.message, type: 'error' });
-            });
-        }
-      });
-    });
+    $(document).on('click', '[data-q-action="reboot-router"]', confirmReboot);
+    $(document).on('click', '[data-q-action="poweroff-router"]', confirmPoweroff);
 
     $(document).on('click', '[data-q-action="sign-out"]', function () {
       Hive.auth.logout();
@@ -1501,6 +1467,55 @@
     });
   }
 
+  function confirmReboot() {
+    Hive.ui.confirm({
+      title: 'Reboot NetBee OS Router',
+      message: 'Active LAN/WAN sessions will pause briefly (~25 seconds) while the Raspberry Pi 5 restarts.',
+      confirmText: 'Reboot Now',
+      danger: true,
+      onConfirm: function () {
+        Hive.services.settings
+          .reboot()
+          .then(function () {
+            Hive.ui.showReconnectOverlay({
+              title: 'Router Is Rebooting',
+              message: 'NetBee OS is restarting (~25 seconds). This page will automatically reconnect once the router is back online.',
+              targetUrl: window.location.origin + '/',
+              waitBeforePollMs: 8000,
+              maxWaitMs: 180000
+            });
+          })
+          .catch(function (err) {
+            Hive.ui.notify({ title: 'Reboot Failed', message: err.message, type: 'error' });
+          });
+      }
+    });
+  }
+
+  function confirmPoweroff() {
+    Hive.ui.confirm({
+      title: 'Power Off NetBee OS Router',
+      message: 'Warning: Shutting down the router halts all internet routing and web/SSH access until you cycle physical power.',
+      confirmText: 'Power Off',
+      danger: true,
+      onConfirm: function () {
+        Hive.services.settings
+          .poweroff()
+          .then(function () {
+            Hive.ui.notify({
+              title: 'Shutting Down Router',
+              message: 'NetBee OS is powering off cleanly.',
+              type: 'warning',
+              displayTime: 8000
+            });
+          })
+          .catch(function (err) {
+            Hive.ui.notify({ title: 'Shutdown Failed', message: err.message, type: 'error' });
+          });
+      }
+    });
+  }
+
   Hive.shell = {
     init: init,
     updateBreadcrumbs: updateBreadcrumbs,
@@ -1511,7 +1526,9 @@
     syncRouterHealthIndicators: syncRouterHealthIndicators,
     stopTelemetryStream: stopTelemetryStream,
     pickActiveWanEntry: pickActiveWanEntry,
-    isWanOnline: isWanOnline
+    isWanOnline: isWanOnline,
+    confirmReboot: confirmReboot,
+    confirmPoweroff: confirmPoweroff
   };
 
   $(document).ready(function () {
