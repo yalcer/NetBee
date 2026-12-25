@@ -32,7 +32,7 @@ body {
   line-height: var(--q-leading-normal);
   background-color: var(--q-bg);
   color: var(--q-text);
-  overflow-x: hidden;
+  overflow-x: clip;
   transition:
     background-color var(--q-transition-normal),
     color var(--q-transition-normal);

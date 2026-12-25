@@ -373,6 +373,6 @@
   [data-theme="dark-honey"],
   [data-theme="light-honey"] {
     --q-content-padding: 16px;
-    --q-header-height: 59px;
+    --q-header-height: 54px;
   }
 }

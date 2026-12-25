@@ -668,29 +668,8 @@
   }
 
   function copyRawText(text, label) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () {
-        Hive.ui.notify({
-          title: 'Copied Terminal Output',
-          message: label + ' copied to clipboard.',
-          type: 'success',
-          displayTime: 2000
-        });
-      }).catch(function () {
-        Hive.ui.notify({
-          title: 'Clipboard Unavailable',
-          message: 'Copy failed in this browser context. Use Export or select the text manually.',
-          type: 'warning',
-          displayTime: 3200
-        });
-      });
-    } else {
-      Hive.ui.notify({
-        title: 'Clipboard Unavailable',
-        message: 'Clipboard API is unavailable in this browser context. Use Export or copy manually.',
-        type: 'warning',
-        displayTime: 3200
-      });
+    if (Hive.ui && Hive.ui.copyText) {
+      Hive.ui.copyText(text, label || 'Terminal output');
     }
   }
 

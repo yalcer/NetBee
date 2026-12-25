@@ -1182,6 +1182,7 @@
     'firewall-counters': true,
     'service-refresh': true,
     'adblock-pause': true,
+    'cmd-adblock-toggle': true,
     'devices-sync': true,
     'devices-summary': true,
     'domain-interfaces': true,

@@ -10,8 +10,8 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
-  var IPV4_RE = /^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(25[0-5]|2[0-4]\d|[01]?\d\d?)$/;
-  var CIDR_RE = /^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(25[0-5]|2[0-4]\d|[01]?\d\d?)\/([0-9]|[12]\d|3[0-2])$/;
+  var IPV4_RE = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
+  var CIDR_RE = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\/([0-9]|[12]\d|3[0-2])$/;
   var HEXTET_RE = /^[0-9a-fA-F]{1,4}$/;
   var MAC_RE = /^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/;
   var HOSTNAME_RE = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
@@ -83,19 +83,25 @@
     return MAC_RE.test(String(value || '').trim());
   }
 
+  function parseStrictInt(value) {
+    var s = String(value === undefined || value === null ? '' : value).trim();
+    if (!/^\d+$/.test(s)) return NaN;
+    return parseInt(s, 10);
+  }
+
   function isVlanId(value) {
-    var n = Number(value);
+    var n = parseStrictInt(value);
     return Number.isInteger(n) && n >= 1 && n <= 4094;
   }
 
   function isMTU(value) {
-    var n = Number(value);
+    var n = parseStrictInt(value);
     return Number.isInteger(n) && n >= 576 && n <= 9000;
   }
 
   function isMetric(value) {
-    var n = Number(value);
-    return Number.isInteger(n) && n >= 1 && n <= 9999;
+    var n = parseStrictInt(value);
+    return Number.isInteger(n) && n >= 0 && n <= 9999;
   }
 
   function isHostname(value) {
@@ -111,7 +117,7 @@
   }
 
   function isPortNumber(value) {
-    var n = Number(value);
+    var n = parseStrictInt(value);
     return Number.isInteger(n) && n >= 1 && n <= 65535;
   }
 

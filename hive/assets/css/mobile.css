@@ -87,7 +87,7 @@ body.q-drawer-scroll-lock {
 
   /* ---- Topbar ---- */
   .q-topbar {
-    height: calc(54px + var(--q-safe-top));
+    height: calc(var(--q-header-height) + var(--q-safe-top));
     padding: var(--q-safe-top) calc(12px + var(--q-safe-right)) 0 calc(10px + var(--q-safe-left));
     gap: 6px;
   }
@@ -200,7 +200,7 @@ body.q-drawer-scroll-lock {
   .q-notif-dropdown.ui.dropdown .menu,
   .q-profile-trigger.ui.dropdown .menu {
     position: fixed !important;
-    top: calc(56px + var(--q-safe-top)) !important;
+    top: calc(var(--q-header-height) + var(--q-safe-top) + 2px) !important;
     right: 12px !important;
     left: auto !important;
     min-width: 240px !important;
@@ -480,8 +480,6 @@ body.q-drawer-scroll-lock {
     background-color: var(--q-sidebar);
     border-top: 1px solid var(--q-border);
     box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.22);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
   }
 
   .q-bottom-nav-item {
@@ -1029,7 +1027,7 @@ body.q-drawer-scroll-lock {
 
   /* ---- Mobile Toast Container ---- */
   .ui.top.right.toast-container {
-    top: calc(58px + var(--q-safe-top)) !important;
+    top: calc(var(--q-header-height) + var(--q-safe-top) + 4px) !important;
     left: 12px !important;
     right: 12px !important;
     width: auto !important;

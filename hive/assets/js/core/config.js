@@ -374,7 +374,29 @@
         }
       }
 
-      return window.fetch(url, fetchOpts).then(function (resp) {
+      var timeoutMs = opts.timeoutMs !== undefined
+        ? Number(opts.timeoutMs)
+        : (opts.rawBody ? 0 : 25000);
+      var controller = (timeoutMs > 0 && typeof window.AbortController === 'function')
+        ? new window.AbortController()
+        : null;
+      var timeoutId = null;
+      if (controller) {
+        fetchOpts.signal = controller.signal;
+        timeoutId = window.setTimeout(function () {
+          try { controller.abort(); } catch (e) {}
+        }, timeoutMs);
+      }
+
+      return window.fetch(url, fetchOpts)
+        .catch(function (err) {
+          if (err && err.name === 'AbortError') {
+            throw new Error('Request timed out after ' + Math.round(timeoutMs / 1000) + 's — router may be reloading.');
+          }
+          throw err;
+        })
+        .then(function (resp) {
+          if (timeoutId) { window.clearTimeout(timeoutId); timeoutId = null; }
         if (resp.status === 401 && !opts.skipAuthRedirect) {
           Hive.auth.handleUnauthorized();
           throw new Error('Authentication required — please sign in.');

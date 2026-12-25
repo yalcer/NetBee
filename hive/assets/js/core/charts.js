@@ -365,23 +365,26 @@
     var lastRx = rxPts[rxPts.length - 1] || { x: pad.left + plotW, y: baselineY };
     var lastTx = txPts[txPts.length - 1] || { x: pad.left + plotW, y: baselineY };
 
+    var uid = 'tp-' + Math.random().toString(36).slice(2, 8);
+    var gradRx = 'q-chart-grad-rx-' + uid;
+    var gradTx = 'q-chart-grad-tx-' + uid;
     var svg =
       '<div class="q-chart-wrap">' +
       '<svg class="q-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Network RX and TX throughput chart">' +
       '<defs>' +
-      '  <linearGradient id="q-chart-grad-rx" x1="0" y1="0" x2="0" y2="1">' +
+      '  <linearGradient id="' + gradRx + '" x1="0" y1="0" x2="0" y2="1">' +
       '    <stop offset="0%" stop-color="var(--q-primary)" stop-opacity="0.28"></stop>' +
       '    <stop offset="100%" stop-color="var(--q-primary)" stop-opacity="0.01"></stop>' +
       '  </linearGradient>' +
-      '  <linearGradient id="q-chart-grad-tx" x1="0" y1="0" x2="0" y2="1">' +
+      '  <linearGradient id="' + gradTx + '" x1="0" y1="0" x2="0" y2="1">' +
       '    <stop offset="0%" stop-color="var(--q-lan)" stop-opacity="0.22"></stop>' +
       '    <stop offset="100%" stop-color="var(--q-lan)" stop-opacity="0.01"></stop>' +
       '  </linearGradient>' +
       '</defs>' +
       '<g class="q-chart-grid-group">' + gridHtml + '</g>' +
       '<g class="q-chart-xlabel-group">' + xLabelsHtml + '</g>' +
-      '<path class="q-chart-area-tx" d="' + buildSmoothArea(txPts, baselineY) + '"></path>' +
-      '<path class="q-chart-area-rx" d="' + buildSmoothArea(rxPts, baselineY) + '"></path>' +
+      '<path class="q-chart-area-tx" fill="url(#' + gradTx + ')" d="' + buildSmoothArea(txPts, baselineY) + '"></path>' +
+      '<path class="q-chart-area-rx" fill="url(#' + gradRx + ')" d="' + buildSmoothArea(rxPts, baselineY) + '"></path>' +
       '<path class="q-chart-line q-chart-line-tx" d="' + buildSmoothPath(txPts, baselineY) + '"></path>' +
       '<path class="q-chart-line q-chart-line-rx" d="' + buildSmoothPath(rxPts, baselineY) + '"></path>' +
       '<circle class="q-chart-live-pulse" data-pulse-rx cx="' + lastRx.x.toFixed(1) + '" cy="' + lastRx.y.toFixed(1) + '" r="4" fill="var(--q-primary)"></circle>' +
@@ -414,7 +417,8 @@
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function formatBytesAxis(bytes) {
@@ -1158,12 +1162,34 @@
     $container.html(html);
   }
 
+  function destroy($scope) {
+    var $root = ($scope && $scope.length) ? $scope : $(document);
+    $root.find('.q-chart-wrap').each(function () {
+      var st = $(this).data('qChartState');
+      if (st && st.rafId) {
+        window.cancelAnimationFrame(st.rafId);
+        st.rafId = 0;
+      }
+      var dst = $(this).data('qDualAreaState');
+      if (dst && dst.rafId) {
+        window.cancelAnimationFrame(dst.rafId);
+        dst.rafId = 0;
+      }
+      var bst = $(this).data('qGroupedBarsState');
+      if (bst && bst.rafId) {
+        window.cancelAnimationFrame(bst.rafId);
+        bst.rafId = 0;
+      }
+    });
+  }
+
   Hive.charts = {
     renderThroughput: renderThroughput,
     renderGroupedBars: renderGroupedBars,
     renderSpeedGauge: renderSpeedGauge,
     renderDonut: renderDonut,
     renderDualArea: renderDualArea,
-    renderHorizontalBars: renderHorizontalBars
+    renderHorizontalBars: renderHorizontalBars,
+    destroy: destroy
   };
 })(window, window.jQuery);

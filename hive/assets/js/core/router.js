@@ -116,6 +116,9 @@
     if (Hive.lazy && $mount.length) {
       Hive.lazy.disconnect($mount);
     }
+    if (Hive.charts && typeof Hive.charts.destroy === 'function' && $mount.length) {
+      Hive.charts.destroy($mount);
+    }
     if (activeModule && typeof activeModule.unmount === 'function') {
       try {
         activeModule.unmount();
@@ -268,6 +271,19 @@
     var $placeholder = $('#q-shell-placeholder-view');
 
     if (!$mount.length) return;
+
+    // Preserve mounted module state when navigating only between ?tab= panes on the same route
+    if (!explicitRoute && route === activeRoute && activeModule) {
+      var targetTab = getQueryParam('tab');
+      if (targetTab) {
+        var $tabItem = $mount.find('.q-zone-tabs-bar .ui.menu .item[data-tab="' + targetTab + '"]');
+        if ($tabItem.length && !$tabItem.hasClass('active')) {
+          $tabItem.trigger('click');
+          return;
+        }
+      }
+      if (!targetTab) return;
+    }
 
     resolveSeq += 1;
     var seq = resolveSeq;

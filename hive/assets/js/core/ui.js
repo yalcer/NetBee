@@ -124,6 +124,15 @@
    * Initialize all standard Fomantic-UI interactive widgets inside a scope,
    * deferring hidden tab panes lazily until opened.
    */
+  function updateTabScrollAffordance(menuEl) {
+    if (!menuEl || menuEl.nodeType !== 1) return;
+    var maxScroll = menuEl.scrollWidth - menuEl.clientWidth;
+    var canLeft = menuEl.scrollLeft > 4;
+    var canRight = maxScroll > 6 && (menuEl.scrollLeft < maxScroll - 4);
+    menuEl.classList.toggle('is-scroll-left', canLeft);
+    menuEl.classList.toggle('is-scroll-right', canRight);
+  }
+
   function init(scope) {
     var $root = scope ? $(scope) : $(document);
 
@@ -152,15 +161,6 @@
         $chk.checkbox();
       }
     });
-
-    function updateTabScrollAffordance(menuEl) {
-      if (!menuEl || menuEl.nodeType !== 1) return;
-      var maxScroll = menuEl.scrollWidth - menuEl.clientWidth;
-      var canLeft = menuEl.scrollLeft > 4;
-      var canRight = maxScroll > 6 && (menuEl.scrollLeft < maxScroll - 4);
-      menuEl.classList.toggle('is-scroll-left', canLeft);
-      menuEl.classList.toggle('is-scroll-right', canRight);
-    }
 
     // Tabs: initialize each menu's items as a single collection, persist primary page tabs via ?tab=,
     // and lazy-init widgets on tab reveal
@@ -815,11 +815,43 @@
     }
   }
 
+  /**
+   * Copy text to clipboard with execCommand fallback for self-signed HTTPS / HTTP LAN contexts.
+   */
+  function copyText(text, label) {
+    var str = String(text === undefined || text === null ? '' : text);
+    var what = label || 'Text';
+    var ok = function () {
+      notify({ title: 'Copied', message: what + ' copied to clipboard.', type: 'success', displayTime: 2000 });
+    };
+    var fallback = function () {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = str;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        var copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (copied) { ok(); return; }
+      } catch (e) {}
+      notify({ title: 'Clipboard Unavailable', message: 'Select and copy the text manually.', type: 'warning', displayTime: 3000 });
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(str).then(ok).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
   Hive.ui = {
     init: init,
     notify: notify,
     openModal: openModal,
     confirm: confirm,
+    copyText: copyText,
     downloadBlob: downloadBlob,
     renderEmptyRow: renderEmptyRow,
     renderErrorState: renderErrorState,

@@ -525,16 +525,6 @@ a.q-kpi-card:hover {
   gap: var(--q-space-2);
 }
 
-.q-empty-state {
-  padding: var(--q-space-8) var(--q-space-4);
-  text-align: center;
-  color: var(--q-text-muted);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--q-space-2);
-}
-
 /* --------------------------------------------------------------------------
    Firewall Action Badges, Priority Controls & Row States
    -------------------------------------------------------------------------- */

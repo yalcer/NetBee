@@ -56,7 +56,13 @@
     if (scriptPromises[src]) return scriptPromises[src];
 
     // Check if already present in DOM (e.g. preloaded or test environment)
-    var existing = document.querySelector ? document.querySelector('script[src="' + src + '"], script[data-q-lazy-src="' + src + '"]') : null;
+    var existing = null;
+    if (document.scripts) {
+      for (var i = 0; i < document.scripts.length; i++) {
+        var sc = document.scripts[i];
+        if (sc.getAttribute('src') === src || sc.getAttribute('data-q-lazy-src') === src) { existing = sc; break; }
+      }
+    }
     if (existing && existing.getAttribute('data-q-loaded') === 'true') {
       scriptPromises[src] = Promise.resolve(src);
       return scriptPromises[src];
@@ -91,7 +97,10 @@
    */
   function prefetchScript(src) {
     if (!src || scriptPromises[src] || !document || !document.head || !document.createElement) return;
-    if (document.querySelector('link[rel="prefetch"][href="' + src + '"], script[src="' + src + '"]')) return;
+    var links = document.head.getElementsByTagName('link');
+    for (var j = 0; j < links.length; j++) {
+      if (links[j].rel === 'prefetch' && links[j].getAttribute('href') === src) return;
+    }
     var link = document.createElement('link');
     link.rel = 'prefetch';
     link.as = 'script';

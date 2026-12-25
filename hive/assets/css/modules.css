@@ -1137,7 +1137,7 @@
 
 .q-setup-mode .q-sidebar,
 .q-setup-mode .q-topbar,
-.q-setup-mode .q-staged-banner,
+.q-setup-mode #q-staged-banner,
 .q-setup-mode .q-staged-dock {
   display: none !important;
 }
@@ -1827,7 +1827,7 @@
 .q-gauge-val-primary {
   font-family: var(--q-font-mono);
   font-size: 19px;
-  font-weight: 700;
+  font-weight: var(--q-weight-semibold);
 }
 
 .q-gauge-val-label {
@@ -1881,7 +1881,7 @@
 .q-donut-center-val {
   font-family: var(--q-font-mono);
   font-size: 16px;
-  font-weight: 700;
+  font-weight: var(--q-weight-semibold);
 }
 
 .q-donut-center-lbl {

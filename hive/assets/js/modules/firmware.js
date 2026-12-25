@@ -308,7 +308,7 @@
       .attr('title', bootedAlreadyGood ? 'Booted slot is already confirmed Good' : 'Mark booted slot as Good');
     $mgBtn.find('span').text(bootedAlreadyGood ? 'Slot Confirmed' : 'Confirm Slot');
     var canOtaUpload = Boolean(!isInstalling && ota.available && ota.ab_mode);
-    state.$root.find('#q-ota-select-btn').prop('disabled', !canOtaUpload).toggleClass('disabled', !canOtaUpload);
+    state.$root.find('#q-ota-select-file-btn').prop('disabled', !canOtaUpload).toggleClass('disabled', !canOtaUpload);
     state.$root.find('#q-ota-install-url-btn').prop('disabled', isInstalling || !ota.available || !ota.ab_mode || !ota.keyring_present);
     if (Hive.icons) Hive.icons.render(state.$root[0]);
   }
