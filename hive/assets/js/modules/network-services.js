@@ -822,7 +822,7 @@
         '      <div class="q-toolbar">' +
         '        <div class="q-toolbar-left">' +
         '          <h2 class="q-card-title" style="margin-right:12px;">Active DHCP Leases</h2>' +
-        '          <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-lease-search" placeholder="Filter IP, MAC, hostname..."></div>' +
+        '          <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-lease-search" aria-label="Filter active DHCP leases" placeholder="Filter IP, MAC, hostname..."></div>' +
         '        </div>' +
         '        <div class="q-toolbar-right">' +
         '          <button type="button" class="ui mini secondary button" id="q-dhcp-leases-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Leases</span></button>' +

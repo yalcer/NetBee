@@ -147,14 +147,32 @@
     }
   }
 
+  var lastDrawerFocusEl = null;
+
   function setMobileDrawer(open) {
     var root = document.documentElement;
+    var wasOpen = root.classList.contains('q-mobile-nav-open');
     root.classList.toggle('q-mobile-nav-open', open);
     if (document.body) {
       document.body.classList.toggle('q-drawer-scroll-lock', open);
     }
     $('[data-q-mobile-menu]').attr('aria-expanded', String(open));
-    $('#q-sidebar').attr('aria-hidden', window.innerWidth <= MOBILE_BREAKPOINT ? String(!open) : 'false');
+    var isMob = window.innerWidth <= MOBILE_BREAKPOINT;
+    $('#q-sidebar').attr('aria-hidden', isMob ? String(!open) : 'false');
+    var mainWrap = document.querySelector('.q-main-wrapper');
+    if (mainWrap && 'inert' in mainWrap) {
+      mainWrap.inert = Boolean(open && isMob);
+    }
+    if (open && !wasOpen) {
+      lastDrawerFocusEl = document.activeElement;
+      var firstFocus = document.querySelector('#q-sidebar .q-nav-item.is-active, #q-sidebar .q-nav-item');
+      if (firstFocus && typeof firstFocus.focus === 'function') {
+        window.setTimeout(function () { firstFocus.focus(); }, 40);
+      }
+    } else if (!open && wasOpen && lastDrawerFocusEl && typeof lastDrawerFocusEl.focus === 'function') {
+      try { lastDrawerFocusEl.focus(); } catch (e) {}
+      lastDrawerFocusEl = null;
+    }
   }
 
   function bindMobileDrawerGestures() {
@@ -946,15 +964,17 @@
         lastGroup = item.group;
       }
       html +=
-        '<button type="button" role="option" aria-selected="' + (idx === 0 ? 'true' : 'false') + '" class="q-cmd-item' + (idx === 0 ? ' is-selected' : '') + '" data-cmd-idx="' + idx + '">' +
+        '<button type="button" id="q-cmd-opt-' + idx + '" role="option" aria-selected="' + (idx === 0 ? 'true' : 'false') + '" class="q-cmd-item' + (idx === 0 ? ' is-selected' : '') + '" data-cmd-idx="' + idx + '">' +
         '  <span class="q-cmd-item-left"><i data-lucide="' + esc(item.icon) + '" class="q-icon q-icon-sm"></i><span>' + esc(item.label) + '</span></span>' +
         '  <span class="q-cmd-item-sub">' + esc(item.sub) + '</span>' +
         '</button>';
     });
     $list.html(html);
+    $('#q-cmd-input').attr('aria-activedescendant', cmdState.items.length ? 'q-cmd-opt-0' : '');
     if (Hive.icons) Hive.icons.render($list[0]);
   }
 
+  var cmdHydratedOnce = false;
   function openCommandPalette() {
     if (!Hive.auth || !Hive.auth.isAuthenticated()) return;
     if (Hive.auth.getSession().mustChangePassword) return;
@@ -967,6 +987,19 @@
         $('#q-cmd-input').trigger('focus');
       }
     });
+    if (!cmdHydratedOnce && Hive.services && typeof Hive.services.ensureDomain === 'function') {
+      cmdHydratedOnce = true;
+      Promise.all([
+        Hive.services.ensureDomain('vpn').catch(function () {}),
+        Hive.services.ensureDomain('dhcpDns').catch(function () {}),
+        Hive.services.ensureDomain('adblock').catch(function () {}),
+        Hive.services.ensureDomain('settings').catch(function () {})
+      ]).then(function () {
+        if ($('#q-cmd-modal').hasClass('active')) {
+          renderCommandList($('#q-cmd-input').val() || '');
+        }
+      });
+    }
   }
 
   function executeCommandAt(idx) {

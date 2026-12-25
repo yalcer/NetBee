@@ -46,7 +46,7 @@
           {
             id: 'overview-devices',
             label: 'Connected Devices',
-            icon: 'laptop',
+            icon: 'monitor-smartphone',
             route: '/overview/devices',
             group: 'Overview',
             status: 'active',
@@ -157,7 +157,7 @@
           {
             id: 'security-adblock',
             label: 'Ad/Tracker Block',
-            icon: 'shield-alert',
+            icon: 'shield-ban',
             route: '/security/adblock',
             group: 'Security',
             status: 'active',

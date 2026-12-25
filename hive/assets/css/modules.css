@@ -95,6 +95,11 @@
   gap: var(--q-space-2);
 }
 
+.q-gateway-top .ui.label {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .q-gateway-name {
   font-weight: var(--q-weight-semibold);
   color: var(--q-text);
@@ -870,9 +875,16 @@
 /* ---- Firewall Global Security Posture Grid (Task 8a) ---- */
 .q-fw-posture-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
   gap: 12px 20px;
   align-items: center;
+}
+
+.q-fw-posture-grid .ui.toggle.checkbox label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 .q-fw-posture-footer {

@@ -509,7 +509,7 @@
       '  <div class="ui tab' + (isSvc ? ' active' : '') + ' q-tab-plain" data-tab="service">' +
       '    <div class="q-toolbar">' +
       '      <div class="q-toolbar-left">' +
-      '        <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-slog-search" placeholder="Search process, PID, message..."></div>' +
+      '        <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-slog-search" aria-label="Search service logs" placeholder="Search process, PID, message..."></div>' +
       '        <div class="ui selection dropdown" id="q-slog-mod-dd" data-q-manual-init style="min-width:158px;">' +
       '          <input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Processes</div>' +
       '          <div class="menu"><div class="item" data-value="all">All Processes</div></div>' +
@@ -576,7 +576,7 @@
       '  <div class="ui tab' + (!isSvc ? ' active' : '') + ' q-tab-plain" data-tab="kernel">' +
       '    <div class="q-toolbar">' +
       '      <div class="q-toolbar-left">' +
-      '        <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-klog-search" placeholder="Search kernel subsystem, eth0, eth1..."></div>' +
+      '        <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-klog-search" aria-label="Search kernel logs" placeholder="Search kernel subsystem, eth0, eth1..."></div>' +
       '        <div class="ui selection dropdown" id="q-klog-sub-dd" data-q-manual-init style="min-width:158px;">' +
       '          <input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Subsystems</div>' +
       '          <div class="menu"><div class="item" data-value="all">All Subsystems</div></div>' +
@@ -649,7 +649,7 @@
       '    <div class="q-ds-group-label" style="margin-bottom:6px;font-size:11px;text-transform:uppercase;color:var(--q-text-muted);font-weight:600;">Raw Syslog Line</div>' +
       '    <pre class="q-code-block" id="q-slog-det-raw" style="white-space:pre-wrap;word-break:break-word;"></pre>' +
       '  </div>' +
-      '  <div class="actions"><button type="button" class="ui primary cancel button">Close</button></div>' +
+      '  <div class="actions"><button type="button" class="ui secondary cancel button">Close</button></div>' +
       '</div>' +
 
       '<div class="ui small modal" id="q-kern-log-modal" role="dialog" aria-labelledby="q-klog-det-title">' +
@@ -662,7 +662,7 @@
       '    <div class="q-ds-group-label" style="margin-bottom:6px;font-size:11px;text-transform:uppercase;color:var(--q-text-muted);font-weight:600;">Raw dmesg Output</div>' +
       '    <pre class="q-code-block" id="q-klog-det-raw" style="white-space:pre-wrap;word-break:break-word;"></pre>' +
       '  </div>' +
-      '  <div class="actions"><button type="button" class="ui primary cancel button">Close</button></div>' +
+      '  <div class="actions"><button type="button" class="ui secondary cancel button">Close</button></div>' +
       '</div>'
     );
   }

@@ -170,9 +170,13 @@
 
     var navTarget = mod.navRoute || (navItem ? navItem.route : route);
     $('.q-nav-item, .q-bottom-nav-item').removeClass('is-active');
-    $('.q-nav-item, .q-bottom-nav-item')
+    var $activeNav = $('.q-nav-item, .q-bottom-nav-item')
       .filter(function () { return $(this).attr('data-q-route') === navTarget; })
       .addClass('is-active');
+    var sidebarActive = $activeNav.filter('.q-nav-item')[0];
+    if (sidebarActive && typeof sidebarActive.scrollIntoView === 'function') {
+      try { sidebarActive.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+    }
 
     var groupName = mod.group || (navItem ? navItem.group : 'Module');
     var title = mod.title || (navItem ? navItem.label : 'Hive');

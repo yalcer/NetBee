@@ -1194,7 +1194,7 @@
         // Toolbar
         '<div class="q-toolbar">' +
         '  <div class="q-toolbar-left">' +
-        '    <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-fw-search" placeholder="Search IP, interface, port, alias, description..."></div>' +
+        '    <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-fw-search" aria-label="Search firewall rules" placeholder="Search IP, port, alias, rule..."></div>' +
         '    <div class="ui selection dropdown" id="q-fw-action-filter" data-q-manual-init style="min-width:140px;">' +
         '      <input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Actions</div>' +
         '      <div class="menu">' +

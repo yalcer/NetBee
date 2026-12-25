@@ -63,16 +63,17 @@
       var position = $trigger.attr('data-position') || 'top center';
       var htmlTarget = $trigger.attr('data-popup-target');
 
+      var isTouch = window.innerWidth <= 768 || (typeof window.matchMedia === 'function' && window.matchMedia('(hover: none), (pointer: coarse)').matches);
       var popupOpts = {
         position: position,
-        hoverable: true,
+        hoverable: !isTouch,
+        on: $trigger.attr('data-popup-on') || (isTouch ? 'click' : 'hover'),
         variation: 'small',
         delay: { show: 120, hide: 80 }
       };
 
       if (htmlTarget) {
         popupOpts.popup = $(htmlTarget);
-        popupOpts.on = $trigger.attr('data-popup-on') || 'hover';
       }
 
       $trigger.popup(popupOpts);

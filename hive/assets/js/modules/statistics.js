@@ -910,7 +910,7 @@
       '      <div class="text">WAN</div>' +
       '      <div class="menu"></div>' +
       '    </div>' +
-      '    <button type="button" class="ui small ' + (state.liveEnabled ? 'primary' : 'secondary') + ' button" id="q-stat-live-btn" aria-pressed="' + String(state.liveEnabled) + '"><i data-lucide="activity" class="q-icon q-icon-sm"></i><span>' + (state.liveEnabled ? 'Live: On' : 'Live: Off') + '</span></button>' +
+      '    <button type="button" class="ui small secondary button" id="q-stat-live-btn" aria-pressed="' + String(state.liveEnabled) + '"><span class="q-status-dot ' + (state.liveEnabled ? 'is-success' : '') + '" id="q-stat-live-dot" style="margin-right:2px;"></span><span>' + (state.liveEnabled ? 'Live: On' : 'Live: Off') + '</span></button>' +
       '    <button type="button" class="ui small secondary button" id="q-stat-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
       '  </div>' +
       '</div>' +
@@ -1095,9 +1095,9 @@
     $container.on('click.qStats', '#q-stat-live-btn', function () {
       state.liveEnabled = !state.liveEnabled;
       var $btn = $(this);
-      $btn.toggleClass('primary', state.liveEnabled).toggleClass('secondary', !state.liveEnabled);
       $btn.attr('aria-pressed', String(state.liveEnabled));
-      $btn.find('span').text(state.liveEnabled ? 'Live: On' : 'Live: Off');
+      $btn.find('#q-stat-live-dot').toggleClass('is-success', state.liveEnabled);
+      $btn.find('span:last').text(state.liveEnabled ? 'Live: On' : 'Live: Off');
       if (state.liveEnabled) startPolling();
       else stopPolling();
     });
@@ -1180,6 +1180,7 @@
 
   Hive.router.register('/overview/statistics', {
     title: 'Statistics',
+    group: 'Overview',
     mount: mount,
     unmount: unmount
   });

@@ -344,7 +344,7 @@
         '  <div class="q-toolbar">' +
         '    <div class="q-toolbar-left">' +
         '      <h2 class="q-card-title" style="margin-right:12px;"><i data-lucide="git-fork" class="q-icon q-text-accent"></i><span>Persisted Static Routes</span></h2>' +
-        '      <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-rt-search" placeholder="Filter CIDR, gateway, interface..."></div>' +
+        '      <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-rt-search" aria-label="Filter static routes" placeholder="Filter CIDR, gateway, interface..."></div>' +
         '    </div>' +
         '    <div class="q-toolbar-right">' +
         '      <button type="button" class="ui primary small button" id="q-rt-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Static Route</span></button>' +
@@ -377,7 +377,7 @@
         '  <div class="q-toolbar">' +
         '    <div class="q-toolbar-left">' +
         '      <h2 class="q-card-title" style="margin-right:12px;"><i data-lucide="users" class="q-icon q-text-accent"></i><span>ARP &amp; IPv6 NDP Neighbor Table</span></h2>' +
-        '      <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-nb-search" placeholder="Filter IP, MAC, interface..."></div>' +
+        '      <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-nb-search" aria-label="Filter network neighbors" placeholder="Filter IP, MAC, interface..."></div>' +
         '    </div>' +
         '    <div class="q-toolbar-right"><span class="ui label q-mono" id="q-nb-count"></span></div>' +
         '  </div>' +

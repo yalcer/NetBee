@@ -223,20 +223,18 @@
     state.$root.find('#q-fl-rdns-label').text(state.rdnsEnabled ? 'rDNS Active' : 'Resolve Hostnames');
 
     var rows = getFiltered(localMap);
-    var countText = rows.length > 250
-      ? ('Showing 250 of ' + rows.length + ' matching (' + state.flows.length + ' total)')
-      : (rows.length + ' of ' + state.flows.length + ' connections');
+    var countText = rows.length + ' of ' + state.flows.length + ' connections';
     state.$root.find('#q-fl-count').text(countText);
 
     var $tbody = state.$root.find('#q-fl-tbody');
     if (!rows.length) {
       if (Hive.lazy) Hive.lazy.disconnect($tbody);
       $tbody.html('<tr><td colspan="8" style="text-align:center;padding:28px;color:var(--q-text-muted);">No active connections match the current filter.</td></tr>');
-      if (Hive.icons) Hive.icons.render();
+      if (Hive.icons) Hive.icons.render($tbody[0]);
       return;
     }
 
-    var capped = rows.slice(0, 250);
+    var capped = rows;
     function renderFlowRow(f) {
       var isEst = f.state.indexOf('ESTABLISHED') !== -1 || f.state.indexOf('ASSURED') !== -1;
       var stCls = isEst ? 'q-status-success' : 'q-status-info';
@@ -338,7 +336,7 @@
     state.mountToken += 1;
     var token = state.mountToken;
     state.$root = $container;
-    state.search = '';
+    state.search = (Hive.router && Hive.router.getQueryParam) ? (Hive.router.getQueryParam('q') || '') : '';
     state.zone = 'all';
     state.proto = 'all';
     state.flowState = 'all';
@@ -385,7 +383,7 @@
 
         '<div class="q-toolbar">' +
         '  <div class="q-toolbar-left">' +
-        '    <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-fl-search" placeholder="Search IP, hostname, port, state..."></div>' +
+        '    <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-fl-search" aria-label="Search active connections" value="' + Hive.format.escapeHtml(state.search || '') + '" placeholder="Search IP, host, port, state..."></div>' +
         '    <div class="ui selection dropdown" id="q-fl-zone-dd" data-q-manual-init style="min-width:130px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Zones</div><div class="menu"><div class="item" data-value="all">All Zones</div><div class="item" data-value="lan">LAN</div><div class="item" data-value="wan">WAN</div><div class="item" data-value="vpn">VPN</div></div></div>' +
         '    <div class="ui selection dropdown" id="q-fl-proto-dd" data-q-manual-init style="min-width:120px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Protos</div><div class="menu"><div class="item" data-value="all">All Protos</div><div class="item" data-value="TCP">TCP</div><div class="item" data-value="UDP">UDP</div><div class="item" data-value="ICMP">ICMP / v6</div></div></div>' +
         '    <div class="ui selection dropdown" id="q-fl-state-dd" data-q-manual-init style="min-width:150px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All States</div><div class="menu"><div class="item" data-value="all">All States</div><div class="item" data-value="ESTABLISHED">ESTABLISHED</div><div class="item" data-value="TIME_WAIT">TIME_WAIT</div><div class="item" data-value="ASSURED">ASSURED</div></div></div>' +

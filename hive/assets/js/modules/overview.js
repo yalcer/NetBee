@@ -49,11 +49,17 @@
         var badgeCls = isOnline ? 'q-status-success' : 'q-status-warning';
         var dotCls = isOnline ? 'is-success' : 'is-warning';
         var statusText = isOnline ? (hasV6 ? 'Dual-Stack' : 'Online') : 'Waiting';
+        var friendlyName = String(gw.name || 'WAN Uplink')
+          .replace(/^WAN_UPLINK\s*\(ONT_VLAN\)$/i, 'Fiber ONT Uplink')
+          .replace(/^WAN_UPLINK\s*\(PPPOE\)$/i, 'PPPoE Uplink')
+          .replace(/^WAN_UPLINK\s*\(DHCP\)$/i, 'Ethernet WAN (DHCP)')
+          .replace(/^WAN_UPLINK\s*\(STATIC\)$/i, 'Static IPv4 WAN')
+          .replace(/^WAN_UPLINK$/i, 'Primary WAN Uplink');
         return (
           '<div class="q-gateway-item">' +
           '  <div>' +
           '    <div class="q-gateway-top">' +
-          '      <span class="q-gateway-name"><span class="q-status-dot ' + dotCls + '"></span><span class="q-mono">' + esc(gw.name) + '</span></span>' +
+          '      <span class="q-gateway-name"><span class="q-status-dot ' + dotCls + '"></span><span>' + esc(friendlyName) + '</span></span>' +
           '      <span class="ui label ' + badgeCls + '">' + statusText + '</span>' +
           '    </div>' +
           '    <div class="q-text-muted" style="font-size:12px;margin-top:6px;">' + esc(gw.role || 'Primary WAN') + ' · Dev <span class="q-mono">' + esc(gw.iface) + '</span></div>' +
@@ -61,8 +67,8 @@
           '  <div class="q-gateway-metrics">' +
           '    <div><span class="q-gateway-metric-label">WAN IPv4</span><span class="q-gateway-metric-val q-mono q-copy-inline">' + esc(wanIp) + (wanIp && wanIp !== '—' ? '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(wanIp) + '" data-q-copy-label="WAN IPv4" aria-label="Copy WAN IPv4" title="Copy WAN IPv4"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button>' : '') + '</span></div>' +
           '    <div><span class="q-gateway-metric-label">Next Hop</span><span class="q-gateway-metric-val q-mono">' + esc(gw.address || '—') + '</span></div>' +
-          (hasV6 ? '    <div><span class="q-gateway-metric-label">WAN IPv6</span><span class="q-gateway-metric-val q-mono q-copy-inline" style="word-break:break-all;">' + esc(wanV6 || 'Link-Local / PD') + (wanV6 ? '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(wanV6) + '" data-q-copy-label="WAN IPv6" aria-label="Copy WAN IPv6" title="Copy WAN IPv6"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button>' : '') + '</span></div>' : '') +
-          (hasV6 && (lanV6Prefix || v6Gw) ? '    <div><span class="q-gateway-metric-label">' + (lanV6Prefix ? 'LAN IPv6 Prefix' : 'IPv6 Gateway') + '</span><span class="q-gateway-metric-val q-mono q-copy-inline" style="word-break:break-all;">' + esc(lanV6Prefix || v6Gw) + '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(lanV6Prefix || v6Gw) + '" data-q-copy-label="' + (lanV6Prefix ? 'LAN IPv6 Prefix' : 'IPv6 Gateway') + '" aria-label="Copy IPv6 address" title="Copy"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button></span></div>' : '') +
+          (hasV6 ? '    <div><span class="q-gateway-metric-label">WAN IPv6</span><span class="q-gateway-metric-val q-mono q-copy-inline" style="overflow-wrap:anywhere;">' + esc(wanV6 || 'Link-Local / PD') + (wanV6 ? '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(wanV6) + '" data-q-copy-label="WAN IPv6" aria-label="Copy WAN IPv6" title="Copy WAN IPv6"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button>' : '') + '</span></div>' : '') +
+          (hasV6 && (lanV6Prefix || v6Gw) ? '    <div><span class="q-gateway-metric-label">' + (lanV6Prefix ? 'LAN IPv6 Prefix' : 'IPv6 Gateway') + '</span><span class="q-gateway-metric-val q-mono q-copy-inline" style="overflow-wrap:anywhere;">' + esc(lanV6Prefix || v6Gw) + '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(lanV6Prefix || v6Gw) + '" data-q-copy-label="' + (lanV6Prefix ? 'LAN IPv6 Prefix' : 'IPv6 Gateway') + '" aria-label="Copy IPv6 address" title="Copy"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button></span></div>' : '') +
           '    <div><span class="q-gateway-metric-label">Interface</span><span class="q-gateway-metric-val q-mono">' + esc(gw.iface || 'eth1') + '</span></div>' +
           '    <div><span class="q-gateway-metric-label">Link Mode</span><span class="q-gateway-metric-val q-mono">' + esc(modeLabel) + '</span></div>' +
           '  </div>' +
@@ -336,12 +342,12 @@
       '    <div class="ui tiny success progress" id="q-ov-ab-bar"><div class="bar"></div></div>' +
       '  </a>' +
 
-      '  <div class="q-kpi-card">' +
+      '  <a href="#/overview/statistics" class="q-kpi-card q-kpi-card-link">' +
       '    <div class="q-kpi-head"><span class="q-kpi-label">Router Health</span><span class="q-kpi-icon"><i data-lucide="cpu" class="q-icon q-icon-sm"></i></span></div>' +
       '    <div class="q-kpi-value" id="q-ov-health-val">0%</div>' +
       '    <div class="q-kpi-sub"><span class="q-mono" id="q-ov-health-mem"></span><span class="q-mono" id="q-ov-uptime"></span></div>' +
       '    <div class="ui tiny progress" id="q-ov-health-bar"><div class="bar"></div></div>' +
-      '  </div>' +
+      '  </a>' +
       '</div>' +
 
       '<div class="q-overview-grid">' +
@@ -352,10 +358,10 @@
       '          <h2 class="q-card-title"><i data-lucide="waves" class="q-icon q-text-accent"></i><span id="q-ov-wan-chart-title">WAN Throughput</span></h2>' +
       '          <p class="q-card-subtitle">Live 60-second rolling stream (2s resolution) and historical bandwidth (1h / 24h).</p>' +
       '        </div>' +
-      '        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-      '          <button type="button" class="ui mini secondary button" id="q-ov-live-toggle" aria-pressed="false" title="Pause or resume chart updates">' +
+      '        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">' +
+      '          <button type="button" class="ui small secondary button" id="q-ov-live-toggle" aria-pressed="false" title="Pause or resume chart updates">' +
       '            <span id="q-ov-live-icon"><i data-lucide="pause" class="q-icon q-icon-sm"></i></span>' +
-      '            <span id="q-ov-live-label">Pause Chart</span>' +
+      '            <span id="q-ov-live-label">Pause</span>' +
       '          </button>' +
       '          <div class="ui small buttons" id="q-ov-range-group" role="group" aria-label="Throughput timeframe">' +
       '            <button type="button" class="ui button' + (state.range === '15m' ? ' active' : '') + '" data-range="15m">Live</button>' +
@@ -365,9 +371,12 @@
       '        </div>' +
       '      </div>' +
       '      <div id="q-ov-throughput-chart"></div>' +
-      '      <div class="q-chart-legend">' +
-      '        <span class="q-legend-item"><span class="q-legend-dot is-rx"></span> Download (RX): <strong class="q-mono" id="q-ov-rx-now"></strong> <span class="q-text-muted q-mono" id="q-ov-rx-peak"></span></span>' +
-      '        <span class="q-legend-item"><span class="q-legend-dot is-tx"></span> Upload (TX): <strong class="q-mono" id="q-ov-tx-now"></strong> <span class="q-text-muted q-mono" id="q-ov-tx-peak"></span></span>' +
+      '      <div class="q-chart-legend" style="justify-content:space-between;width:100%;">' +
+      '        <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">' +
+      '          <span class="q-legend-item"><span class="q-legend-dot is-rx"></span> Download (RX): <strong class="q-mono" id="q-ov-rx-now"></strong> <span class="q-text-muted q-mono" id="q-ov-rx-peak"></span></span>' +
+      '          <span class="q-legend-item"><span class="q-legend-dot is-tx"></span> Upload (TX): <strong class="q-mono" id="q-ov-tx-now"></strong> <span class="q-text-muted q-mono" id="q-ov-tx-peak"></span></span>' +
+      '        </div>' +
+      '        <a href="#/overview/statistics" class="q-text-muted" style="font-size:12px;text-decoration:underline;white-space:nowrap;">Full Statistics →</a>' +
       '      </div>' +
       '    </div>' +
       '  </div>' +

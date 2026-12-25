@@ -489,7 +489,7 @@
         '<div class="q-card">' +
         '  <div class="q-toolbar">' +
         '    <div class="q-toolbar-left">' +
-        '      <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-dev-search" placeholder="Search device name, IP, or MAC..."></div>' +
+        '      <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-dev-search" aria-label="Search connected devices" placeholder="Search name, IP, or MAC..."></div>' +
         '      <div class="q-dev-filter-pills">' +
         '        <button type="button" class="q-dev-pill is-active" data-dev-filter="all">All</button>' +
         '        <button type="button" class="q-dev-pill" data-dev-filter="online">Online</button>' +

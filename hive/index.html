@@ -58,7 +58,7 @@
         </div>
       </div>
 
-      <div class="ui negative message" id="q-login-error" hidden style="margin-bottom: var(--q-space-4);"></div>
+      <div class="ui negative message" id="q-login-error" role="alert" aria-live="assertive" hidden style="margin-bottom: var(--q-space-4);"></div>
 
       <form class="ui form" id="q-login-form" autocomplete="on">
         <div class="field">
@@ -68,7 +68,7 @@
         <div class="field">
           <label for="q-login-pass">Password</label>
           <div class="ui action input">
-            <input type="password" id="q-login-pass" name="password" placeholder="Enter password (first boot: netbee)" autocomplete="current-password" required>
+            <input type="password" id="q-login-pass" name="password" placeholder="Enter administrator password" autocomplete="current-password" required>
             <button type="button" class="ui icon button q-btn-ghost" id="q-login-toggle-pw" aria-label="Show or hide password" aria-pressed="false" title="Show / Hide Password">
               <i data-lucide="eye" class="q-icon q-icon-sm"></i>
             </button>
@@ -287,7 +287,7 @@
     <!-- Mobile Bottom Quick Navigation Bar (<= 768px) -->
     <nav class="q-mobile-bottom-nav" id="q-mobile-bottom-nav" aria-label="Quick mobile navigation">
       <a href="#/overview/system" class="q-bottom-nav-item" data-q-route="/overview/system">
-        <i data-lucide="activity" class="q-icon"></i>
+        <i data-lucide="layout-dashboard" class="q-icon"></i>
         <span>Overview</span>
       </a>
       <a href="#/overview/devices" class="q-bottom-nav-item" data-q-route="/overview/devices">
@@ -368,7 +368,7 @@
   </aside>
 
   <!-- Shared Modal: Quick Command Palette (Ctrl+K) -->
-  <div class="ui small modal q-shell-modal" id="q-cmd-modal" role="dialog" aria-labelledby="q-cmd-title">
+  <div class="ui small modal q-shell-modal" id="q-cmd-modal" role="dialog" aria-modal="true" aria-labelledby="q-cmd-title">
     <div class="header">
       <span class="q-modal-header-title" id="q-cmd-title">
         <i data-lucide="search" class="q-icon q-text-accent"></i>
@@ -381,7 +381,7 @@
     <div class="content">
       <div class="ui fluid input q-input-icon">
         <i data-lucide="search" class="q-icon"></i>
-        <input type="search" id="q-cmd-input" placeholder="Search routes, interfaces, peers, services, or actions..." autocomplete="off">
+        <input type="search" id="q-cmd-input" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="q-cmd-list" aria-label="Search routes, interfaces, peers, services, or actions" placeholder="Search routes, interfaces, peers, services, or actions..." autocomplete="off">
       </div>
       <div class="q-cmd-list" id="q-cmd-list" role="listbox" aria-label="Search results"></div>
     </div>
@@ -392,7 +392,7 @@
   </div>
 
   <!-- Shared Modal: Review & Apply Pending Changes -->
-  <div class="ui small modal q-shell-modal" id="q-staged-modal" role="dialog" aria-labelledby="q-staged-title">
+  <div class="ui small modal q-shell-modal" id="q-staged-modal" role="dialog" aria-modal="true" aria-labelledby="q-staged-title">
     <div class="header">
       <span class="q-modal-header-title" id="q-staged-title">
         <i data-lucide="layers" class="q-icon q-text-accent"></i>
@@ -416,7 +416,7 @@
   </div>
 
   <!-- Shared Shell Modal: Keyboard Shortcuts -->
-  <div class="ui small modal q-shell-modal" id="q-shortcuts-modal" role="dialog" aria-labelledby="q-shortcuts-title">
+  <div class="ui small modal q-shell-modal" id="q-shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="q-shortcuts-title">
     <div class="header">
       <span class="q-modal-header-title" id="q-shortcuts-title">
         <i data-lucide="keyboard" class="q-icon q-text-accent"></i>
@@ -433,6 +433,10 @@
           <span class="q-kv-value"><kbd>Ctrl</kbd> + <kbd>K</kbd></span>
         </div>
         <div class="q-kv-row">
+          <span class="q-kv-label">Review &amp; Apply Pending Changes</span>
+          <span class="q-kv-value"><kbd>Ctrl</kbd> + <kbd>S</kbd></span>
+        </div>
+        <div class="q-kv-row">
           <span class="q-kv-label">Collapse / Expand Sidebar (Desktop)</span>
           <span class="q-kv-value"><kbd>[</kbd></span>
         </div>
@@ -447,12 +451,12 @@
       </div>
     </div>
     <div class="actions">
-      <button type="button" class="ui primary approve button">Done</button>
+      <button type="button" class="ui secondary cancel button">Close</button>
     </div>
   </div>
 
   <!-- Shared Shell Modal: Session Context -->
-  <div class="ui small modal q-shell-modal" id="q-session-modal" role="dialog" aria-labelledby="q-session-title">
+  <div class="ui small modal q-shell-modal" id="q-session-modal" role="dialog" aria-modal="true" aria-labelledby="q-session-title">
     <div class="header">
       <span class="q-modal-header-title" id="q-session-title">
         <i data-lucide="terminal" class="q-icon q-text-accent"></i>

@@ -307,6 +307,8 @@
       .prop('disabled', !ota.available || !ota.ab_mode || isInstalling || bootedAlreadyGood)
       .attr('title', bootedAlreadyGood ? 'Booted slot is already confirmed Good' : 'Mark booted slot as Good');
     $mgBtn.find('span').text(bootedAlreadyGood ? 'Slot Confirmed' : 'Confirm Slot');
+    var canOtaUpload = Boolean(!isInstalling && ota.available && ota.ab_mode);
+    state.$root.find('#q-ota-select-btn').prop('disabled', !canOtaUpload).toggleClass('disabled', !canOtaUpload);
     state.$root.find('#q-ota-install-url-btn').prop('disabled', isInstalling || !ota.available || !ota.ab_mode || !ota.keyring_present);
     if (Hive.icons) Hive.icons.render(state.$root[0]);
   }
@@ -467,7 +469,7 @@
         '      <p class="q-text-muted q-fw-subpanel-desc">Download and install directly from an HTTPS or HTTP link.</p>' +
         '      <form class="ui form" id="q-ota-url-form" novalidate>' +
         '        <div class="ui action fluid input">' +
-        '          <input type="url" id="q-ota-url-input" class="q-mono" placeholder="https://releases.example.com/netbee-os.raucb">' +
+        '          <input type="url" id="q-ota-url-input" aria-label="Firmware bundle URL" class="q-mono" placeholder="https://releases.example.com/netbee-os.raucb">' +
         '          <button type="submit" class="ui small primary button" id="q-ota-install-url-btn">Install</button>' +
         '        </div>' +
         '      </form>' +
@@ -494,7 +496,7 @@
         '      <div class="ui fluid input" style="margin-bottom:8px;">' +
         '        <input type="password" id="q-fw-backup-pass" aria-label="Optional backup encryption passphrase" autocomplete="new-password" placeholder="Optional encryption passphrase (min 8 chars)">' +
         '      </div>' +
-        '      <div class="ui fluid input" id="q-fw-backup-pass2-wrap" hidden style="margin-bottom:10px;"><input type="password" id="q-fw-backup-pass2" autocomplete="new-password" placeholder="Confirm encryption passphrase"></div>' +
+        '      <div class="ui fluid input" id="q-fw-backup-pass2-wrap" hidden style="margin-bottom:10px;"><input type="password" id="q-fw-backup-pass2" aria-label="Confirm backup encryption passphrase" autocomplete="new-password" placeholder="Confirm encryption passphrase"></div>' +
         '      <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
         '        <button type="button" class="ui small primary button" id="q-fw-backup-dl-btn"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Download Backup</span></button>' +
         '        <button type="button" class="ui small basic button" id="q-fw-backup-inspect-btn"><i data-lucide="file-search" class="q-icon q-icon-sm"></i><span>View Files</span></button>' +

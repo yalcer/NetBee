@@ -1382,6 +1382,11 @@ body.q-drawer-scroll-lock {
   }
 
   /* ---- Statistics Module Mobile Refinements ---- */
+  .q-page-actions > .ui.dropdown {
+    flex: 1 1 100%;
+    min-width: 0 !important;
+  }
+
   .q-stat-gauges-stack {
     grid-template-columns: 1fr;
   }
@@ -1392,7 +1397,20 @@ body.q-drawer-scroll-lock {
   }
 
   .q-hbar-sub {
-    display: none;
+    display: block;
+    font-size: 11px;
+    margin-top: 2px;
+  }
+
+  /* Prevent unstackable log tables from forcing empty states off-screen on 390px viewports */
+  .q-table-wrap .ui.table.q-table-scroll {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  .q-table-wrap .ui.table.q-table-scroll td[colspan] {
+    white-space: normal !important;
+    word-break: break-word;
   }
 }
 
@@ -1421,8 +1439,8 @@ body.q-drawer-scroll-lock {
 }
 
 @media (hover: none), (pointer: coarse) {
-  .q-theme-toggle[data-tooltip]::before,
-  .q-theme-toggle[data-tooltip]::after {
+  [data-tooltip]::before,
+  [data-tooltip]::after {
     display: none !important;
     opacity: 0 !important;
     visibility: hidden !important;

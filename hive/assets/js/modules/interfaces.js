@@ -365,12 +365,14 @@
               return '    <div class="q-kv-row"><span class="q-kv-label">IPv4</span><span class="' + cls + '" title="' + esc(ai.title || ai.text) + '">' + esc(ai.text) + '</span></div>';
             })() +
             (hasV6 ? '    <div class="q-kv-row"><span class="q-kv-label">IPv6</span><span class="q-kv-value q-mono" style="word-break:break-all;font-size:12px;">' + esc(it.ipv6) + '</span></div>' : '') +
+            (it.mac && it.mac !== '—' ? '    <div class="q-kv-row"><span class="q-kv-label">MAC</span><span class="q-kv-value q-mono q-copy-inline">' + esc(it.mac) + '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(it.mac) + '" data-q-copy-label="MAC address" aria-label="Copy MAC address"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button></span></div>' : '') +
+            (it.gateway && it.gateway !== '—' ? '    <div class="q-kv-row"><span class="q-kv-label">Gateway</span><span class="q-kv-value q-mono">' + esc(it.gateway) + '</span></div>' : '') +
             '    <div class="q-kv-row"><span class="q-kv-label">Link / MTU</span><span class="q-kv-value q-mono">' + esc(it.speed) + ' · ' + it.mtu + '</span></div>' +
             '    <div class="q-kv-row"><span class="q-kv-label">Live Rate</span><span class="q-kv-value q-mono" data-if-rate>↓ ' + fmt.mbps(it.rxMbps) + ' · ↑ ' + fmt.mbps(it.txMbps) + '</span></div>' +
             '  </div>' +
             '  <div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-            (it.device === lanIf ? '<button type="button" class="ui mini primary button q-open-lan-btn">Edit LAN</button>' : '') +
-            (it.device === wanIf || it.device === 'ppp0' ? '<button type="button" class="ui mini primary button q-open-wan-btn">Edit WAN</button>' : '') +
+            (it.device === lanIf ? '<button type="button" class="ui mini secondary button q-open-lan-btn">Edit LAN</button>' : '') +
+            (it.device === wanIf || it.device === 'ppp0' ? '<button type="button" class="ui mini secondary button q-open-wan-btn">Edit WAN</button>' : '') +
             (isSpare ? '<button type="button" class="ui mini primary button q-assign-wan-btn" data-dev="' + esc(it.device) + '">Use as WAN</button><button type="button" class="ui mini secondary button q-assign-lan-btn" data-dev="' + esc(it.device) + '">Use as LAN</button>' : '') +
             (it.type === 'wireguard' ? '<a href="#/security/vpn" class="ui mini secondary button">Configure VPN</a>' : '') +
             (isPhys ? '<button type="button" class="ui mini secondary button q-open-eth-btn" data-dev="' + esc(it.device) + '">Ethtool</button>' : '') +
@@ -863,7 +865,12 @@
       state.wanConfig = data.wanConfig;
       state.ipv6Config = data.ipv6Config;
 
-      state.viewMode = 'cards';
+      try {
+        var savedMode = window.localStorage.getItem('hive.interfaces.viewMode');
+        state.viewMode = (savedMode === 'table' || savedMode === 'cards') ? savedMode : 'cards';
+      } catch (e) {
+        state.viewMode = 'cards';
+      }
 
       var html =
         '<div class="q-page-header">' +
@@ -890,12 +897,12 @@
 
         '<div class="q-toolbar">' +
         '  <div class="q-toolbar-left">' +
-        '    <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-if-search" placeholder="Search device, driver, IP, MAC..."></div>' +
+        '    <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-if-search" aria-label="Search network interfaces" placeholder="Search device, IP, MAC..."></div>' +
         '    <div class="ui selection dropdown" id="q-if-zone-filter" data-q-manual-init style="min-width:150px;"><input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Zones</div><div class="menu"><div class="item" data-value="all">All Zones</div><div class="item" data-value="lan">LAN</div><div class="item" data-value="wan">WAN</div><div class="item" data-value="vpn">WireGuard VPN</div><div class="item" data-value="unassigned">Spare / Unassigned</div></div></div>' +
         '    <span class="ui label q-mono" id="q-if-count"></span>' +
         '  </div>' +
         '  <div class="q-toolbar-right">' +
-        '    <button type="button" class="ui mini secondary button" id="q-swap-roles-btn"><i data-lucide="arrow-left-right" class="q-icon q-icon-sm"></i><span>Swap LAN ↔ WAN</span></button>' +
+        '    <button type="button" class="ui mini secondary button" id="q-swap-roles-btn"><i data-lucide="arrow-left-right" class="q-icon q-icon-sm"></i><span>Swap LAN / WAN</span></button>' +
         '    <div class="ui mini icon buttons" id="q-if-view-btns">' +
         '      <button type="button" class="ui button' + (state.viewMode === 'table' ? ' active' : '') + '" data-view="table" title="Table view" aria-label="Table view"><i data-lucide="list" class="q-icon q-icon-sm"></i></button>' +
         '      <button type="button" class="ui button' + (state.viewMode === 'cards' ? ' active' : '') + '" data-view="cards" title="Card view" aria-label="Card view"><i data-lucide="layout-grid" class="q-icon q-icon-sm"></i></button>' +
@@ -934,6 +941,7 @@
 
     $container.on('click.qIfaces', '#q-if-view-btns .button', function () {
       state.viewMode = $(this).attr('data-view') || 'table';
+      try { window.localStorage.setItem('hive.interfaces.viewMode', state.viewMode); } catch (e) {}
       $(this).addClass('active').siblings().removeClass('active');
       renderViewContent();
     });

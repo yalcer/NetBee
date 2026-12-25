@@ -771,9 +771,9 @@
 
     var svg =
       '<div class="q-gauge-card-inner">' +
-      '  <svg class="q-gauge-svg" viewBox="0 0 220 166" role="img" aria-label="' + escHtml(label) + ' gauge">' +
+      '  <svg class="q-gauge-svg" viewBox="0 0 220 176" role="img" aria-label="' + escHtml(label) + ' gauge">' +
       '    <path d="' + fullArc + '" fill="none" stroke="var(--q-border)" stroke-width="12" stroke-linecap="round" opacity="0.55"></path>' +
-      '    <path class="q-gauge-arc-peak" data-q-gauge-peak-arc d="' + fullArc + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + arcLen.toFixed(2) + '" stroke-dashoffset="' + peakOffset.toFixed(2) + '" style="opacity:' + (peak > 0 ? '0.26' : '0') + ';"></path>' +
+      '    <path class="q-gauge-arc-peak" data-q-gauge-peak-arc d="' + fullArc + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + arcLen.toFixed(2) + '" stroke-dashoffset="' + peakOffset.toFixed(2) + '" style="opacity:' + (peak > 0 ? '0.38' : '0') + ';"></path>' +
       '    <path class="q-gauge-arc-live" data-q-gauge-live-arc d="' + fullArc + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + arcLen.toFixed(2) + '" stroke-dashoffset="' + liveOffset.toFixed(2) + '" style="opacity:' + (live > 0 ? '1' : '0') + ';"></path>' +
       '    ' + ticksHtml +
       '    <g class="q-gauge-peak-needle" data-q-gauge-peak-needle style="transform-origin:' + cx + 'px ' + cy + 'px;transform:rotate(' + peakRotateDeg.toFixed(1) + 'deg);opacity:' + (peak > 0 ? '1' : '0') + ';">' +
@@ -783,8 +783,8 @@
       '    <text x="' + cx + '" y="96" text-anchor="middle" class="q-gauge-val-primary" data-q-gauge-peak-val fill="var(--q-text)">' + escHtml(fmtSpeed(peak)) + '</text>' +
       '    <text x="' + cx + '" y="115" text-anchor="middle" class="q-gauge-val-label" fill="var(--q-text-muted)">PEAK ' + escHtml(label.toUpperCase()) + '</text>' +
       '    <text x="' + cx + '" y="136" text-anchor="middle" class="q-gauge-val-live" data-q-gauge-live-val fill="' + color + '">Live: ' + escHtml(fmtSpeed(live)) + '</text>' +
-      '    <text x="28" y="158" text-anchor="start" class="q-chart-axis-text">0</text>' +
-      '    <text x="192" y="158" text-anchor="end" class="q-chart-axis-text" data-q-gauge-max-val>' + escHtml(fmtSpeed(maxScale)) + '</text>' +
+      '    <text x="18" y="168" text-anchor="start" class="q-chart-axis-text">0</text>' +
+      '    <text x="202" y="168" text-anchor="end" class="q-chart-axis-text" data-q-gauge-max-val>' + escHtml(fmtSpeed(maxScale)) + '</text>' +
       '  </svg>' +
       '  <div class="q-gauge-meta">' +
       '    <span class="q-text-muted" data-q-gauge-peak-at>' + (o.peakAt ? ('Reached: <strong class="q-mono">' + escHtml(o.peakAt) + '</strong>') : 'Waiting for traffic sample') + '</span>' +
