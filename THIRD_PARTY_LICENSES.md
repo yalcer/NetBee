@@ -27,8 +27,8 @@ When compiled into a Raspberry Pi 5 OS image (`sdcard.img`) or RAUC OTA bundle (
 
 | Component | License | Upstream Project / Corresponding Source |
 | :--- | :--- | :--- |
-| **Buildroot** (`2026.08.2`) | **GPL-2.0-or-later** | [buildroot.org](https://buildroot.org/) |
-| **Linux Kernel** (Raspberry Pi `bcm2712`, commit `21b410140c47`) | **GPL-2.0-only** | [github.com/raspberrypi/linux](https://github.com/raspberrypi/linux/tree/21b410140c47ffab5668399f6f143c7d7b935c8b) |
+| **Buildroot** (`2026.11`) | **GPL-2.0-or-later** | [buildroot.org](https://buildroot.org/) |
+| **Linux Kernel** (Raspberry Pi `bcm2712`, commit `0ee8ea6879f3`) | **GPL-2.0-only** | [github.com/raspberrypi/linux](https://github.com/raspberrypi/linux/tree/0ee8ea6879f3fb11df93ec906ccc37a7ef93fc1f) |
 | **AdGuardHome** (`v1.0.0`) | **GPL-3.0-only** | [github.com/AdguardTeam/AdGuardHome](https://github.com/AdguardTeam/AdGuardHome/tree/v1.0.0) *(binary release packaged in `adguardhome.mk`; full matching source available at the linked v1.0.0 tag)* |
 | **RAUC** | **LGPL-2.1-only** | [rauc.io](https://rauc.io/) / [github.com/rauc/rauc](https://github.com/rauc/rauc) |
 | **BusyBox** | **GPL-2.0-only** | [busybox.net](https://busybox.net/) |
@@ -40,7 +40,7 @@ When compiled into a Raspberry Pi 5 OS image (`sdcard.img`) or RAUC OTA bundle (
 | **OpenSSL** | **Apache-2.0** | [openssl.org](https://www.openssl.org/) |
 | **dhcpcd** | **BSD-2-Clause** | [github.com/NetworkConfiguration/dhcpcd](https://github.com/NetworkConfiguration/dhcpcd) |
 | **radvd** | **BSD-4-Clause-like** *(radvd permissive)* | [radvd.litech.org](https://radvd.litech.org/) |
-| **pppd** & **rp-pppoe** | **BSD-3-Clause** / **GPL-2.0-or-later** | [ppp.samba.org](https://ppp.samba.org/) |
+| **pppd** (with kernel `pppoe.so`) | **BSD-3-Clause** / **GPL-2.0-or-later** | [ppp.samba.org](https://ppp.samba.org/) |
 | **e2fsprogs**, **dosfstools**, **util-linux**, **kmod**, **eudev**, **logrotate**, **vnStat**, **mtr**, **triggerhappy** | **GPL-2.0** / **GPL-2.0-or-later** / **GPL-3.0-or-later** / **LGPL-2.1** | Standard Linux userspace packages (collected by `make legal-info`) |
 | **tcpdump** & **iperf3** | **BSD-3-Clause** | [tcpdump.org](https://www.tcpdump.org/) / [github.com/esnet/iperf](https://github.com/esnet/iperf) |
 | **libseccomp** | **LGPL-2.1-only** | [github.com/seccomp/libseccomp](https://github.com/seccomp/libseccomp) |

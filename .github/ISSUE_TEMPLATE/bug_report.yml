@@ -1,0 +1,43 @@
+name: Bug Report
+description: Report a bug in NetBee OS, netbeed, or the Hive Web UI
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: NetBee OS Version
+      placeholder: "e.g. 0.3.2"
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware (Raspberry Pi 5 RAM, PSU, WAN NIC)
+      placeholder: "e.g. RPi 5 4GB, Official 27W PSU, Realtek RTL8156B USB 2.5GbE"
+    validations:
+      required: true
+  - type: dropdown
+    id: wan_mode
+    attributes:
+      label: ISP WAN Mode
+      options:
+        - Automatic DHCP
+        - PPPoE
+        - PPPoE + 802.1Q VLAN
+        - DHCP + 802.1Q VLAN
+        - Static IPv4
+        - QEMU Virtual Lab
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and steps to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics / Support Bundle
+      description: "Attach the sanitized Support Bundle from Hive (System Logs -> Support Bundle; all passwords & private keys are automatically stripped) or paste relevant netbee-status output."

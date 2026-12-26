@@ -33,11 +33,11 @@
 
 ### Core Design Pillars
 
-- **Plug-and-Play Gigabit & 2.5GbE Throughput**: Ships with bundled Realtek USB/PCIe NIC microcode (`RTL8152`/`8153`/`8156`/`8168`/`8125`), automatic multi-core **RPS/RFS/XPS packet steering** across all four Cortex-A76 cores (`arm_boost=1`), bidirectional TCP MSS clamping, and `nftables` `fastpath` software flow offloading across DHCP, Static, 802.1Q VLAN, and PPPoE WAN links.
+- **Plug-and-Play Gigabit & 2.5GbE Throughput**: Ships with bundled Realtek USB/PCIe NIC microcode (`RTL8152`/`8153`/`8156`/`8168`/`8125`), automatic multi-core **RPS/RFS/XPS packet steering** across all four Cortex-A76 cores (`arm_boost=1`), built-in TCP **BBR**, bidirectional TCP MSS clamping, and `nftables` `fastpath` software flow offloading on Ethernet/DHCP/Static links (automatically bypassed on PPPoE/VLAN and while CAKE SQM is active).
 - **Dynamic Home-Router Flexibility**: Reassign physical Ethernet ports, perform atomic **LAN ↔ WAN swaps**, stack **802.1Q Fiber ONT VLAN tags** (e.g., `VLAN 35`) orthogonally over `DHCP`, `Static IPv4`, or `PPPoE`, pin MAC addresses via `udev`, and tune `ethtool` offloads or Jumbo/Baby-Jumbo MTUs directly from **Hive**.
 - **60-Second Anti-Lockout Safety**: Every potentially disruptive change to LAN addressing, WAN topology, NIC link speed, or firewall rulesets is guarded by an automatic **60-second rollback timer** — if browser connectivity is lost and not confirmed, `netbeed` atomically restores the last working state.
 - **100% Offline, Self-Contained Control Plane**: Zero cloud dependencies, zero external CDN/font requests, and zero bloated scripting runtimes on target. **Hive** (HTML/CSS/JS + local fonts & icons) is embedded into `/usr/share/netbee/web` and served over HTTPS (`:443`) with CSRF protection, 2-second Server-Sent Events (SSE) telemetry, and a dedicated mobile bottom-navigation drawer layout.
-- **Appliance Hardening, Display & Flash Longevity**: Default-drop IPv4/IPv6 `input`/`forward` firewall policy (with opt-in IPv6 lockdown when disabled), server-only `dropbear` SSH bound strictly to the LAN IP, compile-time removal of weak/legacy OpenSSL ciphers, 55 °C Active Cooler PWM fan profile, live read-only micro-HDMI `dmesg` console, hardware watchdog (`/dev/watchdog`), `noatime` ext4 rootfs, and RAM-backed `/var/log` (`tmpfs`) with hourly `logrotate`.
+- **Appliance Hardening, Display & Flash Longevity**: Default-drop IPv4/IPv6 `input`/`forward` firewall policy (with opt-in IPv6 lockdown when disabled), server-only `dropbear` SSH disabled by default on fresh boot (opt-in from Hive, bound strictly to the LAN IP), per-device randomized AdGuardHome loopback credentials, compile-time removal of weak/legacy OpenSSL ciphers, 55 °C Active Cooler PWM fan profile, live read-only micro-HDMI `dmesg` console, hardware watchdog (`/dev/watchdog`), `noatime` ext4 rootfs, and RAM-backed `/var/log` (`tmpfs`, including AdGuardHome 24h stats DB).
 
 ---
 
@@ -55,7 +55,7 @@ flowchart TB
         subgraph DATAPLANE["Linux Kernel Data Plane (Cortex-A76 x4 + RPS/XPS)"]
             WAN_IF["WAN Port (eth1 / eth1.35 / ppp0)"]
             NFT["nftables Stateful Firewall + NAT + Fastpath Flowtable"]
-            SQM["CAKE SQM Shaper (split-gso + DSCP wash)"]
+            SQM["CAKE SQM Shaper (diffserv4 + adaptive GSO + DSCP wash)"]
             WG["Kernel WireGuard VPN (wg0)"]
             LAN_IF["LAN Port (eth0 — 192.168.10.1/24)"]
         end
@@ -148,17 +148,44 @@ flowchart TB
 | **LAN DHCP Pool** | `192.168.10.100` – `192.168.10.200` | Served by `AdGuardHome` (`denyinterfaces eth0` enforced in `dhcpcd`) |
 | **Hive Web UI & `netbeed` API** | `https://192.168.10.1` | Unified LAN-only control plane (DNS, DHCP, AdBlock, Firewall, VPN, QoS, DDNS, OTA); login: **`admin`** / **`netbee`** |
 | **AdGuardHome Engine** | `127.0.0.1:3000` (Loopback-only) | Isolated internal control API (`skuid == 0` enforced); managed exclusively via **Hive** |
-| **Dropbear SSH** | `ssh root@192.168.10.1` | Bound strictly to `192.168.10.1:22`; default password: **`netbee`** |
+| **Dropbear SSH** | `ssh root@192.168.10.1` | **Disabled by default** on fresh boot (enable in **System → Users & Access**); bound strictly to `192.168.10.1:22` |
 
 > [!IMPORTANT]
 > On your very first login to **Hive**, the **First-Boot Setup Wizard** prompts you to change the default `admin` and `root` SSH password, pick your local timezone, and verify your physical WAN adapter link. You can also rotate passwords over SSH via `netbee-passwd`.
 
 > [!NOTE]
-> **About the Browser HTTPS Certificate Warning**: NetBee OS generates a unique local ECDSA P-256 self-signed TLS certificate on your Raspberry Pi 5 during first boot because browsers cannot issue public CA certificates for private LAN IPs (`192.168.10.1`). Click *Advanced → Proceed* on your first LAN visit, or upload your own internal CA certificate under **System → Users & Access**.
+> **About the Browser HTTPS Certificate Warning**: NetBee OS generates a unique per-device Local Root CA and ECDSA P-256 leaf certificate on your Raspberry Pi 5 during first boot because public CAs cannot issue certificates for private LAN IPs (`192.168.10.1`). Click *Advanced → Proceed* on your first visit, then download and trust the Local Root CA once under **System → Users & Access → HTTPS / TLS** (guides included for iOS, Android, Windows, macOS, Firefox, and Linux).
 
 ---
 
-## Step-by-Step Guide: From Source to Live Router
+## Quick Start (Prebuilt Release Image — Recommended for Home Users)
+
+If you want to run NetBee OS on your Raspberry Pi 5 without compiling Linux from source:
+
+1. Download the latest `netbee-os-<version>-rpi5.img.xz` and `SHA256SUMS` from [**GitHub Releases**](https://github.com/yalcer/NetBee/releases).
+2. Verify the archive checksum: `sha256sum -c SHA256SUMS`.
+3. Flash the image to a 16 GB+ high-endurance microSD card using **Raspberry Pi Imager** (*Choose OS → Use custom*, **skip** OS customisation) or `xzcat netbee-os-*.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync`.
+4. Connect your ISP modem / Fiber ONT to your USB 3.0 or PCIe WAN adapter (`eth1`) and your LAN switch / Wi-Fi Access Point to the built-in Raspberry Pi 5 Ethernet port (`eth0`).
+5. Power on, open **`https://192.168.10.1`**, sign in with **`admin` / `netbee`**, and complete the 4-step **First-Boot Setup Wizard**.
+
+> [!IMPORTANT]
+> **Boot Storage & Wi-Fi AP Scope (`v0.3.x`)**:
+> - **microSD Boot Only**: Current A/B GPT partition layouts target `/dev/mmcblk0` (microSD). NVMe HAT and USB SSD boot are not yet supported.
+> - **Dedicated Wired Router (No Onboard Wi-Fi AP)**: Raspberry Pi 5 onboard Wi-Fi & Bluetooth are intentionally disabled (`dtoverlay=disable-wifi`). To provide home Wi-Fi, connect any dedicated Access Point or switch your existing consumer Wi-Fi router / mesh system to **Access Point (AP) / Bridge Mode** (disabling its built-in DHCP server) and plug it into `eth0`.
+
+### Hardware & Feature Compatibility Matrix
+
+| Category | Status | Notes |
+| :--- | :--- | :--- |
+| **Boards** | Supported | Raspberry Pi 5 (2 GB / 4 GB / 8 GB / 16 GB) with **Official 27W 5V/5A USB-C PSU** (underpowered PSUs can cause USB 2.5GbE brownouts) |
+| **USB 3.0 & PCIe WAN NICs** | Supported | Realtek `RTL8156B` / `RTL8153` / `RTL8125` / `RTL8168`, Intel `I225`/`I226`/`I210`/`e1000e`, ASIX `AX88179`, Aquantia `AQC111`/`AQtion`, `ixgbe`, USB CDC/NCM |
+| **ISP WAN Modes** | Supported | `DHCPv4`, `Static IPv4`, `PPPoE`, orthogonal `802.1Q VLAN` (e.g. VLAN 7 / 35 / 101 / 201), opt-in `IPv6-PD` + `SLAAC` |
+| **Core Home Features** | Supported | `AdGuardHome` DNS/DHCP/AdBlock, `CAKE` SQM QoS, `WireGuard` VPN Server (`wg0`) + Client (`wg1`) with Split Tunnel & Kill Switch, `DDNS`, `RAUC` A/B OTA, AES-256-GCM `.nbak` Backups |
+| **Not Currently Included** | Out of Scope | `UPnP / NAT-PMP` (use manual Port Forwarding for gaming consoles), `IGMP` IPTV multicast proxy, `DS-Lite / MAP-E`, Multi-WAN failover, Multi-LAN / IoT VLAN bridge |
+
+---
+
+## Step-by-Step Guide: Building from Source
 
 ### Stage 1 — Hardware & Physical Topology
 
@@ -194,7 +221,7 @@ flowchart TB
 On an x86_64 or ARM64 Linux build machine (Ubuntu/Debian/Fedora/Arch), install standard Buildroot prerequisites (`git`, `make`, `gcc`, `g++`, `bc`, `bison`, `flex`, `libssl-dev`, `unzip`, `rsync`, `wget`, `cpio`, `file`, `python3`), then clone **NetBee** and unpack upstream **Buildroot 2026.11** right inside the repository root:
 
 ```bash
-git clone git@github.com:yalcer/NetBee.git
+git clone https://github.com/yalcer/NetBee.git
 cd NetBee
 
 wget https://buildroot.org/downloads/buildroot-2026.11.tar.gz
@@ -208,11 +235,13 @@ tar -xf buildroot-2026.11.tar.gz
 
 ### Stage 3 — Configure & Compile the OS Image
 
-Load the Raspberry Pi 5 router configuration and execute a full-core parallel build (`BR2_PER_PACKAGE_DIRECTORIES=y` with `-j$(nproc)`):
+Load the Raspberry Pi 5 router configuration, optionally generate your own RAUC OTA signing keypair (required if you want to install your own `.raucb` OTA updates later), and execute a full-core parallel build (`BR2_PER_PACKAGE_DIRECTORIES=y` with `-j$(nproc)`):
 
 ```bash
 make defconfig
+make ota-keys   # Generates gitignored rauc-keys/ca.key.pem + embeds public keyring.pem
 make build
+make bundle     # Optional: package signed output/images/netbee-*.raucb OTA update
 ```
 
 When compilation finishes, Buildroot generates the bootable artifacts in `output/images/`:
@@ -279,7 +308,7 @@ Navigate to **Network → Interfaces** (`#/network/interfaces`) to match your IS
    - Enable curated DNS blocklists, toggle one-click service blocks, or add custom domain rules. Optionally enable **Transparent DNS Redirect** in **Security → Firewall Rules** so hardcoded client DNS queries (`8.8.8.8`) are intercepted on LAN `:53`.
 3. **Remote Access VPN & Dynamic DNS (`Security → WireGuard VPN` & `System → General & Services → Dynamic DNS`)**:
    - Configure **Dynamic DNS** (`DuckDNS`, `Cloudflare`, `No-IP`, or a custom HTTPS webhook) so your dynamic ISP IP stays mapped to a stable hostname.
-   - Enable `wg0` (default `10.99.0.1/24` on UDP `:51820` — `AdGuardHome` automatically binds DNS to the WireGuard gateway IP), click **Add Peer** to generate a PresharedKey-protected client config, and scan the **QR code** directly in the mobile WireGuard app or download `.conf`.
+   - Enable `wg0` (default `10.66.66.1/24` on UDP `:51820` — `AdGuardHome` automatically binds DNS to the WireGuard gateway IP), click **Add Peer** to generate a PresharedKey-protected client config, and scan the **QR code** directly in the mobile WireGuard app or download `.conf`.
 4. **Encrypted Backup & RAUC A/B OTA Updates (`System → System & Backup`)**:
    - Click **Download Backup** (optionally protected with an **AES-256-GCM** passphrase as `.nbak`) to archive `/etc/netbee/`, firewall rules, `AdGuardHome.yaml`, WireGuard keys, timezone, custom `udev` rules, and SSH keys.
    - Upload signed `.raucb` firmware bundles directly in **Hive** to flash the inactive A/B root slot with automatic rollback if a boot fails.
@@ -354,8 +383,8 @@ NetBee OS uses deterministic SysV init scripts (`/etc/init.d/S*`) for sub-10-sec
 | `S35` / `S42` | `S35nftables` + `S42nft-offload` | Loads `/etc/nftables.conf` default-drop ruleset and enables `fastpath` flowtable |
 | `S40` / `S41` | `S40network` + `S41dhcpcd` | Brings up LAN/WAN/VLAN links and starts WAN DHCPv4 / DHCPv6-PD |
 | `S45` | `S45sqm` | Applies CAKE ingress/egress queue disciplines if enabled in `/etc/netbee/sqm.conf` |
-| `S49` | `S49chrony` | Synchronizes system clock via NTP and serves time to LAN clients |
-| `S50` | `S50dropbear` + `S50radvd` | Starts LAN-bound SSH server (`:22`) and IPv6 Router Advertisements |
+| `S49` | `S49chronyd` | Synchronizes system clock via NTP and serves time to LAN clients |
+| `S50` | `K50dropbear` + `S50radvd` | LAN-bound SSH server (`:22`, disabled by default — opt-in via Hive) and IPv6 Router Advertisements |
 | `S85` | `S85adguardhome` | Starts encrypted DNS resolver (`:53`), ad-blocking engine, and LAN DHCP server (`:67`) |
 | `S86` | `S86vnstatd` | Records persistent low-overhead bandwidth history in SQLite |
 | `S90` | `S90netbeed` | Restores persisted runtime state (WireGuard, static routes, `ethtool`, custom `udev` rules), starts physical carrier monitor, and serves **Hive** + `/api/v1/*` on `:443` |
@@ -402,12 +431,22 @@ NetBee/
 
 ---
 
+## Recovery & Unbricking
+
+1. **Automatic 60-Second Config Rollback**: Any disruptive LAN, WAN, firewall, or NIC change reverts automatically after 60 seconds if you lose access and do not click **Confirm Changes**.
+2. **Automatic 45-Second RAUC A/B Boot Fallback**: If a newly flashed `.raucb` OTA slot fails to boot or bring up `netbeed`, the Raspberry Pi 5 native `tryboot` watchdog automatically falls back to your last working slot and saves `/data/rauc-last-fail.log` (visible under **System Logs → Boot & OTA Events**).
+3. **Headless Physical Factory Reset (Forgotten Password / Lockout)**: Power off the Raspberry Pi 5, insert the microSD card into any computer, create an empty file named `FACTORY_RESET` on the first FAT32 partition (`AUTOBOOT`, partition 1), reinsert, and boot. `S00netbee-data` automatically wipes custom configs and restores defaults.
+4. **Local Debug Console**: Connect a 3-pin Raspberry Pi Debug Probe (`ttyAMA10`, `115200 8N1`) for root shell access (`netbee-passwd`). Note that the micro-HDMI display (`tty1`) is intentionally a **read-only live `dmesg` console** without a keyboard login prompt.
+
+---
+
 ## Make Targets & Customization
 
 | Command | Description |
 | :--- | :--- |
 | `make help` | List all available NetBee build and QEMU commands |
 | `make defconfig` | Load `netbee_rpi5_defconfig` into `output/` |
+| `make ota-keys` | Generate local ECDSA P-384 RAUC signing keypair + public verification keyring |
 | `make build` | Compile full parallel OS image (`output/images/sdcard.img`) |
 | `make bundle` | Package & sign an A/B RAUC OTA firmware update (`output/images/netbee-*.raucb`) |
 | `make legal-info` | Export Buildroot license manifest & source compliance archive (`output/legal-info/`) |

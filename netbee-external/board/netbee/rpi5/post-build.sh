@@ -119,6 +119,11 @@ KEYRING_SRC="${RAUC_KEYRING:-${BOARD_DIR}/rauc/keyring.pem}"
 if [ -f "${KEYRING_SRC}" ]; then
 	cp -f "${KEYRING_SRC}" "${TARGET_DIR}/etc/rauc/keyring.pem"
 	chmod 0644 "${TARGET_DIR}/etc/rauc/keyring.pem"
+elif [ "${NETBEE_REQUIRE_OTA_KEYRING:-0}" = "1" ]; then
+	echo "ERROR: RAUC public verification keyring missing (${KEYRING_SRC}). Run 'make ota-keys' or set RAUC_KEYRING." >&2
+	exit 1
+else
+	echo "WARNING: ${KEYRING_SRC} not found — building without /etc/rauc/keyring.pem (OTA updates disabled). Run 'make ota-keys' before 'make build' to enable signed OTA updates." >&2
 fi
 
 # Preserve pristine AdGuardHome.yaml and netbeed.json templates for one-click factory reset
