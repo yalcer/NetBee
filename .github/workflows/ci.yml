@@ -63,7 +63,7 @@ jobs:
           v1=$(sed -n 's/^NETBEE_VER="\${NETBEE_VERSION:-\([^}]*\)}"/\1/p' netbee-external/board/netbee/rpi5/post-build.sh)
           v2=$(sed -n 's/^NETBEED_VERSION = \(.*\)/\1/p' netbee-external/package/netbeed/netbeed.mk)
           v3=$(sed -n 's/^var version = "\([^"]*\)"/\1/p' netbee-external/package/netbeed/src/main.go)
-          v4=$(sed -n 's/^NETBEE_VERSION="\${NETBEE_VERSION:-\([^}]*\)}"/\1/p' scripts/build-rauc-bundle.sh)
+          v4=$(sed -n 's/^NETBEE_VER="\${NETBEE_VERSION:-\([^}]*\)}"/\1/p' scripts/build-rauc-bundle.sh)
           v5=$(sed -n "s/.*version:[[:space:]]*'\([^']*\)'.*/\1/p" hive/assets/js/core/config.js | head -n 1)
           echo "Versions: post-build=$v1 netbeed.mk=$v2 main.go=$v3 bundle=$v4 hive=$v5"
           test -n "$v1" && test "$v1" = "$v2" && test "$v1" = "$v3" && test "$v1" = "$v4" && test "$v1" = "$v5"

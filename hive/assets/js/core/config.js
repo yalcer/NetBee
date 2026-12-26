@@ -15,7 +15,7 @@
   Hive.config = {
     appName: 'Hive',
     slogan: 'NetBee OS Firewall',
-    version: '0.3.1',
+    version: '0.3.2',
     storageKeys: {
       theme: 'hive.theme',
       sidebarCollapsed: 'hive.sidebarCollapsed',
