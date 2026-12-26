@@ -18,6 +18,7 @@
     firewallConfig: null,
     interfaces: [],
     advancedOpen: false,
+    statusOpen: false,
     stateListener: null
   };
 
@@ -199,6 +200,7 @@
     var token = state.mountToken;
     state.$root = $container;
     state.advancedOpen = false;
+    state.statusOpen = false;
 
     Hive.services.sqm.getOverview().then(function (data) {
       if (!state.$root || token !== state.mountToken) return;
@@ -336,16 +338,30 @@
         '      <div class="ui toggle checkbox" id="q-sqm-ack-chk"><input type="checkbox" id="q-sqm-ack"><label for="q-sqm-ack">Egress TCP ACK-Filter (<code>ack-filter</code>) <button type="button" class="q-help-tip" data-q-popup data-content="Drops redundant duplicate TCP ACK packets on asymmetric upload links (e.g. cable/VDSL) to keep downloads fast. Usually unnecessary on symmetric fiber." aria-label="Help: ACK-Filter">?</button></label></div>' +
         '      <div class="ui toggle checkbox" id="q-sqm-wash-chk"><input type="checkbox" id="q-sqm-wash" checked><label for="q-sqm-wash">Wash Inbound ISP DSCP (<code>wash</code>) <button type="button" class="q-help-tip" data-q-popup data-content="Resets untrusted ISP QoS markings on incoming internet packets to Best Effort before queueing so external markings cannot starve LAN traffic." aria-label="Help: Wash DSCP">?</button></label></div>' +
         '    </div>' +
-        '      <div style="margin-top:var(--q-space-4);padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
-        '        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">' +
-        '          <strong style="font-size:12.5px;color:var(--q-text-secondary);">Effective CAKE Qdisc &amp; Live Kernel Status</strong>' +
-        '          <button type="button" class="ui mini secondary button" data-q-copy-target="#q-sqm-preview-code" data-q-copy-label="CAKE policy"><i data-lucide="copy" class="q-icon q-icon-xs"></i><span>Copy Policy</span></button>' +
-        '        </div>' +
-        '        <pre class="q-code-block" id="q-sqm-preview-code"></pre>' +
-        '      </div>' +
         '    </div>' +
         '  </div>' +
-        '</form>';
+        '</form>' +
+
+        '<div class="q-card" style="margin-top:var(--q-space-5);">' +
+        '  <div class="q-collapsible-toggle-bar">' +
+        '    <div>' +
+        '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Effective CAKE Qdisc &amp; Runtime Status</span></h2>' +
+        '      <p class="q-card-subtitle">Inspect the rendered Linux <code>tc</code> qdisc commands and live kernel CAKE egress/ingress queue statistics.</p>' +
+        '    </div>' +
+        '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '      <button type="button" class="ui secondary small button" id="q-sqm-status-toggle" aria-expanded="false" aria-controls="q-sqm-status-body">' +
+        '        <span id="q-sqm-status-icon"><i data-lucide="terminal" class="q-icon q-icon-sm"></i></span>' +
+        '        <span id="q-sqm-status-btn-lbl">Show Qdisc Status</span>' +
+        '      </button>' +
+        '    </div>' +
+        '  </div>' +
+        '  <div class="q-collapsible-body" id="q-sqm-status-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
+        '    <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">' +
+        '      <button type="button" class="ui mini secondary button" data-q-copy-target="#q-sqm-preview-code" data-q-copy-label="CAKE policy"><i data-lucide="copy" class="q-icon q-icon-xs"></i><span>Copy Policy</span></button>' +
+        '    </div>' +
+        '    <pre class="q-code-block" id="q-sqm-preview-code"></pre>' +
+        '  </div>' +
+        '</div>';
 
       $container.html(html);
       if (Hive.icons) Hive.icons.render($container[0]);
@@ -387,6 +403,17 @@
       $(this).attr('aria-expanded', String(state.advancedOpen));
       state.$root.find('#q-sqm-adv-btn-lbl').text(state.advancedOpen ? 'Hide Advanced CAKE Settings' : 'Show Advanced CAKE Settings');
       state.$root.find('#q-sqm-adv-icon').html('<i data-lucide="' + (state.advancedOpen ? 'chevron-up' : 'sliders-horizontal') + '" class="q-icon q-icon-sm"></i>');
+      if (Hive.icons) Hive.icons.render(this);
+    });
+
+    $container.on('click.qSqm', '#q-sqm-status-toggle', function () {
+      state.statusOpen = !state.statusOpen;
+      var $body = state.$root.find('#q-sqm-status-body');
+      if (state.statusOpen) $body.removeAttr('hidden');
+      else $body.attr('hidden', true);
+      $(this).attr('aria-expanded', String(state.statusOpen));
+      state.$root.find('#q-sqm-status-btn-lbl').text(state.statusOpen ? 'Hide Qdisc Status' : 'Show Qdisc Status');
+      state.$root.find('#q-sqm-status-icon').html('<i data-lucide="' + (state.statusOpen ? 'chevron-up' : 'terminal') + '" class="q-icon q-icon-sm"></i>');
       if (Hive.icons) Hive.icons.render(this);
     });
 

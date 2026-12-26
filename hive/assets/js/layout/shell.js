@@ -1011,15 +1011,6 @@
 
   function bindShellEvents(pageType) {
     // Login form submission & password visibility toggle
-    $(document).on('click', '#q-login-toggle-pw', function () {
-      var $btn = $(this);
-      var $inp = $('#q-login-pass');
-      var reveal = $inp.attr('type') === 'password';
-      $inp.attr('type', reveal ? 'text' : 'password');
-      $btn.attr('aria-pressed', String(reveal)).html('<i data-lucide="' + (reveal ? 'eye-off' : 'eye') + '" class="q-icon q-icon-sm"></i>');
-      if (Hive.icons) Hive.icons.render($btn[0]);
-    });
-
     $(document).on('submit', '#q-login-form', function (e) {
       e.preventDefault();
       var user = $('#q-login-user').val();

@@ -327,20 +327,6 @@
         '<div style="margin-bottom:var(--q-space-5);" id="q-rt-gateways"></div>' +
 
         '<div class="q-card" style="margin-bottom: var(--q-space-5);">' +
-        '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);">' +
-        '    <div>' +
-        '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="radar" class="q-icon q-text-accent"></i><span>Route Lookup (Longest Prefix Match)</span></h2>' +
-        '      <p class="q-card-subtitle">Evaluate egress interface and next hop across connected subnets, static routes, and default gateway.</p>' +
-        '    </div>' +
-        '  </div>' +
-        '  <form class="ui form q-lpm-bar" id="q-lpm-form" novalidate>' +
-        '    <div class="field" style="margin:0;"><label for="q-lpm-ip">Destination IP Address</label><input id="q-lpm-ip" type="text" class="q-mono" value="1.1.1.1" placeholder="e.g. 192.168.10.42, 1.1.1.1, or 2001:db8::1"></div>' +
-        '    <button type="submit" class="ui primary button" style="height:38px;">Resolve Route</button>' +
-        '  </form>' +
-        '  <div class="q-sim-result" id="q-lpm-result" hidden></div>' +
-        '</div>' +
-
-        '<div class="q-card" style="margin-bottom: var(--q-space-5);">' +
         '  <div class="q-toolbar">' +
         '    <div class="q-toolbar-left">' +
         '      <h2 class="q-card-title" style="margin-right:12px;"><i data-lucide="git-fork" class="q-icon q-text-accent"></i><span>Persisted Static Routes</span></h2>' +
@@ -356,6 +342,20 @@
         '      <tbody id="q-rt-static-tbody"></tbody>' +
         '    </table>' +
         '  </div>' +
+        '</div>' +
+
+        '<div class="q-card" style="margin-bottom: var(--q-space-5);">' +
+        '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);">' +
+        '    <div>' +
+        '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="radar" class="q-icon q-text-accent"></i><span>Route Lookup (Longest Prefix Match)</span></h2>' +
+        '      <p class="q-card-subtitle">Evaluate egress interface and next hop across connected subnets, static routes, and default gateway.</p>' +
+        '    </div>' +
+        '  </div>' +
+        '  <form class="ui form q-lpm-bar" id="q-lpm-form" novalidate>' +
+        '    <div class="field" style="margin:0;"><label for="q-lpm-ip">Destination IP Address</label><input id="q-lpm-ip" type="text" class="q-mono" value="1.1.1.1" placeholder="e.g. 192.168.10.42, 1.1.1.1, or 2001:db8::1"></div>' +
+        '    <button type="submit" class="ui primary button" style="height:38px;">Resolve Route</button>' +
+        '  </form>' +
+        '  <div class="q-sim-result" id="q-lpm-result" hidden></div>' +
         '</div>' +
 
         '<div class="q-card" style="margin-bottom: var(--q-space-5);">' +

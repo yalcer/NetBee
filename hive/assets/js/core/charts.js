@@ -372,12 +372,14 @@
       '<div class="q-chart-wrap">' +
       '<svg class="q-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Network RX and TX throughput chart">' +
       '<defs>' +
-      '  <linearGradient id="' + gradRx + '" x1="0" y1="0" x2="0" y2="1">' +
-      '    <stop offset="0%" stop-color="var(--q-primary)" stop-opacity="0.28"></stop>' +
+      '  <linearGradient id="' + gradRx + '" gradientUnits="userSpaceOnUse" x1="0" y1="' + pad.top + '" x2="0" y2="' + baselineY + '">' +
+      '    <stop offset="0%" stop-color="var(--q-primary)" stop-opacity="0.26"></stop>' +
+      '    <stop offset="78%" stop-color="var(--q-primary)" stop-opacity="0.07"></stop>' +
       '    <stop offset="100%" stop-color="var(--q-primary)" stop-opacity="0.01"></stop>' +
       '  </linearGradient>' +
-      '  <linearGradient id="' + gradTx + '" x1="0" y1="0" x2="0" y2="1">' +
-      '    <stop offset="0%" stop-color="var(--q-lan)" stop-opacity="0.22"></stop>' +
+      '  <linearGradient id="' + gradTx + '" gradientUnits="userSpaceOnUse" x1="0" y1="' + pad.top + '" x2="0" y2="' + baselineY + '">' +
+      '    <stop offset="0%" stop-color="var(--q-lan)" stop-opacity="0.20"></stop>' +
+      '    <stop offset="78%" stop-color="var(--q-lan)" stop-opacity="0.05"></stop>' +
       '    <stop offset="100%" stop-color="var(--q-lan)" stop-opacity="0.01"></stop>' +
       '  </linearGradient>' +
       '</defs>' +

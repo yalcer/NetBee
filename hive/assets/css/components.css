@@ -396,12 +396,9 @@ a.q-kpi-card:hover {
   stroke: var(--q-lan);
 }
 
-.q-chart-area-rx {
-  fill: url(#q-chart-grad-rx);
-}
-
+.q-chart-area-rx,
 .q-chart-area-tx {
-  fill: url(#q-chart-grad-tx);
+  pointer-events: none;
 }
 
 @keyframes qLiveBeacon {
@@ -1215,21 +1212,24 @@ a.q-kpi-card:hover {
   width: 100%;
 }
 
-.q-pw-wrap > input {
+.q-pw-wrap > input,
+.ui.form .q-pw-wrap > input,
+.ui.input.q-pw-wrap > input {
   width: 100%;
-  padding-right: 38px !important;
+  padding-right: 40px !important;
 }
 
 .q-pw-toggle-btn {
   position: absolute;
-  right: 4px;
+  right: 5px;
   top: 50%;
   transform: translateY(-50%);
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: var(--q-radius-sm);

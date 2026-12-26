@@ -474,18 +474,6 @@
   box-shadow: 0 0 0 1000px var(--q-input-bg) inset !important;
 }
 
-.q-login-card .ui.action.input > .button {
-  background-color: var(--q-input-bg) !important;
-  border: 1px solid var(--q-border) !important;
-  border-left: 0 !important;
-  color: var(--q-text-muted) !important;
-}
-
-.q-login-card .ui.action.input > .button:hover,
-.q-login-card .ui.action.input > .button:focus-visible {
-  background-color: var(--q-elevated) !important;
-  color: var(--q-text) !important;
-}
 
 /* Input with Lucide Icon */
 .ui.input.q-input-icon {

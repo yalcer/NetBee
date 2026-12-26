@@ -809,13 +809,9 @@
     if (cached && Array.isArray(cached.kernelLogs) && cached.kernelLogs.length) {
       $container.find('[data-log-count="kernel"]').text(cached.kernelLogs.length);
     }
-    if (state.activeTab === 'kernel') {
-      loadKernelLogs(true, true);
-    } else if (state.activeTab === 'telemetry') {
-      loadTelemetryEvents();
-    } else {
-      loadServiceLogs(true, true);
-    }
+    loadServiceLogs(state.activeTab === 'service', true);
+    loadKernelLogs(state.activeTab === 'kernel', true);
+    loadTelemetryEvents();
 
     $container.on('click.qLogs', '#q-logs-support-btn', function () {
       var $btn = $(this);

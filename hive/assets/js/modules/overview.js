@@ -159,20 +159,20 @@
     var wanMode = String((wanCfg && wanCfg.mode) || 'dhcp').toLowerCase();
     var wanClientSpec;
     if (wanMode === 'static') {
-      wanClientSpec = { staticMode: true, label: 'WAN Client', activeText: 'Static IP', offText: 'Static IP', optional: false };
+      wanClientSpec = { staticMode: true, label: 'WAN Client', activeText: 'Static IP', offText: 'Static IP', optional: false, route: '#/network/interfaces' };
     } else if (wanMode === 'pppoe' || wanMode === 'ont_vlan') {
-      wanClientSpec = { keys: ['pppd'], label: 'WAN PPPoE', activeText: 'Connected', offText: 'Disconnected', optional: false };
+      wanClientSpec = { keys: ['pppd'], label: 'WAN PPPoE', activeText: 'Connected', offText: 'Disconnected', optional: false, route: '#/network/interfaces' };
     } else {
-      wanClientSpec = { keys: ['dhcpcd'], label: 'WAN Client', activeText: 'Running', offText: 'Stopped', optional: false };
+      wanClientSpec = { keys: ['dhcpcd'], label: 'WAN Client', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/network/interfaces' };
     }
 
     var specs = [
-      { keys: ['nftables'], label: 'Firewall', activeText: 'Active', offText: 'Stopped', optional: false },
-      { keys: ['adguardhome'], label: 'DNS & DHCP', activeText: 'Running', offText: 'Stopped', optional: false },
+      { keys: ['nftables'], label: 'Firewall', activeText: 'Active', offText: 'Stopped', optional: false, route: '#/security/firewall' },
+      { keys: ['adguardhome'], label: 'DNS & DHCP', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/network/services' },
       wanClientSpec,
-      { keys: ['chronyd', 'chrony'], label: 'NTP Sync', activeText: 'Running', offText: 'Stopped', optional: false },
-      { keys: ['dropbear'], label: 'SSH Server', activeText: 'Enabled', offText: 'Disabled', optional: true },
-      { customUp: Boolean(watchdogCfg && watchdogCfg.config && watchdogCfg.config.enabled), label: 'Watchdog', activeText: 'Armed', offText: 'Disabled', optional: true }
+      { keys: ['chronyd', 'chrony'], label: 'NTP Sync', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/system/settings?tab=general' },
+      { keys: ['dropbear'], label: 'SSH Server', activeText: 'Enabled', offText: 'Disabled', optional: true, route: '#/system/access?tab=ssh' },
+      { customUp: Boolean(watchdogCfg && watchdogCfg.config && watchdogCfg.config.enabled), label: 'Watchdog', activeText: 'Armed', offText: 'Disabled', optional: true, route: '#/system/settings?tab=watchdog' }
     ];
 
     var runningCount = 0;
@@ -200,10 +200,10 @@
         var stateCls = isUp ? 'q-text-success' : (sp.optional ? 'q-text-muted' : 'q-text-danger');
         var stateLabel = isUp ? sp.activeText : sp.offText;
         return (
-          '<div class="q-svc-mini-item">' +
+          '<a href="' + esc(sp.route || '#/system/settings?tab=daemons') + '" class="q-svc-mini-item q-svc-mini-link" title="Open ' + esc(sp.label) + ' settings">' +
           '  <span class="q-svc-mini-name"><span class="q-status-dot ' + dotCls + '"></span><span>' + esc(sp.label) + '</span></span>' +
-          '  <span class="q-mono ' + stateCls + '" style="font-size:11.5px;">' + esc(stateLabel) + '</span>' +
-          '</div>'
+          '  <span class="q-svc-mini-right"><span class="q-mono ' + stateCls + '" style="font-size:11.5px;">' + esc(stateLabel) + '</span><span class="q-svc-mini-arrow" aria-hidden="true">›</span></span>' +
+          '</a>'
         );
       })
       .join('');
@@ -417,7 +417,7 @@
       '        </div>' +
       '        <div style="display:flex;align-items:center;gap:8px;">' +
       '          <span class="ui mini label q-mono" id="q-ov-svc-summary"></span>' +
-      '          <a href="#/system/settings" class="ui mini secondary button">Manage →</a>' +
+      '          <a href="#/system/settings?tab=daemons" class="ui mini secondary button">Manage →</a>' +
       '        </div>' +
       '      </div>' +
       '      <div id="q-ov-services-mini"></div>' +
