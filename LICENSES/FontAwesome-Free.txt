@@ -1,0 +1,26 @@
+Font Awesome Free License Notice (Bundled in Fomantic-UI 2.9.4)
+
+Applies to:
+  - hive/assets/vendor/fomantic/themes/default/assets/fonts/icons.woff2
+  - Icon CSS definitions in hive/assets/vendor/fomantic/semantic.min.css
+
+Upstream Project: Font Awesome Free — Copyright Fonticons, Inc.
+License Summary:  https://fontawesome.com/license/free
+
+Font Awesome Free is free, open source, and GPL friendly. Its components are
+licensed separately as follows:
+
+1. Icons (Glyph Artwork) — Creative Commons Attribution 4.0 International
+   License (CC BY 4.0)
+   License URL: https://creativecommons.org/licenses/by/4.0/legalcode
+   Attribution: Font Awesome Free by Fonticons, Inc. (https://fontawesome.com/)
+   No modifications were made to the icon font glyphs bundled by Fomantic-UI.
+
+2. Fonts (WOFF2 Font Files) — SIL Open Font License 1.1 (SIL OFL 1.1)
+   Full verbatim text: see LICENSES/OFL-1.1.txt in this repository (and
+   /usr/share/licenses/netbee/LICENSES/OFL-1.1.txt on target devices).
+
+3. Code (CSS / SCSS / LESS / JS) — MIT License
+   Full verbatim text: see LICENSES/MIT-Fomantic-jQuery.txt in this repository
+   (and /usr/share/licenses/netbee/LICENSES/MIT-Fomantic-jQuery.txt on target
+   devices).

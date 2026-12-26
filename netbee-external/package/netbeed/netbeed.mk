@@ -40,6 +40,9 @@ define NETBEED_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/share/licenses/netbee/NOTICE
 	$(INSTALL) -D -m 0644 $(NETBEED_PKGDIR)/../../../THIRD_PARTY_LICENSES.md \
 		$(TARGET_DIR)/usr/share/licenses/netbee/THIRD_PARTY_LICENSES.md
+	mkdir -p $(TARGET_DIR)/usr/share/licenses/netbee/LICENSES
+	$(INSTALL) -m 0644 $(NETBEED_PKGDIR)/../../../LICENSES/*.txt \
+		$(TARGET_DIR)/usr/share/licenses/netbee/LICENSES/
 endef
 
 define NETBEED_INSTALL_INIT_SYSV

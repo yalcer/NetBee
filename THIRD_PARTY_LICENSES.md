@@ -10,12 +10,14 @@ NetBee OS also bundles vendored frontend assets and builds a complete embedded L
 
 | Component | Version | Location | License | Upstream / Copyright |
 | :--- | :--- | :--- | :--- | :--- |
-| **AdGuardHome Blocked Services Icons** | v1.0.0 catalog | `hive/assets/js/data/adguard-icons.js` | **GPL-3.0-only** *(compatible with AGPL-3.0-only per Section 13)* | AdGuard Software Ltd. — [AdguardTeam/AdGuardHome](https://github.com/AdguardTeam/AdGuardHome). Third-party service logos remain trademarks of their respective owners. |
-| **jQuery** | 3.7.1 | `hive/assets/vendor/jquery.min.js` | **MIT** | OpenJS Foundation and other contributors — [jquery.org](https://jquery.org/license/) |
-| **Fomantic-UI** | 2.9.4 | `hive/assets/vendor/fomantic/` | **MIT** *(bundled FontAwesome Free icon fonts: **SIL OFL 1.1** / **CC BY 4.0** / **MIT**)* | Fomantic-UI Contributors — [fomantic-ui.com](https://fomantic-ui.com/) |
-| **Lucide Icons** | 0.460.0 | `hive/assets/vendor/lucide.min.js` | **ISC** | Lucide Contributors — [lucide.dev](https://lucide.dev/) |
-| **Inter Font** | WOFF2 | `hive/assets/vendor/fonts/inter-*.woff2` | **SIL OFL 1.1** | Rasmus Andersson — [rsms.me/inter](https://rsms.me/inter/) |
-| **JetBrains Mono Font** | WOFF2 | `hive/assets/vendor/fonts/jetbrains-mono-*.woff2` | **SIL OFL 1.1** | JetBrains s.r.o. — [jetbrains.com/lp/mono](https://www.jetbrains.com/lp/mono/) |
+| **AdGuardHome Blocked Services Icons** | v1.0.0 catalog | `hive/assets/js/data/adguard-icons.js` | **[GPL-3.0-only](LICENSES/GPL-3.0-only.txt)** *(compatible with AGPL-3.0-only per Section 13)* | AdGuard Software Ltd. — [AdguardTeam/AdGuardHome](https://github.com/AdguardTeam/AdGuardHome). Third-party service logos remain trademarks of their respective owners. |
+| **jQuery** | 3.7.1 | `hive/assets/vendor/jquery.min.js` | **[MIT](LICENSES/MIT-Fomantic-jQuery.txt)** | OpenJS Foundation and other contributors — [jquery.org](https://jquery.org/license/) |
+| **Fomantic-UI** | 2.9.4 | `hive/assets/vendor/fomantic/` | **[MIT](LICENSES/MIT-Fomantic-jQuery.txt)** *(bundled [FontAwesome Free](LICENSES/FontAwesome-Free.txt) icon font: **[SIL OFL 1.1](LICENSES/OFL-1.1.txt)** / CC BY 4.0 / MIT)* | Fomantic-UI Contributors — [fomantic-ui.com](https://fomantic-ui.com/) |
+| **Lucide Icons** | 0.460.0 | `hive/assets/vendor/lucide.min.js` | **[ISC](LICENSES/ISC-Lucide.txt)** *(portions from Feather Icons under MIT)* | Lucide Contributors — [lucide.dev](https://lucide.dev/) |
+| **Inter Font** | WOFF2 | `hive/assets/vendor/fonts/inter-*.woff2` | **[SIL OFL 1.1](LICENSES/OFL-1.1.txt)** | Rasmus Andersson — [rsms.me/inter](https://rsms.me/inter/) |
+| **JetBrains Mono Font** | WOFF2 | `hive/assets/vendor/fonts/jetbrains-mono-*.woff2` | **[SIL OFL 1.1](LICENSES/OFL-1.1.txt)** | JetBrains s.r.o. — [jetbrains.com/lp/mono](https://www.jetbrains.com/lp/mono/) |
+
+Full verbatim license texts for all vendored assets above are bundled in [`LICENSES/`](LICENSES/) and installed on target devices under `/usr/share/licenses/netbee/LICENSES/`.
 
 > **Go Backend (`netbeed`)**: Compiled strictly with the Go standard library (`BSD-3-Clause` runtime/stdlib, zero external Go modules in `go.mod`).
 
@@ -66,4 +68,4 @@ Buildroot automatically generates `output/legal-info/` containing:
 - `licenses/` — verbatim upstream license texts for all included packages (including `netbeed` `AGPL-3.0-only` and `adguardhome` `GPL-3.0`).
 - `sources/` — archived upstream source tarballs and applied patches required to satisfy GPL-2.0 / GPL-3.0 / LGPL-2.1 / AGPL-3.0 Corresponding Source obligations.
 
-> **Note on AdGuardHome**: Because `netbee-external/package/adguardhome/adguardhome.mk` downloads the official upstream `AdGuardHome_linux_arm64.tar.gz` binary release, binary redistributors must accompany `output/legal-info/` with either the matching upstream `AdGuardHome` `v1.0.0` source tarball or a written offer / direct link to `https://github.com/AdguardTeam/AdGuardHome/tree/v1.0.0` per GPL-3.0 Section 6.
+> **Note on AdGuardHome (`GPL-3.0-only` Section 6(d))**: Because `netbee-external/package/adguardhome/adguardhome.mk` packages the official upstream `AdGuardHome_linux_arm64.tar.gz` binary release, Buildroot's `output/legal-info/sources/` archives that binary tarball rather than AdGuardHome's Go/JS source tree. Whenever publishing prebuilt binary images (`sdcard.img.xz`) or OTA bundles (`.raucb`) on a public release page (e.g., GitHub Releases), **attach or self-host the matching upstream `AdGuardHome` `v1.0.0` Corresponding Source tarball** (archived from `https://github.com/AdguardTeam/AdGuardHome/archive/refs/tags/v1.0.0.tar.gz`) directly alongside `output/legal-info/` rather than relying solely on a third-party external URL.
