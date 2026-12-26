@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yalcer/netbee/netbeed/internal/config"
@@ -561,13 +562,116 @@ func (s *Server) handleDelRouteByID(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+type neighborPresenceEntry struct {
+	FirstSeen time.Time
+	LastSeen  time.Time
+}
+
+type neighborPresenceTracker struct {
+	mu      sync.Mutex
+	entries map[string]neighborPresenceEntry
+}
+
+func newNeighborPresenceTracker() *neighborPresenceTracker {
+	return &neighborPresenceTracker{entries: make(map[string]neighborPresenceEntry)}
+}
+
+func neighborIsActiveState(raw any) bool {
+	switch v := raw.(type) {
+	case []any:
+		for _, item := range v {
+			s := strings.ToUpper(fmt.Sprint(item))
+			if s == "REACHABLE" || s == "DELAY" || s == "PROBE" || s == "PERMANENT" || s == "STALE" {
+				return true
+			}
+		}
+	case string:
+		s := strings.ToUpper(v)
+		return strings.Contains(s, "REACHABLE") || strings.Contains(s, "DELAY") || strings.Contains(s, "PROBE") || strings.Contains(s, "PERMANENT") || strings.Contains(s, "STALE")
+	}
+	return false
+}
+
+// Enrich updates first-seen timestamps for active LAN neighbors in memory and
+// annotates each JSON neighbor object with connected_since (RFC3339) and first_seen_unix.
+func (t *neighborPresenceTracker) Enrich(raw []byte, now time.Time) []byte {
+	if t == nil {
+		return raw
+	}
+	var list []map[string]any
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return raw
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	const offlineResetWindow = 15 * time.Minute
+	for _, item := range list {
+		if !neighborIsActiveState(item["state"]) {
+			continue
+		}
+		mac := strings.ToUpper(strings.TrimSpace(fmt.Sprint(item["lladdr"])))
+		if mac == "<NIL>" {
+			mac = ""
+		}
+		dst := strings.TrimSpace(fmt.Sprint(item["dst"]))
+		if dst == "<NIL>" {
+			dst = ""
+		}
+		key := mac
+		if key == "" {
+			key = dst
+		}
+		if key == "" {
+			continue
+		}
+		ent, ok := t.entries[key]
+		if !ok || now.Sub(ent.LastSeen) > offlineResetWindow {
+			ent = neighborPresenceEntry{FirstSeen: now, LastSeen: now}
+		} else {
+			ent.LastSeen = now
+		}
+		t.entries[key] = ent
+		item["connected_since"] = ent.FirstSeen.UTC().Format(time.RFC3339)
+		item["first_seen_unix"] = ent.FirstSeen.Unix()
+	}
+
+	// Prune stale entries beyond cap so in-memory presence map stays bounded
+	if len(t.entries) > 512 {
+		for k, v := range t.entries {
+			if now.Sub(v.LastSeen) > time.Hour {
+				delete(t.entries, k)
+			}
+		}
+	}
+
+	out, err := json.Marshal(list)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
+func (s *Server) sampleNeighborPresence() {
+	if s.presence == nil {
+		return
+	}
+	if res, err := sys.Run(4*time.Second, "ip", "-j", "neigh", "show"); err == nil && strings.TrimSpace(res.Stdout) != "" {
+		_ = s.presence.Enrich([]byte(res.Stdout), time.Now())
+	}
+}
+
 func (s *Server) handleNeighbors(w http.ResponseWriter, r *http.Request) {
 	res, err := sys.Run(5*time.Second, "ip", "-j", "neigh", "show")
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeValidatedRawJSON(w, http.StatusOK, []byte(res.Stdout), "[]")
+	body := []byte(res.Stdout)
+	if s.presence != nil {
+		body = s.presence.Enrich(body, time.Now())
+	}
+	writeValidatedRawJSON(w, http.StatusOK, body, "[]")
 }
 
 func (s *Server) handleGetWAN(w http.ResponseWriter, r *http.Request) {

@@ -3088,3 +3088,36 @@ func TestSupportBundleRedactionAndFirewallAliases(t *testing.T) {
 		t.Fatalf("expected persisted firewall alias NAS_HOST in support bundle state")
 	}
 }
+
+
+func TestNeighborPresenceTracker(t *testing.T) {
+	tr := newNeighborPresenceTracker()
+	t0 := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	raw := []byte(`[{"dst":"192.168.10.105","dev":"eth0","lladdr":"02:00:5e:10:00:05","state":["REACHABLE"]},{"dst":"192.168.10.106","dev":"eth0","state":["FAILED"]}]`)
+
+	out1 := tr.Enrich(raw, t0)
+	var list1 []map[string]any
+	if err := json.Unmarshal(out1, &list1); err != nil || len(list1) != 2 {
+		t.Fatalf("unexpected enrich output: %v %s", err, string(out1))
+	}
+	if list1[0]["connected_since"] != "2026-12-26T12:00:00Z" {
+		t.Fatalf("expected connected_since at t0, got %v", list1[0]["connected_since"])
+	}
+	if _, ok := list1[1]["connected_since"]; ok {
+		t.Fatalf("expected FAILED neighbor not to get connected_since")
+	}
+
+	out2 := tr.Enrich(raw, t0.Add(5*time.Minute))
+	var list2 []map[string]any
+	_ = json.Unmarshal(out2, &list2)
+	if list2[0]["connected_since"] != "2026-12-26T12:00:00Z" {
+		t.Fatalf("expected preserved connected_since after 5m, got %v", list2[0]["connected_since"])
+	}
+
+	out3 := tr.Enrich(raw, t0.Add(25*time.Minute))
+	var list3 []map[string]any
+	_ = json.Unmarshal(out3, &list3)
+	if list3[0]["connected_since"] != "2026-12-26T12:25:00Z" {
+		t.Fatalf("expected reset connected_since after 20m offline gap, got %v", list3[0]["connected_since"])
+	}
+}

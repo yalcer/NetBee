@@ -4955,6 +4955,8 @@
                 staticLease: false,
                 dhcpLease: false,
                 leaseExpires: '',
+                connectedAt: 0,
+                connectedSource: '',
                 flows: 0,
                 bytesRx: 0,
                 bytesTx: 0,
@@ -4986,12 +4988,25 @@
           });
 
           // 2. Dynamic DHCP leases
+          var leaseDurSec = Number((dhcpRes.v4 && dhcpRes.v4.lease_duration) || (dhcpRes.dhcpv4 && dhcpRes.dhcpv4.lease_duration) || 43200);
+          if (!Number.isFinite(leaseDurSec) || leaseDurSec < 60) leaseDurSec = 43200;
+          var nowMs = Date.now();
           (dhcpRes.leases || []).forEach(function (l) {
             var d = ensureDev(l.mac, l.ip, 'lan');
             if (!d) return;
             d.dhcpLease = true;
             d.idle = true;
-            if (l.expires) d.leaseExpires = l.expires;
+            if (l.expires) {
+              d.leaseExpires = l.expires;
+              var expMs = Date.parse(l.expires);
+              if (!isNaN(expMs)) {
+                var issuedMs = expMs - leaseDurSec * 1000;
+                if (issuedMs > 0 && issuedMs <= nowMs + 60000) {
+                  d.connectedAt = issuedMs;
+                  d.connectedSource = 'DHCP lease';
+                }
+              }
+            }
             if (l.hostname && !d.hostname) d.hostname = l.hostname;
           });
 
@@ -5008,6 +5023,17 @@
             var d = ensureDev(n.mac || n.lladdr, ip, 'lan');
             if (!d) return;
             d.arpState = stateUp;
+            var seenMs = 0;
+            if (n.first_seen_unix && Number(n.first_seen_unix) > 0) {
+              seenMs = Number(n.first_seen_unix) * 1000;
+            } else if (n.connected_since) {
+              var parsedSeen = Date.parse(n.connected_since);
+              if (!isNaN(parsedSeen)) seenMs = parsedSeen;
+            }
+            if (seenMs > 0 && (!d.connectedAt || seenMs < d.connectedAt)) {
+              d.connectedAt = seenMs;
+              d.connectedSource = d.connectedSource || 'LAN presence';
+            }
             if (stateUp.indexOf('REACHABLE') !== -1 || stateUp.indexOf('DELAY') !== -1 || stateUp.indexOf('PROBE') !== -1 || stateUp.indexOf('PERMANENT') !== -1) {
               d.online = true;
             } else if (stateUp.indexOf('STALE') !== -1) {
@@ -5037,8 +5063,12 @@
             if (p.name) d.hostname = p.name;
             var live = (p.public_key && wgLiveMap[p.public_key]) || p;
             var hs = Number(live.latest_handshake || 0);
-            if (hs > 0 && (Date.now() / 1000 - hs) < 300) {
-              d.online = true;
+            if (hs > 0) {
+              d.connectedAt = hs * 1000;
+              d.connectedSource = 'WireGuard handshake';
+              if ((Date.now() / 1000 - hs) < 300) {
+                d.online = true;
+              }
             }
             d.bytesRx += Number(live.rx_bytes !== undefined ? live.rx_bytes : (live.transfer_rx || 0));
             d.bytesTx += Number(live.tx_bytes !== undefined ? live.tx_bytes : (live.transfer_tx || 0));

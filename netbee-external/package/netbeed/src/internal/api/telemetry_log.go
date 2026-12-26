@@ -233,6 +233,11 @@ func (s *Server) StartTelemetryMonitor(ctx context.Context) {
 			})
 		}
 
+		// Seed in-memory neighbor presence tracker at boot and sample every 60s (RAM only)
+		s.sampleNeighborPresence()
+		presenceTicker := time.NewTicker(60 * time.Second)
+		defer presenceTicker.Stop()
+
 		// 2. Low-frequency anomaly poll (every 5 minutes; writes ONLY on fault with 30m cooldown)
 		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
@@ -240,6 +245,8 @@ func (s *Server) StartTelemetryMonitor(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
+			case <-presenceTicker.C:
+				s.sampleNeighborPresence()
 			case <-ticker.C:
 				cur := sys.ReadOverview()
 				if cur.CPUTempC != nil && *cur.CPUTempC >= 80.0 {

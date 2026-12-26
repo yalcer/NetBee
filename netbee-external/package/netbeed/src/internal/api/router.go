@@ -49,6 +49,7 @@ type Server struct {
 	peaks      *trafficPeakTracker
 	hub        *telemetryHub
 	telemetry  *localTelemetry
+	presence   *neighborPresenceTracker
 	aghMu      sync.Mutex // serializes AdGuardHome.yaml read-modify-write and daemon reloads
 	netApplyMu sync.Mutex // serializes WAN/LAN interface reconfigurations and rollback hooks
 	fwMu       sync.Mutex // serializes nftables drop-in generation, validation, and reloads
@@ -86,6 +87,7 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		peaks:     peaks,
 		hub:       newTelemetryHub(peaks),
 		telemetry: newLocalTelemetry(cfg.StatePath, version),
+		presence:  newNeighborPresenceTracker(),
 	}
 	return srv
 }

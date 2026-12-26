@@ -32,6 +32,37 @@
     return Hive.format && Hive.format.escapeHtml ? Hive.format.escapeHtml(v) : String(v || '');
   }
 
+  function fmtConnectedAt(ms, source) {
+    if (!ms || !Number.isFinite(ms) || ms <= 0) {
+      return { html: '<span class="q-text-muted">—</span>', plain: '—' };
+    }
+    var diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    var rel;
+    if (diffSec < 60) {
+      rel = 'Just now';
+    } else if (diffSec < 3600) {
+      rel = Math.floor(diffSec / 60) + 'm ago';
+    } else if (diffSec < 86400) {
+      var h = Math.floor(diffSec / 3600);
+      var m = Math.floor((diffSec % 3600) / 60);
+      rel = h + 'h ' + m + 'm ago';
+    } else {
+      var days = Math.floor(diffSec / 86400);
+      var remH = Math.floor((diffSec % 86400) / 3600);
+      rel = days + 'd ' + remH + 'h ago';
+    }
+    var dt = new Date(ms);
+    var hh = String(dt.getHours()).padStart(2, '0');
+    var mm = String(dt.getMinutes()).padStart(2, '0');
+    var timeStr = hh + ':' + mm;
+    var fullStr = dt.toLocaleString() + (source ? (' (' + source + ')') : '');
+    return {
+      html: '<span class="q-mono" style="font-size:12.5px;" title="' + esc(fullStr) + '">' + esc(rel) + '</span>' +
+            '<span class="q-rule-desc q-mono" title="' + esc(fullStr) + '">' + esc(timeStr) + '</span>',
+      plain: rel + ' (' + timeStr + ')'
+    };
+  }
+
   function fmtBytes(b) {
     var n = Number(b || 0);
     if (!n || n <= 0) return '0 B';
@@ -88,7 +119,7 @@
 
     if (!rows.length) {
       $tbody.html(
-        '<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--q-text-muted);">' +
+        '<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--q-text-muted);">' +
         (state.devices.length ? 'No devices match your current search or filter.' : 'No LAN or VPN devices detected yet. Connected devices appear automatically as soon as they communicate.') +
         '</td></tr>'
       );
@@ -160,6 +191,7 @@
           ? '<button type="button" class="ui mini button q-btn-ghost q-mono" style="padding:2px 6px;" data-q-copy="' + esc(d.mac) + '" data-q-copy-label="MAC address">' + esc(d.mac) + '</button>'
           : '<span class="q-text-muted q-mono">—</span>') +
         '  </td>' +
+        '  <td>' + fmtConnectedAt(d.connectedAt, d.connectedSource).html + '</td>' +
         '  <td>' + activityHtml + '</td>' +
         '  <td>' +
         '    <div class="q-row-actions">' +
@@ -252,8 +284,10 @@
     state.editingDevice = d;
 
     $('#q-dev-modal-heading').text('Manage ' + d.displayName);
+    var connSummary = fmtConnectedAt(d.connectedAt, d.connectedSource);
     $('#q-dev-modal-summary').html(
-      '<span class="q-mono" style="font-size:12.5px;">IP: <strong>' + esc(d.ip || '—') + '</strong> · MAC: <strong>' + esc(d.mac || '—') + '</strong></span>' +
+      '<span class="q-mono" style="font-size:12.5px;">IP: <strong>' + esc(d.ip || '—') + '</strong> · MAC: <strong>' + esc(d.mac || '—') + '</strong>' +
+      (d.connectedAt ? (' · Connected: <strong>' + esc(connSummary.plain) + '</strong>') : '') + '</span>' +
       '<span class="ui mini label q-mono">' + esc(d.iface) + '</span>'
     );
     $('#q-dev-name-inp').val(d.displayName || '');
@@ -501,7 +535,7 @@
         '  </div>' +
         '  <div class="q-table-wrap">' +
         '    <table class="ui selectable striped table">' +
-        '      <thead><tr><th>Device</th><th style="width:128px;">Status</th><th style="width:185px;">IP Address</th><th style="width:155px;">MAC Address</th><th style="width:135px;">Live Activity</th><th style="width:196px;">Actions</th></tr></thead>' +
+        '      <thead><tr><th>Device</th><th style="width:120px;">Status</th><th style="width:175px;">IP Address</th><th style="width:148px;">MAC Address</th><th style="width:124px;">Connected</th><th style="width:124px;">Live Activity</th><th style="width:188px;">Actions</th></tr></thead>' +
         '      <tbody id="q-dev-tbody"></tbody>' +
         '    </table>' +
         '  </div>' +
