@@ -377,7 +377,7 @@
       '    <form class="ui form" id="q-res-form" novalidate>' +
       '      <div class="field required" id="q-res-host-field"><label for="q-res-host">Client Hostname</label><input id="q-res-host" type="text" class="q-mono" placeholder="nas-01"><span class="q-field-error" id="q-res-host-err" hidden>Enter a valid hostname.</span></div>' +
       '      <div class="two fields" style="margin-bottom:0;">' +
-      '        <div class="field required" id="q-res-mac-field"><label for="q-res-mac">MAC Address</label><input id="q-res-mac" type="text" class="q-mono" placeholder="00:11:32:AB:44:20"><span class="q-field-error" id="q-res-mac-err" hidden>Enter a valid MAC (AA:BB:CC:DD:EE:FF).</span></div>' +
+      '        <div class="field required" id="q-res-mac-field"><label for="q-res-mac">MAC Address</label><input id="q-res-mac" type="text" class="q-mono" placeholder="02:11:22:33:44:55"><span class="q-field-error" id="q-res-mac-err" hidden>Enter a valid MAC (AA:BB:CC:DD:EE:FF).</span></div>' +
       '        <div class="field required" id="q-res-ip-field"><label for="q-res-ip">Pinned IPv4 Address</label><input id="q-res-ip" type="text" class="q-mono" placeholder="192.168.10.20"><span class="q-field-error" id="q-res-ip-err" hidden>Enter a valid IPv4 address.</span></div>' +
       '      </div>' +
       '    </form>' +

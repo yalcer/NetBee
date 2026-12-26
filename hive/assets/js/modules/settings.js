@@ -392,7 +392,7 @@
       $('#q-set-host').val(d.hostname || 'netbee');
       var tzs = (d.general && d.general.availableTimezones && d.general.availableTimezones.length)
         ? d.general.availableTimezones
-        : ['UTC', 'Europe/Istanbul', 'Europe/Berlin', 'Europe/London', 'America/New_York'];
+        : ['UTC', 'America/New_York', 'Europe/London', 'Europe/Berlin', 'Asia/Tokyo'];
       var curTz = (d.general && d.general.timezone) || 'UTC';
       if (tzs.indexOf(curTz) === -1) tzs = [curTz].concat(tzs);
       var tzItems = tzs.map(function (z) {

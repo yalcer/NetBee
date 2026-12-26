@@ -37,16 +37,16 @@ func DefaultSQMConfig() SQMConfig {
 	return SQMConfig{
 		Enabled:      false,
 		WANInterface: "eth1",
-		DownloadKbit: 95000,
-		UploadKbit:   19000,
-		Overhead:     44,
+		DownloadKbit: 100000,
+		UploadKbit:   50000,
+		Overhead:     22,
 		Diffserv:     "diffserv4",
 		Isolation:    "dual_host",
 		AckFilter:    false,
 		IngressECN:   true,
 		WashDSCP:     true,
 		MPU:          0,
-		RTTMs:        50,
+		RTTMs:        100,
 	}
 }
 
@@ -136,7 +136,7 @@ func RenderSQMConf(cfg SQMConfig) string {
 	}
 	rtt := cfg.RTTMs
 	if rtt < 1 || rtt > 1000 {
-		rtt = 50
+		rtt = 100
 	}
 	mpu := cfg.MPU
 	if mpu < 0 || mpu > 256 {

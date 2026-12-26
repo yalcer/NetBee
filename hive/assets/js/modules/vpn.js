@@ -808,7 +808,7 @@
         '      <form class="ui form" id="q-wgc-form" novalidate>' +
         '        <div class="three fields">' +
         '          <div class="field"><label for="q-wgc-name">Profile Label</label><input id="q-wgc-name" type="text" placeholder="Mullvad DE-Frankfurt"></div>' +
-        '          <div class="field"><label for="q-wgc-endpoint">VPN Server Endpoint (host:port)</label><input id="q-wgc-endpoint" type="text" class="q-mono" placeholder="185.213.154.66:51820"></div>' +
+        '          <div class="field"><label for="q-wgc-endpoint">VPN Server Endpoint (host:port)</label><input id="q-wgc-endpoint" type="text" class="q-mono" placeholder="198.51.100.10:51820"></div>' +
         '          <div class="field"><label for="q-wgc-address">Client Tunnel IP / CIDR</label><input id="q-wgc-address" type="text" class="q-mono" placeholder="10.64.12.34/32"></div>' +
         '        </div>' +
         '        <div class="two fields">' +

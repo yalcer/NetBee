@@ -41,7 +41,7 @@ Default credentials on first boot: **`admin` / `netbee`** (`must_change_password
 | `PUT` | `/api/v1/system/users/{username}/password` | Update OS console/SSH password (`{"password":"..."}`) for `root` |
 | `PUT` | `/api/v1/system/hostname` | `{"hostname":"netbee"}` (updates `/etc/hostname`, kernel hostname & `/etc/hosts`) |
 | `GET` | `/api/v1/system/timezones` | Installed tzdata zones on device + `current` timezone |
-| `PUT` | `/api/v1/system/timezone` | `{"timezone":"Europe/Istanbul"}` |
+| `PUT` | `/api/v1/system/timezone` | `{"timezone":"UTC"}` |
 | `GET` / `PUT` | `/api/v1/system/sysctl` | Read/update kernel router tuning (`conntrack_max`, `tcp_syncookies`, `rp_filter`, `icmp_echo_ignore_broadcasts`, `ipv4_forwarding`, `ipv6_forwarding`) |
 | `GET` / `PUT` / `DELETE` | `/api/v1/system/tls` | Inspect HTTPS X.509 cert, upload custom PEM `{"cert_pem":"...","key_pem":"...","reload":true}`, or delete custom cert to revert to self-signed |
 | `POST` | `/api/v1/system/reboot` | Reboot device |

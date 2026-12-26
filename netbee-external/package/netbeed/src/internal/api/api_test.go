@@ -1866,16 +1866,16 @@ func TestFirewallOutboundAndOutputChains(t *testing.T) {
 		Chain:    "outbound",
 		Action:   "drop",
 		Protocol: "any",
-		DstAddr:  "151.101.66.167",
+		DstAddr:  "203.0.113.50",
 	}
 	if err := validateFirewallRule(&outboundRule); err != nil {
 		t.Fatalf("expected valid outbound rule, got %v", err)
 	}
 	rendered := RenderCustomNFT(config.FirewallState{CustomRules: []config.FirewallRule{outboundRule}}, "192.168.10.1")
-	if !strings.Contains(rendered, `add rule inet netbee_fw custom_forward ip daddr 151.101.66.167 counter drop comment "nb-rule:r-blk-ip"`) {
+	if !strings.Contains(rendered, `add rule inet netbee_fw custom_forward ip daddr 203.0.113.50 counter drop comment "nb-rule:r-blk-ip"`) {
 		t.Fatalf("missing custom_forward rule in rendered nft:\n%s", rendered)
 	}
-	if !strings.Contains(rendered, `add rule inet netbee_fw custom_output ip daddr 151.101.66.167 counter drop comment "nb-rule:r-blk-ip"`) {
+	if !strings.Contains(rendered, `add rule inet netbee_fw custom_output ip daddr 203.0.113.50 counter drop comment "nb-rule:r-blk-ip"`) {
 		t.Fatalf("missing custom_output rule in rendered nft:\n%s", rendered)
 	}
 
@@ -2171,7 +2171,7 @@ func TestWireGuardClientConfParseRenderAndKillSwitch(t *testing.T) {
 		"[Peer]",
 		"PublicKey = BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
 		"PresharedKey = CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=",
-		"Endpoint = 185.213.154.66:51820",
+		"Endpoint = 198.51.100.10:51820",
 		"AllowedIPs = 0.0.0.0/0, ::/0",
 		"PersistentKeepalive = 25",
 	}, "\n")
@@ -2183,12 +2183,12 @@ func TestWireGuardClientConfParseRenderAndKillSwitch(t *testing.T) {
 	if err := validateWireGuardClient(&parsed); err != nil {
 		t.Fatalf("validateWireGuardClient failed: %v", err)
 	}
-	if parsed.Endpoint != "185.213.154.66:51820" || parsed.MTU != 1420 || parsed.PresharedKey == "" {
+	if parsed.Endpoint != "198.51.100.10:51820" || parsed.MTU != 1420 || parsed.PresharedKey == "" {
 		t.Fatalf("unexpected parsed client config: %+v", parsed)
 	}
 
 	wgConf := RenderWireGuardClientConf(parsed)
-	for _, want := range []string{"FwMark = 51821", "PrivateKey = AAAA", "PublicKey = BBBB", "PresharedKey = CCCC", "Endpoint = 185.213.154.66:51820"} {
+	for _, want := range []string{"FwMark = 51821", "PrivateKey = AAAA", "PublicKey = BBBB", "PresharedKey = CCCC", "Endpoint = 198.51.100.10:51820"} {
 		if !strings.Contains(wgConf, want) {
 			t.Fatalf("RenderWireGuardClientConf missing %q:\n%s", want, wgConf)
 		}
@@ -2226,7 +2226,7 @@ func TestWireGuardClientConfParseRenderAndKillSwitch(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+lr.Token)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "185.213.154.66:51820") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "198.51.100.10:51820") {
 		t.Fatalf("POST /api/v1/vpn/wireguard-client/import failed: %d %s", rec.Code, rec.Body.String())
 	}
 

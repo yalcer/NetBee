@@ -743,7 +743,7 @@ func validateWireGuardClient(wgc *config.WireGuardClientState) error {
 	if wgc.Endpoint != "" {
 		host, portStr, err := net.SplitHostPort(wgc.Endpoint)
 		if err != nil {
-			return fmt.Errorf("endpoint must be host:port (e.g. 185.213.154.66:51820)")
+			return fmt.Errorf("endpoint must be host:port (e.g. 198.51.100.10:51820)")
 		}
 		p, pErr := strconv.Atoi(portStr)
 		if pErr != nil || !sys.ValidPort(p) || !sys.ValidHost(host) {

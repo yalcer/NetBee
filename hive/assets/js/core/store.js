@@ -734,7 +734,7 @@
       general: {
         domain: 'lan',
         timezone: 'UTC',
-        availableTimezones: ['UTC', 'Europe/Istanbul'],
+        availableTimezones: ['UTC', 'America/New_York', 'Europe/London', 'Europe/Berlin', 'Asia/Tokyo'],
         ntpServers: ['0.pool.ntp.org', '1.pool.ntp.org'],
         ntpServeLan: true,
         ntpTracking: '',

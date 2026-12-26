@@ -815,7 +815,7 @@
       if (tzRes) {
         var list = Array.isArray(tzRes.timezones) && tzRes.timezones.length
           ? tzRes.timezones
-          : ['UTC', 'Europe/Istanbul', 'Europe/Berlin', 'Europe/London', 'America/New_York'];
+          : ['UTC', 'America/New_York', 'Europe/London', 'Europe/Berlin', 'Asia/Tokyo'];
         var current = tzRes.current || 'UTC';
         state.initial.timezone = current;
         var browserTz = '';
