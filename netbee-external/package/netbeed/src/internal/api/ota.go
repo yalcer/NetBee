@@ -688,7 +688,7 @@ func (s *Server) handleOTAInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := os.Stat(raucKeyringPath); err != nil {
-		writeErr(w, http.StatusPreconditionFailed, "RAUC verification keyring (/etc/rauc/keyring.pem) is missing; generate OTA keys before installing updates")
+		writeErr(w, http.StatusPreconditionFailed, "This custom or development build does not include a release OTA verification certificate (/etc/rauc/keyring.pem).")
 		return
 	}
 	cmdlineBytes, _ := os.ReadFile("/proc/cmdline")

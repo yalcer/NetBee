@@ -234,7 +234,7 @@
         '  <div class="q-zone-tabs-bar">' +
         '    <div class="ui secondary pointing menu" data-tab-context="#q-acc-tabs-ctx">' +
         '      <a class="item active" data-tab="accounts">Passwords &amp; OS Accounts <span class="ui label q-mono" data-acc-count="users">0</span></a>' +
-        '      <a class="item" data-tab="ssh">Dropbear SSH &amp; Keys <span class="ui label q-mono" data-acc-count="keys">0</span></a>' +
+        '      <a class="item" data-tab="ssh">SSH Access &amp; Keys <span class="ui label q-mono" data-acc-count="keys">0</span></a>' +
         '      <a class="item" data-tab="tls">HTTPS / TLS Certificate</a>' +
         '    </div>' +
         '  </div>' +
@@ -322,13 +322,14 @@
         '        <div class="q-kv-row"><span class="q-kv-label">CA Valid Until</span><span class="q-kv-value q-mono" id="q-tls-ca-exp">—</span></div>' +
         '      </div>' +
         '      <details>' +
-        '        <summary class="q-text-secondary" style="cursor:pointer;font-size:12.5px;font-weight:500;">How to trust this Local CA on Linux, macOS, Windows &amp; Browsers</summary>' +
-        '        <div style="margin-top:10px;display:grid;gap:8px;font-size:12px;">' +
-        '          <div><strong>Linux (Fedora / RHEL / Arch):</strong> <code class="q-mono">sudo trust anchor netbee-local-ca.crt</code></div>' +
-        '          <div><strong>Linux (Ubuntu / Debian):</strong> <code class="q-mono">sudo cp netbee-local-ca.crt /usr/local/share/ca-certificates/ &amp;&amp; sudo update-ca-certificates</code></div>' +
-        '          <div><strong>Chrome / Chromium on Linux (NSS):</strong> <code class="q-mono">certutil -d sql:$HOME/.pki/nssdb -A -t "CT,C,C" -n "NetBee Local CA" -i netbee-local-ca.crt</code></div>' +
-        '          <div><strong>macOS:</strong> <code class="q-mono">sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain netbee-local-ca.crt</code></div>' +
-        '          <div><strong>Windows (Admin PowerShell):</strong> <code class="q-mono">certutil -addstore -f Root netbee-local-ca.crt</code></div>' +
+        '        <summary class="q-text-secondary" style="cursor:pointer;font-size:12.5px;font-weight:500;">Step-by-step trust guide (iPhone/iPad, Android, Windows, macOS, Firefox &amp; Linux)</summary>' +
+        '        <div style="margin-top:10px;display:grid;gap:8px;font-size:12px;line-height:1.5;">' +
+        '          <div><strong>iPhone / iPad (iOS / iPadOS):</strong> Download in Safari &rarr; tap <em>Allow</em> &rarr; <strong>Settings &rarr; Profile Downloaded &rarr; Install</strong> &rarr; then enable full trust at <strong>Settings &rarr; General &rarr; About &rarr; Certificate Trust Settings</strong>.</div>' +
+        '          <div><strong>Android:</strong> Download <code>.crt</code> &rarr; <strong>Settings &rarr; Security &amp; privacy &rarr; Encryption &amp; credentials &rarr; Install a certificate &rarr; CA certificate</strong> &rarr; select <code>netbee-local-ca.crt</code>.</div>' +
+        '          <div><strong>Windows (GUI or PowerShell):</strong> Double-click <code>netbee-local-ca.crt</code> &rarr; <em>Install Certificate &rarr; Local Machine &rarr; Trusted Root Certification Authorities</em> (or Admin PowerShell: <code class="q-mono">certutil -addstore -f Root netbee-local-ca.crt</code>).</div>' +
+        '          <div><strong>macOS (GUI or Terminal):</strong> Double-click <code>netbee-local-ca.crt</code> in Keychain Access &rarr; <em>System</em> &rarr; set <em>When using this certificate</em> to <em>Always Trust</em> (or Terminal: <code class="q-mono">sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain netbee-local-ca.crt</code>).</div>' +
+        '          <div><strong>Firefox (Desktop):</strong> Open <code>about:config</code> &rarr; set <code>security.enterprise_roots.enabled</code> to <code>true</code>, or import via <strong>Settings &rarr; Privacy &amp; Security &rarr; View Certificates &rarr; Authorities &rarr; Import</strong>.</div>' +
+        '          <div><strong>Linux:</strong> Fedora/Arch: <code class="q-mono">sudo trust anchor netbee-local-ca.crt</code> · Debian/Ubuntu: <code class="q-mono">sudo cp netbee-local-ca.crt /usr/local/share/ca-certificates/ &amp;&amp; sudo update-ca-certificates</code> · Chromium NSS: <code class="q-mono">certutil -d sql:$HOME/.pki/nssdb -A -t "CT,C,C" -n "NetBee Local CA" -i netbee-local-ca.crt</code></div>' +
         '        </div>' +
         '      </details>' +
         '    </div>' +

@@ -393,7 +393,7 @@
       '      <div class="q-kv-list q-overview-uplink-meta">' +
       '        <div class="q-kv-row"><span class="q-kv-label">OS Release</span><span class="q-kv-value q-mono" id="q-ov-fw-ver">' + esc(sys.firmware) + '</span></div>' +
       '        <div class="q-kv-row"><span class="q-kv-label">Kernel</span><span class="q-kv-value q-mono" id="q-ov-kern-ver">' + esc(sys.kernel) + '</span></div>' +
-      '        <div class="q-kv-row"><span class="q-kv-label">Fastpath Offload</span><span class="q-kv-value" id="q-ov-offload-badge"></span></div>' +
+      '        <div class="q-kv-row"><span class="q-kv-label">Hardware Acceleration (Flow Offload)</span><span class="q-kv-value" id="q-ov-offload-badge"></span></div>' +
       '      </div>' +
       '    </div>' +
       '  </div>' +

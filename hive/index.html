@@ -80,6 +80,14 @@
         </button>
       </form>
 
+      <details style="margin-top: var(--q-space-3); font-size: 12px; color: var(--q-text-muted);">
+        <summary style="cursor: pointer; user-select: none;">Forgot password or locked out?</summary>
+        <div style="margin-top: 8px; padding: 10px 12px; border-radius: var(--q-radius-sm); background: var(--q-elevated); border: 1px solid var(--q-border-subtle); line-height: 1.5; color: var(--q-text-secondary);">
+          <div><strong>Option 1 (SSH / UART console):</strong> Run <code class="q-mono">netbee-passwd</code> as <code class="q-mono">root</code> to reset the Hive admin password.</div>
+          <div style="margin-top: 4px;"><strong>Option 2 (Physical microSD reset):</strong> Power off the Raspberry Pi 5, create an empty file named <code class="q-mono">FACTORY_RESET</code> on the card's FAT32 <code class="q-mono">AUTOBOOT</code> partition, and power back on.</div>
+        </div>
+      </details>
+
       <div class="q-login-footer">
         <span class="q-mono" data-q-login-host>netbee.lan</span>
         <span>Local HTTPS · 100% Offline</span>

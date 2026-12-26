@@ -327,8 +327,8 @@
         '      </div>' +
         '      <div class="field" id="q-sqm-rtt-field">' +
         '        <label for="q-sqm-rtt">AQM Target RTT (1–1000 ms) <button type="button" class="q-help-tip" data-q-popup data-content="Expected round-trip latency to typical internet peers. Lowering to 50 ms reacts faster to bufferbloat on fiber/cable links." aria-label="Help: AQM Target RTT">?</button></label>' +
-        '        <input id="q-sqm-rtt" type="number" class="q-mono" min="1" max="1000" value="50">' +
-        '        <span class="q-field-hint">50 ms default (fiber/cable, 100 ms DSL, 300 ms satellite)</span>' +
+        '        <input id="q-sqm-rtt" type="number" class="q-mono" min="1" max="1000" value="100">' +
+        '        <span class="q-field-hint">100 ms global default (50 ms low-latency fiber, 300 ms satellite)</span>' +
         '        <span class="q-field-error" id="q-sqm-rtt-err" hidden>Enter 1 – 1000 ms.</span>' +
         '      </div>' +
         '    </div>' +
@@ -336,17 +336,16 @@
         '      <div class="ui toggle checkbox" id="q-sqm-ack-chk"><input type="checkbox" id="q-sqm-ack"><label for="q-sqm-ack">Egress TCP ACK-Filter (<code>ack-filter</code>) <button type="button" class="q-help-tip" data-q-popup data-content="Drops redundant duplicate TCP ACK packets on asymmetric upload links (e.g. cable/VDSL) to keep downloads fast. Usually unnecessary on symmetric fiber." aria-label="Help: ACK-Filter">?</button></label></div>' +
         '      <div class="ui toggle checkbox" id="q-sqm-wash-chk"><input type="checkbox" id="q-sqm-wash" checked><label for="q-sqm-wash">Wash Inbound ISP DSCP (<code>wash</code>) <button type="button" class="q-help-tip" data-q-popup data-content="Resets untrusted ISP QoS markings on incoming internet packets to Best Effort before queueing so external markings cannot starve LAN traffic." aria-label="Help: Wash DSCP">?</button></label></div>' +
         '    </div>' +
+        '      <div style="margin-top:var(--q-space-4);padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
+        '        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">' +
+        '          <strong style="font-size:12.5px;color:var(--q-text-secondary);">Effective CAKE Qdisc &amp; Live Kernel Status</strong>' +
+        '          <button type="button" class="ui mini secondary button" data-q-copy-target="#q-sqm-preview-code" data-q-copy-label="CAKE policy"><i data-lucide="copy" class="q-icon q-icon-xs"></i><span>Copy Policy</span></button>' +
+        '        </div>' +
+        '        <pre class="q-code-block" id="q-sqm-preview-code"></pre>' +
+        '      </div>' +
         '    </div>' +
         '  </div>' +
-        '</form>' +
-
-        '<div class="q-card" style="margin-top:var(--q-space-5);">' +
-        '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);">' +
-        '    <div><h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Effective CAKE Qdisc &amp; Runtime Status</span></h2></div>' +
-        '    <button type="button" class="ui mini secondary button" data-q-copy-target="#q-sqm-preview-code" data-q-copy-label="CAKE policy"><i data-lucide="copy" class="q-icon q-icon-xs"></i><span>Copy Policy</span></button>' +
-        '  </div>' +
-        '  <pre class="q-code-block" id="q-sqm-preview-code"></pre>' +
-        '</div>';
+        '</form>';
 
       $container.html(html);
       if (Hive.icons) Hive.icons.render($container[0]);

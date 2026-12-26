@@ -42,9 +42,12 @@
       hostname: 'netbee',
       timezone: 'UTC',
       browserTzDetected: false,
-      wanChoice: 'keep', // 'keep' | 'dhcp' | 'pppoe'
+      wanChoice: 'keep', // 'keep' | 'dhcp' | 'pppoe' | 'static'
       pppoeUser: '',
       pppoePass: '',
+      staticIp: '',
+      staticNetmask: '255.255.255.0',
+      staticGateway: '',
       vlanEnabled: false,
       vlanId: 35,
       blockWanPing: false
@@ -100,6 +103,9 @@
     } else if (state.step === 2) {
       state.form.pppoeUser = $.trim($('#q-wiz-pppoe-user').val() || '');
       state.form.pppoePass = $('#q-wiz-pppoe-pass').val() || '';
+      state.form.staticIp = $.trim($('#q-wiz-static-ip').val() || '');
+      state.form.staticNetmask = $.trim($('#q-wiz-static-mask').val() || '255.255.255.0');
+      state.form.staticGateway = $.trim($('#q-wiz-static-gw').val() || '');
       state.form.vlanEnabled = $('#q-wiz-vlan-en').is(':checked');
       state.form.vlanId = Number($('#q-wiz-vlan-id').val() || 35);
       state.form.blockWanPing = $('#q-wiz-wanping').is(':checked');
@@ -159,11 +165,28 @@
           $('#q-wiz-pppoe-pass').trigger('focus');
           return false;
         }
-        if (state.form.vlanEnabled && (!Number.isInteger(state.form.vlanId) || state.form.vlanId < 1 || state.form.vlanId > 4094)) {
-          showStepError('802.1Q VLAN ID must be an integer between 1 and 4094 (e.g. 35).');
-          $('#q-wiz-vlan-id').trigger('focus');
+      } else if (state.form.wanChoice === 'static') {
+        var v = Hive.validators || {};
+        if (!v.isIPv4 || !v.isIPv4(state.form.staticIp)) {
+          showStepError('Enter a valid Static WAN IPv4 address (e.g. 198.51.100.10).');
+          $('#q-wiz-static-ip').trigger('focus');
           return false;
         }
+        if (!v.isIPv4(state.form.staticNetmask)) {
+          showStepError('Enter a valid IPv4 subnet mask (e.g. 255.255.255.0).');
+          $('#q-wiz-static-mask').trigger('focus');
+          return false;
+        }
+        if (!v.isIPv4(state.form.staticGateway)) {
+          showStepError('Enter a valid Static WAN Gateway IPv4 address.');
+          $('#q-wiz-static-gw').trigger('focus');
+          return false;
+        }
+      }
+      if (state.form.wanChoice !== 'keep' && state.form.vlanEnabled && (!Number.isInteger(state.form.vlanId) || state.form.vlanId < 1 || state.form.vlanId > 4094)) {
+        showStepError('802.1Q VLAN ID must be an integer between 1 and 4094 (e.g. 35).');
+        $('#q-wiz-vlan-id').trigger('focus');
+        return false;
       }
       return true;
     }
@@ -231,6 +254,8 @@
       $(this).toggleClass('is-selected', sel).attr('aria-pressed', String(sel));
     });
     $('#q-wiz-pppoe-panel').prop('hidden', choice !== 'pppoe');
+    $('#q-wiz-static-panel').prop('hidden', choice !== 'static');
+    $('#q-wiz-vlan-panel').prop('hidden', choice === 'keep');
     $('#q-wiz-vlan-id-wrap').prop('hidden', !$('#q-wiz-vlan-en').is(':checked'));
   }
 
@@ -243,11 +268,13 @@
 
     var wanDesc = 'Keep Current (' + String((state.initial.wan && state.initial.wan.mode) || 'DHCP').toUpperCase() + ')';
     if (state.form.wanChoice === 'dhcp') {
-      wanDesc = (state.initial.wan && state.initial.wan.ipv6_pd)
+      wanDesc = ((state.initial.wan && state.initial.wan.ipv6_pd)
         ? 'DHCP (Automatic IPv4 + IPv6-PD)'
-        : 'DHCP (Automatic IPv4)';
+        : 'DHCP (Automatic IPv4)') + (state.form.vlanEnabled ? (' · VLAN ' + state.form.vlanId) : '');
     } else if (state.form.wanChoice === 'pppoe') {
       wanDesc = 'PPPoE (' + state.form.pppoeUser + ')' + (state.form.vlanEnabled ? (' · VLAN ' + state.form.vlanId) : '');
+    } else if (state.form.wanChoice === 'static') {
+      wanDesc = 'Static IPv4 (' + state.form.staticIp + ')' + (state.form.vlanEnabled ? (' · VLAN ' + state.form.vlanId) : '');
     }
 
     var shieldDesc = state.form.blockWanPing
@@ -458,25 +485,35 @@
     }
 
     var currentWanMode = String((state.initial.wan && state.initial.wan.mode) || 'dhcp').toLowerCase();
-    var wanEdited = state.form.wanChoice === 'pppoe'
-      ? (
-        currentWanMode !== 'pppoe' && currentWanMode !== 'ont_vlan' ||
+    var initVlanOn = Boolean(state.initial.wan && (state.initial.wan.vlan_enabled || currentWanMode === 'ont_vlan'));
+    var initVlanId = Number((state.initial.wan && state.initial.wan.vlan_id) || 0);
+    var wanEdited = false;
+    if (state.form.wanChoice === 'pppoe') {
+      wanEdited = (currentWanMode !== 'pppoe' && currentWanMode !== 'ont_vlan') ||
         state.form.pppoeUser !== String((state.initial.wan && state.initial.wan.pppoe_user) || '') ||
         Boolean(state.form.pppoePass) ||
-        Boolean(state.form.vlanEnabled) !== Boolean((state.initial.wan && (state.initial.wan.vlan_enabled || currentWanMode === 'ont_vlan'))) ||
-        Number(state.form.vlanId || 35) !== Number((state.initial.wan && state.initial.wan.vlan_id) || 35)
-      )
-      : (state.form.wanChoice === 'dhcp' && currentWanMode !== 'dhcp');
+        Boolean(state.form.vlanEnabled) !== initVlanOn ||
+        (state.form.vlanEnabled && Number(state.form.vlanId || 35) !== initVlanId);
+    } else if (state.form.wanChoice === 'static') {
+      wanEdited = true;
+    } else if (state.form.wanChoice === 'dhcp') {
+      wanEdited = currentWanMode !== 'dhcp' ||
+        Boolean(state.form.vlanEnabled) !== initVlanOn ||
+        (state.form.vlanEnabled && Number(state.form.vlanId || 35) !== initVlanId);
+    }
     if (wanEdited) {
       armedRollback = true;
       var curWan = Object.assign({}, state.initial.wan || {});
       var wanPayload = {
         interface: curWan.interface || 'eth1',
-        mode: state.form.wanChoice === 'pppoe' ? 'pppoe' : 'dhcp',
-        vlan_enabled: state.form.wanChoice === 'pppoe' ? Boolean(state.form.vlanEnabled) : false,
-        vlan_id: state.form.wanChoice === 'pppoe' && state.form.vlanEnabled ? Number(state.form.vlanId || 35) : 0,
+        mode: state.form.wanChoice === 'pppoe' ? 'pppoe' : (state.form.wanChoice === 'static' ? 'static' : 'dhcp'),
+        vlan_enabled: Boolean(state.form.vlanEnabled),
+        vlan_id: state.form.vlanEnabled ? Number(state.form.vlanId || 35) : 0,
         pppoe_user: state.form.wanChoice === 'pppoe' ? state.form.pppoeUser : (curWan.pppoe_user || ''),
         pppoe_password: state.form.wanChoice === 'pppoe' ? state.form.pppoePass : '',
+        static_ip: state.form.wanChoice === 'static' ? state.form.staticIp : (curWan.static_ip || ''),
+        static_netmask: state.form.wanChoice === 'static' ? state.form.staticNetmask : (curWan.static_netmask || ''),
+        static_gateway: state.form.wanChoice === 'static' ? state.form.staticGateway : (curWan.static_gateway || ''),
         mtu: state.form.wanChoice === 'pppoe' ? (Number(curWan.mtu) > 0 && Number(curWan.mtu) <= 1492 ? Number(curWan.mtu) : 1492) : (Number(curWan.mtu) || 1500),
         ipv6_pd: Boolean(curWan.ipv6_pd),
         peerdns: curWan.peerdns !== false,
@@ -484,11 +521,14 @@
         mac_clone: curWan.mac_clone || '',
         pin_mac: curWan.pin_mac || ''
       };
+      var wanTaskLabel = state.form.wanChoice === 'pppoe'
+        ? ('Configure WAN PPPoE' + (wanPayload.vlan_enabled ? (' (VLAN ' + wanPayload.vlan_id + ')') : ''))
+        : (state.form.wanChoice === 'static'
+          ? ('Configure Static WAN ' + wanPayload.static_ip + (wanPayload.vlan_enabled ? (' (VLAN ' + wanPayload.vlan_id + ')') : ''))
+          : ('Configure WAN Automatic DHCP' + (wanPayload.vlan_enabled ? (' (VLAN ' + wanPayload.vlan_id + ')') : '')));
       tasks.push({
         id: 'wan',
-        label: state.form.wanChoice === 'pppoe'
-          ? ('Configure WAN PPPoE' + (wanPayload.vlan_enabled ? (' (VLAN ' + wanPayload.vlan_id + ')') : ''))
-          : 'Configure WAN Automatic DHCP',
+        label: wanTaskLabel,
         run: function () {
           return Hive.api.request('/network/wan', {
             method: 'PUT',
@@ -721,17 +761,38 @@
       '            <div class="q-setup-mode-desc">Best for cable modems, bridged ISP routers, or standard Ethernet WAN links.</div>' +
       '          </button>' +
       '          <button type="button" class="q-setup-mode-card" data-wan-choice="pppoe" aria-pressed="false">' +
-      '            <div class="q-setup-mode-title"><span>PPPoE / Fiber ONT VLAN</span><span class="ui mini label">Fiber ISP</span></div>' +
-      '            <div class="q-setup-mode-desc">Direct Fiber ONT login with PPPoE credentials and optional 802.1Q VLAN tag (e.g. VLAN 35).</div>' +
+      '            <div class="q-setup-mode-title"><span>PPPoE / Fiber ONT</span><span class="ui mini label">Fiber / DSL</span></div>' +
+      '            <div class="q-setup-mode-desc">Direct Fiber ONT or bridged DSL login with ISP username/password and optional VLAN tag.</div>' +
+      '          </button>' +
+      '          <button type="button" class="q-setup-mode-card" data-wan-choice="static" aria-pressed="false">' +
+      '            <div class="q-setup-mode-title"><span>Static IPv4</span><span class="ui mini label">Fixed IP</span></div>' +
+      '            <div class="q-setup-mode-desc">Manually assigned ISP static IPv4 address, subnet mask, and default gateway.</div>' +
       '          </button>' +
       '        </div>' +
+      '        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px;">' +
+      '          <span class="q-text-muted" style="font-size:12px;">Quick ISP presets:</span>' +
+      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="dhcp" data-vlan="0">Cable / Standard DHCP</button>' +
+      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="pppoe" data-vlan="35">Fiber PPPoE (VLAN 35)</button>' +
+      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="dhcp" data-vlan="201">Fiber IPoE (VLAN 201)</button>' +
+      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="pppoe" data-vlan="101">UK Openreach (VLAN 101)</button>' +
+      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="pppoe" data-vlan="7">DE Telekom (VLAN 7)</button>' +
+      '        </div>' +
       '        <div class="q-setup-subpanel ui form" id="q-wiz-pppoe-panel" hidden>' +
-      '          <div class="two fields">' +
+      '          <div class="two fields" style="margin-bottom:0;">' +
       '            <div class="field"><label for="q-wiz-pppoe-user">ISP PPPoE Username</label><input id="q-wiz-pppoe-user" type="text" class="q-mono" placeholder="subscriber@isp.net"></div>' +
       '            <div class="field"><label for="q-wiz-pppoe-pass">ISP PPPoE Password</label><input id="q-wiz-pppoe-pass" type="password" autocomplete="new-password" placeholder="ISP PPPoE password"></div>' +
       '          </div>' +
+      '        </div>' +
+      '        <div class="q-setup-subpanel ui form" id="q-wiz-static-panel" hidden>' +
+      '          <div class="three fields" style="margin-bottom:0;">' +
+      '            <div class="field"><label for="q-wiz-static-ip">WAN IPv4 Address</label><input id="q-wiz-static-ip" type="text" class="q-mono" placeholder="198.51.100.10"></div>' +
+      '            <div class="field"><label for="q-wiz-static-mask">Subnet Mask</label><input id="q-wiz-static-mask" type="text" class="q-mono" value="255.255.255.0"></div>' +
+      '            <div class="field"><label for="q-wiz-static-gw">Default Gateway</label><input id="q-wiz-static-gw" type="text" class="q-mono" placeholder="198.51.100.1"></div>' +
+      '          </div>' +
+      '        </div>' +
+      '        <div class="q-setup-subpanel ui form" id="q-wiz-vlan-panel">' +
       '          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
-      '            <div class="ui toggle checkbox" id="q-wiz-vlan-en-chk"><input type="checkbox" id="q-wiz-vlan-en"><label for="q-wiz-vlan-en">Enable 802.1Q Fiber ONT VLAN Tagging</label></div>' +
+      '            <div class="ui toggle checkbox" id="q-wiz-vlan-en-chk"><input type="checkbox" id="q-wiz-vlan-en"><label for="q-wiz-vlan-en">Enable 802.1Q Fiber ONT VLAN Tagging (works with DHCP, PPPoE &amp; Static)</label></div>' +
       '            <div class="field" id="q-wiz-vlan-id-wrap" style="margin:0;max-width:160px;" hidden><input id="q-wiz-vlan-id" type="number" class="q-mono" min="1" max="4094" value="35" placeholder="VLAN ID (e.g. 35)"></div>' +
       '          </div>' +
       '        </div>' +
@@ -760,7 +821,7 @@
       '            <span class="q-setup-complete-icon"><i data-lucide="check" class="q-icon q-icon-md"></i></span>' +
       '            <div>' +
       '              <div style="font-weight:600;color:var(--q-success-text);font-size:14px;">All Settings Applied Successfully</div>' +
-      '              <div style="font-size:12.5px;color:var(--q-text-secondary);">Redirecting automatically to Hive Dashboard...</div>' +
+      '              <div style="font-size:12.5px;color:var(--q-text-secondary);">Redirecting to Hive Dashboard... Tip: Install the router Local Root CA under <strong>System &rarr; Users &amp; Access</strong> to remove browser HTTPS warnings permanently.</div>' +
       '            </div>' +
       '          </div>' +
       '          <div class="q-setup-redirect-track"><div class="q-setup-redirect-fill"></div></div>' +
@@ -903,6 +964,9 @@
       wanChoice: 'dhcp',
       pppoeUser: '',
       pppoePass: '',
+      staticIp: '',
+      staticNetmask: '255.255.255.0',
+      staticGateway: '',
       vlanEnabled: false,
       vlanId: 35,
       blockWanPing: false
@@ -962,6 +1026,21 @@
 
     $container.on('click.qSetup', '.q-setup-mode-card', function () {
       state.form.wanChoice = $(this).attr('data-wan-choice') || 'keep';
+      syncWanChoiceUI();
+    });
+
+    $container.on('click.qSetup', '.q-wiz-isp-preset', function () {
+      var mode = $(this).attr('data-mode') || 'dhcp';
+      var vid = Number($(this).attr('data-vlan') || 0);
+      state.form.wanChoice = mode;
+      state.form.vlanEnabled = vid > 0;
+      if (vid > 0) {
+        state.form.vlanId = vid;
+        $('#q-wiz-vlan-id').val(vid);
+        $('#q-wiz-vlan-en-chk').checkbox('set checked');
+      } else {
+        $('#q-wiz-vlan-en-chk').checkbox('set unchecked');
+      }
       syncWanChoiceUI();
     });
 

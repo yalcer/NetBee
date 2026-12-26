@@ -3021,3 +3021,70 @@ func TestTLSHostnameSANRegeneration(t *testing.T) {
 		t.Fatalf("expected myhome and myhome.lan in DNSNames, got %v", cert.DNSNames)
 	}
 }
+
+
+func TestSupportBundleRedactionAndFirewallAliases(t *testing.T) {
+	srv, _ := newTestServer(t, "")
+	defer srv.Close()
+	h := srv.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"netbee"}`)))
+	var lr struct{ Token string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &lr)
+	authHdr := "Bearer " + lr.Token
+
+	_ = srv.Store.Update(func(st *config.State) error {
+		st.WAN.PPPoEUser = "secret_user@isp"
+		st.WAN.PPPoEPassword = "SUPER_SECRET_PPPOE_PW"
+		st.WireGuard.PrivateKey = "WG_PRIVATE_KEY_SECRET"
+		st.DDNS.Token = "DDNS_SECRET_TOKEN_XYZ"
+		return nil
+	})
+
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/firewall/aliases", strings.NewReader(`{"aliases":{"NAS_HOST":{"type":"host","description":"Home NAS","members":["192.168.10.20"]}}}`))
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /firewall/aliases failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := srv.Store.Get().Firewall.Aliases["NAS_HOST"]; len(got.Members) != 1 || got.Members[0] != "192.168.10.20" {
+		t.Fatalf("expected persisted NAS_HOST alias, got %+v", got)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/system/support-bundle", nil)
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/gzip" {
+		t.Fatalf("GET /system/support-bundle failed: %d ct=%q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("invalid gzip in support bundle: %v", err)
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	files := map[string]string{}
+	for {
+		hdr, err := tr.Next()
+		if err != nil {
+			break
+		}
+		b, _ := io.ReadAll(tr)
+		files[hdr.Name] = string(b)
+	}
+	stateRaw, ok := files["netbee-support/state-redacted.json"]
+	if !ok {
+		t.Fatalf("support bundle missing state-redacted.json; got %v", files)
+	}
+	for _, secret := range []string{"SUPER_SECRET_PPPOE_PW", "WG_PRIVATE_KEY_SECRET", "DDNS_SECRET_TOKEN_XYZ", "secret_user@isp"} {
+		if strings.Contains(stateRaw, secret) {
+			t.Fatalf("support bundle leaked secret %q!", secret)
+		}
+	}
+	if !strings.Contains(stateRaw, "NAS_HOST") {
+		t.Fatalf("expected persisted firewall alias NAS_HOST in support bundle state")
+	}
+}

@@ -1109,6 +1109,9 @@
             offloadActive: Boolean(fwRes.offload_active)
           };
           st.firewallCounters = (fwRes.counters && typeof fwRes.counters === 'object') ? clone(fwRes.counters) : {};
+          if (fc.aliases && typeof fc.aliases === 'object' && Object.keys(fc.aliases).length > 0) {
+            st.aliases = clone(fc.aliases);
+          }
           st.adblock.forceDns = Boolean(fc.transparent_dns);
           st.firewallRules = (fc.custom_rules || []).map(function (r) {
             return mapRuleFromBackend(r, lanIf, wanIf, wgIf, st.aliases);
@@ -1124,12 +1127,12 @@
           st.sqm = {
             enabled: Boolean(sqmRes.config.enabled),
             iface: sqmRes.config.wan_interface || wanIf,
-            downloadKbps: Number(sqmRes.config.download_kbit || 95000),
-            uploadKbps: Number(sqmRes.config.upload_kbit || 19000),
+            downloadKbps: Number(sqmRes.config.download_kbit || 100000),
+            uploadKbps: Number(sqmRes.config.upload_kbit || 50000),
             qdisc: 'cake',
             script: 'netbee-sqm (sch_cake + ifb0)',
             linkLayer: 'ethernet',
-            overheadBytes: Number(sqmRes.config.overhead !== undefined ? sqmRes.config.overhead : 44),
+            overheadBytes: Number(sqmRes.config.overhead !== undefined ? sqmRes.config.overhead : 22),
             diffserv: sqmRes.config.diffserv || 'diffserv4',
             isolation: sqmRes.config.isolation || 'dual_host',
             ackFilter: Boolean(sqmRes.config.ack_filter),
@@ -3582,22 +3585,38 @@
       saveAlias: function (payload) {
         var name = String(payload.name || '').trim();
         var orig = payload.originalName ? String(payload.originalName).trim() : null;
-        Hive.store.stageMutation({ module: 'Firewall', persistAliases: true }, function (state) {
-          if (orig && orig !== name && state.aliases[orig]) delete state.aliases[orig];
-          state.aliases[name] = {
-            type: payload.type,
-            description: payload.description || 'Local helper alias',
-            members: (payload.members || []).slice()
-          };
+        var nextAliases = clone((Hive.store.getState && Hive.store.getState().aliases) || {});
+        if (orig && orig !== name && nextAliases[orig]) delete nextAliases[orig];
+        nextAliases[name] = {
+          type: payload.type,
+          description: payload.description || 'Router firewall alias',
+          members: (payload.members || []).slice()
+        };
+        return Hive.api.request('/firewall/aliases', {
+          method: 'PUT',
+          body: { aliases: nextAliases }
+        }).then(function (res) {
+          var saved = (res && res.aliases) ? res.aliases : nextAliases;
+          Hive.store.updateRuntimeState(function (st) {
+            st.aliases = clone(saved);
+          }, 'aliases-sync');
+          return { ok: true, name: name };
         });
-        return Promise.resolve({ ok: true, name: name });
       },
 
       deleteAlias: function (name) {
-        Hive.store.stageMutation({ module: 'Firewall', persistAliases: true }, function (state) {
-          delete state.aliases[name];
+        var nextAliases = clone((Hive.store.getState && Hive.store.getState().aliases) || {});
+        delete nextAliases[name];
+        return Hive.api.request('/firewall/aliases', {
+          method: 'PUT',
+          body: { aliases: nextAliases }
+        }).then(function (res) {
+          var saved = (res && res.aliases) ? res.aliases : nextAliases;
+          Hive.store.updateRuntimeState(function (st) {
+            st.aliases = clone(saved);
+          }, 'aliases-sync');
+          return { ok: true };
         });
-        return Promise.resolve({ ok: true, name: name });
       },
 
       getRaw: function () {
@@ -4824,6 +4843,13 @@
         return Hive.api.request('/system/backup/files', { method: 'GET' });
       },
 
+      downloadSupportBundle: function () {
+        return Hive.api.request('/system/support-bundle', {
+          method: 'GET',
+          responseType: 'blob'
+        });
+      },
+
       factoryReset: function (confirmToken, reboot) {
         return Hive.api
           .request('/system/factory-reset', {
@@ -5390,6 +5416,15 @@
 
       rotate: function () {
         return Hive.api.request('/logs/rotate', { method: 'POST' });
+      },
+
+      getTelemetryEvents: function (limit) {
+        var q = '?limit=' + encodeURIComponent(limit || 100);
+        return Hive.api.request('/system/telemetry/events' + q, { method: 'GET' });
+      },
+
+      clearTelemetryEvents: function () {
+        return Hive.api.request('/system/telemetry/events', { method: 'DELETE' });
       },
 
       clear: function () {

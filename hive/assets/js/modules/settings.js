@@ -825,7 +825,7 @@
         '<div id="q-set-tabs-ctx">' +
         '  <div class="q-zone-tabs-bar">' +
         '    <div class="ui secondary pointing menu" data-tab-context="#q-set-tabs-ctx">' +
-        '      <a class="item active" data-tab="general">Identity &amp; Chrony NTP</a>' +
+        '      <a class="item active" data-tab="general">Time &amp; Identity</a>' +
         '      <a class="item" data-tab="daemons">System Daemons <span class="ui label q-mono" data-set-count="daemons">0</span></a>' +
         '      <a class="item" data-tab="cron">Scheduled Tasks <span class="ui label q-mono" data-set-count="cron">0</span></a>' +
         '      <a class="item" data-tab="watchdog">Connectivity Watchdog</a>' +

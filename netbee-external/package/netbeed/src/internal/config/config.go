@@ -115,14 +115,21 @@ type PortForward struct {
 	NATLoopback bool   `json:"nat_loopback,omitempty"`
 }
 
+type FirewallAlias struct {
+	Type        string   `json:"type"`
+	Description string   `json:"description,omitempty"`
+	Members     []string `json:"members"`
+}
+
 type FirewallState struct {
-	TransparentDNS  bool           `json:"transparent_dns"`
-	ExposeWireGuard bool           `json:"expose_wireguard"`
-	WireGuardPort   int            `json:"wireguard_port"`
-	FlowOffload     bool           `json:"flow_offload"`
-	BlockWANPing    bool           `json:"block_wan_ping"`
-	CustomRules     []FirewallRule `json:"custom_rules"`
-	PortForwards    []PortForward  `json:"port_forwards"`
+	TransparentDNS  bool                     `json:"transparent_dns"`
+	ExposeWireGuard bool                     `json:"expose_wireguard"`
+	WireGuardPort   int                      `json:"wireguard_port"`
+	FlowOffload     bool                     `json:"flow_offload"`
+	BlockWANPing    bool                     `json:"block_wan_ping"`
+	CustomRules     []FirewallRule           `json:"custom_rules"`
+	PortForwards    []PortForward            `json:"port_forwards"`
+	Aliases         map[string]FirewallAlias `json:"aliases,omitempty"`
 }
 
 type StaticRoute struct {
@@ -300,6 +307,7 @@ func DefaultState() State {
 			FlowOffload:     true,
 			CustomRules:     []FirewallRule{},
 			PortForwards:    []PortForward{},
+			Aliases:         map[string]FirewallAlias{},
 		},
 		WireGuard: WireGuardState{
 			Enabled:    false,
@@ -401,6 +409,9 @@ func normalizeState(st *State) {
 	}
 	if st.Firewall.PortForwards == nil {
 		st.Firewall.PortForwards = []PortForward{}
+	}
+	if st.Firewall.Aliases == nil {
+		st.Firewall.Aliases = map[string]FirewallAlias{}
 	}
 	if st.WireGuard.Interface == "" {
 		st.WireGuard.Interface = "wg0"
@@ -528,6 +539,14 @@ func cloneState(src State) State {
 	cp.CronJobs = append([]CronJob{}, src.CronJobs...)
 	cp.Firewall.CustomRules = cloneRules(src.Firewall.CustomRules)
 	cp.Firewall.PortForwards = append([]PortForward{}, src.Firewall.PortForwards...)
+	cp.Firewall.Aliases = make(map[string]FirewallAlias, len(src.Firewall.Aliases))
+	for k, v := range src.Firewall.Aliases {
+		cp.Firewall.Aliases[k] = FirewallAlias{
+			Type:        v.Type,
+			Description: v.Description,
+			Members:     append([]string{}, v.Members...),
+		}
+	}
 	cp.WireGuard.Peers = append([]WireGuardPeer{}, src.WireGuard.Peers...)
 	cp.WireGuardClient.RoutedDevices = append([]string{}, src.WireGuardClient.RoutedDevices...)
 	return cp

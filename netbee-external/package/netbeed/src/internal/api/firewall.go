@@ -1535,3 +1535,71 @@ func (s *Server) handleSetDevicePause(w http.ResponseWriter, r *http.Request) {
 		"rule":    rule,
 	})
 }
+
+
+func isValidAliasName(name string) bool {
+	if len(name) < 2 || len(name) > 32 {
+		return false
+	}
+	for _, ch := range name {
+		if !((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) handleSetFirewallAliases(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Aliases map[string]config.FirewallAlias `json:"aliases"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	if len(req.Aliases) > 64 {
+		writeErr(w, http.StatusBadRequest, "maximum 64 firewall aliases supported")
+		return
+	}
+	clean := make(map[string]config.FirewallAlias, len(req.Aliases))
+	for rawName, a := range req.Aliases {
+		name := strings.TrimSpace(rawName)
+		if !isValidAliasName(name) {
+			writeErr(w, http.StatusBadRequest, "invalid alias name: "+name)
+			return
+		}
+		typ := strings.ToLower(strings.TrimSpace(a.Type))
+		if typ != "host" && typ != "network" && typ != "port" {
+			typ = "host"
+		}
+		members := make([]string, 0, len(a.Members))
+		for _, m := range a.Members {
+			m = strings.TrimSpace(m)
+			if m == "" || len(m) > 128 || strings.ContainsAny(m, "\r\n;{}") {
+				continue
+			}
+			members = append(members, m)
+		}
+		if len(members) == 0 || len(members) > 32 {
+			writeErr(w, http.StatusBadRequest, "alias "+name+" must contain 1..32 members")
+			return
+		}
+		desc := strings.TrimSpace(a.Description)
+		if len(desc) > 160 {
+			desc = desc[:160]
+		}
+		clean[name] = config.FirewallAlias{
+			Type:        typ,
+			Description: desc,
+			Members:     members,
+		}
+	}
+	if err := s.Store.Update(func(st *config.State) error {
+		st.Firewall.Aliases = clean
+		return nil
+	}); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "aliases": clean})
+}

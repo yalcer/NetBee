@@ -455,6 +455,9 @@
         '    </div>' +
         '  </div>' +
         '  <div id="q-ota-notices"></div>' +
+        (!window.localStorage.getItem('netbee_last_backup_at')
+          ? '<div class="ui info message q-fw-notice" id="q-ota-backup-nudge" style="margin-bottom:var(--q-space-3);"><i data-lucide="archive" class="q-icon q-message-icon"></i><div class="q-message-body"><p><strong>Tip before updating:</strong> Download an encrypted <code>.nbak</code> configuration backup below before flashing a new firmware bundle.</p></div></div>'
+          : '') +
         '  <div class="q-ota-slots-grid" id="q-ota-slots" style="margin-bottom:var(--q-space-4);"></div>' +
         '  <div class="q-fw-subgrid">' +
         '    <div class="q-fw-subpanel">' +
@@ -466,7 +469,7 @@
         '    </div>' +
         '    <div class="q-fw-subpanel">' +
         '      <div class="q-fw-subpanel-title">Install from URL</div>' +
-        '      <p class="q-text-muted q-fw-subpanel-desc">Download and install directly from an HTTPS or HTTP link.</p>' +
+        '      <p class="q-text-muted q-fw-subpanel-desc">Download and install directly from a trusted HTTPS link (plain HTTP triggers a warning).</p>' +
         '      <form class="ui form" id="q-ota-url-form" novalidate>' +
         '        <div class="ui action fluid input">' +
         '          <input type="url" id="q-ota-url-input" aria-label="Firmware bundle URL" class="q-mono" placeholder="https://releases.example.com/netbee-os.raucb">' +
@@ -500,6 +503,7 @@
         '      <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
         '        <button type="button" class="ui small primary button" id="q-fw-backup-dl-btn"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Download Backup</span></button>' +
         '        <button type="button" class="ui small basic button" id="q-fw-backup-inspect-btn"><i data-lucide="file-search" class="q-icon q-icon-sm"></i><span>View Files</span></button>' +
+        '        <button type="button" class="ui small basic button" id="q-fw-support-dl-btn" title="Download a sanitized diagnostic bundle with all passwords and private keys removed"><i data-lucide="life-buoy" class="q-icon q-icon-sm"></i><span>Support Bundle</span></button>' +
         '      </div>' +
         '    </div>' +
         '    <div class="q-fw-subpanel">' +
@@ -563,8 +567,9 @@
         '  <div class="content">' +
         '    <p>Overwrite active router configuration with <strong class="q-mono" id="q-rest-filename"></strong>? After restoring, sign back in and reboot the router so all restored network, firewall, and DNS/DHCP settings take effect.</p>' +
         '    <div class="ui form" id="q-rest-pass-wrap" style="margin-top:10px;" hidden>' +
-        '      <div class="field" style="margin-bottom:0;"><label for="q-rest-pass">Decryption Passphrase</label><input id="q-rest-pass" type="password" autocomplete="current-password" placeholder="Enter passphrase used when exporting"></div>' +
+        '      <div class="field" style="margin-bottom:8px;"><label for="q-rest-pass">Decryption Passphrase</label><input id="q-rest-pass" type="password" autocomplete="current-password" placeholder="Enter passphrase used when exporting"></div>' +
         '    </div>' +
+        '    <div class="ui toggle checkbox" id="q-rest-reboot-chk" style="margin-top:10px;"><input type="checkbox" id="q-rest-reboot" checked><label for="q-rest-reboot">Reboot router automatically after restore</label></div>' +
         '  </div>' +
         '  <div class="actions">' +
         '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
@@ -772,10 +777,11 @@
         Hive.ui.notify({ title: 'Invalid OTA URL', message: 'Enter a valid http:// or https:// URL to a signed .raucb bundle.', type: 'error' });
         return;
       }
+      var isPlainHttp = /^http:\/\//i.test(url);
       Hive.ui.confirm({
-        title: 'Install OTA Update from URL?',
-        message: 'Download, verify signature, and flash ' + url + ' into the inactive A/B slot?',
-        confirmText: 'Start OTA Install',
+        title: isPlainHttp ? 'Install OTA Update Over Unencrypted HTTP?' : 'Install OTA Update from URL?',
+        message: (isPlainHttp ? 'Warning: This URL uses unencrypted http:// instead of https://. Although RAUC verifies cryptographic signatures, HTTPS is strongly recommended. Proceed with ' : 'Download, verify signature, and flash ') + url + ' into the inactive A/B slot?',
+        confirmText: isPlainHttp ? 'Proceed Over HTTP' : 'Start OTA Install',
         danger: false,
         onConfirm: function () {
           if (!state.$root) return;
@@ -845,18 +851,57 @@
         Hive.ui.notify({ title: 'Passphrase Mismatch', message: 'Confirm backup passphrase does not match. Re-enter both fields carefully.', type: 'error' });
         return;
       }
+      function executeDownload() {
+        $btn.addClass('loading disabled');
+        Hive.services.firmware
+          .downloadBackup(pass)
+          .then(function (res) {
+            var fallbackName = pass ? 'netbee-backup.nbak' : 'netbee-backup.tar.gz';
+            Hive.ui.downloadBlob(res.filename || fallbackName, res.blob);
+            try { window.localStorage.setItem('netbee_last_backup_at', new Date().toISOString()); } catch (e) { }
+            if (state.$root) {
+              state.$root.find('#q-ota-backup-nudge').attr('hidden', true);
+              state.$root.find('#q-fw-backup-pass, #q-fw-backup-pass2').val('');
+              state.$root.find('#q-fw-backup-pass2-wrap').prop('hidden', true);
+            }
+            Hive.ui.notify({ title: pass ? 'Encrypted Backup Downloaded' : 'Backup Downloaded', message: 'Saved ' + (res.filename || fallbackName) + '.', type: 'success' });
+          })
+          .catch(function (err) {
+            Hive.ui.notify({ title: 'Backup Export Failed', message: (err && err.message) || 'Could not generate configuration archive.', type: 'error' });
+          })
+          .finally(function () {
+            if (state.$root) $btn.removeClass('loading disabled');
+          });
+      }
+      if (!pass) {
+        Hive.ui.confirm({
+          title: 'Download Unencrypted Backup?',
+          message: 'No passphrase was entered. Plain .tar.gz archives contain WireGuard private keys, PPPoE passwords, and TLS keys in plaintext. Set an 8+ character passphrase for AES-256-GCM .nbak encryption before uploading to cloud storage.',
+          confirmText: 'Download Unencrypted (.tar.gz)',
+          danger: true,
+          onConfirm: executeDownload
+        });
+        return;
+      }
+      executeDownload();
+    });
+
+    $container.on('click.qFirmware', '#q-fw-support-dl-btn', function () {
+      var $btn = $(this);
+      if ($btn.hasClass('loading')) return;
       $btn.addClass('loading disabled');
       Hive.services.firmware
-        .downloadBackup(pass)
+        .downloadSupportBundle()
         .then(function (res) {
-          var fallbackName = pass ? 'netbee-backup.nbak' : 'netbee-backup.tar.gz';
-          Hive.ui.downloadBlob(res.filename || fallbackName, res.blob);
-          state.$root.find('#q-fw-backup-pass, #q-fw-backup-pass2').val('');
-          state.$root.find('#q-fw-backup-pass2-wrap').prop('hidden', true);
-          Hive.ui.notify({ title: pass ? 'Encrypted Backup Downloaded' : 'Backup Downloaded', message: 'Saved ' + (res.filename || fallbackName) + '.', type: 'success' });
+          Hive.ui.downloadBlob((res && res.filename) || 'netbee-support-bundle.tar.gz', res.blob);
+          Hive.ui.notify({
+            title: 'Support Bundle Ready',
+            message: 'Downloaded sanitized diagnostics (all passwords & private keys removed).',
+            type: 'success'
+          });
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Backup Failed', message: err.message || 'Could not generate backup archive.', type: 'error' });
+          Hive.ui.notify({ title: 'Support Bundle Failed', message: (err && err.message) || 'Could not generate support bundle.', type: 'error' });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -946,9 +991,24 @@
       Hive.services.firmware
         .restoreBackup(state.pendingRestoreBuffer, pass)
         .then(function (res) {
+          var autoReboot = $('#q-rest-reboot').is(':checked');
           state.pendingRestoreBuffer = null;
           $('#q-rest-pass').val('');
           $('#q-restore-confirm-modal').modal('hide');
+          if (autoReboot) {
+            Hive.ui.notify({
+              title: 'Backup Restored — Rebooting',
+              message: 'Configuration archive restored. Rebooting router now so all restored network, firewall, and DNS settings take effect...',
+              type: 'success',
+              displayTime: 6500
+            });
+            Hive.api.request('/system/reboot', { method: 'POST' }).catch(function () { });
+            if (Hive.store && Hive.store.discardStaged) Hive.store.discardStaged();
+            window.setTimeout(function () {
+              if (Hive.auth && typeof Hive.auth.handleUnauthorized === 'function') Hive.auth.handleUnauthorized(true);
+            }, 1200);
+            return;
+          }
           Hive.ui.notify({
             title: 'Backup Restored',
             message: 'Configuration archive restored. Sign back in and reboot the router to activate all restored network and firewall settings.',

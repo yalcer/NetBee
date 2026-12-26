@@ -5,7 +5,10 @@
 package api
 
 import (
+	"archive/tar"
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -298,4 +301,107 @@ func (s *Server) handleClearTelemetryEvents(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+
+func redactStateForSupport(cp config.State) config.State {
+	if cp.WAN.PPPoEPassword != "" {
+		cp.WAN.PPPoEPassword = "[REDACTED]"
+	}
+	if cp.WAN.PPPoEUser != "" {
+		cp.WAN.PPPoEUser = "[REDACTED]"
+	}
+	if cp.WireGuard.PrivateKey != "" {
+		cp.WireGuard.PrivateKey = "[REDACTED]"
+	}
+	for i := range cp.WireGuard.Peers {
+		if cp.WireGuard.Peers[i].PresharedKey != "" {
+			cp.WireGuard.Peers[i].PresharedKey = "[REDACTED]"
+		}
+	}
+	if cp.WireGuardClient.PrivateKey != "" {
+		cp.WireGuardClient.PrivateKey = "[REDACTED]"
+	}
+	if cp.WireGuardClient.PresharedKey != "" {
+		cp.WireGuardClient.PresharedKey = "[REDACTED]"
+	}
+	if cp.DDNS.Token != "" {
+		cp.DDNS.Token = "[REDACTED]"
+	}
+	for i := range cp.CronJobs {
+		if cp.CronJobs[i].Script != "" {
+			cp.CronJobs[i].Script = "[REDACTED_CUSTOM_SCRIPT]"
+		}
+	}
+	return cp
+}
+
+func tailLines(raw string, maxLines int) string {
+	lines := strings.Split(strings.TrimRight(raw, "\n"), "\n")
+	if len(lines) <= maxLines {
+		return raw
+	}
+	return strings.Join(lines[len(lines)-maxLines:], "\n") + "\n"
+}
+
+// handleDownloadSupportBundle produces a sanitized .tar.gz diagnostic archive
+// with all router credentials/private keys redacted for safe GitHub bug reports.
+func (s *Server) handleDownloadSupportBundle(w http.ResponseWriter, r *http.Request) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	now := time.Now().UTC()
+
+	addFile := func(name string, data []byte) {
+		hdr := &tar.Header{
+			Name:    "netbee-support/" + name,
+			Mode:    0644,
+			Size:    int64(len(data)),
+			ModTime: now,
+		}
+		if err := tw.WriteHeader(hdr); err == nil {
+			_, _ = tw.Write(data)
+		}
+	}
+
+	hn, _ := os.Hostname()
+	raucOut, _ := sys.Run(4*time.Second, "rauc", "status")
+	unameOut, _ := sys.Run(3*time.Second, "uname", "-a")
+	summary := fmt.Sprintf("NetBee OS Support Bundle (Sanitized)\nGenerated UTC: %s\nVersion: %s\nSlot: %s\nHostname: %s\nKernel: %s\n\n=== RAUC Status ===\n%s\n",
+		now.Format(time.RFC3339), s.Version, s.telemetry.slot, hn, strings.TrimSpace(unameOut.Stdout), strings.TrimSpace(raucOut.Stdout))
+	addFile("summary.txt", []byte(summary))
+
+	redacted := redactStateForSupport(s.Store.Get())
+	if stateJSON, err := json.MarshalIndent(redacted, "", "  "); err == nil {
+		addFile("state-redacted.json", append(stateJSON, '\n'))
+	}
+
+	if rawTel, err := os.ReadFile(s.telemetry.path); err == nil && len(rawTel) > 0 {
+		addFile("telemetry-events.jsonl", rawTel)
+	}
+	if rawFail, err := os.ReadFile("/data/rauc-last-fail.log"); err == nil && len(rawFail) > 0 {
+		addFile("rauc-last-fail.log", rawFail)
+	}
+
+	ipAddr, _ := sys.Run(3*time.Second, "ip", "-br", "addr")
+	ipRoute4, _ := sys.Run(3*time.Second, "ip", "-4", "route")
+	ipRoute6, _ := sys.Run(3*time.Second, "ip", "-6", "route")
+	netTxt := fmt.Sprintf("=== ip -br addr ===\n%s\n=== ip -4 route ===\n%s\n=== ip -6 route ===\n%s\n", ipAddr.Stdout, ipRoute4.Stdout, ipRoute6.Stdout)
+	addFile("network.txt", []byte(netTxt))
+
+	if dmesgOut, err := sys.Run(4*time.Second, "dmesg"); err == nil && strings.TrimSpace(dmesgOut.Stdout) != "" {
+		addFile("dmesg-tail.txt", []byte(tailLines(dmesgOut.Stdout, 200)))
+	}
+	if rawSyslog, err := os.ReadFile("/var/log/messages"); err == nil && len(rawSyslog) > 0 {
+		addFile("syslog-tail.txt", []byte(tailLines(string(rawSyslog), 200)))
+	}
+
+	_ = tw.Close()
+	_ = gz.Close()
+
+	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("Content-Disposition", `attachment; filename="netbee-support-bundle.tar.gz"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(buf.Bytes())
 }

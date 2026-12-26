@@ -422,7 +422,7 @@
       '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
-      '    <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">Reusable network, host, and port shortcuts expanded to concrete IPs/ports when rules are applied. <strong>Note:</strong> Alias definitions are stored locally in this browser only.</p>' +
+      '    <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">Reusable network, host, and port shortcuts expanded to concrete IPs/ports when rules are applied. Alias definitions are saved on the router (<code>state.json</code>) across devices and included in configuration backups.</p>' +
       '    <div class="q-table-wrap" style="margin-bottom:var(--q-space-4);"><table class="ui compact striped table"><thead><tr><th>Alias</th><th>Type</th><th>Target</th><th>Purpose</th><th style="width:78px;">Edit</th></tr></thead><tbody id="q-fw-aliases-tbody"></tbody></table></div>' +
       '    <form class="ui form" id="q-al-form" novalidate style="padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
       '      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--q-space-3);">' +

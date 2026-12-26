@@ -464,8 +464,41 @@
     });
   }
 
+  function loadTelemetryEvents() {
+    var token = state.mountToken;
+    if (!Hive.services.logs || !Hive.services.logs.getTelemetryEvents) return Promise.resolve();
+    return Hive.services.logs.getTelemetryEvents(150).then(function (res) {
+      if (!state.$root || token !== state.mountToken) return;
+      state.telemetryLoaded = true;
+      var events = (res && Array.isArray(res.events)) ? res.events : [];
+      var esc = Hive.format.escapeHtml;
+      state.$root.find('[data-log-count="telemetry"]').text(events.length);
+      var rows = events.map(function (ev) {
+        var lvl = String(ev.level || 'info').toLowerCase();
+        var cls = (lvl === 'error' || lvl === 'critical') ? 'q-status-danger' : (lvl === 'warn' || lvl === 'warning') ? 'q-status-warning' : 'q-status-info';
+        var ts = String(ev.ts || '').replace('T', ' ').replace('Z', '');
+        return (
+          '<tr>' +
+          '  <td class="q-mono q-text-secondary" style="white-space:nowrap;">' + esc(ts) + '</td>' +
+          '  <td><span class="ui mini label ' + cls + '">' + esc(lvl) + '</span></td>' +
+          '  <td><span class="ui mini label q-badge-square q-mono">' + esc(ev.category || 'system') + '</span></td>' +
+          '  <td class="q-mono" style="font-size:12px;">' + esc(ev.code || '—') + '</td>' +
+          '  <td>' + esc(ev.message || '') + (ev.slot ? (' <span class="q-text-muted q-mono">(Slot ' + esc(ev.slot) + ')</span>') : '') + '</td>' +
+          '</tr>'
+        );
+      }).join('');
+      state.$root.find('#q-tlog-tbody').html(rows || '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">No boot, thermal, or OTA fault events recorded.</td></tr>');
+      var failTxt = (res && res.rauc_last_fail) ? String(res.rauc_last_fail).trim() : '';
+      state.$root.find('#q-tlog-fail-card').prop('hidden', !failTxt);
+      if (failTxt) state.$root.find('#q-tlog-fail-pre').text(failTxt);
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      state.$root.find('#q-tlog-tbody').html('<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-danger-text);">' + Hive.format.escapeHtml((err && err.message) || 'Failed to load telemetry events.') + '</td></tr>');
+    });
+  }
+
   function activateLogTab(tabName) {
-    state.activeTab = tabName === 'kernel' ? 'kernel' : 'service';
+    state.activeTab = tabName === 'kernel' ? 'kernel' : (tabName === 'telemetry' ? 'telemetry' : 'service');
 
     if (state.activeTab === 'service') {
       if (!state.serviceLoaded) loadServiceLogs(true, true);
@@ -473,19 +506,26 @@
     } else if (state.activeTab === 'kernel') {
       if (!state.kernelLoaded) loadKernelLogs(true, true);
       else renderKernelView(false);
+    } else if (state.activeTab === 'telemetry') {
+      loadTelemetryEvents();
     }
   }
 
   function buildShellHtml(initialTab) {
     var esc = Hive.format.escapeHtml;
     var kernelName = (Hive.store && Hive.store.getState().system && Hive.store.getState().system.kernel) || 'Linux aarch64';
-    var isSvc = initialTab !== 'kernel';
+    var isSvc = initialTab !== 'kernel' && initialTab !== 'telemetry';
+    var isKern = initialTab === 'kernel';
+    var isTel = initialTab === 'telemetry';
 
     return (
       '<div class="q-page-header">' +
       '  <div>' +
       '    <h1 class="q-page-title">System Logs</h1>' +
-      '    <p class="q-page-subtitle">Inspect system service logs and Linux kernel messages (<span class="q-mono">' + esc(kernelName) + '</span>).</p>' +
+      '    <p class="q-page-subtitle">Inspect system service logs, Linux kernel messages (<span class="q-mono">' + esc(kernelName) + '</span>), and local boot/OTA diagnostics.</p>' +
+      '  </div>' +
+      '  <div class="q-page-actions">' +
+      '    <button type="button" class="ui small secondary button" id="q-logs-support-btn" title="Download a sanitized diagnostic archive with all passwords and private keys removed"><i data-lucide="life-buoy" class="q-icon q-icon-sm"></i><span>Support Bundle</span></button>' +
       '  </div>' +
       '</div>' +
 
@@ -497,10 +537,15 @@
       '        <span>Service Logs</span>' +
       '        <span class="ui label q-mono" data-log-count="service">—</span>' +
       '      </a>' +
-      '      <a class="item' + (!isSvc ? ' active' : '') + '" data-tab="kernel">' +
+      '      <a class="item' + (isKern ? ' active' : '') + '" data-tab="kernel">' +
       '        <i data-lucide="cpu" class="q-icon q-icon-sm"></i>' +
       '        <span>Kernel Logs</span>' +
       '        <span class="ui label q-mono" data-log-count="kernel">—</span>' +
+      '      </a>' +
+      '      <a class="item' + (isTel ? ' active' : '') + '" data-tab="telemetry">' +
+      '        <i data-lucide="activity" class="q-icon q-icon-sm"></i>' +
+      '        <span>Boot &amp; OTA Events</span>' +
+      '        <span class="ui label q-mono" data-log-count="telemetry">—</span>' +
       '      </a>' +
       '    </div>' +
       '  </div>' +
@@ -573,7 +618,7 @@
       '  </div>' +
 
       // ---- Menu 2: Kernel Logs ----
-      '  <div class="ui tab' + (!isSvc ? ' active' : '') + ' q-tab-plain" data-tab="kernel">' +
+      '  <div class="ui tab' + (isKern ? ' active' : '') + ' q-tab-plain" data-tab="kernel">' +
       '    <div class="q-toolbar">' +
       '      <div class="q-toolbar-left">' +
       '        <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-klog-search" aria-label="Search kernel logs" placeholder="Search kernel subsystem, eth0, eth1..."></div>' +
@@ -634,6 +679,27 @@
       '        <span class="q-text-muted q-mono" style="font-size:12px;" id="q-klog-page-info">Showing 0 entries</span>' +
       '        <button type="button" class="ui mini secondary button" id="q-klog-load-more" disabled><i data-lucide="chevrons-down" class="q-icon q-icon-sm"></i><span>Load More (+25)</span></button>' +
       '      </div>' +
+      '    </div>' +
+      '  </div>' +
+
+      // ---- Menu 3: Boot & OTA Diagnostic Events ----
+      '  <div class="ui tab' + (isTel ? ' active' : '') + ' q-tab-plain" data-tab="telemetry">' +
+      '    <div class="q-toolbar">' +
+      '      <div class="q-toolbar-left"><span class="q-text-secondary" style="font-size:13px;">Persistent local diagnostics (boot health, RAUC A/B slot switches, thermal &amp; PSU undervoltage events).</span></div>' +
+      '      <div class="q-toolbar-right">' +
+      '        <button type="button" class="ui mini basic negative button" id="q-tlog-clear-btn"><i data-lucide="trash-2" class="q-icon q-icon-sm"></i><span>Clear Events</span></button>' +
+      '        <button type="button" class="ui mini secondary button" id="q-tlog-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
+      '      </div>' +
+      '    </div>' +
+      '    <div class="q-card" id="q-tlog-fail-card" style="margin-bottom:var(--q-space-4);" hidden>' +
+      '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="alert-triangle" class="q-icon q-text-danger"></i><span>Last Failed OTA Slot Boot Log</span></h2><p class="q-card-subtitle">Captured automatically before RAUC fallback restored your working slot.</p></div></div>' +
+      '      <pre class="q-code-block" id="q-tlog-fail-pre"></pre>' +
+      '    </div>' +
+      '    <div class="q-table-wrap">' +
+      '      <table class="ui compact striped table">' +
+      '        <thead><tr><th style="width:168px;">Timestamp (UTC)</th><th style="width:96px;">Level</th><th style="width:110px;">Category</th><th style="width:180px;">Event Code</th><th>Details</th></tr></thead>' +
+      '        <tbody id="q-tlog-tbody"><tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">Loading boot &amp; OTA events...</td></tr></tbody>' +
+      '      </table>' +
       '    </div>' +
       '  </div>' +
       '</div>' +
@@ -698,9 +764,9 @@
     state.kernelWrap = false;
 
     var qTab = (Hive.router && Hive.router.getQueryParam) ? Hive.router.getQueryParam('tab') : '';
-    if (forcedTab === 'service' || forcedTab === 'kernel') {
+    if (forcedTab === 'service' || forcedTab === 'kernel' || forcedTab === 'telemetry') {
       state.activeTab = forcedTab;
-    } else if (qTab === 'service' || qTab === 'kernel') {
+    } else if (qTab === 'service' || qTab === 'kernel' || qTab === 'telemetry') {
       state.activeTab = qTab;
     }
 
@@ -745,9 +811,49 @@
     }
     if (state.activeTab === 'kernel') {
       loadKernelLogs(true, true);
+    } else if (state.activeTab === 'telemetry') {
+      loadTelemetryEvents();
     } else {
       loadServiceLogs(true, true);
     }
+
+    $container.on('click.qLogs', '#q-logs-support-btn', function () {
+      var $btn = $(this);
+      if ($btn.hasClass('loading') || !Hive.services.firmware || !Hive.services.firmware.downloadSupportBundle) return;
+      $btn.addClass('loading disabled');
+      Hive.services.firmware.downloadSupportBundle().then(function (res) {
+        Hive.ui.downloadBlob((res && res.filename) || 'netbee-support-bundle.tar.gz', res.blob);
+        Hive.ui.notify({ title: 'Support Bundle Downloaded', message: 'Sanitized diagnostics saved (passwords and private keys removed).', type: 'success' });
+      }).catch(function (err) {
+        Hive.ui.notify({ title: 'Support Bundle Failed', message: (err && err.message) || 'Could not generate support bundle.', type: 'error' });
+      }).finally(function () {
+        if (state.$root) $btn.removeClass('loading disabled');
+      });
+    });
+
+    $container.on('click.qLogs', '#q-tlog-refresh-btn', function () {
+      var $btn = $(this).addClass('loading disabled');
+      loadTelemetryEvents().finally(function () {
+        if (state.$root) $btn.removeClass('loading disabled');
+      });
+    });
+
+    $container.on('click.qLogs', '#q-tlog-clear-btn', function () {
+      Hive.ui.confirm({
+        title: 'Clear Boot & OTA Event Log?',
+        message: 'Clear recorded local boot, thermal, and OTA diagnostic events?',
+        confirmText: 'Clear Events',
+        danger: true,
+        onConfirm: function () {
+          Hive.services.logs.clearTelemetryEvents().then(function () {
+            Hive.ui.notify({ title: 'Events Cleared', message: 'Local diagnostic telemetry log cleared.', type: 'info' });
+            loadTelemetryEvents();
+          }).catch(function (err) {
+            Hive.ui.notify({ title: 'Clear Failed', message: (err && err.message) || 'Could not clear events.', type: 'error' });
+          });
+        }
+      });
+    });
 
     var mountTok = state.mountToken;
     if (state.pollTimer) window.clearInterval(state.pollTimer);
