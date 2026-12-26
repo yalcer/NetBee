@@ -706,7 +706,13 @@ func (s *Server) handleSetHostname(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = config.AtomicWriteFile("/etc/hosts", []byte(renderHostsFile(s.Store.Get().LAN.IP, req.Hostname)), 0644)
 	_, _ = sys.Run(5*time.Second, "hostname", req.Hostname)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "hostname": req.Hostname})
+	certRefreshed := false
+	if s.Cfg.TLSDIR != "" && IsAutoManagedTLSCert(filepath.Join(s.Cfg.TLSDIR, "server.crt")) {
+		if _, _, err := GenerateSelfSignedTLSForHost(s.Cfg.TLSDIR, s.Store.Get().LAN.IP, req.Hostname); err == nil {
+			certRefreshed = true
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "hostname": req.Hostname, "tls_refreshed": certRefreshed})
 }
 
 func listInstalledTimezones(root string) []string {
@@ -1311,7 +1317,28 @@ func ensureLocalRootCA(tlsDir string) (*x509.Certificate, *ecdsa.PrivateKey, []b
 
 // GenerateSelfSignedTLS generates a per-device Local Root CA (if absent) and signs an
 // ECDSA P-256 SAN server leaf certificate (820-day validity) + full PEM chain.
+// IsAutoManagedTLSCert reports whether certPath holds a NetBee auto-managed leaf certificate.
+func IsAutoManagedTLSCert(certPath string) bool {
+	pemBytes, err := os.ReadFile(certPath)
+	if err != nil {
+		return false
+	}
+	block, _ := pem.Decode(pemBytes)
+	if block == nil {
+		return false
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return false
+	}
+	return len(cert.Issuer.Organization) == 1 && cert.Issuer.Organization[0] == "NetBee OS" && cert.Subject.CommonName == "netbee.lan"
+}
+
 func GenerateSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
+	return GenerateSelfSignedTLSForHost(tlsDir, lanIP, "")
+}
+
+func GenerateSelfSignedTLSForHost(tlsDir, lanIP, extraHost string) (string, string, error) {
 	if err := os.MkdirAll(tlsDir, 0700); err != nil {
 		return "", "", err
 	}
@@ -1332,17 +1359,22 @@ func GenerateSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
 
 	dnsSet := map[string]bool{"netbee": true, "netbee.lan": true, "hive.lan": true, "localhost": true}
 	dnsNames := []string{"netbee", "netbee.lan", "hive.lan", "localhost"}
-	if hn, err := os.Hostname(); err == nil {
-		hn = strings.ToLower(strings.TrimSpace(hn))
-		if hn != "" && sys.ValidHost(hn) {
-			for _, candidate := range []string{hn, hn + ".lan"} {
-				if !dnsSet[candidate] {
-					dnsSet[candidate] = true
-					dnsNames = append(dnsNames, candidate)
-				}
+	addHost := func(raw string) {
+		hn := strings.ToLower(strings.TrimSpace(raw))
+		if hn == "" || !sys.ValidHost(hn) {
+			return
+		}
+		for _, candidate := range []string{hn, hn + ".lan"} {
+			if !dnsSet[candidate] {
+				dnsSet[candidate] = true
+				dnsNames = append(dnsNames, candidate)
 			}
 		}
 	}
+	if hn, err := os.Hostname(); err == nil {
+		addHost(hn)
+	}
+	addHost(extraHost)
 
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

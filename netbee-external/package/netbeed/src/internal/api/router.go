@@ -696,6 +696,21 @@ func (s *Server) currentSession(r *http.Request) (auth.Session, bool) {
 	return s.Auth.Authenticate(r)
 }
 
+func allowSetupMutationWhileDefault(path string) bool {
+	switch path {
+	case "/api/v1/auth/logout",
+		"/api/v1/auth/password",
+		"/api/v1/system/hostname",
+		"/api/v1/system/timezone",
+		"/api/v1/system/confirm",
+		"/api/v1/network/wan",
+		"/api/v1/firewall/toggles":
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sess, src, ok := s.Auth.AuthenticateWithSource(r)
@@ -717,6 +732,13 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			hdr := r.Header.Get("X-CSRF-Token")
 			if hdr == "" || !hmac.Equal([]byte(hdr), []byte(sess.CSRFToken)) {
 				writeErr(w, http.StatusForbidden, "missing or invalid CSRF token")
+				return
+			}
+		}
+		// Block non-setup mutating API calls until the factory default admin password is changed
+		if s.Auth.MustChangePassword() && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			if !allowSetupMutationWhileDefault(r.URL.Path) {
+				writeErr(w, http.StatusForbidden, "default admin password must be changed before modifying router configuration")
 				return
 			}
 		}

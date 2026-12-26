@@ -1346,7 +1346,7 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50radvd", "restart")
 		}
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S49chronyd", "restart")
-		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50dropbear", "restart")
+		restartDropbearIfEnabled()
 		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
 		if reverted.WireGuardClient.Enabled {
 			_ = applyWireGuardClient(reverted.WireGuardClient, reverted.LAN, reverted)
@@ -1435,7 +1435,7 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 				_ = config.AtomicWriteFile("/etc/chrony.conf", []byte(updatedChrony), 0644)
 				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S49chronyd", "restart")
 			}
-			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50dropbear", "restart")
+			restartDropbearIfEnabled()
 			_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
 			if stateSnap.WireGuardClient.Enabled {
 				_ = applyWireGuardClient(stateSnap.WireGuardClient, nextLAN, stateSnap)
@@ -1553,7 +1553,7 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50radvd", "restart")
 		}
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S49chronyd", "restart")
-		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50dropbear", "restart")
+		restartDropbearIfEnabled()
 		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
 		revSQM := false
 		if sqmRaw, err := os.ReadFile(sqmConfPath); err == nil && ParseSQMConf(string(sqmRaw)).Enabled {
@@ -1684,7 +1684,7 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 				_ = config.AtomicWriteFile("/etc/chrony.conf", []byte(updatedChrony), 0644)
 				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S49chronyd", "restart")
 			}
-			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50dropbear", "restart")
+			restartDropbearIfEnabled()
 			_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
 			if runSQM {
 				_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "restart")

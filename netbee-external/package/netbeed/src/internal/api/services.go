@@ -642,6 +642,12 @@ func (s *Server) handleGetSSH(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func restartDropbearIfEnabled() {
+	if _, err := os.Stat("/etc/init.d/S50dropbear"); err == nil {
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50dropbear", "restart")
+	}
+}
+
 func (s *Server) handleSetSSH(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		PasswordAuth   bool  `json:"password_auth"`
@@ -685,7 +691,7 @@ func (s *Server) handleSetSSH(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50dropbear", "restart")
+	restartDropbearIfEnabled()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,
 		"password_auth":    req.PasswordAuth,

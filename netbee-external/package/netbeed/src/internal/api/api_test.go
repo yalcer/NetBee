@@ -69,6 +69,13 @@ func newTestServer(t *testing.T, adguardURL string, corsOrigins ...string) (*Ser
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Existing API suite tests assume first-boot password setup already completed;
+	// TestFirstBootPasswordChangeGate exercises the raw must_change_password=true lock.
+	if rawAuth, rErr := os.ReadFile(cfg.AuthPath); rErr == nil {
+		updated := strings.Replace(string(rawAuth), `"must_change_password": true`, `"must_change_password": false`, 1)
+		_ = os.WriteFile(cfg.AuthPath, []byte(updated), 0600)
+		_ = authMgr.Reload()
+	}
 	return NewServer(cfg, store, authMgr, "test"), dir
 }
 
@@ -2972,5 +2979,132 @@ func TestBootstrapUnifiedEndpoint(t *testing.T) {
 		if len(payload[key]) == 0 {
 			t.Fatalf("/api/v1/bootstrap missing key %q in keys=%v", key, payload)
 		}
+	}
+}
+
+
+func TestFirstBootPasswordChangeGate(t *testing.T) {
+	dir := t.TempDir()
+	webDir := filepath.Join(dir, "web")
+	_ = os.MkdirAll(webDir, 0755)
+	_ = os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<html>netbee</html>"), 0644)
+	cfg := config.RuntimeConfig{
+		TLSDIR:      filepath.Join(dir, "tls"),
+		WebDir:      webDir,
+		StatePath:   filepath.Join(dir, "state.json"),
+		AuthPath:    filepath.Join(dir, "auth.json"),
+		CrontabPath: filepath.Join(dir, "crontabs", "root"),
+		RCLocalPath: filepath.Join(dir, "rc.local"),
+	}
+	store, err := config.NewStore(cfg.StatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authMgr, err := auth.NewManager(cfg.AuthPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(cfg, store, authMgr, "test")
+	h := srv.Handler()
+
+	// Login with factory default password (must_change_password == true)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"netbee"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var lr struct{ Token string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &lr)
+	authHdr := "Bearer " + lr.Token
+
+	// 1. Non-setup mutating route MUST be rejected with 403 while default password is active
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/system/rclocal", strings.NewReader(`{"content":"#!/bin/sh\nexit 0\n"}`))
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on rclocal while must_change_password=true, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. GET reads MUST still succeed so Setup Wizard can load state
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/system/overview", nil)
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on GET overview during first boot, got %d", rec.Code)
+	}
+
+	// 3. Setup Wizard password rotation MUST succeed and unlock mutations
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/auth/password", strings.NewReader(`{"current_password":"netbee","new_password":"StrongHomeRouter#2026","sync_root_ssh":false}`))
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("password change failed during setup: %d %s", rec.Code, rec.Body.String())
+	}
+	if srv.Auth.MustChangePassword() {
+		t.Fatalf("expected MustChangePassword=false after setup password change")
+	}
+}
+
+func TestEnsureAdGuardInternalAuth(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "netbeed.json")
+	agYAML := filepath.Join(dir, "AdGuardHome.yaml")
+	_ = os.WriteFile(cfgPath, []byte(`{"adguard_user":"admin","adguard_pass":"netbee"}`), 0600)
+	_ = os.WriteFile(agYAML, []byte("http:\n  address: 127.0.0.1:3000\nusers:\n  - name: admin\n    password: $2b$12$UiGQSiUDfSYIXgWeaPk2LuFqAf.LRqms6o9ojTaQkp5lDErMvSPly\ndns:\n  port: 53\n"), 0600)
+
+	cfg := config.RuntimeConfig{AdGuardUser: "admin", AdGuardPass: "netbee"}
+	rotated, err := EnsureAdGuardInternalAuth(cfgPath, &cfg, agYAML)
+	if err != nil || !rotated {
+		t.Fatalf("expected rotation=true, err=nil; got rotated=%v err=%v", rotated, err)
+	}
+	if cfg.AdGuardPass == "" || cfg.AdGuardPass == "netbee" || len(cfg.AdGuardPass) < 24 {
+		t.Fatalf("expected random per-device secret, got %q", cfg.AdGuardPass)
+	}
+	rawYAML, _ := os.ReadFile(agYAML)
+	var newHash string
+	for _, ln := range strings.Split(string(rawYAML), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(ln), "password:") {
+			newHash = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ln), "password:"))
+		}
+	}
+	if !auth.BcryptVerify(newHash, cfg.AdGuardPass) {
+		t.Fatalf("rotated AdGuardHome.yaml hash %q does not match saved password", newHash)
+	}
+	// Idempotent second run must not rotate again
+	rotated2, err := EnsureAdGuardInternalAuth(cfgPath, &cfg, agYAML)
+	if err != nil || rotated2 {
+		t.Fatalf("expected second run rotated=false err=nil, got %v %v", rotated2, err)
+	}
+}
+
+func TestTLSHostnameSANRegeneration(t *testing.T) {
+	tlsDir := t.TempDir()
+	certPath, _, err := GenerateSelfSignedTLSForHost(tlsDir, "192.168.10.1", "myhome")
+	if err != nil {
+		t.Fatalf("GenerateSelfSignedTLSForHost failed: %v", err)
+	}
+	if !IsAutoManagedTLSCert(certPath) {
+		t.Fatalf("expected IsAutoManagedTLSCert=true")
+	}
+	raw, _ := os.ReadFile(certPath)
+	blk, _ := pem.Decode(raw)
+	cert, err := x509.ParseCertificate(blk.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasShort, hasLan := false, false
+	for _, d := range cert.DNSNames {
+		if d == "myhome" {
+			hasShort = true
+		}
+		if d == "myhome.lan" {
+			hasLan = true
+		}
+	}
+	if !hasShort || !hasLan {
+		t.Fatalf("expected myhome and myhome.lan in DNSNames, got %v", cert.DNSNames)
 	}
 }

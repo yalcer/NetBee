@@ -292,7 +292,7 @@ func DefaultState() State {
 			MTU:       1500,
 		},
 		InterfaceLabels:  map[string]string{},
-		DisabledServices: []string{},
+		DisabledServices: []string{"dropbear"},
 		DHCPOptions:      []string{},
 		Watchdog: WatchdogState{
 			Enabled:           false,

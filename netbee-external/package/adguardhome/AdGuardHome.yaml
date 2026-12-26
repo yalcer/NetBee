@@ -28,6 +28,10 @@ querylog:
   file_enabled: false
   interval: 24h
   size_memory: 5000
+statistics:
+  enabled: true
+  interval: 24h
+  dir_path: /var/log/adguardhome
 filtering:
   protection_enabled: true
   filtering_enabled: true

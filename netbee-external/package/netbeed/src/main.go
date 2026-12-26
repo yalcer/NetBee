@@ -21,6 +21,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -64,6 +65,23 @@ func certCoversAutoLANIP(certPath string, targetIP net.IP) bool {
 	if time.Now().After(cert.NotAfter.AddDate(0, 0, -30)) {
 		return false
 	}
+	if hn, err := os.Hostname(); err == nil {
+		hn = strings.ToLower(strings.TrimSpace(hn))
+		if hn != "" && sys.ValidHost(hn) {
+			hasHost, hasLan := false, false
+			for _, d := range cert.DNSNames {
+				if strings.EqualFold(d, hn) {
+					hasHost = true
+				}
+				if strings.EqualFold(d, hn+".lan") {
+					hasLan = true
+				}
+			}
+			if !hasHost || !hasLan {
+				return false
+			}
+		}
+	}
 	if targetIP == nil {
 		return true
 	}
@@ -73,6 +91,63 @@ func certCoversAutoLANIP(certPath string, targetIP net.IP) bool {
 		}
 	}
 	return false
+}
+
+// tlsCertReloader serves server.crt/server.key and transparently reloads them
+// whenever mtime changes (e.g., hostname SAN regeneration or custom TLS upload).
+type tlsCertReloader struct {
+	certPath string
+	keyPath  string
+	mu       sync.RWMutex
+	cert     *tls.Certificate
+	certMod  time.Time
+	keyMod   time.Time
+}
+
+func newTLSCertReloader(certPath, keyPath string) (*tlsCertReloader, error) {
+	r := &tlsCertReloader{certPath: certPath, keyPath: keyPath}
+	if _, err := r.reloadLocked(); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func (r *tlsCertReloader) reloadLocked() (*tls.Certificate, error) {
+	cInfo, err := os.Stat(r.certPath)
+	if err != nil {
+		return nil, err
+	}
+	kInfo, err := os.Stat(r.keyPath)
+	if err != nil {
+		return nil, err
+	}
+	c, err := tls.LoadX509KeyPair(r.certPath, r.keyPath)
+	if err != nil {
+		return nil, err
+	}
+	r.cert = &c
+	r.certMod = cInfo.ModTime()
+	r.keyMod = kInfo.ModTime()
+	return r.cert, nil
+}
+
+func (r *tlsCertReloader) GetCertificate(_ *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	cInfo, cErr := os.Stat(r.certPath)
+	kInfo, kErr := os.Stat(r.keyPath)
+	r.mu.RLock()
+	if r.cert != nil && (cErr != nil || kErr != nil || (cInfo.ModTime().Equal(r.certMod) && kInfo.ModTime().Equal(r.keyMod))) {
+		cert := r.cert
+		r.mu.RUnlock()
+		return cert, nil
+	}
+	r.mu.RUnlock()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if c, err := r.reloadLocked(); err == nil {
+		return c, nil
+	}
+	return r.cert, nil
 }
 
 func ensureSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
@@ -220,9 +295,20 @@ func main() {
 		log.Fatalf("init auth manager: %v", err)
 	}
 
+	if rotated, err := api.EnsureAdGuardInternalAuth(*cfgPath, &cfg, "/etc/adguardhome/AdGuardHome.yaml"); err != nil {
+		log.Printf("warning: failed to rotate default AdGuardHome internal password: %v", err)
+	} else if rotated {
+		log.Printf("rotated factory-default AdGuardHome internal API password to per-device secret")
+		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S85adguardhome", "restart")
+	}
+
 	certPath, keyPath, err := ensureSelfSignedTLS(cfg.TLSDIR, store.Get().LAN.IP)
 	if err != nil {
 		log.Fatalf("ensure TLS cert: %v", err)
+	}
+	certReloader, err := newTLSCertReloader(certPath, keyPath)
+	if err != nil {
+		log.Fatalf("load TLS cert: %v", err)
 	}
 
 	appCtx, appCancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -274,7 +360,8 @@ func main() {
 			return appCtx
 		},
 		TLSConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12,
+			MinVersion:     tls.VersionTLS12,
+			GetCertificate: certReloader.GetCertificate,
 			CipherSuites: []uint16{
 				tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
 				tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
@@ -310,7 +397,7 @@ func main() {
 
 	go func() {
 		log.Printf("netbeed %s HTTPS API listening on %s (web_dir=%s)", version, cfg.HTTPSAddr, cfg.WebDir)
-		if err := httpsSrv.ListenAndServeTLS(certPath, keyPath); err != nil && err != http.ErrServerClosed {
+		if err := httpsSrv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("HTTPS server error: %v", err)
 		}
 	}()

@@ -280,6 +280,10 @@ cat > /etc/default/dropbear <<'EOF'
 # Disconnect idle SSH sessions after 10 minutes (600s), disable remote port forwarding (-k)
 DROPBEAR_ARGS="-p 192.168.10.1:22 -I 600 -k -b /etc/issue.net"
 EOF
+if [ -f /etc/init.d/S50dropbear ]; then
+	/etc/init.d/S50dropbear stop 2>/dev/null || true
+	mv -f /etc/init.d/S50dropbear /etc/init.d/K50dropbear 2>/dev/null || true
+fi
 
 mkdir -p /etc/ppp/peers
 umask 077
