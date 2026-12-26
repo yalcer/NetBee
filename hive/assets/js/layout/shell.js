@@ -44,7 +44,7 @@
       html += '<ul class="q-nav-list">';
 
       group.items.forEach(function (item) {
-        var href = pageType === 'design-system' ? 'index.html#' + item.route : '#' + item.route;
+        var href = '#' + item.route;
         html += '<li>';
         html +=
           '<a href="' +
@@ -1479,14 +1479,6 @@
 
     bindShellEvents(pageType);
     syncCollapsedTooltips(document.documentElement.classList.contains('q-sidebar-collapsed'));
-
-    if (pageType === 'design-system') {
-      updateBreadcrumbs([
-        { label: 'Hive', href: 'index.html#/overview/system' },
-        { label: 'Design System' }
-      ]);
-      return;
-    }
 
     // Probe active netbeed session before revealing shell or login screen
     Hive.auth.checkSession().then(function (sess) {

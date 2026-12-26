@@ -46,7 +46,6 @@ type Server struct {
 	rdnsCache  *reverseDNSCache
 	ota        *otaManager
 	ddns       *ddnsManager
-	notifier   *notificationManager
 	peaks      *trafficPeakTracker
 	hub        *telemetryHub
 	telemetry  *localTelemetry
@@ -84,12 +83,6 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		rdnsCache: newReverseDNSCache(),
 		ota:       newOTAManager(),
 		ddns:      newDDNSManager(),
-		notifier: func() *notificationManager {
-			if notificationsFeatureEnabled {
-				return newNotificationManager()
-			}
-			return nil
-		}(),
 		peaks:     peaks,
 		hub:       newTelemetryHub(peaks),
 		telemetry: newLocalTelemetry(cfg.StatePath, version),
@@ -314,11 +307,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/services/ddns", s.requireAuth(s.handleGetDDNS))
 	mux.HandleFunc("PUT /api/v1/services/ddns", s.requireAuth(s.handleSetDDNS))
 	mux.HandleFunc("POST /api/v1/services/ddns/update", s.requireAuth(s.handleTriggerDDNS))
-	if notificationsFeatureEnabled {
-		mux.HandleFunc("GET /api/v1/services/notifications", s.requireAuth(s.handleGetNotifications))
-		mux.HandleFunc("PUT /api/v1/services/notifications", s.requireAuth(s.handleSetNotifications))
-		mux.HandleFunc("POST /api/v1/services/notifications/test", s.requireAuth(s.handleTestNotification))
-	}
 
 	// Diagnostics & Temporary Local iperf3 Benchmark Server
 	mux.HandleFunc("POST /api/v1/diag/ping", s.requireAuth(s.handleDiagPing))

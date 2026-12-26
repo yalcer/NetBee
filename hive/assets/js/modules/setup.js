@@ -381,8 +381,7 @@
           return Hive.services.access.changeWebPassword({
             currentPassword: state.form.curPass,
             newPassword: state.form.newPass,
-            syncRootSsh: state.form.syncRootSsh,
-            syncNetbeeSsh: false
+            syncRootSsh: state.form.syncRootSsh
           }).then(function (res) {
             state.mustChangePassword = false;
             state.form.curPass = state.form.newPass;

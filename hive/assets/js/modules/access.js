@@ -387,7 +387,6 @@
         .changeWebPassword({
           currentPassword: cur,
           newPassword: nw,
-          syncNetbeeSsh: false,
           syncRootSsh: $('#q-wpw-sync-root').is(':checked')
         })
         .then(function (res) {

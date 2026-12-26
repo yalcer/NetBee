@@ -81,7 +81,7 @@ CONFIG_IFB=y
 # --- Raspberry Pi 5 Hardware (Active Cooler Fan) ---
 CONFIG_SENSORS_PWM_FAN=y
 
-# --- Maximum Router Performance (Disable Power Saving / Throttling) ---
+# --- Router Performance & Power Policy (boot fast, then S17performance tunes schedutil 500us) ---
 CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y
 # CONFIG_CPU_FREQ_DEFAULT_GOV_ONDEMAND is not set
 CONFIG_PCIEASPM_PERFORMANCE=y
@@ -92,6 +92,7 @@ CONFIG_USB_AUTOSUSPEND_DELAY=-1
 CONFIG_USB_NET_DRIVERS=y
 CONFIG_USB_RTL8150=m
 CONFIG_USB_RTL8152=m
+CONFIG_USB_NET_AQC111=m
 CONFIG_USB_NET_AX8817X=m
 CONFIG_USB_NET_AX88179_178A=m
 CONFIG_USB_NET_CDCETHER=m
@@ -104,6 +105,8 @@ CONFIG_R8169=m
 CONFIG_IGC=m
 CONFIG_IGB=m
 CONFIG_E1000E=m
+CONFIG_AQTION=m
+CONFIG_IXGBE=m
 
 # --- RAUC A/B Atomic OTA Updates (SquashFS verity bundles & loopback) ---
 CONFIG_BLK_DEV_LOOP=y

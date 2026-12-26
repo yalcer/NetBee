@@ -3,5 +3,5 @@
 # Project: NetBee OS (https://github.com/yalcer/NetBee)
 #
 # NetBee OS - Modular Custom Firewall Rules
-# Managed by future NetBee Web UI / API (netbeed) or manual admin overrides.
+# Managed by NetBee OS (netbeed / Hive Web UI) or manual admin overrides.
 # Files in /etc/nftables.d/*.nft are loaded automatically by /etc/nftables.conf.

@@ -25,7 +25,7 @@ BR2_TARGET_LOCALTIME="Etc/UTC"
 BR2_ROOTFS_USERS_TABLES="$(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/users.table"
 BR2_ROOTFS_DEVICE_TABLE="system/device_table.txt $(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/device_table.txt"
 BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/rootfs-overlay"
-BR2_ROOTFS_POST_BUILD_SCRIPT="board/raspberrypi5/post-build.sh $(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/post-build.sh"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/post-build.sh"
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/post-image.sh"
 
 # Linux Kernel (Raspberry Pi 5 + NetBee Router Fragment)
@@ -88,6 +88,7 @@ BR2_PACKAGE_LINUX_FIRMWARE_RTL_815X=y
 BR2_PACKAGE_LINUX_FIRMWARE_RTL_8169=y
 BR2_PACKAGE_RPI_FIRMWARE=y
 BR2_PACKAGE_RPI_FIRMWARE_CONFIG_FILE="$(BR2_EXTERNAL_NETBEE_PATH)/board/netbee/rpi5/config_5.txt"
+# Note: rpi-firmware requires a cmdline file at build time; post-image.sh replaces it with slot-specific cmdline-a.txt / cmdline-b.txt
 BR2_PACKAGE_RPI_FIRMWARE_CMDLINE_FILE="board/raspberrypi5/cmdline_5.txt"
 BR2_PACKAGE_RPI_FIRMWARE_INSTALL_DTB_OVERLAYS=y
 

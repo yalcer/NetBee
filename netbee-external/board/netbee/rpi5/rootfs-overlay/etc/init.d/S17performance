@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Y.A.C. (yalcer)
 # Project: NetBee OS (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - Maximum Router Performance (Disable Power Saving)
+# NetBee OS - Router Performance Tuning (Tuned schedutil CPU + Disable NIC/PCIe/USB PM)
 
 apply_perf() {
 	# 1. Use scheduler-driven dynamic CPU scaling (schedutil: 1500 MHz idle -> 2400 MHz

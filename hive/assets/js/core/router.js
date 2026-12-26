@@ -247,9 +247,6 @@
 
   function resolve(explicitRoute) {
     var route = explicitRoute ? parseHashParts(explicitRoute).path : parseHash();
-    if (route === '/foundation/shell') {
-      route = DEFAULT_ROUTE;
-    }
     // Enforce mandatory First-Boot Setup Wizard until default password is changed
     if (
       Hive.auth &&

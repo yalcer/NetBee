@@ -4666,8 +4666,7 @@
           body: {
             current_password: payload.currentPassword,
             new_password: payload.newPassword,
-            sync_root_ssh: Boolean(payload.syncRootSsh),
-            sync_netbee_ssh: Boolean(payload.syncNetbeeSsh)
+            sync_root_ssh: Boolean(payload.syncRootSsh)
           }
         });
       },
@@ -4868,17 +4867,6 @@
       }
     },
 
-    notifications: {
-      getConfig: function () {
-        return Hive.api.request('/services/notifications', { method: 'GET' });
-      },
-      saveConfig: function (cfg) {
-        return Hive.api.request('/services/notifications', { method: 'PUT', body: cfg });
-      },
-      sendTest: function () {
-        return Hive.api.request('/services/notifications/test', { method: 'POST', body: {} });
-      }
-    },
 
     devices: {
       getOverview: function () {
