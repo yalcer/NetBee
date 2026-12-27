@@ -554,6 +554,8 @@
         if (frame.cpu_temp_c !== undefined) sys.cpuTempC = frame.cpu_temp_c;
         if (frame.fan_rpm !== undefined) sys.fanRpm = frame.fan_rpm;
         sys.undervoltage = Boolean(frame.undervoltage);
+        if (frame.power_watts !== undefined) sys.powerWatts = frame.power_watts;
+        if (frame.ext_5v !== undefined) sys.ext5v = frame.ext_5v;
         if (frame.conntrack_count !== undefined) sys.statesActive = Number(frame.conntrack_count);
 
         var rates = frame.interfaces || {};

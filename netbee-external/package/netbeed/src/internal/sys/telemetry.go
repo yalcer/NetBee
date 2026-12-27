@@ -48,6 +48,8 @@ type SystemOverview struct {
 	FanRPM         *int        `json:"fan_rpm"`
 	CoolingState   *int        `json:"cooling_state"`
 	Undervoltage   bool        `json:"undervoltage"`
+	PowerWatts     *float64    `json:"power_watts"`
+	Ext5V          *float64    `json:"ext_5v"`
 	MemTotalMB     uint64      `json:"mem_total_mb"`
 	MemUsedMB      uint64      `json:"mem_used_mb"`
 	MemAvailMB     uint64      `json:"mem_avail_mb"`
@@ -224,6 +226,8 @@ type LiveTelemetry struct {
 	CPUTempC       *float64
 	FanRPM         *int
 	Undervoltage   bool
+	PowerWatts     *float64
+	Ext5V          *float64
 	MemTotalMB     uint64
 	MemUsedMB      uint64
 	ConntrackCount int
@@ -259,10 +263,13 @@ func readMemInfoMB() (totalMB, availMB, usedMB uint64) {
 func ReadLiveTelemetry() LiveTelemetry {
 	ctCount, _ := ReadConntrackCounts()
 	fanRPM, undervolt := ReadFanRPMAndPower()
+	powerW, ext5V := ReadPMICPower()
 	totalMB, _, usedMB := readMemInfoMB()
 	lt := LiveTelemetry{
 		FanRPM:         fanRPM,
 		Undervoltage:   undervolt,
+		PowerWatts:     powerW,
+		Ext5V:          ext5V,
 		MemTotalMB:     totalMB,
 		MemUsedMB:      usedMB,
 		ConntrackCount: ctCount,
@@ -299,6 +306,7 @@ func ReadOverview() SystemOverview {
 	host, _ := os.Hostname()
 	ctCount, ctMax := ReadConntrackCounts()
 	fanRPM, undervolt := ReadFanRPMAndPower()
+	powerW, ext5V := ReadPMICPower()
 	_, expandedErr := os.Stat("/etc/netbee/.rootfs-expanded")
 
 	disks := []DiskUsage{ReadDiskUsage("/"), ReadDiskUsage("/var/log")}
@@ -317,6 +325,8 @@ func ReadOverview() SystemOverview {
 		CPUCores:       runtime.NumCPU(),
 		FanRPM:         fanRPM,
 		Undervoltage:   undervolt,
+		PowerWatts:     powerW,
+		Ext5V:          ext5V,
 		ConntrackCount: ctCount,
 		ConntrackMax:   ctMax,
 		RootfsExpanded: expandedErr == nil,

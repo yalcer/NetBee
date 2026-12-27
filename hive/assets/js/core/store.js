@@ -475,6 +475,8 @@
         fanRpm: null,
         coolingState: null,
         undervoltage: false,
+        powerWatts: null,
+        ext5v: null,
         rootfsExpanded: true,
         memUsedGb: 0,
         memTotalGb: 4,

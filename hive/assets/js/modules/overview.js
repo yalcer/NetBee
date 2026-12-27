@@ -92,9 +92,20 @@
     var statesActive = Number(sys.statesActive || 0);
     var statesMax = Math.max(1, Number(sys.statesMax || 131072));
     var statesPct = Math.round((statesActive / statesMax) * 100);
-    var powerHtml = sys.undervoltage
-      ? '<span class="ui label q-status-danger">Undervoltage!</span>'
-      : '<span class="ui label q-status-success">5V Nominal</span>';
+    var hasWatts = sys.powerWatts !== null && sys.powerWatts !== undefined && Number.isFinite(Number(sys.powerWatts));
+    var wattText = hasWatts ? Number(sys.powerWatts).toFixed(1) + ' W' : '';
+    var ext5vText = sys.ext5v !== null && sys.ext5v !== undefined && Number.isFinite(Number(sys.ext5v))
+      ? ' <span class="q-text-muted">(' + Number(sys.ext5v).toFixed(2) + ' V)</span>'
+      : '';
+    var powerHtml;
+    if (sys.undervoltage) {
+      powerHtml = (wattText ? '<span class="q-mono" style="margin-right:6px;">' + esc(wattText) + '</span>' : '') +
+        '<span class="ui label q-status-danger">Undervoltage!</span>';
+    } else if (hasWatts) {
+      powerHtml = '<span class="q-mono">' + esc(wattText) + ext5vText + '</span>';
+    } else {
+      powerHtml = '<span class="q-mono q-text-muted">N/A</span>';
+    }
 
     var disksHtml = (sys.disks || [])
       .map(function (d) {
@@ -115,7 +126,7 @@
       '  <div class="q-kv-row"><span class="q-kv-label">CPU Clock</span><span class="q-kv-value q-mono">' + esc(freqStr) + '</span></div>' +
       '  <div class="q-kv-row"><span class="q-kv-label">CPU Load (1/5/15m)</span><span class="q-kv-value q-mono">' + esc(loadStr) + '</span></div>' +
       '  <div class="q-kv-row"><span class="q-kv-label">Tracked Sessions</span><span class="q-kv-value q-mono">' + esc(fmt.number(statesActive) + ' / ' + fmt.number(statesMax) + ' (' + statesPct + '%)') + '</span></div>' +
-      '  <div class="q-kv-row"><span class="q-kv-label">Power Rail</span><span class="q-kv-value">' + powerHtml + '</span></div>' +
+      '  <div class="q-kv-row"><span class="q-kv-label">Power Draw</span><span class="q-kv-value">' + powerHtml + '</span></div>' +
       disksHtml +
       '</div>'
     );

@@ -456,6 +456,8 @@ func (h *telemetryHub) loop() {
 				"cpu_temp_c":      lt.CPUTempC,
 				"fan_rpm":         lt.FanRPM,
 				"undervoltage":    lt.Undervoltage,
+				"power_watts":     lt.PowerWatts,
+				"ext_5v":          lt.Ext5V,
 				"conntrack_count": lt.ConntrackCount,
 				"interfaces":      rates,
 			}

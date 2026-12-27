@@ -823,6 +823,8 @@
         st.system.fanRpm = s.fan_rpm !== undefined ? s.fan_rpm : null;
         st.system.coolingState = s.cooling_state !== undefined ? s.cooling_state : null;
         st.system.undervoltage = Boolean(s.undervoltage);
+        st.system.powerWatts = s.power_watts !== undefined ? s.power_watts : null;
+        st.system.ext5v = s.ext_5v !== undefined ? s.ext_5v : null;
         st.system.rootfsExpanded = s.rootfs_expanded !== false;
         st.system.memTotalMb = Number(s.mem_total_mb || 4096);
         st.system.memUsedMb = Number(s.mem_used_mb || 0);
@@ -2565,6 +2567,8 @@
               sys.cpuTempC = s.cpu_temp_c !== undefined ? s.cpu_temp_c : null;
               sys.fanRpm = s.fan_rpm !== undefined ? s.fan_rpm : null;
               sys.undervoltage = Boolean(s.undervoltage);
+              sys.powerWatts = s.power_watts !== undefined ? s.power_watts : null;
+              sys.ext5v = s.ext_5v !== undefined ? s.ext_5v : null;
               sys.rootfsExpanded = s.rootfs_expanded !== false;
               sys.memTotalMb = Number(s.mem_total_mb || sys.memTotalMb);
               sys.memUsedMb = Number(s.mem_used_mb || sys.memUsedMb);
