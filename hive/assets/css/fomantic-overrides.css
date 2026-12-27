@@ -1678,6 +1678,7 @@ a.ui.active.label:hover,
 }
 
 .ui.toast-container .toast-box {
+  overflow: hidden;
   border-radius: var(--q-radius-md);
   box-shadow: var(--q-shadow-lg);
 }
@@ -1707,14 +1708,28 @@ a.ui.active.label:hover,
   font-size: var(--q-text-sm);
 }
 
+/* Clip Fomantic's sibling bottom-attached progress bar inside the rounded toast border
+   so the left-anchored shrinking bar never bleeds past the bottom-left corner */
+.ui.toast-container .toast-box > .attached.progress,
 .ui.toast-container .toast-box > .ui.toast .ui.attached.progress {
+  position: relative;
   border: 0 !important;
+  padding: 0 !important;
   background: transparent !important;
   height: 3px !important;
+  overflow: hidden;
 }
 
+.ui.toast-container .toast-box > .attached.progress.bottom {
+  width: auto !important;
+  margin: -4px 1px 1px 3px !important;
+  border-radius: 0 0 calc(var(--q-radius-md) - 2px) calc(var(--q-radius-md) - 3px) !important;
+}
+
+.ui.toast-container .toast-box > .attached.progress .bar,
 .ui.toast-container .toast-box > .ui.toast .ui.attached.progress .bar {
   height: 3px !important;
+  border-radius: 0 !important;
 }
 
 .ui.toast-container .toast-box > .ui.toast.success {
@@ -1733,13 +1748,18 @@ a.ui.active.label:hover,
   border-left-color: var(--q-info) !important;
 }
 
+.ui.toast-container .toast-box > .attached.progress .bar.bar.bar,
 .ui.toast-container .toast-box > .ui.toast .ui.progress .bar {
   background-color: var(--q-primary) !important;
 }
 
+.ui.toast-container .toast-box > .attached.progress.success .bar.bar.bar,
 .ui.toast-container .toast-box > .ui.toast.success .ui.progress .bar { background-color: var(--q-success) !important; }
+.ui.toast-container .toast-box > .attached.progress.warning .bar.bar.bar,
 .ui.toast-container .toast-box > .ui.toast.warning .ui.progress .bar { background-color: var(--q-warning) !important; }
+.ui.toast-container .toast-box > .attached.progress.error .bar.bar.bar,
 .ui.toast-container .toast-box > .ui.toast.error .ui.progress .bar   { background-color: var(--q-danger) !important; }
+.ui.toast-container .toast-box > .attached.progress.info .bar.bar.bar,
 .ui.toast-container .toast-box > .ui.toast.info .ui.progress .bar    { background-color: var(--q-info) !important; }
 
 /* --------------------------------------------------------------------------

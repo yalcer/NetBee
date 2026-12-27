@@ -494,7 +494,7 @@
 
       Hive.ui.confirm({
         title: 'Disable Dropbear SSH Server?',
-        message: 'Stopping Dropbear SSH immediately closes the SSH listener on LAN :22 and disables SSH autostart on boot. Existing open SSH sessions will not keep the server running, and Hive Web UI remains accessible.',
+        message: 'Stopping Dropbear SSH immediately closes the SSH listener on LAN :22, disconnects all active SSH sessions, and disables SSH autostart on boot. Hive Web UI remains accessible.',
         confirmText: 'Disable SSH',
         danger: true,
         onConfirm: executeToggle

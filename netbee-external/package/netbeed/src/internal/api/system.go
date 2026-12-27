@@ -680,24 +680,59 @@ func (s *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 	if name == "dropbear" {
 		switch execAction {
 		case "stop":
-			// start-stop-daemon -K returns immediately after SIGTERM; wait briefly for the
-			// master listener to exit and clear any stale pidfile without touching active sessions.
-			if dropbearMasterPID > 0 {
-				deadline := time.Now().Add(1500 * time.Millisecond)
-				for time.Now().Before(deadline) && sys.PIDAlive(dropbearMasterPID) {
-					time.Sleep(50 * time.Millisecond)
+			// Immediately terminate both the Dropbear master listener and any active forked
+			// SSH session processes so disabling SSH disconnects all open sessions at once.
+			selfPID := os.Getpid()
+			targets := make(map[int]bool)
+			if dropbearMasterPID > 1 && dropbearMasterPID != selfPID {
+				targets[dropbearMasterPID] = true
+			}
+			for _, pid := range sys.FindPIDsByName("dropbear") {
+				if pid > 1 && pid != selfPID {
+					targets[pid] = true
 				}
-				if sys.PIDAlive(dropbearMasterPID) {
-					_ = syscall.Kill(dropbearMasterPID, syscall.SIGKILL)
-					killDeadline := time.Now().Add(500 * time.Millisecond)
-					for time.Now().Before(killDeadline) && sys.PIDAlive(dropbearMasterPID) {
-						time.Sleep(50 * time.Millisecond)
+			}
+			for pid := range targets {
+				_ = syscall.Kill(pid, syscall.SIGTERM)
+			}
+			deadline := time.Now().Add(1000 * time.Millisecond)
+			for time.Now().Before(deadline) {
+				anyAlive := false
+				for pid := range targets {
+					if sys.PIDAlive(pid) {
+						anyAlive = true
+						break
 					}
 				}
+				if !anyAlive {
+					break
+				}
+				time.Sleep(50 * time.Millisecond)
 			}
-			if dropbearMasterPID == 0 || !sys.PIDAlive(dropbearMasterPID) {
-				_ = os.Remove("/var/run/dropbear.pid")
+			killedAny := false
+			for pid := range targets {
+				if sys.PIDAlive(pid) {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+					killedAny = true
+				}
 			}
+			if killedAny {
+				killDeadline := time.Now().Add(500 * time.Millisecond)
+				for time.Now().Before(killDeadline) {
+					anyAlive := false
+					for pid := range targets {
+						if sys.PIDAlive(pid) {
+							anyAlive = true
+							break
+						}
+					}
+					if !anyAlive {
+						break
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+			}
+			_ = os.Remove("/var/run/dropbear.pid")
 		case "start", "restart":
 			deadline := time.Now().Add(1500 * time.Millisecond)
 			for time.Now().Before(deadline) && !sys.ServiceRunning("dropbear") {

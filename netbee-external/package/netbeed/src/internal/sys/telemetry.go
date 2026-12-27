@@ -641,15 +641,27 @@ func resolveDaemonPID(svc ManagedServiceDef, snap procSnapshot) (int, bool) {
 	return candidates[0], true
 }
 
+// FindPIDsByName returns sorted live userland PIDs matching name (comm, argv[0], or
+// exe basename) from /proc without spawning a pidof subprocess.
+func FindPIDsByName(name string) []int {
+	key := strings.ToLower(strings.TrimSpace(name))
+	if key == "" {
+		return nil
+	}
+	snap := scanUserlandProcs()
+	pids := snap.byName[key]
+	if len(pids) == 0 {
+		return nil
+	}
+	out := make([]int, len(pids))
+	copy(out, pids)
+	return out
+}
+
 // ProcessRunning reports whether any userland process matching name (comm, argv[0], or
 // exe basename) is currently running in /proc without spawning a pidof subprocess.
 func ProcessRunning(name string) bool {
-	key := strings.ToLower(strings.TrimSpace(name))
-	if key == "" {
-		return false
-	}
-	snap := scanUserlandProcs()
-	return len(snap.byName[key]) > 0
+	return len(FindPIDsByName(name)) > 0
 }
 
 func ListServicesWithDisabled(disabled []string) []ServiceStatus {

@@ -206,6 +206,9 @@ func TestProcessRunningAndWatchLinkEvents(t *testing.T) {
 	if !ProcessRunning(selfName) {
 		t.Fatalf("expected ProcessRunning(%q) to be true for current test binary", selfName)
 	}
+	if pids := FindPIDsByName(selfName); len(pids) == 0 || !containsInt(pids, os.Getpid()) {
+		t.Fatalf("expected FindPIDsByName(%q) to include current pid %d, got %v", selfName, os.Getpid(), pids)
+	}
 	if ProcessRunning("") || ProcessRunning("netbee-nonexistent-daemon-xyz-99999") {
 		t.Fatalf("expected ProcessRunning to return false for empty/nonexistent process")
 	}
