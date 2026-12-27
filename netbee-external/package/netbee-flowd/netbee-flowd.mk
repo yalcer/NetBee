@@ -14,6 +14,8 @@ NETBEE_FLOWD_SITE_METHOD = local
 NETBEE_FLOWD_LICENSE = AGPL-3.0-only
 NETBEE_FLOWD_LICENSE_FILES = LICENSE
 NETBEE_FLOWD_DEPENDENCIES = host-rustc libbpf
+# Exclude the Linux BPF ELF bytecode object from Buildroot's AArch64 arch check
+NETBEE_FLOWD_BIN_ARCH_EXCLUDE = /usr/lib/netbee/
 
 define NETBEE_FLOWD_COPY_LICENSE_FILE
 	$(INSTALL) -D -m 0644 $(NETBEE_FLOWD_PKGDIR)/../../../LICENSE $(@D)/LICENSE

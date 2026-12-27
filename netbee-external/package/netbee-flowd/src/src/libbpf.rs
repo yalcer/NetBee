@@ -88,6 +88,10 @@ pub struct BpfEngine {
     attached_egress: bool,
 }
 
+// Safety: BpfEngine is exclusively owned inside Arc<Mutex<SharedState>>, so
+// libbpf handle and map fd calls are always serialized across threads.
+unsafe impl Send for BpfEngine {}
+
 impl BpfEngine {
     #[cfg(not(test))]
     pub fn load_and_attach(iface: &str, bpf_obj_path: &str) -> Result<Self, String> {

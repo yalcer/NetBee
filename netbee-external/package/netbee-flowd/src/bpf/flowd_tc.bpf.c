@@ -380,6 +380,11 @@ static __always_inline void classify_flow(
 
 static __always_inline void apply_dscp_and_mark(struct __sk_buff *skb, __u32 l3_off, __u8 family, __u8 dscp)
 {
+	if (l3_off < sizeof(struct ethhdr) || l3_off > sizeof(struct ethhdr) + 8)
+		return;
+	// Clamp explicitly so the kernel eBPF verifier retains a bounded packet offset after stack reloads
+	l3_off &= 0x1f;
+
 	void *data = (void *)(long)skb->data;
 	void *data_end = (void *)(long)skb->data_end;
 
