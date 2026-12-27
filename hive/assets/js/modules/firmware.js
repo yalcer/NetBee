@@ -316,7 +316,20 @@
   function renderBackupFilesList() {
     if (!state.$root) return;
     var $wrap = state.$root.find('#q-fw-backup-files-wrap');
-    if (!state.backupFilesOpen || !state.backupFiles) {
+    var $inspectBtn = state.$root.find('#q-fw-backup-inspect-btn');
+    var isOpen = Boolean(state.backupFilesOpen && state.backupFiles);
+    if ($inspectBtn.length) {
+      $inspectBtn
+        .toggleClass('active', isOpen)
+        .attr('aria-expanded', isOpen ? 'true' : 'false')
+        .html(
+          isOpen
+            ? '<i data-lucide="eye-off" class="q-icon q-icon-sm"></i><span>Hide Files</span>'
+            : '<i data-lucide="file-search" class="q-icon q-icon-sm"></i><span>View Files</span>'
+        );
+      if (Hive.icons) Hive.icons.render($inspectBtn[0]);
+    }
+    if (!isOpen) {
       $wrap.attr('hidden', true);
       return;
     }
@@ -464,13 +477,13 @@
         '      <div class="q-fw-subpanel-title">Upload Bundle (<code>.raucb</code>)</div>' +
         '      <p class="q-text-muted q-fw-subpanel-desc">Verify and install a local firmware update file.</p>' +
         '      <input type="file" id="q-ota-file-input" accept=".raucb,application/octet-stream" hidden>' +
-        '      <button type="button" class="ui small secondary button" id="q-ota-select-file-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>Select File</span></button>' +
+        '      <div class="q-fw-subpanel-actions"><button type="button" class="ui small secondary button" id="q-ota-select-file-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>Select File</span></button></div>' +
         '      <div id="q-ota-file-summary" class="q-diag-result-box" style="margin-top:10px;" hidden></div>' +
         '    </div>' +
         '    <div class="q-fw-subpanel">' +
         '      <div class="q-fw-subpanel-title">Install from URL</div>' +
         '      <p class="q-text-muted q-fw-subpanel-desc">Download and install directly from a trusted HTTPS link (plain HTTP triggers a warning).</p>' +
-        '      <form class="ui form" id="q-ota-url-form" novalidate>' +
+        '      <form class="ui form" id="q-ota-url-form" style="margin-top:auto;" novalidate>' +
         '        <div class="ui action fluid input">' +
         '          <input type="url" id="q-ota-url-input" aria-label="Firmware bundle URL" class="q-mono" placeholder="https://releases.example.com/netbee-os.raucb">' +
         '          <button type="submit" class="ui small primary button" id="q-ota-install-url-btn">Install</button>' +
@@ -500,17 +513,19 @@
         '        <input type="password" id="q-fw-backup-pass" aria-label="Optional backup encryption passphrase" autocomplete="new-password" placeholder="Optional encryption passphrase (min 8 chars)">' +
         '      </div>' +
         '      <div class="ui fluid input" id="q-fw-backup-pass2-wrap" hidden style="margin-bottom:10px;"><input type="password" id="q-fw-backup-pass2" aria-label="Confirm backup encryption passphrase" autocomplete="new-password" placeholder="Confirm encryption passphrase"></div>' +
-        '      <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '      <div class="q-fw-subpanel-actions">' +
         '        <button type="button" class="ui small primary button" id="q-fw-backup-dl-btn"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Download Backup</span></button>' +
-        '        <button type="button" class="ui small basic button" id="q-fw-backup-inspect-btn"><i data-lucide="file-search" class="q-icon q-icon-sm"></i><span>View Files</span></button>' +
-        '        <button type="button" class="ui small basic button" id="q-fw-support-dl-btn" title="Download a sanitized diagnostic bundle with all passwords and private keys removed"><i data-lucide="life-buoy" class="q-icon q-icon-sm"></i><span>Support Bundle</span></button>' +
+        '        <button type="button" class="ui small basic button" id="q-fw-backup-inspect-btn" aria-expanded="false"><i data-lucide="file-search" class="q-icon q-icon-sm"></i><span>View Files</span></button>' +
         '      </div>' +
         '    </div>' +
         '    <div class="q-fw-subpanel">' +
         '      <div class="q-fw-subpanel-title">Restore Backup</div>' +
         '      <p class="q-text-muted q-fw-subpanel-desc">Upload a saved <code>.tar.gz</code> or encrypted <code>.nbak</code> archive to restore and reload services.</p>' +
+        '      <div class="q-fw-restore-meta"><i data-lucide="file-archive" class="q-icon q-icon-sm"></i><span>Accepts <code>.tar.gz</code> &amp; encrypted <code>.nbak</code> (max 16 MB)</span></div>' +
         '      <input type="file" id="q-fw-restore-input" accept=".tar.gz,.tgz,.nbak,application/gzip,application/x-gzip,application/octet-stream" hidden>' +
-        '      <button type="button" class="ui small secondary button" id="q-fw-restore-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>Select Archive</span></button>' +
+        '      <div class="q-fw-subpanel-actions">' +
+        '        <button type="button" class="ui small secondary button" id="q-fw-restore-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>Select Archive</span></button>' +
+        '      </div>' +
         '    </div>' +
         '  </div>' +
         '  <div id="q-fw-backup-files-wrap" hidden></div>' +
@@ -886,31 +901,14 @@
       executeDownload();
     });
 
-    $container.on('click.qFirmware', '#q-fw-support-dl-btn', function () {
-      var $btn = $(this);
-      if ($btn.hasClass('loading')) return;
-      $btn.addClass('loading disabled');
-      Hive.services.firmware
-        .downloadSupportBundle()
-        .then(function (res) {
-          Hive.ui.downloadBlob((res && res.filename) || 'netbee-support-bundle.tar.gz', res.blob);
-          Hive.ui.notify({
-            title: 'Support Bundle Ready',
-            message: 'Downloaded sanitized diagnostics (all passwords & private keys removed).',
-            type: 'success'
-          });
-        })
-        .catch(function (err) {
-          Hive.ui.notify({ title: 'Support Bundle Failed', message: (err && err.message) || 'Could not generate support bundle.', type: 'error' });
-        })
-        .finally(function () {
-          if (state.$root) $btn.removeClass('loading disabled');
-        });
-    });
-
     $container.on('click.qFirmware', '#q-fw-backup-inspect-btn', function () {
       var $btn = $(this);
       if ($btn.hasClass('loading')) return;
+      if (state.backupFilesOpen) {
+        state.backupFilesOpen = false;
+        renderBackupFilesList();
+        return;
+      }
       $btn.addClass('loading disabled');
       Hive.services.firmware
         .getBackupFiles()

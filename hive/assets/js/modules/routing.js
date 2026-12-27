@@ -76,7 +76,7 @@
       .map(function (gw) {
         var online = gw.status === 'online';
         return (
-          '<div class="q-card">' +
+          '<div class="q-card q-rt-gw-card">' +
           '  <div class="q-gateway-top" style="margin-bottom:8px;">' +
           '    <span class="q-gateway-name"><span class="q-status-dot ' + (online ? 'is-success' : 'is-warning') + '"></span><span class="q-mono">' + esc(gw.name) + '</span></span>' +
           '    <div style="display:flex;align-items:center;gap:8px;">' +
