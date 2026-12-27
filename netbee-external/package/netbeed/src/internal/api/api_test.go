@@ -3121,3 +3121,167 @@ func TestNeighborPresenceTracker(t *testing.T) {
 		t.Fatalf("expected reset connected_since after 20m offline gap, got %v", list3[0]["connected_since"])
 	}
 }
+
+func TestSmartQoSFlowdEndpoints(t *testing.T) {
+	srv, dir := newTestServer(t, "")
+	defer srv.Close()
+	h := srv.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"netbee"}`)))
+	var lr struct{ Token string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &lr)
+	authHdr := "Bearer " + lr.Token
+
+	// 1. Offline fallback when flowd socket does not exist
+	sockPath := filepath.Join(dir, "flowd.sock")
+	srv.Cfg.FlowdSocketPath = sockPath
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/qos/smart", nil)
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /qos/smart offline failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var offline map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &offline); err != nil {
+		t.Fatal(err)
+	}
+	if offline["running"] != false || offline["ebpf_attached"] != false {
+		t.Fatalf("expected running=false when socket missing, got %+v", offline)
+	}
+
+	// 2. Start mock netbee-flowd NDJSON Unix socket server
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatalf("listen unix: %v", err)
+	}
+	defer ln.Close()
+
+	var lastSetConfig map[string]any
+	var lastPolicies []map[string]any
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			var msg map[string]any
+			if err := json.NewDecoder(c).Decode(&msg); err == nil {
+				switch msg["op"] {
+				case "snapshot":
+					_ = json.NewEncoder(c).Encode(map[string]any{
+						"ok": true, "iface": "eth0", "ebpf_attached": true, "dscp_enabled": true,
+						"bulk_threshold_mb": 250, "game_max_avg_pkt": 450, "game_min_pps": 15,
+						"tins": map[string]any{"voice_bytes": 12000, "video_bytes": 45000, "best_effort_bytes": 90000, "bulk_bytes": 300000},
+						"devices": []map[string]any{{
+							"mac": "aa:bb:cc:dd:ee:01", "ip": "192.168.10.108",
+							"rx_bytes": 120000, "tx_bytes": 48000, "rx_bps": 24000000, "tx_bps": 4000000,
+							"active_flows": 4, "policy": "gaming", "dominant_tin": "voice",
+						}},
+						"flows": []map[string]any{{
+							"lan_ip": "192.168.10.108", "rem_ip": "1.1.1.1", "lan_port": 51000, "rem_port": 27015,
+							"proto": "UDP", "lan_mac": "aa:bb:cc:dd:ee:01", "rx_bytes": 8000, "tx_bytes": 6000,
+							"rx_bps": 320000, "tx_bps": 240000, "pps": 64, "avg_pkt_len": 140,
+							"dscp": 46, "dscp_name": "EF", "tin": "voice", "reason": "device-gaming",
+						}},
+					})
+				case "set_config":
+					lastSetConfig = msg
+					_ = json.NewEncoder(c).Encode(map[string]any{"ok": true})
+				case "set_device_policy":
+					lastPolicies = append(lastPolicies, msg)
+					_ = json.NewEncoder(c).Encode(map[string]any{"ok": true})
+				case "clear_policies":
+					_ = json.NewEncoder(c).Encode(map[string]any{"ok": true})
+				}
+			}
+			_ = c.Close()
+		}
+	}()
+
+	// 3. Live GET /api/v1/qos/smart returns telemetry from mock flowd
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/qos/smart", nil)
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /qos/smart live failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var live map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &live)
+	if live["running"] != true || live["ebpf_attached"] != true || live["dscp_active"] != true {
+		t.Fatalf("expected live ebpf_attached+dscp_active, got %+v", live)
+	}
+	if devs, ok := live["devices"].([]any); !ok || len(devs) != 1 {
+		t.Fatalf("expected 1 device in snapshot, got %+v", live["devices"])
+	}
+
+	// 4. PUT /api/v1/qos/smart with SQM disabled keeps dscp_enabled=false on flowd
+	_ = os.WriteFile(srv.sqmConfPath(), []byte("ENABLED=0\n"), 0644)
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/qos/smart", strings.NewReader(`{"auto_dscp":true,"bulk_threshold_mb":300,"device_policies":{"AA:BB:CC:DD:EE:01":"gaming"}}`))
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /qos/smart failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if lastSetConfig["dscp_enabled"] != false {
+		t.Fatalf("expected dscp_enabled=false when SQM disabled, got %+v", lastSetConfig)
+	}
+	if got := srv.Store.Get().SmartQoS.DevicePolicies["aa:bb:cc:dd:ee:01"]; got != "gaming" {
+		t.Fatalf("expected lowercase normalized gaming policy, got %q", got)
+	}
+
+	// 5. Enable SQM on disk -> PUT /api/v1/qos/smart enables dscp_enabled=true on flowd
+	_ = os.WriteFile(srv.sqmConfPath(), []byte("ENABLED=1\n"), 0644)
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/qos/smart", strings.NewReader(`{"auto_dscp":true}`))
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || lastSetConfig["dscp_enabled"] != true {
+		t.Fatalf("expected dscp_enabled=true when SQM enabled, code=%d cfg=%+v", rec.Code, lastSetConfig)
+	}
+
+	// 6. PUT /api/v1/qos/smart/device sets and clears per-device override
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/qos/smart/device", strings.NewReader(`{"mac":"AA:BB:CC:DD:EE:02","policy":"bulk"}`))
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || srv.Store.Get().SmartQoS.DevicePolicies["aa:bb:cc:dd:ee:02"] != "bulk" {
+		t.Fatalf("PUT /qos/smart/device bulk failed: %d %s", rec.Code, rec.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/qos/smart/device", strings.NewReader(`{"mac":"aa:bb:cc:dd:ee:02","policy":"auto"}`))
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /qos/smart/device auto failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, exists := srv.Store.Get().SmartQoS.DevicePolicies["aa:bb:cc:dd:ee:02"]; exists {
+		t.Fatalf("expected auto policy to remove map override")
+	}
+
+	// 7. Validation errors
+	for _, tc := range []struct {
+		path string
+		body string
+	}{
+		{"/api/v1/qos/smart", `{"bulk_threshold_mb":1}`},
+		{"/api/v1/qos/smart/device", `{"mac":"not-a-mac","policy":"gaming"}`},
+		{"/api/v1/qos/smart/device", `{"mac":"aa:bb:cc:dd:ee:02","policy":"turbo"}`},
+	} {
+		req = httptest.NewRequest(http.MethodPut, tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Authorization", authHdr)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for %s %s, got %d", tc.path, tc.body, rec.Code)
+		}
+	}
+
+	_ = ln.Close()
+	<-done
+}

@@ -89,6 +89,7 @@ var ManagedServices = []ManagedServiceDef{
 	{"dhcpcd", "daemon", "WAN DHCPv4 & IPv6 Prefix Delegation Client", "dhcpcd", []string{"/var/run/dhcpcd/pid", "/var/run/dhcpcd.pid"}, "/etc/init.d/S41dhcpcd", true, true, []string{"start", "stop", "restart", "reload"}},
 	{"pppd", "daemon", "PPPoE / Fiber ONT Session Daemon", "pppd", []string{"/var/run/pppd/ppp0.pid", "/var/run/ppp0.pid"}, "", false, true, []string{"start", "stop", "restart"}},
 	{"radvd", "daemon", "IPv6 Router Advertisement Daemon (SLAAC)", "radvd", []string{"/var/run/radvd.pid"}, "/etc/init.d/S50radvd", true, false, []string{"start", "stop", "restart", "reload"}},
+	{"netbee-flowd", "daemon", "Smart QoS & Live eBPF Flow Engine", "netbee-flowd", []string{"/var/run/netbee-flowd.pid"}, "/etc/init.d/S44netbee-flowd", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"vnstatd", "daemon", "Persistent Interface Traffic Accounting", "vnstatd", []string{"/var/run/vnstatd.pid", "/var/run/vnstat/vnstat.pid"}, "/etc/init.d/S86vnstatd", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"watchdog", "daemon", "Hardware Watchdog Keepalive Daemon", "watchdog", []string{"/var/run/watchdog.pid"}, "/etc/init.d/S15watchdog", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"triggerhappy", "daemon", "Hardware Power Button Event Daemon", "thd", []string{"/var/run/thd.pid"}, "/etc/init.d/S10triggerhappy", false, false, []string{"start", "stop", "restart"}},

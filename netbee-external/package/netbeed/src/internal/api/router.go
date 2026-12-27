@@ -288,6 +288,9 @@ func (s *Server) Handler() http.Handler {
 	// SQM/CAKE QoS & vnStat Traffic
 	mux.HandleFunc("GET /api/v1/qos/sqm", s.requireAuth(s.handleGetSQM))
 	mux.HandleFunc("PUT /api/v1/qos/sqm", s.requireAuth(s.handleSetSQM))
+	mux.HandleFunc("GET /api/v1/qos/smart", s.requireAuth(s.handleGetSmartQoS))
+	mux.HandleFunc("PUT /api/v1/qos/smart", s.requireAuth(s.handleSetSmartQoS))
+	mux.HandleFunc("PUT /api/v1/qos/smart/device", s.requireAuth(s.handleSetSmartQoSDevice))
 	mux.HandleFunc("GET /api/v1/traffic/vnstat", s.requireAuth(s.handleGetVnStat))
 	mux.HandleFunc("POST /api/v1/traffic/vnstat/interface", s.requireAuth(s.handleVnStatIface))
 	mux.HandleFunc("GET /api/v1/traffic/live", s.requireAuth(s.handleLiveTraffic))

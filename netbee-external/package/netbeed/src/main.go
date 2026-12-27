@@ -342,6 +342,7 @@ func main() {
 	go apiSrv.StartLinkMonitor(appCtx)
 	go apiSrv.StartWatchdog(appCtx)
 	go apiSrv.StartDDNS(appCtx)
+	go apiSrv.StartSmartQoSSync(appCtx)
 	apiSrv.StartTelemetryMonitor(appCtx)
 
 	httpsSrv := &http.Server{

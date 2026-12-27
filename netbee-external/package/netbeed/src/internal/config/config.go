@@ -24,6 +24,7 @@ type RuntimeConfig struct {
 	RCLocalPath            string   `json:"rc_local_path,omitempty"`
 	PacketSteeringConfPath string   `json:"packet_steering_conf_path,omitempty"`
 	SQMConfPath            string   `json:"sqm_conf_path,omitempty"`
+	FlowdSocketPath        string   `json:"flowd_socket_path,omitempty"`
 	AdGuardURL             string   `json:"adguard_url"`
 	AdGuardUser            string   `json:"adguard_user"`
 	AdGuardPass            string   `json:"adguard_pass"`
@@ -44,6 +45,7 @@ func DefaultRuntimeConfig() RuntimeConfig {
 		RCLocalPath:            "/etc/rc.local",
 		PacketSteeringConfPath: "/etc/netbee/packet-steering.conf",
 		SQMConfPath:            "/etc/netbee/sqm.conf",
+		FlowdSocketPath:        "/run/netbee-flowd.sock",
 		AdGuardURL:             "http://127.0.0.1:3000",
 		AdGuardUser:            "admin",
 		AdGuardPass:            "netbee",
@@ -250,6 +252,14 @@ type DDNSState struct {
 }
 
 
+type SmartQoSState struct {
+	AutoDSCP        bool              `json:"auto_dscp"`
+	BulkThresholdMB int               `json:"bulk_threshold_mb"`
+	GameMaxAvgPkt   int               `json:"game_max_avg_pkt"`
+	GameMinPPS      int               `json:"game_min_pps"`
+	DevicePolicies  map[string]string `json:"device_policies,omitempty"`
+}
+
 type State struct {
 	WAN              WANState                 `json:"wan"`
 	LAN              LANState                 `json:"lan"`
@@ -264,6 +274,7 @@ type State struct {
 	Firewall         FirewallState            `json:"firewall"`
 	WireGuard        WireGuardState           `json:"wireguard"`
 	WireGuardClient  WireGuardClientState     `json:"wireguard_client"`
+	SmartQoS         SmartQoSState            `json:"smart_qos"`
 }
 
 func DefaultState() State {
@@ -296,6 +307,13 @@ func DefaultState() State {
 			Enabled:     false,
 			Provider:    "duckdns",
 			IntervalMin: 15,
+		},
+		SmartQoS: SmartQoSState{
+			AutoDSCP:        true,
+			BulkThresholdMB: 250,
+			GameMaxAvgPkt:   420,
+			GameMinPPS:      12,
+			DevicePolicies:  map[string]string{},
 		},
 		StaticRoutes: []StaticRoute{},
 		Ethtool:      map[string]EthtoolConfig{},
@@ -390,6 +408,18 @@ func normalizeState(st *State) {
 	}
 	if st.DDNS.IntervalMin < 5 || st.DDNS.IntervalMin > 1440 {
 		st.DDNS.IntervalMin = 15
+	}
+	if st.SmartQoS.BulkThresholdMB < 10 || st.SmartQoS.BulkThresholdMB > 10240 {
+		st.SmartQoS.BulkThresholdMB = 250
+	}
+	if st.SmartQoS.GameMaxAvgPkt < 128 || st.SmartQoS.GameMaxAvgPkt > 900 {
+		st.SmartQoS.GameMaxAvgPkt = 420
+	}
+	if st.SmartQoS.GameMinPPS < 4 || st.SmartQoS.GameMinPPS > 200 {
+		st.SmartQoS.GameMinPPS = 12
+	}
+	if st.SmartQoS.DevicePolicies == nil {
+		st.SmartQoS.DevicePolicies = map[string]string{}
 	}
 	st.DDNS.HasToken = false
 	if st.StaticRoutes == nil {
@@ -549,6 +579,7 @@ func cloneState(src State) State {
 	}
 	cp.WireGuard.Peers = append([]WireGuardPeer{}, src.WireGuard.Peers...)
 	cp.WireGuardClient.RoutedDevices = append([]string{}, src.WireGuardClient.RoutedDevices...)
+	cp.SmartQoS.DevicePolicies = cloneStringMap(src.SmartQoS.DevicePolicies)
 	return cp
 }
 

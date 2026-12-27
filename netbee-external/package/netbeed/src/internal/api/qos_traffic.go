@@ -306,6 +306,7 @@ func (s *Server) handleSetSQM(w http.ResponseWriter, r *http.Request) {
 		}
 		s.iperfSrv.ReapplyFirewallRules()
 	}
+	_ = s.syncSmartQoSToFlowd()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "config": req, "output": stdout})
 }
 
