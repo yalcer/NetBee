@@ -8,7 +8,7 @@
 #
 ################################################################################
 
-NETBEE_FLOWD_VERSION = 0.3.4
+NETBEE_FLOWD_VERSION = 0.3.5
 NETBEE_FLOWD_SITE = $(NETBEE_FLOWD_PKGDIR)/src
 NETBEE_FLOWD_SITE_METHOD = local
 NETBEE_FLOWD_LICENSE = AGPL-3.0-only
