@@ -1,0 +1,186 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
+# NetBee OS - Wired NIC Ring Buffer, Coalescing, EEE & Threaded NAPI RT Tuner
+# Shared by boot init (S41eth-eee-off) and dynamic USB/PCIe WAN hotplug
+# (netbee-hotplug-wan) so hotplugged NICs receive identical low-latency tuning.
+
+LAN_IF="eth0"
+[ -r /etc/netbee/netif.env ] && . /etc/netbee/netif.env
+
+count_cpus() {
+	c=0
+	for d in /sys/devices/system/cpu/cpu[0-9]*; do
+		[ -d "$d" ] && c=$((c + 1))
+	done
+	[ "$c" -gt 0 ] || c=1
+	echo "$c"
+}
+
+disable_dev_pm() {
+	iface="$1"
+	devlink="/sys/class/net/${iface}/device"
+	[ -e "$devlink" ] || return 0
+	realdev="$(readlink -f "$devlink" 2>/dev/null || true)"
+	[ -n "$realdev" ] || return 0
+	[ -w "${realdev}/power/control" ] && echo on > "${realdev}/power/control" 2>/dev/null || true
+	parent="$(dirname "$realdev")"
+	[ -w "${parent}/power/control" ] && echo on > "${parent}/power/control" 2>/dev/null || true
+}
+
+tune_ring_buffers() {
+	iface="$1"
+	command -v ethtool >/dev/null 2>&1 || return 0
+	ring_info="$(ethtool -g "$iface" 2>/dev/null || true)"
+	[ -n "$ring_info" ] || return 0
+
+	parsed="$(printf '%s\n' "$ring_info" | awk '
+		/^Pre-set maximums:/ { sec="max"; next }
+		/^Current hardware settings:/ { sec="cur"; next }
+		/^[[:space:]]*RX:[[:space:]]*[0-9]+/ {
+			val=$2
+			if (sec == "max") max_rx=val
+			else if (sec == "cur") cur_rx=val
+		}
+		/^[[:space:]]*TX:[[:space:]]*[0-9]+/ {
+			val=$2
+			if (sec == "max") max_tx=val
+			else if (sec == "cur") cur_tx=val
+		}
+		END { printf "%d %d %d %d\n", max_rx+0, cur_rx+0, max_tx+0, cur_tx+0 }
+	')"
+	set -- $parsed
+	max_rx="${1:-0}"
+	cur_rx="${2:-0}"
+	max_tx="${3:-0}"
+	cur_tx="${4:-0}"
+
+	# Expand RX ring up to 1024 to absorb 1G/2.5G bursts without rx_dropped;
+	# cap TX ring at 512 to avoid adding unnecessary TX bufferbloat.
+	want_rx="$max_rx"
+	[ "$want_rx" -gt 1024 ] && want_rx=1024
+	if [ "$want_rx" -gt 0 ] && [ "$cur_rx" -gt 0 ] && [ "$want_rx" -gt "$cur_rx" ]; then
+		ethtool -G "$iface" rx "$want_rx" >/dev/null 2>&1 || true
+	fi
+
+	want_tx="$max_tx"
+	[ "$want_tx" -gt 512 ] && want_tx=512
+	if [ "$want_tx" -gt 0 ] && [ "$cur_tx" -gt 0 ] && [ "$want_tx" -gt "$cur_tx" ]; then
+		ethtool -G "$iface" tx "$want_tx" >/dev/null 2>&1 || true
+	fi
+}
+
+tune_threaded_napi() {
+	iface="$1"
+	ncpus="$2"
+	thr_file="/sys/class/net/${iface}/threaded"
+	[ -w "$thr_file" ] || return 0
+
+	if ! echo 1 > "$thr_file" 2>/dev/null; then
+		return 0
+	fi
+	usleep 50000 2>/dev/null || true
+
+	target_cpu=""
+	if [ "$ncpus" -ge 4 ]; then
+		if [ "$iface" = "$LAN_IF" ]; then
+			target_cpu="1"
+		else
+			target_cpu="2"
+		fi
+	fi
+
+	for comm_file in /proc/[0-9]*/comm; do
+		[ -r "$comm_file" ] || continue
+		comm="$(cat "$comm_file" 2>/dev/null || true)"
+		case "$comm" in
+			"napi/${iface}-"*)
+				pid="${comm_file#/proc/}"
+				pid="${pid%/comm}"
+				# Elevate NAPI kthread to SCHED_FIFO 50 so userland daemons never preempt packets
+				command -v chrt >/dev/null 2>&1 && chrt -f -p 50 "$pid" >/dev/null 2>&1 || true
+				if [ -n "$target_cpu" ] && command -v taskset >/dev/null 2>&1; then
+					taskset -pc "$target_cpu" "$pid" >/dev/null 2>&1 || true
+				fi
+				;;
+		esac
+	done
+}
+
+tune_one() {
+	iface="$1"
+	ncpus="$2"
+	[ -d "/sys/class/net/${iface}" ] || return 0
+
+	disable_dev_pm "$iface"
+
+	if command -v ethtool >/dev/null 2>&1; then
+		# Disable Energy Efficient Ethernet (EEE) to prevent 1000->100 Mbps link downshifts
+		ethtool --set-eee "$iface" eee off >/dev/null 2>&1 || true
+
+		# Realtek r8152 USB NICs default to 15000us (15ms) RX coalescing, causing gaming jitter;
+		# tighten to 200us for low-latency delivery while keeping USB 3.0 bulk throughput intact.
+		drv="$(basename "$(readlink -f "/sys/class/net/${iface}/device/driver" 2>/dev/null)" 2>/dev/null || true)"
+		if [ "$drv" = "r8152" ]; then
+			ethtool -C "$iface" rx-usecs 200 >/dev/null 2>&1 || true
+		fi
+	fi
+
+	tune_ring_buffers "$iface"
+	tune_threaded_napi "$iface" "$ncpus"
+}
+
+disable_threaded_napi() {
+	target="$1"
+	if [ -n "$target" ]; then
+		[ -w "/sys/class/net/${target}/threaded" ] && echo 0 > "/sys/class/net/${target}/threaded" 2>/dev/null || true
+		return 0
+	fi
+	for dev in /sys/class/net/eth*; do
+		[ -d "$dev" ] || continue
+		[ -w "${dev}/threaded" ] && echo 0 > "${dev}/threaded" 2>/dev/null || true
+	done
+}
+
+show_status() {
+	target="$1"
+	for dev in /sys/class/net/eth*; do
+		[ -d "$dev" ] || continue
+		iface="$(basename "$dev")"
+		[ -n "$target" ] && [ "$iface" != "$target" ] && continue
+		drv="$(basename "$(readlink -f "${dev}/device/driver" 2>/dev/null)" 2>/dev/null || echo unknown)"
+		thr="$(cat "${dev}/threaded" 2>/dev/null || echo n/a)"
+		printf "%s: driver=%s threaded_napi=%s\n" "$iface" "$drv" "$thr"
+	done
+}
+
+action="${1:-start}"
+target_if="${2:-}"
+
+case "$action" in
+	start|restart|reload|apply)
+		ncpus="$(count_cpus)"
+		if [ -n "$target_if" ]; then
+			tune_one "$target_if" "$ncpus"
+		else
+			for dev in /sys/class/net/eth*; do
+				[ -d "$dev" ] || continue
+				tune_one "$(basename "$dev")" "$ncpus"
+			done
+		fi
+		;;
+	stop)
+		disable_threaded_napi "$target_if"
+		;;
+	status)
+		show_status "$target_if"
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload|apply|status} [iface]"
+		exit 1
+		;;
+esac
+
+exit 0

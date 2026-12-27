@@ -156,6 +156,7 @@ for script in \
 	"${TARGET_DIR}/usr/lib/rauc/netbee-slot-hook" \
 	"${TARGET_DIR}/usr/sbin/netbee-status" \
 	"${TARGET_DIR}/usr/sbin/netbee-supervisor" \
+	"${TARGET_DIR}/usr/sbin/netbee-nic-tune" \
 	"${TARGET_DIR}/usr/sbin/netbee-packet-steering" \
 	"${TARGET_DIR}/usr/sbin/netbee-sqm" \
 	"${TARGET_DIR}/usr/sbin/netbee-hotplug-wan" \

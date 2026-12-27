@@ -15,20 +15,27 @@ WAN_MODE="dhcp"
 [ -r /etc/netbee/netif.env ] && . /etc/netbee/netif.env
 EFF_WAN_IF="${WAN_LOGICAL_IF:-$WAN_IF}"
 
-[ "$IFACE" = "$WAN_IF" ] || exit 0
+[ -n "$IFACE" ] || exit 0
+case "$IFACE" in
+	eth*|"$WAN_IF") ;;
+	*) exit 0 ;;
+esac
 
 (
 	sleep 2
-	[ -d "/sys/class/net/$WAN_IF" ] || exit 0
+	[ -d "/sys/class/net/$IFACE" ] || exit 0
 
-	# Disable Energy Efficient Ethernet and tighten r8152 USB RX coalescing (default 15ms -> 200us)
-	if command -v ethtool >/dev/null 2>&1; then
-		ethtool --set-eee "$WAN_IF" eee off >/dev/null 2>&1 || true
-		drv="$(basename "$(readlink -f "/sys/class/net/$WAN_IF/device/driver" 2>/dev/null)" 2>/dev/null || true)"
-		if [ "$drv" = "r8152" ]; then
-			ethtool -C "$WAN_IF" rx-usecs 200 >/dev/null 2>&1 || true
-		fi
+	# Re-apply full NIC tuning (runtime PM off, EEE off, r8152 coalescing, ring buffers, Threaded NAPI RT)
+	if [ -x /usr/sbin/netbee-nic-tune ]; then
+		/usr/sbin/netbee-nic-tune apply "$IFACE" >/dev/null 2>&1 || true
 	fi
+
+	# Always refresh multi-core RPS/RFS/XPS and IRQ pinning for any newly plugged wired NIC
+	if [ -x /usr/sbin/netbee-packet-steering ]; then
+		/usr/sbin/netbee-packet-steering start >/dev/null 2>&1 || true
+	fi
+
+	[ "$IFACE" = "$WAN_IF" ] || exit 0
 
 	# Recreate configured VLAN subinterface, PPPoE session, or static IP if physical WAN NIC was replugged
 	if [ "$EFF_WAN_IF" != "$WAN_IF" ] && [ ! -d "/sys/class/net/$EFF_WAN_IF" ]; then
@@ -37,10 +44,6 @@ EFF_WAN_IF="${WAN_LOGICAL_IF:-$WAN_IF}"
 		/sbin/ifup -f "$WAN_IF" >/dev/null 2>&1 || true
 	elif [ "$WAN_MODE" = "static" ] && ! ip -4 addr show dev "$WAN_IF" 2>/dev/null | grep -q "inet "; then
 		/sbin/ifup -f "$WAN_IF" >/dev/null 2>&1 || true
-	fi
-
-	if [ -x /usr/sbin/netbee-packet-steering ]; then
-		/usr/sbin/netbee-packet-steering start >/dev/null 2>&1 || true
 	fi
 
 	if [ -x /usr/bin/vnstat ]; then
