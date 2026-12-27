@@ -305,6 +305,16 @@
   pointer-events: none;
 }
 
+.ui.loading.button,
+.ui.loading.button:hover,
+.ui.loading.button:focus {
+  color: transparent !important;
+}
+
+.ui.loading.button > * {
+  visibility: hidden !important;
+}
+
 .ui.loading.button::before {
   border-color: var(--q-border-strong);
 }
