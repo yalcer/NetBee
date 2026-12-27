@@ -141,6 +141,7 @@ for script in \
 	"${TARGET_DIR}/etc/rc.local" \
 	"${TARGET_DIR}/etc/init.d/S00netbee-data" \
 	"${TARGET_DIR}/etc/init.d/S15watchdog" \
+	"${TARGET_DIR}/etc/init.d/S16zram" \
 	"${TARGET_DIR}/etc/init.d/S17performance" \
 	"${TARGET_DIR}/etc/init.d/S18packet-steering" \
 	"${TARGET_DIR}/etc/init.d/S41eth-eee-off" \
