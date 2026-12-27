@@ -305,7 +305,17 @@ static __always_inline void classify_flow(
 		return;
 	}
 
-	// 2. Explicit per-device policy configured in Hive UI
+	// 2. Bidirectional packet-size & protocol guards used by both policies and heuristics:
+	// - is_quic_web: HTTP/3 QUIC (UDP:443/80) sends tiny upload ACKs while downloading large video/web frames.
+	// - is_heavy_dl: large average download frames (>700 B) indicate media/file download, never game/VoIP ticks.
+	// - is_bulk_pkt: either upload OR download carries MTU-sized frames (>=1050 B), so large TCP/QUIC downloads
+	//   (whose upload direction is 66 B ACKs) still demote cleanly to Bulk (CS1) past bulk_thresh.
+	__u8 is_quic_web = (fk->proto == IPPROTO_UDP && (fk->rem_port == 443 || fk->rem_port == 80));
+	__u8 is_heavy_dl = (fm->rx_packets >= 16 && fm->rx_bytes > fm->rx_packets * 700ULL);
+	__u8 is_bulk_pkt = (fm->avg_pkt_len >= 1050 ||
+			    (fm->rx_packets >= 64 && fm->rx_bytes >= fm->rx_packets * 1050ULL));
+
+	// 3. Explicit per-device policy configured in Hive UI
 	if (pol) {
 		if (pol->dscp_override <= 63) {
 			*out_dscp = pol->dscp_override;
@@ -318,7 +328,7 @@ static __always_inline void classify_flow(
 			return;
 		}
 		if (pol->profile == POLICY_GAMING) {
-			if (total_bytes > bulk_thresh && fm->avg_pkt_len >= 1050) {
+			if ((total_bytes > bulk_thresh && is_bulk_pkt) || (is_quic_web && is_heavy_dl)) {
 				*out_dscp = DSCP_CS0;
 				*out_reason = REASON_DEFAULT;
 			} else if (fk->proto == IPPROTO_UDP || fm->avg_pkt_len <= 512) {
@@ -331,7 +341,7 @@ static __always_inline void classify_flow(
 			return;
 		}
 		if (pol->profile == POLICY_STREAMING) {
-			if (total_bytes > bulk_thresh && fm->avg_pkt_len >= 1200) {
+			if (total_bytes > bulk_thresh && is_bulk_pkt) {
 				*out_dscp = DSCP_CS0;
 				*out_reason = REASON_DEFAULT;
 			} else {
@@ -347,8 +357,10 @@ static __always_inline void classify_flow(
 		}
 	}
 
-	// 3. Automatic port-agnostic heuristic classifier (POLICY_AUTO)
+	// 4. Automatic port-agnostic heuristic classifier (POLICY_AUTO)
 	if (fk->proto == IPPROTO_UDP &&
+	    !is_quic_web &&
+	    !is_heavy_dl &&
 	    total_pkts >= 12 &&
 	    fm->avg_pkt_len >= 50 && fm->avg_pkt_len <= max_game_pkt &&
 	    fm->pps_est >= min_game_pps && fm->pps_est <= max_game_pps &&
@@ -359,6 +371,7 @@ static __always_inline void classify_flow(
 	}
 
 	if (fk->proto == IPPROTO_UDP &&
+	    !is_quic_web &&
 	    total_pkts >= 20 &&
 	    fm->avg_pkt_len > max_game_pkt && fm->avg_pkt_len <= 1150 &&
 	    fm->pps_est >= 15 && fm->pps_est <= 400 &&
@@ -368,7 +381,7 @@ static __always_inline void classify_flow(
 		return;
 	}
 
-	if (fm->avg_pkt_len >= 1050 && total_bytes > bulk_thresh) {
+	if (is_bulk_pkt && total_bytes > bulk_thresh) {
 		*out_dscp = DSCP_CS1;
 		*out_reason = REASON_BULK;
 		return;

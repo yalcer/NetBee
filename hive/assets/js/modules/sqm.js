@@ -357,6 +357,46 @@
         '    </div>' +
         '  </div>' +
 
+        '</form>' +
+
+        '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
+        '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);">' +
+        '    <div>' +
+        '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="sparkles" class="q-icon q-text-accent"></i><span>Smart eBPF Flow Classifier</span></h2>' +
+        '      <p class="q-card-subtitle">Automatic in-kernel DSCP tagging for games, VoIP, DNS, and bulk downloads with bidirectional CAKE tin restoration.</p>' +
+        '    </div>' +
+        '    <span class="ui mini label" id="q-sqm-smart-badge"><span class="q-status-dot"></span>Checking…</span>' +
+        '  </div>' +
+        '  <div class="q-smart-qos-controls">' +
+        '    <div class="ui toggle checkbox" id="q-sqm-auto-dscp-chk">' +
+        '      <input type="checkbox" id="q-sqm-auto-dscp" checked>' +
+        '      <label for="q-sqm-auto-dscp">Auto-DSCP Heuristic Classification</label>' +
+        '    </div>' +
+        '    <div class="q-smart-qos-threshold">' +
+        '      <label for="q-sqm-bulk-mb">Bulk demotion after</label>' +
+        '      <input id="q-sqm-bulk-mb" type="number" class="q-mono" min="10" max="10240" value="250">' +
+        '      <span>MB</span>' +
+        '      <button type="button" class="ui mini secondary button" id="q-sqm-bulk-save">Save</button>' +
+        '    </div>' +
+        '  </div>' +
+        '  <div class="q-proto-bar" role="img" aria-label="CAKE DSCP tin distribution">' +
+        '    <div class="q-proto-seg is-tin-voice" id="q-sqm-tin-voice"></div>' +
+        '    <div class="q-proto-seg is-tin-video" id="q-sqm-tin-video"></div>' +
+        '    <div class="q-proto-seg is-tin-be" id="q-sqm-tin-be"></div>' +
+        '    <div class="q-proto-seg is-tin-bulk" id="q-sqm-tin-bulk"></div>' +
+        '  </div>' +
+        '  <div class="q-proto-legend" style="justify-content:space-between;">' +
+        '    <div style="display:flex;flex-wrap:wrap;gap:14px;">' +
+        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-voice"></span> Voice/Game <strong class="q-mono" id="q-sqm-leg-voice">0%</strong></span>' +
+        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-video"></span> Video <strong class="q-mono" id="q-sqm-leg-video">0%</strong></span>' +
+        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-be"></span> Best Effort <strong class="q-mono" id="q-sqm-leg-be">0%</strong></span>' +
+        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-bulk"></span> Bulk <strong class="q-mono" id="q-sqm-leg-bulk">0%</strong></span>' +
+        '    </div>' +
+        '    <span class="q-text-muted q-mono" style="font-size:11.5px;" id="q-sqm-smart-meta">—</span>' +
+        '  </div>' +
+        '</div>' +
+
+        '<form class="ui form" id="q-sqm-adv-form" data-q-dirty-track novalidate>' +
         '  <div class="q-card">' +
         '    <div class="q-collapsible-toggle-bar">' +
         '      <div>' +
@@ -416,43 +456,6 @@
         '</form>' +
 
         '<div class="q-card" style="margin-top:var(--q-space-4);">' +
-        '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);">' +
-        '    <div>' +
-        '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="sparkles" class="q-icon q-text-accent"></i><span>Smart eBPF Flow Classifier</span></h2>' +
-        '      <p class="q-card-subtitle">Automatic in-kernel DSCP tagging for games, VoIP, DNS, and bulk downloads with bidirectional CAKE tin restoration.</p>' +
-        '    </div>' +
-        '    <span class="ui mini label" id="q-sqm-smart-badge"><span class="q-status-dot"></span>Checking…</span>' +
-        '  </div>' +
-        '  <div class="q-smart-qos-controls">' +
-        '    <div class="ui toggle checkbox" id="q-sqm-auto-dscp-chk">' +
-        '      <input type="checkbox" id="q-sqm-auto-dscp" checked>' +
-        '      <label for="q-sqm-auto-dscp">Auto-DSCP Heuristic Classification</label>' +
-        '    </div>' +
-        '    <div class="q-smart-qos-threshold">' +
-        '      <label for="q-sqm-bulk-mb">Bulk demotion after</label>' +
-        '      <input id="q-sqm-bulk-mb" type="number" class="q-mono" min="10" max="10240" value="250">' +
-        '      <span>MB</span>' +
-        '      <button type="button" class="ui mini secondary button" id="q-sqm-bulk-save">Save</button>' +
-        '    </div>' +
-        '  </div>' +
-        '  <div class="q-proto-bar" role="img" aria-label="CAKE DSCP tin distribution">' +
-        '    <div class="q-proto-seg is-tin-voice" id="q-sqm-tin-voice"></div>' +
-        '    <div class="q-proto-seg is-tin-video" id="q-sqm-tin-video"></div>' +
-        '    <div class="q-proto-seg is-tin-be" id="q-sqm-tin-be"></div>' +
-        '    <div class="q-proto-seg is-tin-bulk" id="q-sqm-tin-bulk"></div>' +
-        '  </div>' +
-        '  <div class="q-proto-legend" style="justify-content:space-between;">' +
-        '    <div style="display:flex;flex-wrap:wrap;gap:14px;">' +
-        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-voice"></span> Voice/Game <strong class="q-mono" id="q-sqm-leg-voice">0%</strong></span>' +
-        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-video"></span> Video <strong class="q-mono" id="q-sqm-leg-video">0%</strong></span>' +
-        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-be"></span> Best Effort <strong class="q-mono" id="q-sqm-leg-be">0%</strong></span>' +
-        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-bulk"></span> Bulk <strong class="q-mono" id="q-sqm-leg-bulk">0%</strong></span>' +
-        '    </div>' +
-        '    <span class="q-text-muted q-mono" style="font-size:11.5px;" id="q-sqm-smart-meta">—</span>' +
-        '  </div>' +
-        '</div>' +
-
-        '<div class="q-card" style="margin-top:var(--q-space-4);">' +
         '  <div class="q-collapsible-toggle-bar">' +
         '    <div>' +
         '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Effective CAKE Qdisc &amp; Runtime Status</span></h2>' +
@@ -510,7 +513,7 @@
       updateLivePreviewAndKpis(readDraftFromForm());
       stageForm();
     });
-    $container.on('submit.qSqm', '#q-sqm-form', function (e) { e.preventDefault(); stageForm(); });
+    $container.on('submit.qSqm', '#q-sqm-form, #q-sqm-adv-form', function (e) { e.preventDefault(); stageForm(); });
 
     $container.on('click.qSqm', '#q-sqm-adv-toggle', function () {
       state.advancedOpen = !state.advancedOpen;
