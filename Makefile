@@ -36,6 +36,9 @@ build:
 		rm -rf "$(OUTPUT_DIR)/target/usr/share/netbee/web"; \
 		$(BR_MAKE) netbeed-dirclean; \
 	fi
+	@if ls -d "$(OUTPUT_DIR)"/build/netbee-flowd-* >/dev/null 2>&1; then \
+		$(BR_MAKE) netbee-flowd-dirclean; \
+	fi
 	@if ls "$(OUTPUT_DIR)"/build/adguardhome-*/.stamp_target_installed >/dev/null 2>&1; then \
 		$(BR_MAKE) adguardhome-reinstall; \
 	fi
