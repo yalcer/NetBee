@@ -26,11 +26,11 @@ EOF
 # On Raspberry Pi 5 (BCM2712), the dedicated 3-pin UART debug header is ttyAMA10;
 # tty1 drives micro-HDMI as a live read-only dmesg console (consoleblank=0 loglevel=7).
 cat > "${BINARIES_DIR}/cmdline-a.txt" <<'EOF'
-root=/dev/mmcblk0p4 rootwait console=tty1 console=ttyAMA10,115200 consoleblank=0 loglevel=7 net.ifnames=0 rauc.slot=A pcie_aspm=off usbcore.autosuspend=-1 cpufreq.default_governor=performance
+root=/dev/mmcblk0p4 rootwait console=tty1 console=ttyAMA10,115200 consoleblank=0 loglevel=7 net.ifnames=0 rauc.slot=A pcie_aspm=off usbcore.autosuspend=-1 cpufreq.default_governor=performance nf_conntrack.hashsize=32768
 EOF
 
 cat > "${BINARIES_DIR}/cmdline-b.txt" <<'EOF'
-root=/dev/mmcblk0p5 rootwait console=tty1 console=ttyAMA10,115200 consoleblank=0 loglevel=7 net.ifnames=0 rauc.slot=B pcie_aspm=off usbcore.autosuspend=-1 cpufreq.default_governor=performance
+root=/dev/mmcblk0p5 rootwait console=tty1 console=ttyAMA10,115200 consoleblank=0 loglevel=7 net.ifnames=0 rauc.slot=B pcie_aspm=off usbcore.autosuspend=-1 cpufreq.default_governor=performance nf_conntrack.hashsize=32768
 EOF
 
 # 3. Collect all RPi 5 boot firmware, DTBs, overlays, config.txt & kernel Image (excluding cmdline.txt)

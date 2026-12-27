@@ -155,7 +155,7 @@ start() {
 			data_dev="/dev/mmcblk0p6"
 		fi
 		if [ -n "$data_dev" ] && [ -b "$data_dev" ]; then
-			mount -t ext4 -o rw,noatime,commit=30 "$data_dev" "$DATA_MNT" 2>/dev/null || true
+			mount -t ext4 -o rw,noatime,commit=30,errors=remount-ro "$data_dev" "$DATA_MNT" 2>/dev/null || true
 		fi
 	fi
 

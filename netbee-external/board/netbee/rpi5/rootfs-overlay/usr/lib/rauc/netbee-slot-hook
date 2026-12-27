@@ -99,7 +99,7 @@ case "$EVENT" in
 			if [ -r /etc/netbee/cmdline-extra ]; then
 				for tok in $(sed 's/#.*//' /etc/netbee/cmdline-extra 2>/dev/null || true); do
 					case "$tok" in
-						""|root=*|rootwait|console=*|consoleblank=*|loglevel=*|net.ifnames=*|rauc.slot=*|pcie_aspm=*|usbcore.autosuspend=*|cpufreq.default_governor=*)
+						""|root=*|rootwait|console=*|consoleblank=*|loglevel=*|net.ifnames=*|rauc.slot=*|pcie_aspm=*|usbcore.autosuspend=*|cpufreq.default_governor=*|nf_conntrack.hashsize=*)
 							continue
 							;;
 						*)
@@ -120,7 +120,7 @@ case "$EVENT" in
 						continue
 					fi
 					case "$tok" in
-						root=*|rootwait|console=*|consoleblank=*|loglevel=*|net.ifnames=*|rauc.slot=*|pcie_aspm=*|usbcore.autosuspend=*|cpufreq.default_governor=*)
+						root=*|rootwait|console=*|consoleblank=*|loglevel=*|net.ifnames=*|rauc.slot=*|pcie_aspm=*|usbcore.autosuspend=*|cpufreq.default_governor=*|nf_conntrack.hashsize=*)
 							continue
 							;;
 						*)
@@ -133,7 +133,7 @@ case "$EVENT" in
 				done
 			fi
 			set +f
-			base_perf="pcie_aspm=off usbcore.autosuspend=-1 cpufreq.default_governor=performance"
+			base_perf="pcie_aspm=off usbcore.autosuspend=-1 cpufreq.default_governor=performance nf_conntrack.hashsize=32768"
 			case "${SLOT_BOOTNAME}:${SLOT_NAME}" in
 				A:*|*:boot.0)
 					printf "root=/dev/mmcblk0p4 rootwait console=tty1 console=ttyAMA10,115200 consoleblank=0 loglevel=7 net.ifnames=0 rauc.slot=A %s%s\n" \
