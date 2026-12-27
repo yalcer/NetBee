@@ -1,3 +1,5 @@
 # NetBee OS - Periodic maintenance jobs (BusyBox crond)
 # Rotate RAM logs hourly (state stored in /run to avoid hourly microSD writes)
 0 * * * * /usr/sbin/logrotate -s /run/logrotate.status /etc/logrotate.conf >/dev/null 2>&1
+# Recover crashed critical router daemons (respects deliberate operator stops)
+* * * * * /usr/sbin/netbee-supervisor >/dev/null 2>&1

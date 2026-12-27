@@ -1,0 +1,76 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
+# NetBee OS - Lightweight Critical Daemon Crash Supervisor & OOM Guard
+# Invoked once per minute by BusyBox crond.
+#
+# Crash vs. Deliberate Stop Contract:
+#   Clean `stop` via init scripts deletes /var/run/<daemon>.pid.
+#   Only when an active S??* daemon's PID file still exists AND its PID is dead
+#   (indicating an unexpected crash or OOM kill) will the supervisor revive it.
+
+[ -f /run/netbee-boot-done ] || exit 0
+
+LOCK_DIR="/run/netbee-supervisor.lock"
+mkdir "$LOCK_DIR" 2>/dev/null || exit 0
+trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
+
+is_pid_alive() {
+	pid="$1"
+	case "$pid" in
+		""|*[!0-9]*) return 1 ;;
+	esac
+	[ -d "/proc/$pid" ] || return 1
+	# Treat zombie processes as dead
+	st="$(awk '{ if (match($0, /\) [A-Z]/)) print substr($0, RSTART+2, 1) }' "/proc/$pid/stat" 2>/dev/null || true)"
+	[ "$st" = "Z" ] || [ "$st" = "X" ] && return 1
+	kill -0 "$pid" 2>/dev/null
+}
+
+check_and_revive() {
+	name="$1"
+	init_script="$2"
+	pidfile="$3"
+	proc_name="$4"
+
+	# Skip if boot-disabled (renamed to K??*) or deliberately stopped (pidfile absent)
+	[ -x "$init_script" ] || return 0
+	[ -f "$pidfile" ] || return 0
+
+	pid="$(awk '{print $1; exit}' "$pidfile" 2>/dev/null || true)"
+	if is_pid_alive "$pid"; then
+		return 0
+	fi
+	# Do not double-start if another instance is already running under a different PID
+	if pidof "$proc_name" >/dev/null 2>&1; then
+		return 0
+	fi
+
+	logger -t netbee-supervisor -p daemon.warn "Detected crashed critical daemon '${name}' (stale PID ${pid:-none}); restarting"
+	[ -x /usr/sbin/netbee-telemetry ] && \
+		/usr/sbin/netbee-telemetry record warn service daemon_crash_recovered \
+			"Auto-restarted crashed ${name} daemon" "service=${name}" "stale_pid=${pid:-none}" || true
+
+	rm -f "$pidfile"
+	"$init_script" start >/dev/null 2>&1 || true
+}
+
+protect_oom_by_name() {
+	proc_name="$1"
+	score="$2"
+	for p in $(pidof "$proc_name" 2>/dev/null || true); do
+		[ -w "/proc/$p/oom_score_adj" ] && echo "$score" > "/proc/$p/oom_score_adj" 2>/dev/null || true
+	done
+}
+
+# 1. Revive critical daemons that crashed unexpectedly
+check_and_revive "adguardhome" "/etc/init.d/S85adguardhome" "/var/run/adguardhome.pid" "AdGuardHome"
+check_and_revive "netbeed" "/etc/init.d/S90netbeed" "/var/run/netbeed.pid" "netbeed"
+
+# 2. Keep WAN uplink daemons (dhcpcd, pppd) shielded from OOM kills even after reconnects
+protect_oom_by_name "dhcpcd" "-900"
+protect_oom_by_name "pppd" "-900"
+
+exit 0

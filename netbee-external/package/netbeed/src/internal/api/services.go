@@ -783,7 +783,8 @@ const (
 	rootCrontabPath    = "/etc/cron/crontabs/root"
 	defaultScriptsDir  = "/etc/netbee/scripts"
 	maxCronScriptBytes = 16384
-	systemLogrotateJob = "0 * * * * /usr/sbin/logrotate -s /run/logrotate.status /etc/logrotate.conf >/dev/null 2>&1"
+	systemLogrotateJob  = "0 * * * * /usr/sbin/logrotate -s /run/logrotate.status /etc/logrotate.conf >/dev/null 2>&1"
+	systemSupervisorJob = "* * * * * /usr/sbin/netbee-supervisor >/dev/null 2>&1"
 )
 
 type CronActionSpec struct {
@@ -987,6 +988,7 @@ func RenderRootCrontabWithScriptsDir(jobs []config.CronJob, scriptsDir string) (
 	var b strings.Builder
 	b.WriteString("# Managed by NetBee OS (netbeed) - Periodic maintenance & user schedules\n")
 	b.WriteString(systemLogrotateJob + "\n")
+	b.WriteString(systemSupervisorJob + "\n")
 	for _, j := range jobs {
 		if err := validateCronJob(&j); err != nil {
 			return "", err

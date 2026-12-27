@@ -205,6 +205,10 @@ start() {
 	done
 
 	chmod 0700 /etc/dropbear /etc/wireguard /root/.ssh /etc/netbee/tls /etc/cron/crontabs 2>/dev/null || true
+	# Ensure existing upgraded appliances receive the crash-supervisor cron entry without clobbering user schedules
+	if [ -f /etc/cron/crontabs/root ] && ! grep -q "netbee-supervisor" /etc/cron/crontabs/root 2>/dev/null; then
+		printf '\n# Recover crashed critical router daemons (respects deliberate operator stops)\n* * * * * /usr/sbin/netbee-supervisor >/dev/null 2>&1\n' >> /etc/cron/crontabs/root 2>/dev/null || true
+	fi
 	chmod 0600 \
 		/etc/adguardhome/AdGuardHome.yaml \
 		/etc/netbee/netbeed.json \
