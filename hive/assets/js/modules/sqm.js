@@ -44,7 +44,10 @@
       $meta.text('netbee-flowd is not running');
     } else if (smart.ebpf_attached && smart.dscp_active) {
       $badge.attr('class', 'ui mini label q-status-success').html('<span class="q-status-dot is-success"></span>eBPF Active · DSCP On');
-      $meta.text((smart.devices ? smart.devices.length : 0) + ' devices · ' + (smart.flows ? smart.flows.length : 0) + ' active flows on ' + (smart.iface || 'eth0'));
+      var activeFlows = Array.isArray(smart.flows) ? smart.flows : [];
+      var voiceFlowCount = activeFlows.filter(function (f) { return f && f.tin === 'voice'; }).length;
+      var voicePrefix = voiceFlowCount > 0 ? (voiceFlowCount + ' Voice/Game · ') : '';
+      $meta.text(voicePrefix + (smart.devices ? smart.devices.length : 0) + ' devices · ' + activeFlows.length + ' flows on ' + (smart.iface || 'eth0'));
     } else if (smart.ebpf_attached) {
       $badge.attr('class', 'ui mini label q-status-info').html('<span class="q-status-dot is-info"></span>eBPF Monitor-Only (SQM Off)');
       $meta.text('Passive per-device telemetry on ' + (smart.iface || 'eth0') + ' · Enable SQM CAKE to activate DSCP');
@@ -68,19 +71,30 @@
     var be = Number(tins.best_effort_bytes || 0);
     var bk = Number(tins.bulk_bytes || 0);
     var total = v + vi + be + bk;
-    var pct = function (x) { return total > 0 ? Math.round((x / total) * 100) : 0; };
-    var pv = pct(v), pvi = pct(vi), pbk = pct(bk);
-    var pbe = total > 0 ? Math.max(0, 100 - pv - pvi - pbk) : 0;
+    var fmtPct = function (x) {
+      if (total <= 0 || x <= 0) return '0%';
+      var raw = (x / total) * 100;
+      if (raw < 0.1) return '<0.1%';
+      if (raw < 1) return raw.toFixed(1) + '%';
+      return Math.round(raw) + '%';
+    };
+    // Keep non-zero low-bandwidth tins (e.g. gaming Voice/EF alongside large downloads) visibly represented on the bar
+    var rawW = [v, vi, be, bk].map(function (x) {
+      if (total <= 0 || x <= 0) return 0;
+      return Math.max(1.5, (x / total) * 100);
+    });
+    var sumW = rawW[0] + rawW[1] + rawW[2] + rawW[3];
+    var barW = sumW > 0 ? rawW.map(function (w) { return Number(((w / sumW) * 100).toFixed(2)); }) : [0, 0, 0, 0];
 
-    state.$root.find('#q-sqm-tin-voice').css('width', pv + '%');
-    state.$root.find('#q-sqm-tin-video').css('width', pvi + '%');
-    state.$root.find('#q-sqm-tin-be').css('width', pbe + '%');
-    state.$root.find('#q-sqm-tin-bulk').css('width', pbk + '%');
+    state.$root.find('#q-sqm-tin-voice').css('width', barW[0] + '%');
+    state.$root.find('#q-sqm-tin-video').css('width', barW[1] + '%');
+    state.$root.find('#q-sqm-tin-be').css('width', barW[2] + '%');
+    state.$root.find('#q-sqm-tin-bulk').css('width', barW[3] + '%');
 
-    state.$root.find('#q-sqm-leg-voice').text(pv + '% · ' + fmtBytesCompact(v));
-    state.$root.find('#q-sqm-leg-video').text(pvi + '% · ' + fmtBytesCompact(vi));
-    state.$root.find('#q-sqm-leg-be').text(pbe + '% · ' + fmtBytesCompact(be));
-    state.$root.find('#q-sqm-leg-bulk').text(pbk + '% · ' + fmtBytesCompact(bk));
+    state.$root.find('#q-sqm-leg-voice').text(fmtPct(v) + ' · ' + fmtBytesCompact(v));
+    state.$root.find('#q-sqm-leg-video').text(fmtPct(vi) + ' · ' + fmtBytesCompact(vi));
+    state.$root.find('#q-sqm-leg-be').text(fmtPct(be) + ' · ' + fmtBytesCompact(be));
+    state.$root.find('#q-sqm-leg-bulk').text(fmtPct(bk) + ' · ' + fmtBytesCompact(bk));
   }
 
   function refreshSmartTelemetry(syncInputs) {

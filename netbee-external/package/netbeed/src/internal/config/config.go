@@ -311,7 +311,7 @@ func DefaultState() State {
 		SmartQoS: SmartQoSState{
 			AutoDSCP:        true,
 			BulkThresholdMB: 250,
-			GameMaxAvgPkt:   420,
+			GameMaxAvgPkt:   560,
 			GameMinPPS:      12,
 			DevicePolicies:  map[string]string{},
 		},
@@ -412,8 +412,8 @@ func normalizeState(st *State) {
 	if st.SmartQoS.BulkThresholdMB < 10 || st.SmartQoS.BulkThresholdMB > 10240 {
 		st.SmartQoS.BulkThresholdMB = 250
 	}
-	if st.SmartQoS.GameMaxAvgPkt < 128 || st.SmartQoS.GameMaxAvgPkt > 900 {
-		st.SmartQoS.GameMaxAvgPkt = 420
+	if st.SmartQoS.GameMaxAvgPkt < 128 || st.SmartQoS.GameMaxAvgPkt > 900 || st.SmartQoS.GameMaxAvgPkt == 420 {
+		st.SmartQoS.GameMaxAvgPkt = 560
 	}
 	if st.SmartQoS.GameMinPPS < 4 || st.SmartQoS.GameMinPPS > 200 {
 		st.SmartQoS.GameMinPPS = 12

@@ -284,7 +284,7 @@ static __always_inline void classify_flow(
 	__u64 total_bytes = fm->tx_bytes + fm->rx_bytes;
 	__u64 total_pkts = fm->tx_packets + fm->rx_packets;
 	__u64 bulk_thresh = cfg && cfg->bulk_threshold_bytes > 0 ? cfg->bulk_threshold_bytes : 262144000ULL;
-	__u32 max_game_pkt = cfg && cfg->game_max_avg_pkt > 0 ? cfg->game_max_avg_pkt : 420U;
+	__u32 max_game_pkt = cfg && cfg->game_max_avg_pkt > 0 ? cfg->game_max_avg_pkt : 560U;
 	__u32 min_game_pps = cfg && cfg->game_min_pps > 0 ? cfg->game_min_pps : 12U;
 	__u32 max_game_pps = cfg && cfg->game_max_pps > 0 ? cfg->game_max_pps : 300U;
 
@@ -307,11 +307,11 @@ static __always_inline void classify_flow(
 
 	// 2. Bidirectional packet-size & protocol guards used by both policies and heuristics:
 	// - is_quic_web: HTTP/3 QUIC (UDP:443/80) sends tiny upload ACKs while downloading large video/web frames.
-	// - is_heavy_dl: large average download frames (>700 B) indicate media/file download, never game/VoIP ticks.
+	// - is_heavy_dl: large average download frames (>950 B) indicate media/file download, never game/VoIP ticks.
 	// - is_bulk_pkt: either upload OR download carries MTU-sized frames (>=1050 B), so large TCP/QUIC downloads
 	//   (whose upload direction is 66 B ACKs) still demote cleanly to Bulk (CS1) past bulk_thresh.
 	__u8 is_quic_web = (fk->proto == IPPROTO_UDP && (fk->rem_port == 443 || fk->rem_port == 80));
-	__u8 is_heavy_dl = (fm->rx_packets >= 16 && fm->rx_bytes > fm->rx_packets * 700ULL);
+	__u8 is_heavy_dl = (fm->rx_packets >= 16 && fm->rx_bytes > fm->rx_packets * 950ULL);
 	__u8 is_bulk_pkt = (fm->avg_pkt_len >= 1050 ||
 			    (fm->rx_packets >= 64 && fm->rx_bytes >= fm->rx_packets * 1050ULL));
 
@@ -364,7 +364,7 @@ static __always_inline void classify_flow(
 	    total_pkts >= 12 &&
 	    fm->avg_pkt_len >= 50 && fm->avg_pkt_len <= max_game_pkt &&
 	    fm->pps_est >= min_game_pps && fm->pps_est <= max_game_pps &&
-	    total_bytes < 67108864ULL) {
+	    total_bytes < bulk_thresh) {
 		*out_dscp = DSCP_EF;
 		*out_reason = REASON_GAMING;
 		return;

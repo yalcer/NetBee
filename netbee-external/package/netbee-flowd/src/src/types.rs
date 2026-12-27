@@ -260,7 +260,7 @@ impl Default for EngineConfig {
         Self {
             bulk_threshold_bytes: 250 * 1024 * 1024,
             dscp_enabled: 0,
-            game_max_avg_pkt: 420,
+            game_max_avg_pkt: 560,
             game_min_pps: 12,
             game_max_pps: 300,
         }
