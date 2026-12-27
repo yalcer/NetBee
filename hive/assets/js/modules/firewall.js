@@ -1521,6 +1521,7 @@
     });
 
     $container.on('click.qFirewall', '.q-fw-del-btn', function () {
+      var $row = $(this).closest('tr');
       var id = $(this).attr('data-id');
       var rule = (state.rules || []).find(function (r) { return r.id === id; });
       var desc = (rule && rule.description) ? ('"' + rule.description + '"') : ('Rule ' + id);
@@ -1530,12 +1531,14 @@
         confirmText: 'Queue Removal',
         danger: true,
         onConfirm: function () {
-          Hive.services.firewall.deleteRule(id).then(function () {
-            Hive.ui.notify({
-              title: 'Firewall Rule Removed',
-              message: desc + ' queued for removal — click Apply Changes below.',
-              type: 'warning',
-              displayTime: 2600
+          Hive.ui.animateRowRemove($row, function () {
+            Hive.services.firewall.deleteRule(id).then(function () {
+              Hive.ui.notify({
+                title: 'Firewall Rule Removed',
+                message: desc + ' queued for removal — click Apply Changes below.',
+                type: 'warning',
+                displayTime: 2600
+              });
             });
           });
         }

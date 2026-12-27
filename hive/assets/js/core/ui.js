@@ -138,6 +138,64 @@
     menuEl.classList.toggle('is-scroll-right', canRight);
   }
 
+  function syncTabInk(menuEl, instant) {
+    if (!menuEl || menuEl.nodeType !== 1) return;
+    var active = menuEl.querySelector('.item.active');
+    var ink = menuEl.querySelector(':scope > .q-tab-ink');
+    if (!ink) {
+      ink = document.createElement('span');
+      ink.className = 'q-tab-ink';
+      ink.setAttribute('aria-hidden', 'true');
+      menuEl.appendChild(ink);
+    }
+    menuEl.classList.add('has-q-tab-ink');
+    if (!active || !active.offsetWidth) {
+      ink.classList.remove('is-ready');
+      return;
+    }
+    if (instant) ink.classList.add('is-instant');
+    ink.style.width = active.offsetWidth + 'px';
+    ink.style.transform = 'translate3d(' + active.offsetLeft + 'px, 0, 0)';
+    ink.classList.add('is-ready');
+    if (instant) {
+      void ink.offsetWidth;
+      ink.classList.remove('is-instant');
+    }
+  }
+
+  function initTabInk($scope) {
+    if (!$scope || !$scope.length) return;
+    $scope.find('.ui.secondary.pointing.menu').each(function () {
+      var menuEl = this;
+      if (!menuEl.querySelector('.item')) return;
+      window.requestAnimationFrame(function () {
+        syncTabInk(menuEl, true);
+      });
+    });
+  }
+
+  var tabInkResizeTimer = 0;
+  $(document)
+    .off('click.qTabInk')
+    .on('click.qTabInk', '.ui.secondary.pointing.menu > .item', function () {
+      var menuEl = this.parentNode;
+      window.requestAnimationFrame(function () {
+        syncTabInk(menuEl, false);
+      });
+    });
+  $(window)
+    .off('resize.qTabInk')
+    .on('resize.qTabInk', function () {
+      if (tabInkResizeTimer) window.clearTimeout(tabInkResizeTimer);
+      tabInkResizeTimer = window.setTimeout(function () {
+        tabInkResizeTimer = 0;
+        var menus = document.querySelectorAll('.ui.secondary.pointing.menu.has-q-tab-ink');
+        for (var i = 0; i < menus.length; i++) {
+          syncTabInk(menus[i], true);
+        }
+      }, 100);
+    });
+
   function init(scope) {
     var $root = scope ? $(scope) : $(document);
 
@@ -187,6 +245,7 @@
           if (isPrimaryTabs && tabPath && Hive.router && typeof Hive.router.setQueryParam === 'function') {
             Hive.router.setQueryParam('tab', tabPath === defaultTab ? '' : tabPath);
           }
+          syncTabInk($menu[0], false);
           $menu.trigger('hive:tab-visible', [tabPath, $pane]);
         }
       });
@@ -225,9 +284,11 @@
     // Tooltips / Popups (visible elements now; inactive tabs initialize via initWidgetsInPane)
     initPopups($root, true);
 
+    initTabInk($root);
     enhancePasswordInputs($root);
     enhanceMobileTables($root);
     ensureTableObserver();
+    ensureKpiTickObserver();
   }
 
   var ACTION_HEADER_RE = /^(action|actions|edit|del|delete|revoke|view|password|quick rule)$/i;
@@ -365,6 +426,51 @@
     });
 
     observer.observe(mount, { childList: true, subtree: true });
+  }
+
+  var kpiTickObserverStarted = false;
+  var kpiPrevValues = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+  function ensureKpiTickObserver() {
+    if (kpiTickObserverStarted || !kpiPrevValues || typeof window.MutationObserver !== 'function') return;
+    var mount = document.getElementById('main-content');
+    if (!mount) return;
+    kpiTickObserverStarted = true;
+
+    function triggerTick(el) {
+      var nextTxt = (el.textContent || '').trim();
+      var prevTxt = kpiPrevValues.get(el);
+      kpiPrevValues.set(el, nextTxt);
+      if (!prevTxt || prevTxt === '—' || prevTxt === '-' || !nextTxt || nextTxt === prevTxt) return;
+      el.classList.remove('q-val-tick');
+      void el.offsetWidth;
+      el.classList.add('q-val-tick');
+    }
+
+    var obs = new window.MutationObserver(function (mutations) {
+      var touched = [];
+      for (var i = 0; i < mutations.length; i++) {
+        var t = mutations[i].target;
+        var el = t && t.nodeType === 1 ? t.closest('.q-kpi-value') : (t && t.parentElement ? t.parentElement.closest('.q-kpi-value') : null);
+        if (el && touched.indexOf(el) === -1) touched.push(el);
+      }
+      for (var j = 0; j < touched.length; j++) {
+        triggerTick(touched[j]);
+      }
+    });
+    obs.observe(mount, { childList: true, characterData: true, subtree: true });
+  }
+
+  function animateRowRemove($row, done) {
+    var reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!$row || !$row.length || reduced) {
+      if (typeof done === 'function') done();
+      return;
+    }
+    $row.addClass('q-row-removing');
+    window.setTimeout(function () {
+      if (typeof done === 'function') done();
+    }, 145);
   }
 
   function safeEscape(str) {
@@ -862,7 +968,8 @@
     renderErrorState: renderErrorState,
     clearDirtyCards: clearDirtyCards,
     showReconnectOverlay: showReconnectOverlay,
-    enhanceMobileTables: enhanceMobileTables
+    enhanceMobileTables: enhanceMobileTables,
+    animateRowRemove: animateRowRemove
   };
 })(window, window.jQuery);
 

@@ -372,7 +372,16 @@
     var rollbackVisible = $('#q-rollback-banner').hasClass('is-visible');
     var wasVisible = $dock.hasClass('is-visible');
 
-    $('[data-q-pending-count]').text(count);
+    var prevCount = syncStagedIndicator._lastCount;
+    syncStagedIndicator._lastCount = count;
+    var $counts = $('[data-q-pending-count]');
+    $counts.text(count);
+    if (count > 0 && prevCount !== undefined && count !== prevCount) {
+      $counts.removeClass('q-badge-bump');
+      if ($counts.length) void $counts[0].offsetWidth;
+      $counts.addClass('q-badge-bump');
+      window.setTimeout(function () { $counts.removeClass('q-badge-bump'); }, 220);
+    }
 
     if (count > 0 && !rollbackVisible) {
       var latest = list[0];

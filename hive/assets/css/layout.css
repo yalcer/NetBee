@@ -544,6 +544,22 @@
   display: inline-block;
 }
 
+@keyframes qThemeIconSpin {
+  from {
+    opacity: 0;
+    transform: rotate(-32deg) scale(0.78);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+.q-theme-toggle.is-switching svg.lucide,
+.q-theme-toggle.is-switching .q-icon {
+  animation: qThemeIconSpin 210ms var(--q-ease-out);
+}
+
 /* Notification Bell Badge */
 .q-notif-btn {
   position: relative;
