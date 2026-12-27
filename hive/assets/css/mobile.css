@@ -1235,24 +1235,27 @@ body.q-drawer-scroll-lock {
   }
 
   /* ---- Firewall ---- */
-  .q-fw-posture-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-
-  .q-fw-posture-footer {
+  .q-fw-posture-head {
     flex-direction: column;
     align-items: stretch;
   }
 
-  .q-fw-wgport-inline {
-    justify-content: space-between;
+  .q-fw-posture-actions {
+    width: 100%;
   }
 
-  .q-fw-posture-footer > .ui.button,
-  .q-fw-posture-footer > div > .ui.button {
-    width: 100%;
-    justify-content: center;
+  .q-fw-posture-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .q-fw-posture-tile {
+    padding: 12px 13px;
+  }
+
+  .q-fw-posture-footer {
+    flex-direction: column;
+    align-items: flex-start;
   }
 
   #q-fw-aliases-modal .ui.form .field[style*="min-width"] {

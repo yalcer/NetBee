@@ -478,6 +478,10 @@
     $('#q-fw-wanping-chk').checkbox(cfg.blockWanPing ? 'set checked' : 'set unchecked');
     $('#q-fw-wgexp-chk').checkbox(cfg.exposeWireguard ? 'set checked' : 'set unchecked');
     $('#q-fw-wgport').val(cfg.wireguardPort || 51820);
+    state.$root.find('[data-posture-tile="offload"]').toggleClass('is-enabled', Boolean(cfg.flowOffload));
+    state.$root.find('[data-posture-tile="tdns"]').toggleClass('is-enabled', Boolean(cfg.transparentDns));
+    state.$root.find('[data-posture-tile="wanping"]').toggleClass('is-enabled', Boolean(cfg.blockWanPing));
+    state.$root.find('[data-posture-tile="wgexp"]').toggleClass('is-enabled', Boolean(cfg.exposeWireguard));
 
     var $badge = state.$root.find('#q-fw-offload-badge');
     var stFull = Hive.store ? Hive.store.getState() : {};
@@ -1108,10 +1112,16 @@
         '</div>' +
 
         // Global Firewall Posture & Fastpath Card
-        '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '  <div class="q-card-header" style="margin-bottom:14px;padding-bottom:12px;">' +
-        '    <h2 class="q-card-title" style="margin:0;"><i data-lucide="zap" class="q-icon q-text-accent"></i><span>Global Security Posture &amp; Fastpath Acceleration</span></h2>' +
-        '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '<div class="q-card q-fw-posture-card">' +
+        '  <div class="q-card-header q-fw-posture-head">' +
+        '    <div class="q-fw-posture-title-wrap">' +
+        '      <span class="q-fw-posture-head-icon" aria-hidden="true"><i data-lucide="zap" class="q-icon"></i></span>' +
+        '      <div>' +
+        '        <h2 class="q-card-title" style="margin:0;">Global Security Posture &amp; Fastpath Acceleration</h2>' +
+        '        <p class="q-card-subtitle">Kernel fastpath offload, DNS enforcement, WAN stealth &amp; VPN ingress policy.</p>' +
+        '      </div>' +
+        '    </div>' +
+        '    <div class="q-fw-posture-actions">' +
         '      <span class="ui label q-mono" id="q-fw-offload-badge">—</span>' +
         '      <button type="button" class="ui mini basic button" id="q-fw-raw-btn"><i data-lucide="file-code" class="q-icon q-icon-sm"></i><span>Advanced Ruleset</span></button>' +
         '      <button type="button" class="ui mini secondary button" id="q-fw-reload-btn"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i><span>Reload Policy</span></button>' +
@@ -1119,21 +1129,49 @@
         '  </div>' +
         '  <form class="ui form" id="q-fw-toggles-form" data-q-no-dirty>' +
         '    <div class="q-fw-posture-grid">' +
-        '      <div class="ui toggle checkbox" id="q-fw-offload-chk"><input type="checkbox" id="q-fw-offload"><label for="q-fw-offload">Gigabit Flowtable Offload<button type="button" class="q-help-tip" data-q-popup data-content="Fastpath bypasses full netfilter inspection for established flows to cut CPU usage at gigabit speeds. Automatically pauses while SQM CAKE is active." aria-label="Help: Flowtable Offload">?</button></label></div>' +
-        '      <div class="ui toggle checkbox" id="q-fw-tdns-chk"><input type="checkbox" id="q-fw-tdns"><label for="q-fw-tdns">Transparent LAN DNS (:53)<button type="button" class="q-help-tip" data-q-popup data-content="Redirects LAN devices that hardcode external DNS servers (like 8.8.8.8) back into NetBee AdGuard Home on port 53." aria-label="Help: Transparent LAN DNS">?</button></label></div>' +
-        '      <div class="ui toggle checkbox" id="q-fw-wanping-chk"><input type="checkbox" id="q-fw-wanping"><label for="q-fw-wanping">Stealth WAN (Drop Ping)<button type="button" class="q-help-tip" data-q-popup data-content="Silently drops unsolicited ICMP ping probes from the internet so your router appears offline to automated port scanners." aria-label="Help: Stealth WAN">?</button></label></div>' +
-        '      <div class="ui toggle checkbox" id="q-fw-wgexp-chk"><input type="checkbox" id="q-fw-wgexp"><label for="q-fw-wgexp">Allow WireGuard on WAN</label></div>' +
+        '      <div class="q-fw-posture-tile" data-posture-tile="offload">' +
+        '        <div class="q-fw-tile-icon" aria-hidden="true"><i data-lucide="zap" class="q-icon q-icon-sm"></i></div>' +
+        '        <div class="q-fw-tile-meta">' +
+        '          <div class="q-fw-tile-head"><label class="q-fw-tile-title" for="q-fw-offload">Gigabit Flowtable Offload</label><span class="q-fw-tile-tag q-mono">Fastpath</span></div>' +
+        '          <p class="q-fw-tile-desc">Bypasses netfilter for established flows to cut CPU load. Auto-pauses when SQM CAKE or VPN client is active.</p>' +
+        '        </div>' +
+        '        <div class="ui fitted toggle checkbox q-fw-tile-toggle" id="q-fw-offload-chk"><input type="checkbox" id="q-fw-offload" aria-label="Toggle Gigabit Flowtable Offload"><label></label></div>' +
+        '      </div>' +
+        '      <div class="q-fw-posture-tile" data-posture-tile="tdns">' +
+        '        <div class="q-fw-tile-icon" aria-hidden="true"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i></div>' +
+        '        <div class="q-fw-tile-meta">' +
+        '          <div class="q-fw-tile-head"><label class="q-fw-tile-title" for="q-fw-tdns">Transparent LAN DNS</label><span class="q-fw-tile-tag q-mono">UDP/TCP :53</span></div>' +
+        '          <p class="q-fw-tile-desc">Intercepts LAN devices using hardcoded external DNS (e.g. 8.8.8.8) and redirects queries into AdGuard Home.</p>' +
+        '        </div>' +
+        '        <div class="ui fitted toggle checkbox q-fw-tile-toggle" id="q-fw-tdns-chk"><input type="checkbox" id="q-fw-tdns" aria-label="Toggle Transparent LAN DNS"><label></label></div>' +
+        '      </div>' +
+        '      <div class="q-fw-posture-tile" data-posture-tile="wanping">' +
+        '        <div class="q-fw-tile-icon" aria-hidden="true"><i data-lucide="eye-off" class="q-icon q-icon-sm"></i></div>' +
+        '        <div class="q-fw-tile-meta">' +
+        '          <div class="q-fw-tile-head"><label class="q-fw-tile-title" for="q-fw-wanping">Stealth WAN</label><span class="q-fw-tile-tag q-mono">Drop ICMP</span></div>' +
+        '          <p class="q-fw-tile-desc">Silently drops unsolicited WAN ping probes so your router stays invisible to automated internet scanners.</p>' +
+        '        </div>' +
+        '        <div class="ui fitted toggle checkbox q-fw-tile-toggle" id="q-fw-wanping-chk"><input type="checkbox" id="q-fw-wanping" aria-label="Toggle Stealth WAN Drop Ping"><label></label></div>' +
+        '      </div>' +
+        '      <div class="q-fw-posture-tile" data-posture-tile="wgexp">' +
+        '        <div class="q-fw-tile-icon" aria-hidden="true"><i data-lucide="key-round" class="q-icon q-icon-sm"></i></div>' +
+        '        <div class="q-fw-tile-meta">' +
+        '          <div class="q-fw-tile-head"><label class="q-fw-tile-title" for="q-fw-wgexp">Allow WireGuard on WAN</label><span class="q-fw-tile-tag q-mono">wg0</span></div>' +
+        '          <p class="q-fw-tile-desc">Opens inbound WAN UDP traffic for remote WireGuard Server peers.</p>' +
+        '          <div class="q-fw-wgport-inline" title="Synced with the WireGuard Server (wg0) listen port — edit in WireGuard VPN">' +
+        '            <span class="q-fw-wgport-pill"><label for="q-fw-wgport">UDP Port</label><input type="number" id="q-fw-wgport" class="q-mono" readonly aria-readonly="true" value="51820"></span>' +
+        '            <a href="#/security/vpn" class="q-fw-wgport-link">Edit in VPN <i data-lucide="arrow-up-right" class="q-icon q-icon-xs"></i></a>' +
+        '          </div>' +
+        '        </div>' +
+        '        <div class="ui fitted toggle checkbox q-fw-tile-toggle" id="q-fw-wgexp-chk"><input type="checkbox" id="q-fw-wgexp" aria-label="Toggle Allow WireGuard on WAN"><label></label></div>' +
+        '      </div>' +
         '    </div>' +
         '    <div class="q-fw-posture-footer">' +
-        '      <div class="q-fw-wgport-inline" title="Synced with the WireGuard Server (wg0) listen port — edit in WireGuard VPN">' +
-        '        <label for="q-fw-wgport" class="q-text-secondary" style="font-size:12.5px;font-weight:500;margin:0;">WireGuard WAN UDP Port</label>' +
-        '        <input type="number" id="q-fw-wgport" class="q-mono" readonly aria-readonly="true" style="width:86px;padding:5px 8px;opacity:0.85;cursor:default;" value="51820">' +
-        '        <a href="#/security/vpn" class="q-text-muted" style="font-size:12px;text-decoration:underline;">Edit in VPN →</a>' +
-        '      </div>' +
-        '      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
-        '        <span class="q-text-muted" style="font-size:12px;">Changes queue automatically for Apply</span>' +
+        '      <div class="q-fw-posture-footer-left">' +
         '        <span class="ui mini label q-badge-square q-mono" id="q-fw-ipv6-badge">IPv6: Disabled (Blocked)</span>' +
+        '        <a href="#/network/interfaces" class="q-fw-posture-meta-link">IPv6 Settings <i data-lucide="arrow-up-right" class="q-icon q-icon-xs"></i></a>' +
         '      </div>' +
+        '      <span class="q-fw-posture-stage-hint"><i data-lucide="layers" class="q-icon q-icon-xs"></i><span>Changes queue automatically for Apply</span></span>' +
         '    </div>' +
         '  </form>' +
         '</div>' +
