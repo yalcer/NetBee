@@ -15,6 +15,7 @@
     $root: null,
     mountToken: 0,
     flows: [],
+    smartFlowMap: {},
     search: '',
     zone: 'all',
     proto: 'all',
@@ -44,6 +45,42 @@
     if (val >= 1024) return (val / 1024).toFixed(2) + ' GB';
     if (val >= 10) return val.toFixed(1) + ' MB';
     return val.toFixed(2) + ' MB';
+  }
+
+  function indexSmartFlows(smart) {
+    var map = {};
+    if (smart && Array.isArray(smart.flows)) {
+      smart.flows.forEach(function (sf) {
+        if (!sf) return;
+        var p = String(sf.proto || '').toUpperCase();
+        var k1 = p + '|' + sf.lan_ip + '|' + sf.lan_port + '|' + sf.rem_ip + '|' + sf.rem_port;
+        var k2 = p + '|' + sf.rem_ip + '|' + sf.rem_port + '|' + sf.lan_ip + '|' + sf.lan_port;
+        map[k1] = sf;
+        map[k2] = sf;
+      });
+    }
+    state.smartFlowMap = map;
+  }
+
+  function findSmartFlow(f) {
+    if (!f || !state.smartFlowMap) return null;
+    var p = String(f.protocol || '').toUpperCase();
+    var k = p + '|' + f.srcIp + '|' + f.srcPort + '|' + f.dstIp + '|' + f.dstPort;
+    return state.smartFlowMap[k] || null;
+  }
+
+  function formatFlowRate(bps) {
+    var n = Number(bps || 0);
+    if (!Number.isFinite(n) || n < 1000) return '';
+    if (n >= 1000000) return (n / 1000000).toFixed(1) + ' Mbps';
+    return Math.round(n / 1000) + ' Kbps';
+  }
+
+  function renderDscpChip(sf, esc) {
+    if (!sf) return '';
+    var cls = sf.tin === 'voice' ? 'q-status-warning' : (sf.tin === 'video' ? 'q-status-info' : '');
+    var label = (sf.dscp_name || 'CS0') + (sf.reason && sf.reason !== 'default' ? (' · ' + sf.reason) : '');
+    return '<span class="ui mini label ' + cls + ' q-badge-square q-mono" title="eBPF Smart QoS: ' + esc(sf.tin || 'best_effort') + ' (DSCP ' + Number(sf.dscp || 0) + ')">' + esc(label) + '</span>';
   }
 
   function buildLocalHostMap() {
@@ -254,14 +291,18 @@
         ? 'Reset conntrack state (ICMP/UDP are connectionless; open Inspector to block in Firewall)'
         : 'Terminate TCP session (drop conntrack state)';
 
+      var sf = findSmartFlow(f);
+      var liveRate = sf ? formatFlowRate((sf.rx_bps || 0) + (sf.tx_bps || 0)) : '';
+      var dscpHtml = sf ? ('<span class="q-rule-desc">' + renderDscpChip(sf, esc) + '</span>') : '';
+
       return (
         '<tr>' +
         '  <td><span class="ui label q-badge-square q-mono">' + esc(f.protocol) + '</span>' + (isV6Flow ? ' <span class="ui mini label q-status-info q-badge-square q-mono">v6</span>' : '') + '</td>' +
         '  <td class="q-mono">' + esc(srcEndpoint) + (srcHost ? '<span class="q-rule-desc">' + esc(srcHost) + '</span>' : '') + '</td>' +
         '  <td class="q-mono">' + esc(dstEndpoint) + (dstHost ? '<span class="q-rule-desc">' + esc(dstHost) + '</span>' : '') + '</td>' +
         '  <td><span class="ui label ' + fmt.zoneBadgeClass(f.zone) + ' q-badge-square q-mono">' + esc(fmt.zoneLabel(f.zone)) + '</span></td>' +
-        '  <td><span class="ui label ' + stCls + '"><span class="q-status-dot ' + dotCls + '"></span>' + esc(f.state) + '</span></td>' +
-        '  <td class="q-mono"><strong>' + formatTransferMb(f.bytesMb) + '</strong><span class="q-rule-desc">' + fmt.number(f.packets) + ' pkts</span></td>' +
+        '  <td><span class="ui label ' + stCls + '"><span class="q-status-dot ' + dotCls + '"></span>' + esc(f.state) + '</span>' + dscpHtml + '</td>' +
+        '  <td class="q-mono"><strong>' + formatTransferMb(f.bytesMb) + '</strong><span class="q-rule-desc">' + fmt.number(f.packets) + ' pkts' + (liveRate ? (' · ' + esc(liveRate)) : '') + '</span></td>' +
         '  <td class="q-mono q-text-secondary" title="Remaining connection tracking TTL">Expires ' + formatDuration(f.timeoutSec) + '</td>' +
         '  <td><div class="q-row-actions">' +
         '    <button type="button" class="ui mini icon button q-btn-ghost q-fl-inspect-btn" data-id="' + esc(f.id) + '" title="Inspect flow" aria-label="Inspect flow ' + esc(srcEndpoint + ' to ' + dstEndpoint) + '"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button>' +
@@ -302,6 +343,11 @@
       '<div class="q-kv-row"><span class="q-kv-label">Destination</span><span class="q-kv-value q-mono">' + esc(f.dstIp + (f.dstPort !== '—' ? ':' + f.dstPort : '')) + (dstHost ? ' <span class="q-text-muted">(' + esc(dstHost) + ')</span>' : '') + '</span></div>' +
       '<div class="q-kv-row"><span class="q-kv-label">State / Timeout</span><span class="q-kv-value q-mono">' + esc(f.state) + ' · ' + formatDuration(f.timeoutSec) + '</span></div>' +
       '<div class="q-kv-row"><span class="q-kv-label">Counters</span><span class="q-kv-value q-mono">' + formatTransferMb(f.bytesMb) + ' · ' + Hive.format.number(f.packets) + ' pkts</span></div>' +
+      (function () {
+        var sf = findSmartFlow(f);
+        if (!sf) return '';
+        return '<div class="q-kv-row"><span class="q-kv-label">Smart QoS (eBPF)</span><span class="q-kv-value q-mono">' + esc(sf.dscp_name || 'CS0') + ' (DSCP ' + Number(sf.dscp || 0) + ') · ' + esc(sf.tin || 'best_effort') + ' · ' + esc(sf.reason || 'default') + ' · ' + Number(sf.pps || 0) + ' pps · avg ' + Number(sf.avg_pkt_len || 0) + ' B</span></div>';
+      })() +
       (isStateless
         ? '<div class="ui info message" style="margin-top:10px;margin-bottom:0;font-size:12px;">Resetting state clears the kernel conntrack/NAT entry. Because ' + esc(f.protocol) + ' is connectionless, active senders (like a running ping) will recreate a flow unless blocked via <strong>Block in Firewall</strong>.</div>'
         : '') +
@@ -316,9 +362,13 @@
     var token = state.mountToken;
     state.timerId = window.setInterval(function () {
       if (document.hidden || !state.$root || token !== state.mountToken || $('#q-flow-inspect-modal').hasClass('active')) return;
-      Hive.services.flows.list().then(function (list) {
+      Promise.all([
+        Hive.services.flows.list(),
+        (Hive.services.sqm && Hive.services.sqm.getSmart ? Hive.services.sqm.getSmart().catch(function () { return null; }) : Promise.resolve(null))
+      ]).then(function (arr) {
         if (!state.$root || token !== state.mountToken) return;
-        state.flows = list;
+        state.flows = arr[0] || [];
+        indexSmartFlows(arr[1]);
         updateSummaryAndTable();
         triggerRdnsLookupIfNeeded();
       }).catch(function () {});
@@ -343,9 +393,13 @@
     state.rdnsLoading = false;
     cleanupDetachedModals();
 
-    Hive.services.flows.list().then(function (list) {
+    Promise.all([
+      Hive.services.flows.list(),
+      (Hive.services.sqm && Hive.services.sqm.getSmart ? Hive.services.sqm.getSmart().catch(function () { return null; }) : Promise.resolve(null))
+    ]).then(function (arr) {
       if (!state.$root || token !== state.mountToken) return;
-      state.flows = list;
+      state.flows = arr[0] || [];
+      indexSmartFlows(arr[1]);
 
       var html =
         '<div class="q-page-header">' +

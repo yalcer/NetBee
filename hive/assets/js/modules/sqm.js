@@ -15,12 +15,85 @@
     $root: null,
     mountToken: 0,
     sqm: null,
+    smart: null,
     firewallConfig: null,
     interfaces: [],
     advancedOpen: false,
     statusOpen: false,
+    smartTimer: null,
+    smartInitialized: false,
     stateListener: null
   };
+
+  function fmtBytesCompact(b) {
+    var n = Number(b || 0);
+    if (!Number.isFinite(n) || n <= 0) return '0 B';
+    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+    return Math.round(n) + ' B';
+  }
+
+  function updateSmartPanel(smart, syncInputs) {
+    if (!state.$root) return;
+    state.smart = smart || null;
+    var $badge = state.$root.find('#q-sqm-smart-badge');
+    var $meta = state.$root.find('#q-sqm-smart-meta');
+    if (!smart || !smart.running) {
+      $badge.attr('class', 'ui mini label').html('<span class="q-status-dot"></span>Engine Offline');
+      $meta.text('netbee-flowd is not running');
+    } else if (smart.ebpf_attached && smart.dscp_active) {
+      $badge.attr('class', 'ui mini label q-status-success').html('<span class="q-status-dot is-success"></span>eBPF Active · DSCP On');
+      $meta.text((smart.devices ? smart.devices.length : 0) + ' devices · ' + (smart.flows ? smart.flows.length : 0) + ' active flows on ' + (smart.iface || 'eth0'));
+    } else if (smart.ebpf_attached) {
+      $badge.attr('class', 'ui mini label q-status-info').html('<span class="q-status-dot is-info"></span>eBPF Monitor-Only (SQM Off)');
+      $meta.text('Passive per-device telemetry on ' + (smart.iface || 'eth0') + ' · Enable SQM CAKE to activate DSCP');
+    } else {
+      $badge.attr('class', 'ui mini label q-status-warning').html('<span class="q-status-dot is-warning"></span>No TC Hook');
+      $meta.text('Daemon online without TC eBPF attachment');
+    }
+
+    var cfg = (smart && smart.config) || {};
+    if (syncInputs || !state.smartInitialized) {
+      $('#q-sqm-auto-dscp-chk').checkbox(cfg.auto_dscp !== false ? 'set checked' : 'set unchecked');
+      if (cfg.bulk_threshold_mb) {
+        $('#q-sqm-bulk-mb').val(cfg.bulk_threshold_mb);
+      }
+      state.smartInitialized = true;
+    }
+
+    var tins = (smart && smart.tins) || {};
+    var v = Number(tins.voice_bytes || 0);
+    var vi = Number(tins.video_bytes || 0);
+    var be = Number(tins.best_effort_bytes || 0);
+    var bk = Number(tins.bulk_bytes || 0);
+    var total = v + vi + be + bk;
+    var pct = function (x) { return total > 0 ? Math.round((x / total) * 100) : 0; };
+    var pv = pct(v), pvi = pct(vi), pbk = pct(bk);
+    var pbe = total > 0 ? Math.max(0, 100 - pv - pvi - pbk) : 0;
+
+    state.$root.find('#q-sqm-tin-voice').css('width', pv + '%');
+    state.$root.find('#q-sqm-tin-video').css('width', pvi + '%');
+    state.$root.find('#q-sqm-tin-be').css('width', pbe + '%');
+    state.$root.find('#q-sqm-tin-bulk').css('width', pbk + '%');
+
+    state.$root.find('#q-sqm-leg-voice').text(pv + '% · ' + fmtBytesCompact(v));
+    state.$root.find('#q-sqm-leg-video').text(pvi + '% · ' + fmtBytesCompact(vi));
+    state.$root.find('#q-sqm-leg-be').text(pbe + '% · ' + fmtBytesCompact(be));
+    state.$root.find('#q-sqm-leg-bulk').text(pbk + '% · ' + fmtBytesCompact(bk));
+  }
+
+  function refreshSmartTelemetry(syncInputs) {
+    var token = state.mountToken;
+    if (!Hive.services || !Hive.services.sqm || !Hive.services.sqm.getSmart) return;
+    Hive.services.sqm.getSmart().then(function (smart) {
+      if (!state.$root || token !== state.mountToken) return;
+      updateSmartPanel(smart, Boolean(syncInputs));
+    }).catch(function () {
+      if (!state.$root || token !== state.mountToken) return;
+      updateSmartPanel(null, false);
+    });
+  }
 
   function formatKbpsHint(kbps) {
     var n = Number(kbps);
@@ -342,7 +415,44 @@
         '  </div>' +
         '</form>' +
 
-        '<div class="q-card" style="margin-top:var(--q-space-5);">' +
+        '<div class="q-card" style="margin-top:var(--q-space-4);">' +
+        '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);">' +
+        '    <div>' +
+        '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="sparkles" class="q-icon q-text-accent"></i><span>Smart eBPF Flow Classifier</span></h2>' +
+        '      <p class="q-card-subtitle">Automatic in-kernel DSCP tagging for games, VoIP, DNS, and bulk downloads with bidirectional CAKE tin restoration.</p>' +
+        '    </div>' +
+        '    <span class="ui mini label" id="q-sqm-smart-badge"><span class="q-status-dot"></span>Checking…</span>' +
+        '  </div>' +
+        '  <div class="q-smart-qos-controls">' +
+        '    <div class="ui toggle checkbox" id="q-sqm-auto-dscp-chk">' +
+        '      <input type="checkbox" id="q-sqm-auto-dscp" checked>' +
+        '      <label for="q-sqm-auto-dscp">Auto-DSCP Heuristic Classification</label>' +
+        '    </div>' +
+        '    <div class="q-smart-qos-threshold">' +
+        '      <label for="q-sqm-bulk-mb">Bulk demotion after</label>' +
+        '      <input id="q-sqm-bulk-mb" type="number" class="q-mono" min="10" max="10240" value="250">' +
+        '      <span>MB</span>' +
+        '      <button type="button" class="ui mini secondary button" id="q-sqm-bulk-save">Save</button>' +
+        '    </div>' +
+        '  </div>' +
+        '  <div class="q-proto-bar" role="img" aria-label="CAKE DSCP tin distribution">' +
+        '    <div class="q-proto-seg is-tin-voice" id="q-sqm-tin-voice"></div>' +
+        '    <div class="q-proto-seg is-tin-video" id="q-sqm-tin-video"></div>' +
+        '    <div class="q-proto-seg is-tin-be" id="q-sqm-tin-be"></div>' +
+        '    <div class="q-proto-seg is-tin-bulk" id="q-sqm-tin-bulk"></div>' +
+        '  </div>' +
+        '  <div class="q-proto-legend" style="justify-content:space-between;">' +
+        '    <div style="display:flex;flex-wrap:wrap;gap:14px;">' +
+        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-voice"></span> Voice/Game <strong class="q-mono" id="q-sqm-leg-voice">0%</strong></span>' +
+        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-video"></span> Video <strong class="q-mono" id="q-sqm-leg-video">0%</strong></span>' +
+        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-be"></span> Best Effort <strong class="q-mono" id="q-sqm-leg-be">0%</strong></span>' +
+        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-bulk"></span> Bulk <strong class="q-mono" id="q-sqm-leg-bulk">0%</strong></span>' +
+        '    </div>' +
+        '    <span class="q-text-muted q-mono" style="font-size:11.5px;" id="q-sqm-smart-meta">—</span>' +
+        '  </div>' +
+        '</div>' +
+
+        '<div class="q-card" style="margin-top:var(--q-space-4);">' +
         '  <div class="q-collapsible-toggle-bar">' +
         '    <div>' +
         '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Effective CAKE Qdisc &amp; Runtime Status</span></h2>' +
@@ -372,6 +482,13 @@
       });
 
       populateFormFromState();
+      state.smartInitialized = false;
+      refreshSmartTelemetry(true);
+      if (state.smartTimer) window.clearInterval(state.smartTimer);
+      state.smartTimer = window.setInterval(function () {
+        if (document.hidden || !state.$root || token !== state.mountToken) return;
+        refreshSmartTelemetry(false);
+      }, 5000);
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
       Hive.ui.renderErrorState($container, {
@@ -422,6 +539,42 @@
       updateLivePreviewAndKpis(readDraftFromForm());
     });
 
+    $container.on('change.qSqm', '#q-sqm-auto-dscp', function () {
+      var enabled = Boolean(this.checked);
+      Hive.services.sqm.saveSmart({ auto_dscp: enabled }).then(function () {
+        Hive.ui.notify({
+          title: 'Smart Classifier Updated',
+          message: enabled ? 'Automatic eBPF DSCP classification enabled.' : 'Automatic eBPF DSCP classification paused (monitor-only).',
+          type: 'success'
+        });
+        refreshSmartTelemetry(true);
+      }).catch(function (err) {
+        Hive.ui.notify({ title: 'Update Failed', message: (err && err.message) || 'Could not update Smart QoS.', type: 'error' });
+        refreshSmartTelemetry(true);
+      });
+    });
+
+    $container.on('click.qSqm', '#q-sqm-bulk-save', function () {
+      var val = Math.round(Number($('#q-sqm-bulk-mb').val() || 250));
+      if (!Number.isFinite(val) || val < 10 || val > 10240) {
+        Hive.ui.notify({ title: 'Invalid Threshold', message: 'Enter a bulk demotion threshold between 10 and 10240 MB.', type: 'warning' });
+        return;
+      }
+      var $btn = $(this).addClass('loading disabled');
+      Hive.services.sqm.saveSmart({ bulk_threshold_mb: val }).then(function () {
+        Hive.ui.notify({
+          title: 'Bulk Threshold Saved',
+          message: 'Sustained TCP flows exceeding ' + val + ' MB will demote to Bulk (CS1).',
+          type: 'success'
+        });
+        refreshSmartTelemetry(true);
+      }).catch(function (err) {
+        Hive.ui.notify({ title: 'Save Failed', message: (err && err.message) || 'Could not save bulk threshold.', type: 'error' });
+      }).finally(function () {
+        $btn.removeClass('loading disabled');
+      });
+    });
+
     state.stateListener = function (e) {
       var reason = e && e.detail ? e.detail.reason : '';
       if (Hive.store.isRuntimeOnlyReason(reason) || reason === 'inline-toggle') return;
@@ -432,6 +585,10 @@
 
   function unmount() {
     state.mountToken += 1;
+    if (state.smartTimer) {
+      window.clearInterval(state.smartTimer);
+      state.smartTimer = null;
+    }
     if (state.stateListener) {
       window.removeEventListener('hive:statechange', state.stateListener);
       state.stateListener = null;

@@ -2187,3 +2187,89 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ==========================================================================
+   Smart eBPF QoS Classifier & Inline Device QoS Selector
+   ========================================================================== */
+
+.q-proto-seg.is-tin-voice { background-color: var(--q-warning); }
+.q-proto-seg.is-tin-video { background-color: var(--q-info); }
+.q-proto-seg.is-tin-be    { background-color: var(--q-primary); }
+.q-proto-seg.is-tin-bulk  { background-color: var(--q-text-muted); opacity: 0.65; }
+
+.q-legend-dot.is-tin-voice { background-color: var(--q-warning); }
+.q-legend-dot.is-tin-video { background-color: var(--q-info); }
+.q-legend-dot.is-tin-be    { background-color: var(--q-primary); }
+.q-legend-dot.is-tin-bulk  { background-color: var(--q-text-muted); }
+
+.q-smart-qos-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--q-border-subtle);
+  border-radius: var(--q-radius-md);
+  background-color: var(--q-surface);
+  margin-bottom: var(--q-space-3);
+}
+
+.q-smart-qos-threshold {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--q-text-secondary);
+}
+
+.q-smart-qos-threshold input {
+  width: 78px !important;
+  padding: 4px 8px !important;
+  font-size: 12.5px !important;
+  text-align: right;
+  border-radius: var(--q-radius-sm);
+  border: 1px solid var(--q-border);
+  background-color: var(--q-elevated);
+  color: var(--q-text);
+}
+
+.q-dev-qos-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 4px 22px 4px 8px;
+  font-size: 12px;
+  font-weight: var(--q-weight-medium);
+  color: var(--q-text);
+  background-color: var(--q-elevated);
+  background-image: linear-gradient(45deg, transparent 50%, var(--q-text-muted) 50%),
+    linear-gradient(135deg, var(--q-text-muted) 50%, transparent 50%);
+  background-position: calc(100% - 11px) 50%, calc(100% - 6px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  border: 1px solid var(--q-border);
+  border-radius: var(--q-radius-sm);
+  cursor: pointer;
+  min-width: 96px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.q-dev-qos-select:hover:not(:disabled) {
+  border-color: var(--q-border-strong);
+}
+
+.q-dev-qos-select:focus {
+  outline: none;
+  border-color: var(--q-primary-border);
+}
+
+.q-dev-qos-select.is-override {
+  border-color: var(--q-primary-border);
+  background-color: var(--q-primary-soft);
+  color: var(--q-primary-text);
+}
+
+.q-dev-qos-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

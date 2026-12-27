@@ -16,6 +16,9 @@
     $root: null,
     mountToken: 0,
     devices: [],
+    smartMap: {},
+    smartPolicies: {},
+    smartRunning: false,
     lanIf: 'eth0',
     filter: 'all',
     search: '',
@@ -23,6 +26,32 @@
     refreshTimer: null,
     stateListener: null
   };
+
+  function applySmartSnapshot(smart) {
+    var map = {};
+    if (smart && Array.isArray(smart.devices)) {
+      smart.devices.forEach(function (sd) {
+        if (sd && sd.mac) map[String(sd.mac).toLowerCase()] = sd;
+      });
+    }
+    state.smartMap = map;
+    state.smartPolicies = (smart && smart.config && smart.config.device_policies) || {};
+    state.smartRunning = Boolean(smart && smart.running);
+  }
+
+  function fmtRateShort(bps) {
+    var n = Number(bps || 0);
+    if (!Number.isFinite(n) || n < 1000) return '0 Kbps';
+    if (n >= 1000000) return (n / 1000000).toFixed(1) + ' Mbps';
+    return Math.round(n / 1000) + ' Kbps';
+  }
+
+  function fmtTinLabel(tin) {
+    if (tin === 'voice') return '<span class="ui mini label q-status-warning q-badge-square">Voice</span>';
+    if (tin === 'video') return '<span class="ui mini label q-status-info q-badge-square">Video</span>';
+    if (tin === 'bulk') return '<span class="ui mini label q-badge-square">Bulk</span>';
+    return '';
+  }
 
   function cleanupModals() {
     $('#q-dev-modal').modal('hide').remove();
@@ -119,7 +148,7 @@
 
     if (!rows.length) {
       $tbody.html(
-        '<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--q-text-muted);">' +
+        '<tr><td colspan="8" style="text-align:center;padding:28px;color:var(--q-text-muted);">' +
         (state.devices.length ? 'No devices match your current search or filter.' : 'No LAN or VPN devices detected yet. Connected devices appear automatically as soon as they communicate.') +
         '</td></tr>'
       );
@@ -160,11 +189,35 @@
         ? '<span class="ui mini label q-status-info q-badge-square" title="Pinned Static DHCP Reservation">Static</span>'
         : (d.dhcpLease ? '<span class="ui mini label q-badge-square">DHCP</span>' : '');
 
-      var totalBytes = (d.bytesRx || 0) + (d.bytesTx || 0);
-      var activityHtml = d.flows > 0 || totalBytes > 0
-        ? '<span class="q-mono" style="font-size:12.5px;">' + d.flows + ' flow' + (d.flows === 1 ? '' : 's') + '</span>' +
-          '<span class="q-rule-desc q-mono">' + esc(fmtBytes(totalBytes)) + '</span>'
-        : '<span class="q-text-muted" style="font-size:12px;">No active traffic</span>';
+      var macKey = String(d.mac || '').toLowerCase();
+      var sd = macKey ? state.smartMap[macKey] : null;
+      var totalBytes = sd ? ((sd.rx_bytes || 0) + (sd.tx_bytes || 0)) : ((d.bytesRx || 0) + (d.bytesTx || 0));
+      var flowCount = sd && sd.active_flows > 0 ? sd.active_flows : (d.flows || 0);
+      var hasLiveRate = Boolean(sd && ((sd.rx_bps || 0) >= 1000 || (sd.tx_bps || 0) >= 1000));
+      var tinChip = sd ? fmtTinLabel(sd.dominant_tin) : '';
+      var activityHtml;
+      if (hasLiveRate) {
+        activityHtml =
+          '<span class="q-mono" style="font-size:12px;">↓ ' + esc(fmtRateShort(sd.rx_bps)) + ' / ↑ ' + esc(fmtRateShort(sd.tx_bps)) + '</span>' +
+          '<span class="q-rule-desc q-mono">' + flowCount + ' flow' + (flowCount === 1 ? '' : 's') + ' · ' + esc(fmtBytes(totalBytes)) + (tinChip ? (' ' + tinChip) : '') + '</span>';
+      } else if (flowCount > 0 || totalBytes > 0) {
+        activityHtml =
+          '<span class="q-mono" style="font-size:12.5px;">' + flowCount + ' flow' + (flowCount === 1 ? '' : 's') + (tinChip ? (' ' + tinChip) : '') + '</span>' +
+          '<span class="q-rule-desc q-mono">' + esc(fmtBytes(totalBytes)) + '</span>';
+      } else {
+        activityHtml = '<span class="q-text-muted" style="font-size:12px;">No active traffic</span>';
+      }
+
+      var curPolicy = (macKey && state.smartPolicies[macKey]) || (sd && sd.policy) || 'auto';
+      var qosCellHtml = (macKey && d.kind !== 'vpn')
+        ? '<select class="q-dev-qos-select' + (curPolicy !== 'auto' ? ' is-override' : '') + '" data-mac="' + esc(macKey) + '" data-name="' + esc(d.displayName || macKey) + '" aria-label="QoS profile for ' + esc(d.displayName || macKey) + '">' +
+          '<option value="auto"' + (curPolicy === 'auto' ? ' selected' : '') + '>Auto</option>' +
+          '<option value="gaming"' + (curPolicy === 'gaming' ? ' selected' : '') + '>Gaming</option>' +
+          '<option value="streaming"' + (curPolicy === 'streaming' ? ' selected' : '') + '>Streaming</option>' +
+          '<option value="normal"' + (curPolicy === 'normal' ? ' selected' : '') + '>Normal</option>' +
+          '<option value="bulk"' + (curPolicy === 'bulk' ? ' selected' : '') + '>Bulk</option>' +
+          '</select>'
+        : '<span class="q-text-muted">—</span>';
 
       var pauseBtnCls = d.paused ? 'primary' : 'basic negative';
       var pauseBtnIcon = d.paused ? 'play' : 'pause';
@@ -193,6 +246,7 @@
         '  </td>' +
         '  <td>' + fmtConnectedAt(d.connectedAt, d.connectedSource).html + '</td>' +
         '  <td>' + activityHtml + '</td>' +
+        '  <td>' + qosCellHtml + '</td>' +
         '  <td>' +
         '    <div class="q-row-actions">' +
         '      <button type="button" class="ui mini ' + pauseBtnCls + ' button q-dev-pause-btn" data-key="' + esc(d.key) + '" title="' + (d.paused ? 'Restore internet access' : 'Pause internet access immediately') + '"><i data-lucide="' + pauseBtnIcon + '" class="q-icon q-icon-xs"></i><span>' + pauseBtnLabel + '</span></button>' +
@@ -476,8 +530,13 @@
     if (state.loadingOverview) return;
     state.loadingOverview = true;
     var token = state.mountToken;
-    Hive.services.devices.getOverview().then(function (data) {
+    Promise.all([
+      Hive.services.devices.getOverview(),
+      (Hive.services.sqm && Hive.services.sqm.getSmart ? Hive.services.sqm.getSmart().catch(function () { return null; }) : Promise.resolve(null))
+    ]).then(function (arr) {
       if (!state.$root || token !== state.mountToken) return;
+      var data = arr[0];
+      applySmartSnapshot(arr[1]);
       state.devices = (data && data.devices) || [];
       state.lanIf = (data && data.lanIf) || 'eth0';
       renderTable();
@@ -497,8 +556,13 @@
     state.search = '';
     cleanupModals();
 
-    Hive.services.devices.getOverview().then(function (data) {
+    Promise.all([
+      Hive.services.devices.getOverview(),
+      (Hive.services.sqm && Hive.services.sqm.getSmart ? Hive.services.sqm.getSmart().catch(function () { return null; }) : Promise.resolve(null))
+    ]).then(function (arr) {
       if (!state.$root || token !== state.mountToken) return;
+      var data = arr[0];
+      applySmartSnapshot(arr[1]);
       state.devices = (data && data.devices) || [];
       state.lanIf = (data && data.lanIf) || 'eth0';
 
@@ -535,7 +599,7 @@
         '  </div>' +
         '  <div class="q-table-wrap">' +
         '    <table class="ui selectable striped table">' +
-        '      <thead><tr><th>Device</th><th style="width:120px;">Status</th><th style="width:175px;">IP Address</th><th style="width:148px;">MAC Address</th><th style="width:124px;">Connected</th><th style="width:124px;">Live Activity</th><th style="width:188px;">Actions</th></tr></thead>' +
+        '      <thead><tr><th>Device</th><th style="width:112px;">Status</th><th style="width:168px;">IP Address</th><th style="width:144px;">MAC Address</th><th style="width:114px;">Connected</th><th style="width:160px;">Live Activity</th><th style="width:112px;">QoS</th><th style="width:180px;">Actions</th></tr></thead>' +
         '      <tbody id="q-dev-tbody"></tbody>' +
         '    </table>' +
         '  </div>' +
@@ -633,6 +697,30 @@
 
     $container.on('click.qDevices', '.q-dev-manage-btn', function () {
       openDeviceModal($(this).attr('data-key'));
+    });
+
+    $container.on('change.qDevices', '.q-dev-qos-select', function () {
+      var $sel = $(this);
+      var mac = String($sel.attr('data-mac') || '').toLowerCase();
+      var name = String($sel.attr('data-name') || mac);
+      var policy = String($sel.val() || 'auto');
+      if (!mac) return;
+      $sel.prop('disabled', true);
+      Hive.services.sqm.setDevicePolicy(mac, policy).then(function () {
+        if (policy === 'auto') delete state.smartPolicies[mac];
+        else state.smartPolicies[mac] = policy;
+        $sel.toggleClass('is-override', policy !== 'auto');
+        Hive.ui.notify({
+          title: 'QoS Profile Updated',
+          message: name + ' priority set to ' + policy.charAt(0).toUpperCase() + policy.slice(1) + '.',
+          type: 'success'
+        });
+      }).catch(function (err) {
+        Hive.ui.notify({ title: 'QoS Update Failed', message: (err && err.message) || 'Could not update device QoS profile.', type: 'error' });
+        loadAndRender();
+      }).finally(function () {
+        $sel.prop('disabled', false);
+      });
     });
 
     $(document).on('change.qDevicesModal', '#q-dev-static', function () {

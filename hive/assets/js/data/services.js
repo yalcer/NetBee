@@ -3272,6 +3272,27 @@
           });
         }, opts);
         return Promise.resolve(true);
+      },
+
+      getSmart: function () {
+        return Hive.api.request('/qos/smart');
+      },
+
+      saveSmart: function (payload) {
+        return Hive.api.request('/qos/smart', {
+          method: 'PUT',
+          body: payload || {}
+        });
+      },
+
+      setDevicePolicy: function (mac, policy) {
+        return Hive.api.request('/qos/smart/device', {
+          method: 'PUT',
+          body: {
+            mac: String(mac || '').trim(),
+            policy: String(policy || 'auto').trim()
+          }
+        });
       }
     },
 
