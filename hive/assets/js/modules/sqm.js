@@ -401,10 +401,10 @@
         '  </div>' +
         '  <div class="q-proto-legend" style="justify-content:space-between;">' +
         '    <div style="display:flex;flex-wrap:wrap;gap:14px;">' +
-        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-voice"></span> Voice/Game <strong class="q-mono" id="q-sqm-leg-voice">0%</strong></span>' +
-        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-video"></span> Video <strong class="q-mono" id="q-sqm-leg-video">0%</strong></span>' +
-        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-be"></span> Best Effort <strong class="q-mono" id="q-sqm-leg-be">0%</strong></span>' +
-        '      <span class="q-legend-item"><span class="q-legend-dot is-tin-bulk"></span> Bulk <strong class="q-mono" id="q-sqm-leg-bulk">0%</strong></span>' +
+        '      <span class="q-legend-item" title="Online games, VoIP, STUN/SIP, DNS &amp; NTP (EF / CS5)"><span class="q-legend-dot is-tin-voice"></span> Voice/Game <strong class="q-mono" id="q-sqm-leg-voice">0%</strong></span>' +
+        '      <span class="q-legend-item" title="Live video calls (Zoom, Meet, Discord, FaceTime), SSH/RDP &amp; Streaming-profile devices (AF41)"><span class="q-legend-dot is-tin-video"></span> Video/Calls <strong class="q-mono" id="q-sqm-leg-video">0%</strong></span>' +
+        '      <span class="q-legend-item" title="Web browsing &amp; buffered streaming such as YouTube/Netflix (CS0)"><span class="q-legend-dot is-tin-be"></span> Best Effort <strong class="q-mono" id="q-sqm-leg-be">0%</strong></span>' +
+        '      <span class="q-legend-item" title="Large transfers &gt;250 MB, backups, SCP &amp; BitTorrent (CS1)"><span class="q-legend-dot is-tin-bulk"></span> Bulk <strong class="q-mono" id="q-sqm-leg-bulk">0%</strong></span>' +
         '    </div>' +
         '    <span class="q-text-muted q-mono" style="font-size:11.5px;" id="q-sqm-smart-meta">—</span>' +
         '  </div>' +

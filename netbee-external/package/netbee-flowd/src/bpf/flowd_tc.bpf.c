@@ -288,7 +288,22 @@ static __always_inline void classify_flow(
 	__u32 min_game_pps = cfg && cfg->game_min_pps > 0 ? cfg->game_min_pps : 12U;
 	__u32 max_game_pps = cfg && cfg->game_max_pps > 0 ? cfg->game_max_pps : 300U;
 
-	// 1. Immutable core protocol priorities (DNS/DoT/DoQ, NTP, interactive remote shells)
+	// Bidirectional packet-size & protocol guards used across policies and heuristics (RFC 4594 / CAKE diffserv4):
+	// - is_quic_web: HTTP/3 QUIC (UDP:443/80) carries buffered web/video with tiny upload ACKs; keep in Best Effort
+	//   (or Bulk past bulk_thresh) unless the device is explicitly assigned the Streaming profile.
+	// - is_heavy_dl: average download frames >950 B indicate HD video or file download, not game/VoIP ticks.
+	// - is_video_dl: bidirectional WebRTC/RTP video viewing (camera-off incoming HD video stream 700..1350 B).
+	// - is_bulk_pkt: either upload OR download carries MTU-sized frames (>=1050 B), so large TCP/QUIC downloads
+	//   (whose upload direction is 66 B ACKs) still demote cleanly to Bulk (CS1) past bulk_thresh.
+	__u8 is_quic_web = (fk->proto == IPPROTO_UDP && (fk->rem_port == 443 || fk->rem_port == 80));
+	__u8 is_heavy_dl = (fm->rx_packets >= 16 && fm->rx_bytes > fm->rx_packets * 950ULL);
+	__u8 is_video_dl = (fm->rx_packets >= 20 &&
+			    fm->rx_bytes > fm->rx_packets * 700ULL &&
+			    fm->rx_bytes <= fm->rx_packets * 1350ULL);
+	__u8 is_bulk_pkt = (fm->avg_pkt_len >= 1050 ||
+			    (fm->rx_packets >= 64 && fm->rx_bytes >= fm->rx_packets * 1050ULL));
+
+	// 1. Immutable core protocol priorities (DNS/DoT/DoQ, NTP, VoIP/WebRTC STUN/SIP, interactive shells, BitTorrent)
 	if (fk->rem_port == 53 || fk->rem_port == 853) {
 		*out_dscp = DSCP_CS5;
 		*out_reason = REASON_DNS;
@@ -299,23 +314,31 @@ static __always_inline void classify_flow(
 		*out_reason = REASON_NTP;
 		return;
 	}
-	if (fk->proto == IPPROTO_TCP && (fk->rem_port == 22 || fk->rem_port == 3389 || fk->rem_port == 5900)) {
-		*out_dscp = DSCP_AF41;
-		*out_reason = REASON_INTERACT;
+	if (fk->proto == IPPROTO_UDP &&
+	    (fk->rem_port == 3478 || fk->rem_port == 3479 || fk->rem_port == 5060 || fk->rem_port == 5061)) {
+		*out_dscp = DSCP_CS5;
+		*out_reason = REASON_GAMING;
+		return;
+	}
+	if ((fk->proto == IPPROTO_TCP && (fk->rem_port == 22 || fk->rem_port == 3389 || fk->rem_port == 5900)) ||
+	    (fk->proto == IPPROTO_UDP && fk->rem_port == 3389)) {
+		// Demote bulk SCP/SFTP transfers on TCP:22 instead of pinning multi-GB copies in AF41
+		if (fk->rem_port == 22 && is_bulk_pkt && total_bytes > bulk_thresh) {
+			*out_dscp = DSCP_CS1;
+			*out_reason = REASON_BULK;
+		} else {
+			*out_dscp = DSCP_AF41;
+			*out_reason = REASON_INTERACT;
+		}
+		return;
+	}
+	if (fk->rem_port >= 6881 && fk->rem_port <= 6889) {
+		*out_dscp = DSCP_CS1;
+		*out_reason = REASON_BULK;
 		return;
 	}
 
-	// 2. Bidirectional packet-size & protocol guards used by both policies and heuristics:
-	// - is_quic_web: HTTP/3 QUIC (UDP:443/80) sends tiny upload ACKs while downloading large video/web frames.
-	// - is_heavy_dl: large average download frames (>950 B) indicate media/file download, never game/VoIP ticks.
-	// - is_bulk_pkt: either upload OR download carries MTU-sized frames (>=1050 B), so large TCP/QUIC downloads
-	//   (whose upload direction is 66 B ACKs) still demote cleanly to Bulk (CS1) past bulk_thresh.
-	__u8 is_quic_web = (fk->proto == IPPROTO_UDP && (fk->rem_port == 443 || fk->rem_port == 80));
-	__u8 is_heavy_dl = (fm->rx_packets >= 16 && fm->rx_bytes > fm->rx_packets * 950ULL);
-	__u8 is_bulk_pkt = (fm->avg_pkt_len >= 1050 ||
-			    (fm->rx_packets >= 64 && fm->rx_bytes >= fm->rx_packets * 1050ULL));
-
-	// 3. Explicit per-device policy configured in Hive UI
+	// 2. Explicit per-device policy configured in Hive UI
 	if (pol) {
 		if (pol->dscp_override <= 63) {
 			*out_dscp = pol->dscp_override;
@@ -357,7 +380,7 @@ static __always_inline void classify_flow(
 		}
 	}
 
-	// 4. Automatic port-agnostic heuristic classifier (POLICY_AUTO)
+	// 3. Automatic port-agnostic heuristic classifier (POLICY_AUTO)
 	if (fk->proto == IPPROTO_UDP &&
 	    !is_quic_web &&
 	    !is_heavy_dl &&
@@ -370,12 +393,14 @@ static __always_inline void classify_flow(
 		return;
 	}
 
+	// Real-time video conferencing & screen sharing (Zoom, Meet, Teams, Discord, FaceTime):
+	// matches both outgoing camera frames (560..1250 B) and camera-off incoming HD video streams (is_video_dl).
 	if (fk->proto == IPPROTO_UDP &&
 	    !is_quic_web &&
 	    total_pkts >= 20 &&
-	    fm->avg_pkt_len > max_game_pkt && fm->avg_pkt_len <= 1150 &&
-	    fm->pps_est >= 15 && fm->pps_est <= 400 &&
-	    total_bytes < bulk_thresh) {
+	    fm->pps_est >= 15 && fm->pps_est <= 600 &&
+	    total_bytes < bulk_thresh &&
+	    ((fm->avg_pkt_len > max_game_pkt && fm->avg_pkt_len <= 1250) || is_video_dl)) {
 		*out_dscp = DSCP_AF41;
 		*out_reason = REASON_VIDEO;
 		return;
