@@ -34,6 +34,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/yalcer/netbee/netbeed/internal/auth"
@@ -666,11 +667,43 @@ func (s *Server) handleServiceAction(w http.ResponseWriter, r *http.Request) {
 	if action == "reload" && !matched.SupportsReload {
 		execAction = "restart"
 	}
+	var dropbearMasterPID int
+	if name == "dropbear" && execAction == "stop" {
+		dropbearMasterPID = sys.ReadPIDFile("/var/run/dropbear.pid")
+	}
 	scriptPath, _, _ := sys.ResolveServiceInitScript(matched.InitScript)
 	res, err := sys.Run(15*time.Second, scriptPath, execAction)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if name == "dropbear" {
+		switch execAction {
+		case "stop":
+			// start-stop-daemon -K returns immediately after SIGTERM; wait briefly for the
+			// master listener to exit and clear any stale pidfile without touching active sessions.
+			if dropbearMasterPID > 0 {
+				deadline := time.Now().Add(1500 * time.Millisecond)
+				for time.Now().Before(deadline) && sys.PIDAlive(dropbearMasterPID) {
+					time.Sleep(50 * time.Millisecond)
+				}
+				if sys.PIDAlive(dropbearMasterPID) {
+					_ = syscall.Kill(dropbearMasterPID, syscall.SIGKILL)
+					killDeadline := time.Now().Add(500 * time.Millisecond)
+					for time.Now().Before(killDeadline) && sys.PIDAlive(dropbearMasterPID) {
+						time.Sleep(50 * time.Millisecond)
+					}
+				}
+			}
+			if dropbearMasterPID == 0 || !sys.PIDAlive(dropbearMasterPID) {
+				_ = os.Remove("/var/run/dropbear.pid")
+			}
+		case "start", "restart":
+			deadline := time.Now().Add(1500 * time.Millisecond)
+			for time.Now().Before(deadline) && !sys.ServiceRunning("dropbear") {
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
 	}
 	if name == "nftables" && (action == "reload" || action == "restart" || action == "start") {
 		s.reapplyFirewallAux(s.Store.Get())

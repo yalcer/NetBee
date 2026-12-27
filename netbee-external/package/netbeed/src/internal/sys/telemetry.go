@@ -478,40 +478,167 @@ func scanUserlandProcs() procSnapshot {
 	return snap
 }
 
+func containsInt(list []int, target int) bool {
+	for _, v := range list {
+		if v == target {
+			return true
+		}
+	}
+	return false
+}
+
+// parseListeningSocketInodes extracts socket inodes in TCP_LISTEN (0x0A) state
+// from /proc/net/tcp or /proc/net/tcp6 content.
+func parseListeningSocketInodes(raw string) map[string]bool {
+	inodes := make(map[string]bool)
+	for idx, line := range strings.Split(raw, "\n") {
+		if idx == 0 {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 10 {
+			continue
+		}
+		if fields[3] == "0A" && fields[9] != "" && fields[9] != "0" {
+			inodes[fields[9]] = true
+		}
+	}
+	return inodes
+}
+
+func readListeningSocketInodes() map[string]bool {
+	inodes := make(map[string]bool)
+	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		for inode := range parseListeningSocketInodes(string(b)) {
+			inodes[inode] = true
+		}
+	}
+	return inodes
+}
+
+func pidOwnsSocketInode(pid int, inodes map[string]bool) bool {
+	if len(inodes) == 0 || pid <= 0 {
+		return false
+	}
+	fdDir := filepath.Join("/proc", strconv.Itoa(pid), "fd")
+	entries, err := os.ReadDir(fdDir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		target, err := os.Readlink(filepath.Join(fdDir, entry.Name()))
+		if err != nil || !strings.HasPrefix(target, "socket:[") || !strings.HasSuffix(target, "]") {
+			continue
+		}
+		inode := target[len("socket:[") : len(target)-1]
+		if inodes[inode] {
+			return true
+		}
+	}
+	return false
+}
+
+// ReadPIDFile parses the leading positive PID from a daemon pidfile, or returns 0.
+func ReadPIDFile(path string) int {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	fields := strings.Fields(string(b))
+	if len(fields) == 0 {
+		return 0
+	}
+	pid, err := strconv.Atoi(fields[0])
+	if err != nil || pid <= 0 {
+		return 0
+	}
+	return pid
+}
+
+// PIDAlive reports whether a userland process with pid is currently alive and not a zombie.
+func PIDAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	pidDir := filepath.Join("/proc", strconv.Itoa(pid))
+	cmdBytes, err := os.ReadFile(filepath.Join(pidDir, "cmdline"))
+	if err != nil || len(bytes.TrimSpace(cmdBytes)) == 0 {
+		return false
+	}
+	if statBytes, sErr := os.ReadFile(filepath.Join(pidDir, "stat")); sErr == nil {
+		if rparen := bytes.LastIndexByte(statBytes, ')'); rparen != -1 && rparen+2 < len(statBytes) {
+			stateChar := statBytes[rparen+2]
+			if stateChar == 'Z' || stateChar == 'X' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// ServiceRunning reports whether a managed daemon service is currently running.
+func ServiceRunning(name string) bool {
+	for _, svc := range ManagedServices {
+		if svc.Name == name && svc.Kind == "daemon" {
+			_, ok := resolveDaemonPID(svc, scanUserlandProcs())
+			return ok
+		}
+	}
+	return false
+}
+
 func resolveDaemonPID(svc ManagedServiceDef, snap procSnapshot) (int, bool) {
 	// Fast-path: netbeed is the current process when running in production
 	if svc.Name == "netbeed" && strings.EqualFold(filepath.Base(os.Args[0]), "netbeed") {
 		return os.Getpid(), true
 	}
 
-	// 1. Authoritative PID file check (ensures master PID rather than forked worker PID)
+	procKey := strings.ToLower(svc.ProcName)
+	nameKey := strings.ToLower(svc.Name)
+
+	// 1. Authoritative PID file check (ensures master PID rather than forked worker PID,
+	// and verifies the PID still belongs to the expected daemon binary to ignore recycled PIDs)
 	for _, pf := range svc.PIDFiles {
-		b, err := os.ReadFile(pf)
-		if err != nil {
+		pid := ReadPIDFile(pf)
+		if pid <= 0 || !snap.alive[pid] {
 			continue
 		}
-		fields := strings.Fields(string(b))
-		if len(fields) == 0 {
+		if procKey != "" && !containsInt(snap.byName[procKey], pid) && !containsInt(snap.byName[nameKey], pid) {
 			continue
 		}
-		if pid, pErr := strconv.Atoi(fields[0]); pErr == nil && pid > 0 {
-			if snap.alive[pid] {
-				return pid, true
-			}
-		}
+		return pid, true
 	}
 
 	// 2. /proc process name / exe / argv[0] lookup
-	if svc.ProcName != "" {
-		if pids := snap.byName[strings.ToLower(svc.ProcName)]; len(pids) > 0 {
-			return pids[0], true
-		}
+	var candidates []int
+	if procKey != "" {
+		candidates = snap.byName[procKey]
 	}
-	if pids := snap.byName[strings.ToLower(svc.Name)]; len(pids) > 0 {
-		return pids[0], true
+	if len(candidates) == 0 {
+		candidates = snap.byName[nameKey]
+	}
+	if len(candidates) == 0 {
+		return 0, false
 	}
 
-	return 0, false
+	// Forking SSH daemons keep per-session child processes named "dropbear" alive after
+	// the master listener stops; only treat a fallback candidate as running if it holds
+	// an active TCP LISTEN socket so stopping SSH updates UI status immediately.
+	if svc.Name == "dropbear" {
+		listenInodes := readListeningSocketInodes()
+		for _, pid := range candidates {
+			if pidOwnsSocketInode(pid, listenInodes) {
+				return pid, true
+			}
+		}
+		return 0, false
+	}
+
+	return candidates[0], true
 }
 
 // ProcessRunning reports whether any userland process matching name (comm, argv[0], or

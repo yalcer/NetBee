@@ -8,6 +8,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -226,5 +227,55 @@ func TestProcessRunningAndWatchLinkEvents(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatalf("WatchLinkEvents goroutine did not exit cleanly after context cancel")
 		}
+	}
+}
+
+func TestParseListeningSocketInodesAndDropbearResolve(t *testing.T) {
+	sample := strings.Join([]string{
+		"  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
+		"   0: 010AA8C0:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 55123 1 00000000 100 0 0 10 0",
+		"   1: 010AA8C0:0016 640AA8C0:C123 01 00000000:00000000 02:00000000 00000000     0        0 55999 1 00000000 20 4 30 10 -1",
+	}, "\n")
+	inodes := parseListeningSocketInodes(sample)
+	if !inodes["55123"] || inodes["55999"] {
+		t.Fatalf("unexpected listen inodes: %+v", inodes)
+	}
+
+	tmpPidFile := filepath.Join(t.TempDir(), "dropbear.pid")
+	dropbearSvc := ManagedServiceDef{
+		Name:     "dropbear",
+		Kind:     "daemon",
+		ProcName: "dropbear",
+		PIDFiles: []string{tmpPidFile},
+	}
+
+	// Forked SSH client session remains alive (PID 42000) after master stopped and pidfile is gone.
+	snapOnlySession := procSnapshot{
+		alive:  map[int]bool{42000: true},
+		byName: map[string][]int{"dropbear": {42000}},
+	}
+	if pid, ok := resolveDaemonPID(dropbearSvc, snapOnlySession); ok || pid != 0 {
+		t.Fatalf("expected stopped dropbear with active child session to report not running, got pid=%d ok=%v", pid, ok)
+	}
+
+	// Master PID written in pidfile and matching dropbear process name should report running.
+	if err := os.WriteFile(tmpPidFile, []byte("41000\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	snapMaster := procSnapshot{
+		alive:  map[int]bool{41000: true, 42000: true},
+		byName: map[string][]int{"dropbear": {41000, 42000}},
+	}
+	if pid, ok := resolveDaemonPID(dropbearSvc, snapMaster); !ok || pid != 41000 {
+		t.Fatalf("expected master dropbear pid 41000, got pid=%d ok=%v", pid, ok)
+	}
+
+	// Recycled PID belonging to a different process must not match dropbear.
+	snapRecycled := procSnapshot{
+		alive:  map[int]bool{41000: true},
+		byName: map[string][]int{"chronyd": {41000}},
+	}
+	if pid, ok := resolveDaemonPID(dropbearSvc, snapRecycled); ok || pid != 0 {
+		t.Fatalf("expected recycled PID to be rejected, got pid=%d ok=%v", pid, ok)
 	}
 }

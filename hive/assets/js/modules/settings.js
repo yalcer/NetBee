@@ -1188,6 +1188,16 @@
         });
         return;
       }
+      if (name === 'dropbear' && action === 'start') {
+        Hive.ui.confirm({
+          title: 'Enable Dropbear SSH Server?',
+          message: 'Starting Dropbear SSH opens administrative shell access on LAN and WireGuard VPN (:22).',
+          confirmText: 'Start SSH',
+          danger: false,
+          onConfirm: runServiceOp
+        });
+        return;
+      }
       runServiceOp();
     });
 

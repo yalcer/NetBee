@@ -17,6 +17,7 @@
     access: null,
     targetOsUser: 'root',
     syncingSshSvc: false,
+    togglingSshSvc: false,
     stateListener: null
   };
 
@@ -85,6 +86,19 @@
     );
   }
 
+  function syncSshDaemonState() {
+    if (!state.$root || state.togglingSshSvc) return;
+    var stDaemons = (Hive.store && Hive.store.getState().daemons) || [];
+    var dropbearSvc = stDaemons.find(function (d) { return d && String(d.name || '').toLowerCase() === 'dropbear'; });
+    var sshRunning = dropbearSvc ? Boolean(dropbearSvc.running) : false;
+    state.syncingSshSvc = true;
+    $('#q-ssh-svc-chk').removeClass('disabled').checkbox(sshRunning ? 'set checked' : 'set unchecked');
+    state.syncingSshSvc = false;
+    state.$root.find('#q-ssh-svc-badge')
+      .attr('class', 'ui label ' + (sshRunning ? 'q-status-success' : 'q-badge-square'))
+      .text(sshRunning ? 'SSH Running' : 'SSH Stopped');
+  }
+
   function renderTables() {
     if (!state.$root || !state.access) return;
     var esc = Hive.format.escapeHtml;
@@ -132,15 +146,7 @@
     }
 
     // Tab 2: Dropbear SSH Policy & Authorized Keys
-    var stDaemons = (Hive.store && Hive.store.getState().daemons) || [];
-    var dropbearSvc = stDaemons.find(function (d) { return d && String(d.name || '').toLowerCase() === 'dropbear'; });
-    var sshRunning = dropbearSvc ? Boolean(dropbearSvc.running) : true;
-    state.syncingSshSvc = true;
-    $('#q-ssh-svc-chk').checkbox(sshRunning ? 'set checked' : 'set unchecked');
-    state.syncingSshSvc = false;
-    state.$root.find('#q-ssh-svc-badge')
-      .attr('class', 'ui label ' + (sshRunning ? 'q-status-success' : 'q-badge-square'))
-      .text(sshRunning ? 'SSH Running' : 'SSH Stopped');
+    syncSshDaemonState();
 
     var $sshForm = state.$root.find('#q-ssh-pol-form');
     var sshEditing = $sshForm.length && $sshForm[0].contains(document.activeElement);
@@ -218,7 +224,12 @@
     state.$root = $container;
     cleanupDetachedModals();
 
-    Hive.services.access.getOverview().then(function (data) {
+    var stInitDaemons = (Hive.store && Hive.store.getState().daemons) || [];
+    var initLoad = stInitDaemons.length
+      ? Hive.services.access.getOverview()
+      : Promise.all([Hive.services.access.getOverview(), Hive.services.system.getSnapshot().catch(function () { return null; })]).then(function (res) { return res[0]; });
+
+    initLoad.then(function (data) {
       if (!state.$root || token !== state.mountToken) return;
       state.access = data;
 
@@ -426,11 +437,23 @@
       Hive.ui.openModal('#q-os-pw-modal');
     });
 
-    // Immediate Dropbear SSH Server Enable / Disable toggle (runtime + boot autostart)
+    // Immediate Dropbear SSH Server Enable / Disable toggle (runtime + boot autostart, confirmed both ways)
     $container.on('change.qAccess', '#q-ssh-svc-toggle', function () {
-      if (state.syncingSshSvc) return;
+      if (state.syncingSshSvc || state.togglingSshSvc) return;
       var wantStart = this.checked;
+      // Always revert visually until the operator confirms the change
+      state.syncingSshSvc = true;
+      $('#q-ssh-svc-chk').checkbox(wantStart ? 'set unchecked' : 'set checked');
+      state.syncingSshSvc = false;
+
       var executeToggle = function () {
+        state.togglingSshSvc = true;
+        $('#q-ssh-svc-chk').addClass('disabled');
+        if (state.$root) {
+          state.$root.find('#q-ssh-svc-badge')
+            .attr('class', 'ui label q-status-warning')
+            .text(wantStart ? 'Starting…' : 'Stopping…');
+        }
         var req = wantStart
           ? Hive.services.settings.toggleServiceAutostart('dropbear', true).then(function () {
               return Hive.services.settings.serviceAction('dropbear', 'start');
@@ -444,31 +467,38 @@
               title: wantStart ? 'SSH Server Enabled' : 'SSH Server Disabled',
               message: wantStart
                 ? 'Dropbear SSH daemon is now running on LAN :22 and enabled on boot.'
-                : 'Dropbear SSH daemon has been stopped and disabled on boot.',
+                : 'Dropbear SSH listener has been stopped and disabled on boot.',
               type: wantStart ? 'success' : 'warning'
             });
-            loadAndRender();
           })
           .catch(function (err) {
             Hive.ui.notify({ title: 'SSH Toggle Failed', message: (err && err.message) || 'Could not toggle Dropbear SSH service.', type: 'error' });
+          })
+          .finally(function () {
+            state.togglingSshSvc = false;
+            syncSshDaemonState();
             loadAndRender();
           });
       };
-      if (!wantStart) {
-        // Revert visually until confirmed
-        state.syncingSshSvc = true;
-        $('#q-ssh-svc-chk').checkbox('set checked');
-        state.syncingSshSvc = false;
+
+      if (wantStart) {
         Hive.ui.confirm({
-          title: 'Disable Dropbear SSH Server?',
-          message: 'Stopping Dropbear SSH immediately terminates SSH listener on LAN :22 and disables SSH autostart on boot. Hive Web UI remains accessible.',
-          confirmText: 'Disable SSH',
-          danger: true,
+          title: 'Enable Dropbear SSH Server?',
+          message: 'Starting Dropbear SSH opens administrative shell access on LAN and WireGuard VPN (:22) and enables SSH autostart on future boots. Ensure your root password or SSH key is configured.',
+          confirmText: 'Enable SSH',
+          danger: false,
           onConfirm: executeToggle
         });
         return;
       }
-      executeToggle();
+
+      Hive.ui.confirm({
+        title: 'Disable Dropbear SSH Server?',
+        message: 'Stopping Dropbear SSH immediately closes the SSH listener on LAN :22 and disables SSH autostart on boot. Existing open SSH sessions will not keep the server running, and Hive Web UI remains accessible.',
+        confirmText: 'Disable SSH',
+        danger: true,
+        onConfirm: executeToggle
+      });
     });
 
     // Stage Dropbear SSH Policy
@@ -681,7 +711,11 @@
 
     state.stateListener = function (e) {
       var reason = e && e.detail ? e.detail.reason : '';
-      if (Hive.store.isRuntimeOnlyReason(reason) || reason === 'inline-toggle') return;
+      if (Hive.store.isRuntimeOnlyReason(reason)) {
+        syncSshDaemonState();
+        return;
+      }
+      if (reason === 'inline-toggle') return;
       state.access = JSON.parse(JSON.stringify(Hive.store.getState().access));
       renderTables();
     };
