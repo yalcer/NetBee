@@ -433,44 +433,110 @@
   outline: none;
 }
 
-/* Override browser password-manager autofill paint (prevents bright light-theme glare in Dark Honey) */
-.ui.input > input:-webkit-autofill,
-.ui.input > input:-webkit-autofill:hover,
-.ui.form input:-webkit-autofill,
-.ui.form input:-webkit-autofill:hover,
-.ui.form textarea:-webkit-autofill,
-.ui.form select:-webkit-autofill,
-.q-login-card input:-webkit-autofill,
-.q-login-card input:-webkit-autofill:hover {
-  -webkit-text-fill-color: var(--q-text) !important;
-  caret-color: var(--q-text) !important;
-  background-color: var(--q-input-bg) !important;
-  -webkit-box-shadow: 0 0 0 1000px var(--q-input-bg) inset !important;
-  box-shadow: 0 0 0 1000px var(--q-input-bg) inset !important;
-  border-color: var(--q-border-strong) !important;
-  transition: background-color 99999s ease-in-out 0s;
+/* Ensure native browser controls & autofill UI follow the active Hive theme, never OS light fallback */
+[data-theme="dark-honey"] input,
+[data-theme="dark-honey"] textarea,
+[data-theme="dark-honey"] select {
+  color-scheme: dark;
 }
 
-.ui.input > input:-webkit-autofill:focus,
-.ui.input > input:-webkit-autofill:active,
-.ui.form input:-webkit-autofill:focus,
-.ui.form input:-webkit-autofill:active,
-.q-login-card input:-webkit-autofill:focus,
-.q-login-card input:-webkit-autofill:active {
+[data-theme="light-honey"] input,
+[data-theme="light-honey"] textarea,
+[data-theme="light-honey"] select {
+  color-scheme: light;
+}
+
+/* Override Fomantic-UI's high-specificity .field.field ivory (#fffff0) & browser autofill paint
+   so Dark Honey inputs (especially on the login screen) never flash light-theme colors. */
+html[data-theme] .ui.input > input:-webkit-autofill,
+html[data-theme] .ui.input > input:-webkit-autofill:hover,
+html[data-theme] .ui.form input:-webkit-autofill,
+html[data-theme] .ui.form input:-webkit-autofill:hover,
+html[data-theme] .ui.form .field.field input:-webkit-autofill,
+html[data-theme] .ui.form .field.field input:-webkit-autofill:hover,
+html[data-theme] .ui.form .error.error input:-webkit-autofill,
+html[data-theme] .ui.form .info.info input:-webkit-autofill,
+html[data-theme] .ui.form .success.success input:-webkit-autofill,
+html[data-theme] .ui.form .warning.warning input:-webkit-autofill,
+html[data-theme] .ui.form textarea:-webkit-autofill,
+html[data-theme] .ui.form select:-webkit-autofill,
+html[data-theme] #q-login-form .field input:-webkit-autofill,
+html[data-theme] #q-login-form .field input:-webkit-autofill:hover {
   -webkit-text-fill-color: var(--q-text) !important;
+  color: var(--q-text) !important;
   caret-color: var(--q-text) !important;
   background-color: var(--q-input-bg) !important;
+  background-image: none !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--q-input-bg) inset !important;
+  box-shadow: 0 0 0 1000px var(--q-input-bg) inset !important;
+  border-color: var(--q-input-border, var(--q-border)) !important;
+  transition: background-color 999999s ease-in-out 0s, color 999999s ease-in-out 0s !important;
+}
+
+html[data-theme] .ui.input > input:-webkit-autofill:focus,
+html[data-theme] .ui.input > input:-webkit-autofill:active,
+html[data-theme] .ui.form input:-webkit-autofill:focus,
+html[data-theme] .ui.form input:-webkit-autofill:active,
+html[data-theme] .ui.form .field.field input:-webkit-autofill:focus,
+html[data-theme] .ui.form .field.field input:-webkit-autofill:active,
+html[data-theme] .ui.form .error.error input:-webkit-autofill:focus,
+html[data-theme] .ui.form .info.info input:-webkit-autofill:focus,
+html[data-theme] .ui.form .success.success input:-webkit-autofill:focus,
+html[data-theme] .ui.form .warning.warning input:-webkit-autofill:focus,
+html[data-theme] #q-login-form .field input:-webkit-autofill:focus,
+html[data-theme] #q-login-form .field input:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--q-text) !important;
+  color: var(--q-text) !important;
+  caret-color: var(--q-text) !important;
+  background-color: var(--q-input-bg) !important;
+  background-image: none !important;
   -webkit-box-shadow: 0 0 0 1000px var(--q-input-bg) inset, var(--q-focus-ring) !important;
   box-shadow: 0 0 0 1000px var(--q-input-bg) inset, var(--q-focus-ring) !important;
   border-color: var(--q-primary) !important;
-  transition: background-color 99999s ease-in-out 0s;
+  transition: background-color 999999s ease-in-out 0s, color 999999s ease-in-out 0s !important;
 }
 
-.ui.input > input:autofill,
-.ui.form input:autofill,
-.q-login-card input:autofill {
+/* Standard :autofill (Firefox & modern Chromium — kept separate from vendor pseudo-classes) */
+html[data-theme] .ui.input > input:autofill,
+html[data-theme] .ui.form .field.field input:autofill,
+html[data-theme] #q-login-form .field input:autofill {
+  background-color: var(--q-input-bg) !important;
+  background-image: none !important;
+  color: var(--q-text) !important;
+  -webkit-text-fill-color: var(--q-text) !important;
+  caret-color: var(--q-text) !important;
+  box-shadow: 0 0 0 1000px var(--q-input-bg) inset !important;
+  border-color: var(--q-input-border, var(--q-border)) !important;
+  filter: none !important;
+}
+
+html[data-theme] .ui.input > input:autofill:focus,
+html[data-theme] .ui.form .field.field input:autofill:focus,
+html[data-theme] #q-login-form .field input:autofill:focus {
+  background-color: var(--q-input-bg) !important;
+  background-image: none !important;
+  color: var(--q-text) !important;
+  -webkit-text-fill-color: var(--q-text) !important;
+  caret-color: var(--q-text) !important;
+  box-shadow: 0 0 0 1000px var(--q-input-bg) inset, var(--q-focus-ring) !important;
+  border-color: var(--q-primary) !important;
+  filter: none !important;
+}
+
+/* Chromium password-manager dropdown hover preview */
+html[data-theme] .ui.form .field.field input:-internal-autofill-previewed,
+html[data-theme] #q-login-form .field input:-internal-autofill-previewed {
   background-color: var(--q-input-bg) !important;
   color: var(--q-text) !important;
+  -webkit-text-fill-color: var(--q-text) !important;
+  box-shadow: 0 0 0 1000px var(--q-input-bg) inset !important;
+}
+
+html[data-theme] .ui.form .field.field input:-internal-autofill-selected,
+html[data-theme] #q-login-form .field input:-internal-autofill-selected {
+  background-color: var(--q-input-bg) !important;
+  color: var(--q-text) !important;
+  -webkit-text-fill-color: var(--q-text) !important;
   box-shadow: 0 0 0 1000px var(--q-input-bg) inset !important;
 }
 
@@ -557,13 +623,24 @@
 }
 
 /* Prevent Fomantic's HTML5 :invalid pink (#fff6f6) override on untouched required inputs */
-.ui.form:not(.initial) .field input:invalid,
-.ui.form:not(.initial) .field textarea:invalid,
-.ui.form:not(.initial) .field select:invalid {
+html[data-theme] .ui.form:not(.initial) .field input:invalid,
+html[data-theme] .ui.form:not(.initial) .field textarea:invalid,
+html[data-theme] .ui.form:not(.initial) .field select:invalid {
+  background: var(--q-input-bg) !important;
   background-color: var(--q-input-bg) !important;
-  border-color: var(--q-border) !important;
+  border-color: var(--q-input-border, var(--q-border)) !important;
   color: var(--q-text) !important;
-  box-shadow: none;
+  box-shadow: none !important;
+}
+
+html[data-theme] .ui.form:not(.initial) .field input:invalid:focus,
+html[data-theme] .ui.form:not(.initial) .field textarea:invalid:focus,
+html[data-theme] .ui.form:not(.initial) .field select:invalid:focus {
+  background: var(--q-input-bg) !important;
+  background-color: var(--q-input-bg) !important;
+  border-color: var(--q-primary) !important;
+  color: var(--q-text) !important;
+  box-shadow: var(--q-focus-ring) !important;
 }
 
 /* Error & Disabled Input States */
