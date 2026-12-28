@@ -4,19 +4,13 @@
 
 //! `netbee-dnsd` — Headless zero-crate Rust DNS resolver, AdBlock filtering
 //! engine, and DoT/DoH server for NetBee OS.
-//!
-//! Architecture:
-//! - No embedded web UI, no TCP `:3000` control port, no DoQ/QUIC.
-//! - Exposes root-only (`0600`) HTTP-over-Unix-Socket control API on
-//!   `/run/netbee-dnsd.sock`.
-//! - Synchronizes live `*.lan` A/PTR records and IP -> MAC identities from
-//!   `netbee-dhcpd` over `/run/netbee-dhcp-events.sock`.
 
 mod cache;
 mod config;
 mod control;
 mod dhcp_sync;
 mod dns_wire;
+mod fetcher;
 mod ratelimit;
 mod server;
 mod tls;
@@ -37,7 +31,7 @@ use crate::config::{
 };
 use crate::control::handle_control_request;
 use crate::dhcp_sync::{spawn_dhcp_sync_thread, LeaseDirectory};
-use crate::server::{run_dns_listeners, DnsRuntime};
+use crate::server::{run_dns_listeners, spawn_filter_refresh_thread, DnsRuntime};
 
 const SIGINT: c_int = 2;
 const SIGTERM: c_int = 15;
@@ -110,9 +104,13 @@ fn main() {
 
     let _ = fs::create_dir_all(&data_dir);
     let leases = Arc::new(LeaseDirectory::new());
-    let runtime = Arc::new(DnsRuntime::new(config_path, data_dir, Arc::clone(&leases), port_override));
+    let runtime = Arc::new(DnsRuntime::new(
+        config_path,
+        data_dir,
+        Arc::clone(&leases),
+        port_override,
+    ));
 
-    // Persist initial default config with 0600 permissions if absent on first boot.
     if !runtime.config_path.exists() {
         let cfg = runtime.config.read().unwrap();
         if let Err(e) = cfg.save(&runtime.config_path) {
@@ -144,6 +142,7 @@ fn main() {
     });
 
     let dhcp_handle = spawn_dhcp_sync_thread(dhcp_events_sock, Arc::clone(&running), leases);
+    let refresh_handle = spawn_filter_refresh_thread(Arc::clone(&runtime), Arc::clone(&running));
 
     let ctl_rt = Arc::clone(&runtime);
     let ctl_run = Arc::clone(&running);
@@ -159,6 +158,7 @@ fn main() {
 
     running.store(false, Ordering::Relaxed);
     let _ = dhcp_handle.join();
+    let _ = refresh_handle.join();
     let _ = ctl_handle.join();
     let _ = fs::remove_file(&control_sock);
 }

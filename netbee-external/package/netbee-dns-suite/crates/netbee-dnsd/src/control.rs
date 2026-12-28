@@ -9,12 +9,42 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use netbee_filter::engine::FilterBuilder;
 use netbee_ipc::json::{self, JsonValue};
+use netbee_ipc::netutil::{format_rfc3339_utc, now_unix_secs};
 use netbee_ipc::unix_http::{HttpRequest, HttpResponse};
 use netbee_ipc::SUITE_VERSION;
 
-use crate::config::{str_array, RewriteRule};
+use crate::config::{
+    str_array, ClientProfile, FilterSubscription, RewriteRule, SafeSearchConfig, ServiceSchedule,
+};
+use crate::dns_wire::{parse_qtype_name, qtype_name};
+use crate::fetcher::{fetch_filter_list, filter_cache_path, save_cached_filter};
 use crate::server::DnsRuntime;
+
+const SUPPORTED_CLIENT_TAGS: &[&str] = &[
+    "device_audio",
+    "device_camera",
+    "device_gameconsole",
+    "device_laptop",
+    "device_nas",
+    "device_other",
+    "device_pc",
+    "device_phone",
+    "device_printer",
+    "device_securityalarm",
+    "device_tablet",
+    "device_tv",
+    "os_android",
+    "os_ios",
+    "os_linux",
+    "os_macos",
+    "os_other",
+    "os_windows",
+    "user_admin",
+    "user_child",
+    "user_regular",
+];
 
 pub fn handle_control_request(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
     match (req.method.as_str(), req.path.as_str()) {
@@ -31,6 +61,8 @@ pub fn handle_control_request(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpRe
             HttpResponse::ok_empty()
         }
         ("POST", "/control/test_upstream_dns") => handle_test_upstreams(req, rt),
+
+        // Rewrites
         ("GET", "/control/rewrite/list") => handle_rewrite_list(rt),
         ("POST", "/control/rewrite/add") => handle_rewrite_add(req, rt),
         ("PUT" | "POST", "/control/rewrite/update") => handle_rewrite_update(req, rt),
@@ -43,6 +75,63 @@ pub fn handle_control_request(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpRe
         ("PUT" | "POST", "/control/rewrite/settings/update") => {
             handle_rewrite_settings_update(req, rt)
         }
+
+        // Filtering & Custom Rules
+        ("GET", "/control/filtering/status") => handle_filtering_status(rt),
+        ("POST" | "PUT", "/control/filtering/config") => handle_filtering_config(req, rt),
+        ("POST", "/control/filtering/add_url") => handle_filtering_add_url(req, rt),
+        ("POST" | "PUT", "/control/filtering/set_url") => handle_filtering_set_url(req, rt),
+        ("POST" | "DELETE", "/control/filtering/remove_url") => {
+            handle_filtering_remove_url(req, rt)
+        }
+        ("POST", "/control/filtering/refresh") => handle_filtering_refresh(req, rt),
+        ("POST" | "PUT", "/control/filtering/set_rules") => handle_filtering_set_rules(req, rt),
+        ("GET", "/control/filtering/check_host") => handle_filtering_check_host(req, rt),
+
+        // Blocked Services (142 clean-room services + weekly pause schedule)
+        ("GET", "/control/blocked_services/all") => {
+            HttpResponse::json(200, &rt.services.to_api_json())
+        }
+        ("GET", "/control/blocked_services/get") => handle_blocked_services_get(rt),
+        ("PUT" | "POST", "/control/blocked_services/update") => {
+            handle_blocked_services_update(req, rt)
+        }
+
+        // SafeSearch, SafeBrowsing, Parental Control (100% local, zero cloud APIs)
+        ("GET", "/control/safesearch/status") => {
+            let cfg = rt.config.read().unwrap();
+            HttpResponse::json(200, &cfg.safe_search.to_json())
+        }
+        ("PUT" | "POST", "/control/safesearch/settings") => handle_safesearch_settings(req, rt),
+        ("GET", "/control/safebrowsing/status") => {
+            let mut o = JsonValue::object();
+            o.insert(
+                "enabled",
+                rt.config.read().unwrap().safebrowsing_enabled.into(),
+            );
+            HttpResponse::json(200, &o)
+        }
+        ("POST", "/control/safebrowsing/enable") => handle_toggle_safebrowsing(rt, true),
+        ("POST", "/control/safebrowsing/disable") => handle_toggle_safebrowsing(rt, false),
+        ("GET", "/control/parental/status") => {
+            let mut o = JsonValue::object();
+            o.insert("enabled", rt.config.read().unwrap().parental_enabled.into());
+            HttpResponse::json(200, &o)
+        }
+        ("POST", "/control/parental/enable") => handle_toggle_parental(rt, true),
+        ("POST", "/control/parental/disable") => handle_toggle_parental(rt, false),
+
+        // Per-Client Profiles (all 16 Hive fields)
+        ("GET", "/control/clients") => handle_clients_list(rt),
+        ("POST", "/control/clients/add") => handle_clients_add(req, rt),
+        ("POST" | "PUT", "/control/clients/update") => handle_clients_update(req, rt),
+        ("POST" | "DELETE", "/control/clients/delete") => handle_clients_delete(req, rt),
+        ("POST", "/control/clients/search") => handle_clients_search(req, rt),
+
+        // Access Control
+        ("GET", "/control/access/list") => handle_access_list(rt),
+        ("POST" | "PUT", "/control/access/set") => handle_access_set(req, rt),
+
         // NetBee OS internal runtime RPC replacing fragile YAML bind_hosts rewriting
         ("PUT" | "POST", "/control/runtime/bind_hosts") => handle_bind_hosts(req, rt),
         _ => HttpResponse::error(404, format!("unknown DNS control endpoint: {}", req.path)),
@@ -52,6 +141,7 @@ pub fn handle_control_request(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpRe
 fn handle_health(rt: &Arc<DnsRuntime>) -> HttpResponse {
     let (prot, _) = rt.is_protection_enabled();
     let cfg = rt.config.read().unwrap();
+    let rules_total = rt.filter_snapshot.read().unwrap().total_rules;
     let mut o = JsonValue::object();
     o.insert("ok", true.into());
     o.insert("version", SUITE_VERSION.into());
@@ -59,6 +149,7 @@ fn handle_health(rt: &Arc<DnsRuntime>) -> HttpResponse {
     o.insert("protection_enabled", prot.into());
     o.insert("dns_port", (cfg.port as u32).into());
     o.insert("bind_hosts", str_array(&cfg.bind_hosts));
+    o.insert("compiled_rules", rules_total.into());
     HttpResponse::json(200, &o)
 }
 
@@ -103,6 +194,7 @@ fn handle_protection(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
             return HttpResponse::error(500, format!("failed saving DNS config: {e}"));
         }
     }
+    rt.cache.clear();
     HttpResponse::ok_empty()
 }
 
@@ -120,7 +212,6 @@ fn handle_dns_config(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
             return HttpResponse::error(500, format!("failed saving DNS config: {e}"));
         }
     }
-    // Clear cache when upstream/DNSSEC/blocking settings change so new policy takes effect immediately.
     rt.cache.clear();
     HttpResponse::ok_empty()
 }
@@ -149,6 +240,10 @@ fn handle_test_upstreams(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpRespons
     HttpResponse::json(200, &out)
 }
 
+// ---------------------------------------------------------------------------
+// Rewrites
+// ---------------------------------------------------------------------------
+
 fn handle_rewrite_list(rt: &Arc<DnsRuntime>) -> HttpResponse {
     let cfg = rt.config.read().unwrap();
     let arr = JsonValue::Array(cfg.rewrites.iter().map(RewriteRule::to_json).collect());
@@ -170,6 +265,7 @@ fn handle_rewrite_add(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
             return HttpResponse::error(500, format!("failed saving rewrites: {e}"));
         }
     }
+    rt.cache.clear();
     HttpResponse::ok_empty()
 }
 
@@ -198,6 +294,7 @@ fn handle_rewrite_update(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpRespons
             return HttpResponse::error(500, format!("failed saving rewrites: {e}"));
         }
     }
+    rt.cache.clear();
     HttpResponse::ok_empty()
 }
 
@@ -221,6 +318,7 @@ fn handle_rewrite_delete(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpRespons
             return HttpResponse::error(500, format!("failed saving rewrites: {e}"));
         }
     }
+    rt.cache.clear();
     HttpResponse::ok_empty()
 }
 
@@ -239,11 +337,563 @@ fn handle_rewrite_settings_update(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> Ht
             return HttpResponse::error(500, format!("failed saving rewrite settings: {e}"));
         }
     }
+    rt.cache.clear();
+    HttpResponse::ok_empty()
+}
+
+// ---------------------------------------------------------------------------
+// Filtering & Custom Rules
+// ---------------------------------------------------------------------------
+
+fn handle_filtering_status(rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let cfg = rt.config.read().unwrap();
+    let mut o = JsonValue::object();
+    o.insert("enabled", cfg.filtering_enabled.into());
+    o.insert("interval", cfg.filters_update_interval.into());
+    o.insert(
+        "filters",
+        JsonValue::Array(cfg.filters.iter().map(FilterSubscription::to_json).collect()),
+    );
+    o.insert(
+        "whitelist_filters",
+        JsonValue::Array(
+            cfg.whitelist_filters
+                .iter()
+                .map(FilterSubscription::to_json)
+                .collect(),
+        ),
+    );
+    o.insert("user_rules", str_array(&cfg.user_rules));
+    HttpResponse::json(200, &o)
+}
+
+fn handle_filtering_config(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    {
+        let mut cfg = rt.config.write().unwrap();
+        if let Some(en) = body.get_bool("enabled") {
+            cfg.filtering_enabled = en;
+        }
+        if let Some(iv) = body.get_u64("interval") {
+            cfg.filters_update_interval = iv.min(720) as u32;
+        }
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving filtering config: {e}"));
+        }
+    }
+    rt.cache.clear();
+    HttpResponse::ok_empty()
+}
+
+fn handle_filtering_add_url(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let name = body.get_str("name").unwrap_or("Filter").trim().to_string();
+    let url = body.get_str("url").unwrap_or("").trim().to_string();
+    let whitelist = body.get_bool("whitelist").unwrap_or(false);
+    if url.is_empty() {
+        return HttpResponse::error(400, "missing filter 'url'");
+    }
+
+    let (next_id, bootstrap) = {
+        let cfg = rt.config.read().unwrap();
+        let list = if whitelist {
+            &cfg.whitelist_filters
+        } else {
+            &cfg.filters
+        };
+        if list.iter().any(|f| f.url == url) {
+            return HttpResponse::error(400, "filter URL already exists");
+        }
+        let max_id = cfg
+            .filters
+            .iter()
+            .chain(cfg.whitelist_filters.iter())
+            .map(|f| f.id)
+            .max()
+            .unwrap_or(0);
+        (max_id + 1, cfg.bootstrap_dns.clone())
+    };
+
+    // Fetch and validate the subscription before committing it to config.
+    let text = match fetch_filter_list(&url, &rt.upstreams, &bootstrap, Duration::from_secs(30)) {
+        Ok(t) => t,
+        Err(e) => return HttpResponse::error(400, format!("failed fetching filter URL: {e}")),
+    };
+    let cache_p = filter_cache_path(&rt.data_dir, next_id, whitelist);
+    if let Err(e) = save_cached_filter(&cache_p, &text) {
+        return HttpResponse::error(500, format!("failed caching filter list: {e}"));
+    }
+    let mut tmp = FilterBuilder::new();
+    let rules_count = tmp.add_text(next_id, whitelist, &text);
+    let now_str = format_rfc3339_utc(now_unix_secs());
+
+    {
+        let mut cfg = rt.config.write().unwrap();
+        let sub = FilterSubscription {
+            id: next_id,
+            enabled: true,
+            url,
+            name,
+            rules_count,
+            last_updated: now_str,
+            whitelist,
+        };
+        if whitelist {
+            cfg.whitelist_filters.push(sub);
+        } else {
+            cfg.filters.push(sub);
+        }
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving filter list: {e}"));
+        }
+    }
+    rt.rebuild_filter_snapshot();
+    rt.cache.clear();
+    HttpResponse::text(200, format!("OK {rules_count} rules"))
+}
+
+fn handle_filtering_set_url(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let old_url = body.get_str("url").unwrap_or("").trim().to_string();
+    let whitelist = body.get_bool("whitelist").unwrap_or(false);
+    let Some(data) = body.get("data") else {
+        return HttpResponse::error(400, "missing 'data' object");
+    };
+    let new_name = data.get_str("name").map(|s| s.trim().to_string());
+    let new_url = data.get_str("url").map(|s| s.trim().to_string());
+    let new_enabled = data.get_bool("enabled");
+
+    let mut need_fetch: Option<(u64, String, Vec<String>)> = None;
+    {
+        let mut cfg = rt.config.write().unwrap();
+        let boot = cfg.bootstrap_dns.clone();
+        let list = if whitelist {
+            &mut cfg.whitelist_filters
+        } else {
+            &mut cfg.filters
+        };
+        let Some(sub) = list.iter_mut().find(|f| f.url == old_url) else {
+            return HttpResponse::error(404, "filter URL not found");
+        };
+        if let Some(n) = new_name {
+            if !n.is_empty() {
+                sub.name = n;
+            }
+        }
+        if let Some(en) = new_enabled {
+            sub.enabled = en;
+        }
+        if let Some(u) = new_url {
+            if !u.is_empty() && u != sub.url {
+                sub.url = u.clone();
+                need_fetch = Some((sub.id, u, boot));
+            }
+        }
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving filter config: {e}"));
+        }
+    }
+
+    if let Some((id, url, boot)) = need_fetch {
+        if let Ok(text) = fetch_filter_list(&url, &rt.upstreams, &boot, Duration::from_secs(30)) {
+            let cache_p = filter_cache_path(&rt.data_dir, id, whitelist);
+            let _ = save_cached_filter(&cache_p, &text);
+        }
+    }
+    rt.rebuild_filter_snapshot();
+    rt.cache.clear();
+    HttpResponse::ok_empty()
+}
+
+fn handle_filtering_remove_url(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let url = body.get_str("url").unwrap_or("").trim().to_string();
+    let whitelist = body.get_bool("whitelist").unwrap_or(false);
+    let removed_id;
+    {
+        let mut cfg = rt.config.write().unwrap();
+        let list = if whitelist {
+            &mut cfg.whitelist_filters
+        } else {
+            &mut cfg.filters
+        };
+        if let Some(pos) = list.iter().position(|f| f.url == url) {
+            removed_id = Some(list.remove(pos).id);
+        } else {
+            return HttpResponse::error(404, "filter URL not found");
+        }
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving filter removal: {e}"));
+        }
+    }
+    if let Some(id) = removed_id {
+        let _ = std::fs::remove_file(filter_cache_path(&rt.data_dir, id, whitelist));
+    }
+    rt.rebuild_filter_snapshot();
+    rt.cache.clear();
+    HttpResponse::ok_empty()
+}
+
+fn handle_filtering_refresh(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let whitelist = if req.body.is_empty() {
+        false
+    } else {
+        req.body_str()
+            .ok()
+            .and_then(|s| json::parse(s).ok())
+            .and_then(|v| v.get_bool("whitelist"))
+            .unwrap_or(false)
+    };
+    let (updated, errors) = rt.refresh_filters(whitelist);
+    let mut o = JsonValue::object();
+    o.insert("updated", updated.into());
+    if !errors.is_empty() {
+        o.insert("errors", str_array(&errors));
+    }
+    HttpResponse::json(200, &o)
+}
+
+fn handle_filtering_set_rules(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let rules = match body.get_string_vec("rules") {
+        Some(r) => r,
+        None => return HttpResponse::error(400, "missing 'rules' string array"),
+    };
+    {
+        let mut cfg = rt.config.write().unwrap();
+        cfg.user_rules = rules;
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving user rules: {e}"));
+        }
+    }
+    // Rebuild synchronously so an immediate check_host sees the new rules with zero delay.
+    rt.rebuild_filter_snapshot();
+    rt.cache.clear();
+    HttpResponse::ok_empty()
+}
+
+fn handle_filtering_check_host(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let name = req
+        .query_param("name")
+        .unwrap_or("")
+        .trim()
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if name.is_empty() {
+        return HttpResponse::error(400, "missing 'name' query parameter");
+    }
+    let client_param = req.query_param("client");
+    let qtype_u16 = req
+        .query_param("qtype")
+        .map(parse_qtype_name)
+        .unwrap_or(1);
+    let qtype_upper = qtype_name(qtype_u16);
+
+    let (prot_on, _) = rt.is_protection_enabled();
+    let cfg = rt.config.read().unwrap().clone();
+    let parsed_ip = client_param.and_then(|s| s.trim().parse::<IpAddr>().ok());
+    let (client_keys, profile, _) = rt.resolve_client_profile(client_param, parsed_ip, &cfg);
+
+    let outcome = rt.evaluate_policy(&name, &qtype_upper, &client_keys, profile, &cfg, prot_on);
+    let mut o = JsonValue::object();
+    o.insert("reason", outcome.reason.into());
+    if let Some(fid) = outcome.filter_id {
+        o.insert("filter_id", fid.into());
+    }
+    if !outcome.rule.is_empty() {
+        o.insert("rule", outcome.rule.clone().into());
+        let mut r_obj = JsonValue::object();
+        r_obj.insert("filter_list_id", outcome.filter_id.unwrap_or(0).into());
+        r_obj.insert("text", outcome.rule.into());
+        o.insert("rules", JsonValue::Array(vec![r_obj]));
+    } else {
+        o.insert("rules", JsonValue::Array(Vec::new()));
+    }
+    if !outcome.service_name.is_empty() {
+        o.insert("service_name", outcome.service_name.into());
+    }
+    if !outcome.cname.is_empty() {
+        o.insert("cname", outcome.cname.into());
+    }
+    if !outcome.ip_addrs.is_empty() {
+        o.insert("ip_addrs", str_array(&outcome.ip_addrs));
+    }
+    HttpResponse::json(200, &o)
+}
+
+// ---------------------------------------------------------------------------
+// Blocked Services & SafeSearch / SafeBrowsing / Parental
+// ---------------------------------------------------------------------------
+
+fn handle_blocked_services_get(rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let cfg = rt.config.read().unwrap();
+    let mut o = JsonValue::object();
+    o.insert("ids", str_array(&cfg.blocked_services));
+    o.insert("schedule", cfg.blocked_services_schedule.to_json());
+    HttpResponse::json(200, &o)
+}
+
+fn handle_blocked_services_update(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let ids = body.get_string_vec("ids").unwrap_or_default();
+    let schedule = body
+        .get("schedule")
+        .map(ServiceSchedule::from_json)
+        .unwrap_or_default();
+    {
+        let mut cfg = rt.config.write().unwrap();
+        cfg.blocked_services = ids;
+        cfg.blocked_services_schedule = schedule;
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving blocked services: {e}"));
+        }
+    }
+    rt.cache.clear();
+    HttpResponse::ok_empty()
+}
+
+fn handle_safesearch_settings(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    {
+        let mut cfg = rt.config.write().unwrap();
+        cfg.safe_search = SafeSearchConfig::from_json(&body, &cfg.safe_search);
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving safesearch settings: {e}"));
+        }
+    }
+    rt.cache.clear();
+    HttpResponse::ok_empty()
+}
+
+fn handle_toggle_safebrowsing(rt: &Arc<DnsRuntime>, enabled: bool) -> HttpResponse {
+    {
+        let mut cfg = rt.config.write().unwrap();
+        cfg.safebrowsing_enabled = enabled;
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving safebrowsing state: {e}"));
+        }
+    }
+    rt.cache.clear();
+    HttpResponse::ok_empty()
+}
+
+fn handle_toggle_parental(rt: &Arc<DnsRuntime>, enabled: bool) -> HttpResponse {
+    {
+        let mut cfg = rt.config.write().unwrap();
+        cfg.parental_enabled = enabled;
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving parental state: {e}"));
+        }
+    }
+    rt.cache.clear();
+    HttpResponse::ok_empty()
+}
+
+// ---------------------------------------------------------------------------
+// Per-Client Profiles & Access Control
+// ---------------------------------------------------------------------------
+
+fn handle_clients_list(rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let cfg = rt.config.read().unwrap();
+    let clients = JsonValue::Array(cfg.clients.iter().map(ClientProfile::to_json).collect());
+    let auto_clients = JsonValue::Array(
+        rt.leases
+            .auto_clients()
+            .into_iter()
+            .map(|(ip, name, _mac)| {
+                let mut o = JsonValue::object();
+                o.insert("ip", ip.into());
+                o.insert("name", name.into());
+                o.insert("source", "DHCP".into());
+                o
+            })
+            .collect(),
+    );
+    let supported_tags = JsonValue::Array(
+        SUPPORTED_CLIENT_TAGS
+            .iter()
+            .map(|&t| JsonValue::Str(t.to_string()))
+            .collect(),
+    );
+
+    let mut root = JsonValue::object();
+    root.insert("clients", clients);
+    root.insert("auto_clients", auto_clients);
+    root.insert("supported_tags", supported_tags);
+    HttpResponse::json(200, &root)
+}
+
+fn handle_clients_add(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let prof = match ClientProfile::from_json(&body) {
+        Ok(p) => p,
+        Err(msg) => return HttpResponse::error(400, msg),
+    };
+    {
+        let mut cfg = rt.config.write().unwrap();
+        if cfg
+            .clients
+            .iter()
+            .any(|c| c.name.eq_ignore_ascii_case(&prof.name))
+        {
+            return HttpResponse::error(400, format!("client '{}' already exists", prof.name));
+        }
+        cfg.clients.push(prof);
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving clients: {e}"));
+        }
+    }
+    HttpResponse::ok_empty()
+}
+
+fn handle_clients_update(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let old_name = body.get_str("name").unwrap_or("").trim().to_string();
+    let Some(data) = body.get("data") else {
+        return HttpResponse::error(400, "missing 'data' client object");
+    };
+    let next = match ClientProfile::from_json(data) {
+        Ok(p) => p,
+        Err(msg) => return HttpResponse::error(400, msg),
+    };
+    {
+        let mut cfg = rt.config.write().unwrap();
+        let Some(existing) = cfg
+            .clients
+            .iter_mut()
+            .find(|c| c.name.eq_ignore_ascii_case(&old_name))
+        else {
+            return HttpResponse::error(404, format!("client '{old_name}' not found"));
+        };
+        *existing = next;
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving clients: {e}"));
+        }
+    }
+    HttpResponse::ok_empty()
+}
+
+fn handle_clients_delete(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let name = body.get_str("name").unwrap_or("").trim().to_string();
+    if name.is_empty() {
+        return HttpResponse::error(400, "missing client 'name'");
+    }
+    {
+        let mut cfg = rt.config.write().unwrap();
+        let before = cfg.clients.len();
+        cfg.clients.retain(|c| !c.name.eq_ignore_ascii_case(&name));
+        if cfg.clients.len() == before {
+            return HttpResponse::error(404, format!("client '{name}' not found"));
+        }
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving clients: {e}"));
+        }
+    }
+    HttpResponse::ok_empty()
+}
+
+fn handle_clients_search(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let queries: Vec<String> = body
+        .get_array("clients")
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| item.get_str("id").map(|s| s.trim().to_string()))
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let cfg = rt.config.read().unwrap().clone();
+    let mut results = Vec::new();
+    for q in queries {
+        let ip = q.parse::<IpAddr>().ok();
+        let (_, prof, display) = rt.resolve_client_profile(Some(&q), ip, &cfg);
+        if let Some(p) = prof {
+            let mut entry = JsonValue::object();
+            entry.insert(q, p.to_json());
+            results.push(entry);
+        } else if !display.is_empty() {
+            let mut info = JsonValue::object();
+            info.insert("name", display.into());
+            info.insert("ids", str_array(&[q.clone()]));
+            info.insert("whois_info", JsonValue::object());
+            let mut entry = JsonValue::object();
+            entry.insert(q, info);
+            results.push(entry);
+        }
+    }
+    HttpResponse::json(200, &JsonValue::Array(results))
+}
+
+fn handle_access_list(rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let cfg = rt.config.read().unwrap();
+    let mut o = JsonValue::object();
+    o.insert("allowed_clients", str_array(&cfg.allowed_clients));
+    o.insert("disallowed_clients", str_array(&cfg.disallowed_clients));
+    o.insert("blocked_hosts", str_array(&cfg.blocked_hosts));
+    HttpResponse::json(200, &o)
+}
+
+fn handle_access_set(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    {
+        let mut cfg = rt.config.write().unwrap();
+        if let Some(v) = body.get_string_vec("allowed_clients") {
+            cfg.allowed_clients = v;
+        }
+        if let Some(v) = body.get_string_vec("disallowed_clients") {
+            cfg.disallowed_clients = v;
+        }
+        if let Some(v) = body.get_string_vec("blocked_hosts") {
+            cfg.blocked_hosts = v;
+        }
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving access control list: {e}"));
+        }
+    }
     HttpResponse::ok_empty()
 }
 
 /// Live-updates `bind_hosts` (and optional `netbee.lan`/`netbee`/`hive.lan` LAN
-/// IP rewrites) without restarting the daemon, replacing legacy YAML patching.
+/// IP rewrites) without restarting the daemon.
 fn handle_bind_hosts(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
     let body = match parse_json_body(req) {
         Ok(v) => v,
@@ -286,7 +936,8 @@ fn handle_bind_hosts(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
             return HttpResponse::error(500, format!("failed saving bind_hosts: {e}"));
         }
     }
-    rt.listener_gen.fetch_add(1, std::sync::atomic::Ordering::Release);
+    rt.listener_gen
+        .fetch_add(1, std::sync::atomic::Ordering::Release);
 
     let mut out = JsonValue::object();
     out.insert("ok", true.into());

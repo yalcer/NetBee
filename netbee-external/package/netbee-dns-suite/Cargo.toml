@@ -6,6 +6,7 @@
 resolver = "2"
 members = [
     "crates/netbee-ipc",
+    "crates/netbee-filter",
     "crates/netbee-dhcpd",
     "crates/netbee-dnsd",
 ]

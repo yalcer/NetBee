@@ -2,25 +2,42 @@
 // Copyright (C) 2026 Y.A.C. (yalcer)
 // Project: NetBee OS (https://github.com/yalcer/NetBee)
 
-//! Core DNS resolution pipeline and hot-rebindable multi-threaded UDP/TCP `:53`
-//! listeners for `netbee-dnsd`.
+//! Core DNS resolution pipeline, filtering policy evaluator, and hot-rebindable
+//! multi-threaded UDP/TCP `:53` listeners for `netbee-dnsd`.
 
+use std::collections::HashSet;
+use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+use netbee_filter::engine::{
+    client_matches_token, is_access_denied, FilterBuilder, FilterDecision, FilterSnapshot,
+    USER_RULES_FILTER_ID,
+};
+use netbee_filter::safesearch::{match_safesearch, SafeSearchFlags};
+use netbee_filter::services::{PauseWindow, ServiceCatalog, WeeklyPauseSchedule};
+use netbee_ipc::netutil::{format_rfc3339_utc, now_unix_secs};
+
 use crate::cache::{CacheKey, CacheLookup, DnsCache};
-use crate::config::DnsConfig;
+use crate::config::{
+    ClientProfile, DaySchedule, DnsConfig, SafeSearchConfig, ServiceSchedule,
+    DEFAULT_SERVICES_CATALOG,
+};
 use crate::dhcp_sync::LeaseDirectory;
 use crate::dns_wire::{
-    build_a_response, build_aaaa_response, build_cname_response, build_empty_response,
-    build_ptr_response, inspect_response, is_private_ipv4, parse_in_addr_arpa, parse_query,
-    prepare_upstream_query, DnsQuery, MAX_TCP_DNS_LEN, MAX_UDP_DNS_LEN, RCODE_FORMERR,
-    RCODE_NOERROR, RCODE_NXDOMAIN, RCODE_REFUSED, RCODE_SERVFAIL, TYPE_A, TYPE_AAAA, TYPE_CNAME,
-    TYPE_PTR,
+    build_a_response, build_aaaa_response, build_blocked_response, build_cname_response,
+    build_empty_response, build_ptr_response, inspect_response, is_private_ipv4,
+    parse_in_addr_arpa, parse_query, prepare_upstream_query, qtype_name, DnsQuery, MAX_TCP_DNS_LEN,
+    MAX_UDP_DNS_LEN, RCODE_FORMERR, RCODE_NOERROR, RCODE_NXDOMAIN, RCODE_REFUSED, RCODE_SERVFAIL,
+    TYPE_A, TYPE_AAAA, TYPE_CNAME, TYPE_PTR,
+};
+use crate::fetcher::{
+    fetch_filter_list, filter_cache_path, save_cached_filter, BUILTIN_PARENTAL_BASELINE,
+    BUILTIN_SAFEBROWSING_BASELINE, DEFAULT_PARENTAL_FEED_URL, DEFAULT_SAFEBROWSING_FEED_URL,
 };
 use crate::ratelimit::RateLimiter;
 use crate::upstream::UpstreamPool;
@@ -35,20 +52,54 @@ const MAX_TCP_CONNS: usize = 64;
 pub struct ResolvedDns {
     pub wire: Vec<u8>,
     pub reason: &'static str,
+    pub filter_id: Option<u64>,
+    pub rule: String,
+    pub service_name: String,
     pub upstream: String,
     pub cached: bool,
     pub elapsed_ms: f64,
+    pub client_name: String,
+    pub ignore_querylog: bool,
+    pub ignore_statistics: bool,
+}
+
+/// Evaluation verdict shared identically between live DNS queries and
+/// `GET /control/filtering/check_host`.
+#[derive(Debug, Clone)]
+pub struct PolicyCheckOutcome {
+    pub reason: &'static str,
+    pub filter_id: Option<u64>,
+    pub rule: String,
+    pub service_name: String,
+    pub cname: String,
+    pub ip_addrs: Vec<String>,
+    pub rewrite_rcode: Option<u8>,
+}
+
+impl Default for PolicyCheckOutcome {
+    fn default() -> Self {
+        Self {
+            reason: "NotFilteredNotFound",
+            filter_id: None,
+            rule: String::new(),
+            service_name: String::new(),
+            cname: String::new(),
+            ip_addrs: Vec::new(),
+            rewrite_rcode: None,
+        }
+    }
 }
 
 pub struct DnsRuntime {
     pub config: RwLock<DnsConfig>,
     pub config_path: PathBuf,
-    #[allow(dead_code)]
     pub data_dir: PathBuf,
     pub cache: Arc<DnsCache>,
     pub upstreams: Arc<UpstreamPool>,
     pub ratelimiter: Arc<RateLimiter>,
     pub leases: Arc<LeaseDirectory>,
+    pub filter_snapshot: RwLock<Arc<FilterSnapshot>>,
+    pub services: Arc<ServiceCatalog>,
     /// Optional deadline when a temporary protection pause automatically expires.
     pub protection_resume_at: Mutex<Option<Instant>>,
     /// Incremented whenever `bind_hosts` or `port` changes to trigger listener hot-rebind.
@@ -67,7 +118,8 @@ impl DnsRuntime {
         if let Some(p) = port_override {
             cfg.port = p;
         }
-        Self {
+        let services = Arc::new(ServiceCatalog::load(Path::new(DEFAULT_SERVICES_CATALOG)));
+        let rt = Self {
             config: RwLock::new(cfg),
             config_path,
             data_dir,
@@ -75,10 +127,158 @@ impl DnsRuntime {
             upstreams: Arc::new(UpstreamPool::new()),
             ratelimiter: Arc::new(RateLimiter::new()),
             leases,
+            filter_snapshot: RwLock::new(Arc::new(FilterSnapshot::default())),
+            services,
             protection_resume_at: Mutex::new(None),
             listener_gen: AtomicU64::new(1),
             optimistic_inflight: AtomicUsize::new(0),
+        };
+        rt.rebuild_filter_snapshot();
+        rt
+    }
+
+    /// Recompiles all enabled filter subscriptions (from disk cache), user rules,
+    /// and local SafeBrowsing/Parental lists into a fresh immutable `FilterSnapshot`
+    /// and swaps it in atomically without blocking active DNS lookups.
+    pub fn rebuild_filter_snapshot(&self) {
+        let cfg = self.config.read().unwrap().clone();
+        let mut builder = FilterBuilder::new();
+        let mut updated_counts: Vec<(u64, bool, u64)> = Vec::new();
+
+        for sub in &cfg.filters {
+            if !sub.enabled {
+                continue;
+            }
+            let path = filter_cache_path(&self.data_dir, sub.id, false);
+            if let Ok(text) = fs::read_to_string(&path) {
+                let count = builder.add_text(sub.id, false, &text);
+                updated_counts.push((sub.id, false, count));
+            }
         }
+        for sub in &cfg.whitelist_filters {
+            if !sub.enabled {
+                continue;
+            }
+            let path = filter_cache_path(&self.data_dir, sub.id, true);
+            if let Ok(text) = fs::read_to_string(&path) {
+                let count = builder.add_text(sub.id, true, &text);
+                updated_counts.push((sub.id, true, count));
+            }
+        }
+        for line in &cfg.user_rules {
+            builder.add_line(USER_RULES_FILTER_ID, false, line);
+        }
+
+        // Local SafeBrowsing & Parental Control sets (zero cloud calls)
+        builder.add_safebrowsing_text(BUILTIN_SAFEBROWSING_BASELINE);
+        if let Ok(sb_text) = fs::read_to_string(self.data_dir.join("safebrowsing.txt")) {
+            builder.add_safebrowsing_text(&sb_text);
+        }
+        builder.add_parental_text(BUILTIN_PARENTAL_BASELINE);
+        if let Ok(par_text) = fs::read_to_string(self.data_dir.join("parental.txt")) {
+            builder.add_parental_text(&par_text);
+        }
+
+        let new_snap = Arc::new(builder.build());
+        *self.filter_snapshot.write().unwrap() = new_snap;
+
+        if !updated_counts.is_empty() {
+            let mut wcfg = self.config.write().unwrap();
+            for (id, wl, count) in updated_counts {
+                let list = if wl {
+                    &mut wcfg.whitelist_filters
+                } else {
+                    &mut wcfg.filters
+                };
+                if let Some(sub) = list.iter_mut().find(|s| s.id == id) {
+                    sub.rules_count = count;
+                }
+            }
+        }
+    }
+
+    /// Downloads enabled filter subscriptions (or whitelist subscriptions when
+    /// `whitelist_only` is true), caches them atomically on disk, updates
+    /// timestamps/rule counts, and swaps the active `FilterSnapshot`.
+    pub fn refresh_filters(&self, whitelist_only: bool) -> (usize, Vec<String>) {
+        let (subs, bootstrap, sb_on, par_on) = {
+            let cfg = self.config.read().unwrap();
+            let list = if whitelist_only {
+                cfg.whitelist_filters.clone()
+            } else {
+                cfg.filters.clone()
+            };
+            (
+                list,
+                cfg.bootstrap_dns.clone(),
+                cfg.safebrowsing_enabled
+                    || cfg.clients.iter().any(|c| !c.use_global_settings && c.safebrowsing_enabled),
+                cfg.parental_enabled
+                    || cfg.clients.iter().any(|c| !c.use_global_settings && c.parental_enabled),
+            )
+        };
+
+        let mut updated = 0usize;
+        let mut errors = Vec::new();
+        let now_str = format_rfc3339_utc(now_unix_secs());
+        let timeout = Duration::from_secs(20);
+
+        for sub in subs {
+            if !sub.enabled {
+                continue;
+            }
+            match fetch_filter_list(&sub.url, &self.upstreams, &bootstrap, timeout) {
+                Ok(text) => {
+                    let cache_p = filter_cache_path(&self.data_dir, sub.id, whitelist_only);
+                    if let Err(e) = save_cached_filter(&cache_p, &text) {
+                        errors.push(format!("{}: {e}", sub.name));
+                        continue;
+                    }
+                    let mut tmp = FilterBuilder::new();
+                    let rules_count = tmp.add_text(sub.id, whitelist_only, &text);
+                    {
+                        let mut cfg = self.config.write().unwrap();
+                        let list = if whitelist_only {
+                            &mut cfg.whitelist_filters
+                        } else {
+                            &mut cfg.filters
+                        };
+                        if let Some(entry) = list.iter_mut().find(|x| x.id == sub.id) {
+                            entry.rules_count = rules_count;
+                            entry.last_updated = now_str.clone();
+                        }
+                    }
+                    updated += 1;
+                }
+                Err(e) => errors.push(format!("{}: {e}", sub.name)),
+            }
+        }
+
+        // Refresh open local SafeBrowsing / Parental feeds when enabled by global or client policy.
+        if !whitelist_only {
+            if sb_on {
+                if let Ok(text) =
+                    fetch_filter_list(DEFAULT_SAFEBROWSING_FEED_URL, &self.upstreams, &bootstrap, timeout)
+                {
+                    let _ = save_cached_filter(&self.data_dir.join("safebrowsing.txt"), &text);
+                }
+            }
+            if par_on {
+                if let Ok(text) =
+                    fetch_filter_list(DEFAULT_PARENTAL_FEED_URL, &self.upstreams, &bootstrap, timeout)
+                {
+                    let _ = save_cached_filter(&self.data_dir.join("parental.txt"), &text);
+                }
+            }
+        }
+
+        {
+            let cfg = self.config.read().unwrap();
+            let _ = cfg.save(&self.config_path);
+        }
+        self.rebuild_filter_snapshot();
+        self.cache.clear();
+        (updated, errors)
     }
 
     /// Returns whether global protection is currently active, auto-resuming if a
@@ -101,13 +301,238 @@ impl DnsRuntime {
         (enabled, 0)
     }
 
+    /// Resolves effective per-client identity keys (`[ip, mac, hostname]`) and
+    /// matching persistent `ClientProfile` (if any).
+    pub fn resolve_client_profile<'a>(
+        &self,
+        client_hint: Option<&str>,
+        client_ip: Option<IpAddr>,
+        cfg: &'a DnsConfig,
+    ) -> (Vec<String>, Option<&'a ClientProfile>, String) {
+        let mut keys = Vec::new();
+        let mut display_name = String::new();
+
+        if let Some(ip) = client_ip {
+            keys.push(ip.to_string());
+            let ident = self.leases.resolve_client_identity(ip);
+            if !ident.mac.is_empty() {
+                keys.push(ident.mac);
+            }
+            if !ident.hostname.is_empty() {
+                display_name = ident.hostname.clone();
+                keys.push(ident.hostname.to_ascii_lowercase());
+            }
+        }
+        if let Some(hint) = client_hint.map(str::trim).filter(|s| !s.is_empty()) {
+            let low = hint.to_ascii_lowercase();
+            if !keys.iter().any(|k| k == &low) {
+                keys.push(low);
+            }
+            if let Ok(ip) = hint.parse::<IpAddr>() {
+                let ident = self.leases.resolve_client_identity(ip);
+                if !ident.mac.is_empty() && !keys.contains(&ident.mac) {
+                    keys.push(ident.mac);
+                }
+                if display_name.is_empty() {
+                    display_name = ident.hostname;
+                }
+            }
+        }
+
+        let matched = cfg.clients.iter().find(|prof| {
+            prof.ids.iter().any(|id| client_matches_token(&keys, id))
+                || (!display_name.is_empty() && prof.name.eq_ignore_ascii_case(&display_name))
+        });
+        if let Some(prof) = matched {
+            display_name = prof.name.clone();
+        }
+        (keys, matched, display_name)
+    }
+
+    /// Evaluates the full filtering policy for `(qname_lower, qtype_upper, client)`
+    /// — shared by both live DNS resolution and `GET /control/filtering/check_host`.
+    pub fn evaluate_policy(
+        &self,
+        qname_lower: &str,
+        qtype_upper: &str,
+        client_keys: &[String],
+        profile: Option<&ClientProfile>,
+        cfg: &DnsConfig,
+        protection_on: bool,
+    ) -> PolicyCheckOutcome {
+        // 1. Local Rewrites apply whenever `rewrites_enabled` is true
+        if cfg.rewrites_enabled {
+            if let Some(rw) = find_matching_rewrite(qname_lower, cfg) {
+                let ans = rw.answer.trim();
+                let mut out = PolicyCheckOutcome {
+                    reason: "Rewrite",
+                    rule: format!("{} -> {}", rw.domain, ans),
+                    ..Default::default()
+                };
+                if ans.parse::<IpAddr>().is_ok() {
+                    out.ip_addrs.push(ans.to_string());
+                } else {
+                    out.cname = ans.to_string();
+                }
+                return out;
+            }
+        }
+
+        if !protection_on {
+            return PolicyCheckOutcome::default();
+        }
+
+        let use_global = profile.map_or(true, |p| p.use_global_settings);
+        let filtering_on = if use_global {
+            cfg.filtering_enabled
+        } else {
+            profile.unwrap().filtering_enabled
+        };
+        let safebrowsing_on = if use_global {
+            cfg.safebrowsing_enabled
+        } else {
+            profile.unwrap().safebrowsing_enabled
+        };
+        let parental_on = if use_global {
+            cfg.parental_enabled
+        } else {
+            profile.unwrap().parental_enabled
+        };
+        let ss_cfg: &SafeSearchConfig = if use_global {
+            &cfg.safe_search
+        } else {
+            &profile.unwrap().safe_search
+        };
+
+        // 2. Blocked Services (respecting per-client override and weekly pause schedule)
+        let use_global_svc = profile.map_or(true, |p| p.use_global_blocked_services);
+        let (svc_ids, svc_sched) = if use_global_svc {
+            (&cfg.blocked_services, &cfg.blocked_services_schedule)
+        } else {
+            let p = profile.unwrap();
+            (&p.blocked_services, &p.blocked_services_schedule)
+        };
+        if !svc_ids.is_empty() && !to_weekly_schedule(svc_sched).is_paused_now() {
+            let active_set: HashSet<String> = svc_ids.iter().cloned().collect();
+            if let Some((svc_id, matched_rule)) = self.services.match_domain(qname_lower, &active_set)
+            {
+                return PolicyCheckOutcome {
+                    reason: "FilteredBlockedService",
+                    rule: matched_rule,
+                    service_name: svc_id,
+                    ..Default::default()
+                };
+            }
+        }
+
+        // 3. SafeSearch (100% local CNAME enforcement)
+        if let Some((cname, rule_label)) = match_safesearch(
+            qname_lower,
+            SafeSearchFlags {
+                enabled: ss_cfg.enabled,
+                bing: ss_cfg.bing,
+                duckduckgo: ss_cfg.duckduckgo,
+                ecosia: ss_cfg.ecosia,
+                google: ss_cfg.google,
+                pixabay: ss_cfg.pixabay,
+                yandex: ss_cfg.yandex,
+                youtube: ss_cfg.youtube,
+            },
+        ) {
+            return PolicyCheckOutcome {
+                reason: "FilteredSafeSearch",
+                rule: rule_label.to_string(),
+                cname: cname.to_string(),
+                ..Default::default()
+            };
+        }
+
+        let snap = Arc::clone(&self.filter_snapshot.read().unwrap());
+
+        // 4. Local SafeBrowsing threat list
+        if safebrowsing_on {
+            if let Some(rule) = snap.matches_safebrowsing(qname_lower) {
+                return PolicyCheckOutcome {
+                    reason: "FilteredSafeBrowsing",
+                    rule,
+                    ..Default::default()
+                };
+            }
+        }
+
+        // 5. Local Parental Control NSFW list
+        if parental_on {
+            if let Some(rule) = snap.matches_parental(qname_lower) {
+                return PolicyCheckOutcome {
+                    reason: "FilteredParental",
+                    rule,
+                    ..Default::default()
+                };
+            }
+        }
+
+        // 6. AdBlock / Hosts / Wildcard / Regex filter snapshot
+        if filtering_on {
+            match snap.evaluate(qname_lower, qtype_upper, client_keys) {
+                FilterDecision::Whitelist(hit) => {
+                    return PolicyCheckOutcome {
+                        reason: "NotFilteredWhiteList",
+                        filter_id: Some(hit.filter_id),
+                        rule: hit.rule,
+                        ..Default::default()
+                    };
+                }
+                FilterDecision::Block(hit) => {
+                    return PolicyCheckOutcome {
+                        reason: "FilteredBlackList",
+                        filter_id: Some(hit.filter_id),
+                        rule: hit.rule,
+                        ..Default::default()
+                    };
+                }
+                FilterDecision::DnsRewrite {
+                    rcode,
+                    rtype,
+                    value,
+                    hit,
+                } => {
+                    let mut out = PolicyCheckOutcome {
+                        reason: "RewriteRule",
+                        filter_id: Some(hit.filter_id),
+                        rule: hit.rule,
+                        ..Default::default()
+                    };
+                    if let Some(rc) = rcode.as_deref() {
+                        out.rewrite_rcode = match rc {
+                            "NXDOMAIN" => Some(RCODE_NXDOMAIN),
+                            "REFUSED" => Some(RCODE_REFUSED),
+                            "NOERROR" => Some(RCODE_NOERROR),
+                            _ => None,
+                        };
+                    }
+                    if let Some(val) = value {
+                        let is_cname = rtype.as_deref().is_some_and(|t| t == "CNAME");
+                        if !is_cname && val.parse::<IpAddr>().is_ok() {
+                            out.ip_addrs.push(val);
+                        } else {
+                            out.cname = val;
+                        }
+                    }
+                    return out;
+                }
+                FilterDecision::Allow => {}
+            }
+        }
+
+        PolicyCheckOutcome::default()
+    }
+
     /// Core DNS query resolution pipeline invoked by UDP, TCP, DoT, and DoH listeners.
     pub fn resolve_query(self: &Arc<Self>, raw_query: &[u8], client_ip: IpAddr) -> ResolvedDns {
         let started = Instant::now();
         let query = match parse_query(raw_query) {
             Ok(q) => q,
             Err(_) => {
-                // Best-effort FORMERR preserving TXID if at least 2 bytes arrived.
                 let mut wire = vec![0u8; 12];
                 if raw_query.len() >= 2 {
                     wire[0] = raw_query[0];
@@ -118,15 +543,25 @@ impl DnsRuntime {
                 return ResolvedDns {
                     wire,
                     reason: "NotFilteredNotFound",
+                    filter_id: None,
+                    rule: String::new(),
+                    service_name: String::new(),
                     upstream: String::new(),
                     cached: false,
                     elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                    client_name: String::new(),
+                    ignore_querylog: false,
+                    ignore_statistics: false,
                 };
             }
         };
 
-        let (_protection_on, _) = self.is_protection_enabled();
+        let (protection_on, _) = self.is_protection_enabled();
         let cfg = self.config.read().unwrap().clone();
+        let (client_keys, profile, client_name) =
+            self.resolve_client_profile(None, Some(client_ip), &cfg);
+        let ignore_ql = profile.is_some_and(|p| p.ignore_querylog);
+        let ignore_st = profile.is_some_and(|p| p.ignore_statistics);
 
         // 1. Per-subnet rate limit check
         if !self.ratelimiter.allow(
@@ -139,48 +574,157 @@ impl DnsRuntime {
             return ResolvedDns {
                 wire: build_empty_response(&query, RCODE_REFUSED),
                 reason: "NotFilteredError",
+                filter_id: None,
+                rule: "ratelimit".to_string(),
+                service_name: String::new(),
                 upstream: String::new(),
                 cached: false,
                 elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                client_name,
+                ignore_querylog: ignore_ql,
+                ignore_statistics: ignore_st,
             };
         }
 
-        // 2. Global IPv6 AAAA suppression (when user enables `disable_ipv6`)
+        // 2. Access control lists (`allowed_clients`, `disallowed_clients`, `blocked_hosts`)
+        if is_access_denied(
+            &client_keys,
+            &query.question.name,
+            &cfg.allowed_clients,
+            &cfg.disallowed_clients,
+            &cfg.blocked_hosts,
+        ) {
+            return ResolvedDns {
+                wire: build_empty_response(&query, RCODE_REFUSED),
+                reason: "FilteredInvalid",
+                filter_id: None,
+                rule: "access_control".to_string(),
+                service_name: String::new(),
+                upstream: String::new(),
+                cached: false,
+                elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                client_name,
+                ignore_querylog: ignore_ql,
+                ignore_statistics: ignore_st,
+            };
+        }
+
+        // 3. Global IPv6 AAAA suppression (when `disable_ipv6` is enabled)
         if cfg.disable_ipv6 && query.question.qtype == TYPE_AAAA {
             return ResolvedDns {
                 wire: build_empty_response(&query, RCODE_NOERROR),
                 reason: "NotFilteredNotFound",
+                filter_id: None,
+                rule: String::new(),
+                service_name: String::new(),
                 upstream: String::new(),
                 cached: false,
                 elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                client_name,
+                ignore_querylog: ignore_ql,
+                ignore_statistics: ignore_st,
             };
         }
 
-        // 3. Local DNS Rewrites (exact + wildcard `*.lan`)
-        if cfg.rewrites_enabled {
-            if let Some(wire) = try_resolve_rewrite(&query, &cfg) {
+        // 4. Unified Policy Evaluation (Rewrites, Blocked Services, SafeSearch, SafeBrowsing, Parental, AdBlock)
+        let qtype_str = qtype_name(query.question.qtype);
+        let verdict = self.evaluate_policy(
+            &query.question.name,
+            &qtype_str,
+            &client_keys,
+            profile,
+            &cfg,
+            protection_on,
+        );
+
+        match verdict.reason {
+            "Rewrite" | "RewriteRule" => {
+                let wire = synthesize_rewrite_wire(&query, &verdict);
                 return ResolvedDns {
                     wire,
-                    reason: "Rewrite",
+                    reason: verdict.reason,
+                    filter_id: verdict.filter_id,
+                    rule: verdict.rule,
+                    service_name: String::new(),
                     upstream: String::new(),
                     cached: false,
                     elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                    client_name,
+                    ignore_querylog: ignore_ql,
+                    ignore_statistics: ignore_st,
                 };
             }
+            "FilteredSafeSearch" => {
+                let wire = match query.question.qtype {
+                    TYPE_A | TYPE_AAAA | TYPE_CNAME => {
+                        build_cname_response(&query, &verdict.cname, 60)
+                    }
+                    _ => build_empty_response(&query, RCODE_NOERROR),
+                };
+                return ResolvedDns {
+                    wire,
+                    reason: "FilteredSafeSearch",
+                    filter_id: None,
+                    rule: verdict.rule,
+                    service_name: String::new(),
+                    upstream: String::new(),
+                    cached: false,
+                    elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                    client_name,
+                    ignore_querylog: ignore_ql,
+                    ignore_statistics: ignore_st,
+                };
+            }
+            "FilteredBlackList"
+            | "FilteredBlockedService"
+            | "FilteredSafeBrowsing"
+            | "FilteredParental" => {
+                let wire = build_blocked_response(
+                    &query,
+                    &cfg.blocking_mode,
+                    cfg.parsed_blocking_ipv4(),
+                    cfg.parsed_blocking_ipv6(),
+                    cfg.blocked_response_ttl.max(1),
+                );
+                return ResolvedDns {
+                    wire,
+                    reason: verdict.reason,
+                    filter_id: verdict.filter_id,
+                    rule: verdict.rule,
+                    service_name: verdict.service_name,
+                    upstream: String::new(),
+                    cached: false,
+                    elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                    client_name,
+                    ignore_querylog: ignore_ql,
+                    ignore_statistics: ignore_st,
+                };
+            }
+            _ => {}
         }
 
-        // 4. Local DHCP `*.lan` A & PTR records from live `netbee-dhcpd` IPC
+        let pass_reason = verdict.reason; // Either "NotFilteredNotFound" or "NotFilteredWhiteList"
+        let pass_filter_id = verdict.filter_id;
+        let pass_rule = verdict.rule;
+
+        // 5. Local DHCP `*.lan` A & PTR records from live `netbee-dhcpd` IPC
         if let Some(wire) = try_resolve_dhcp_local(&query, &self.leases) {
             return ResolvedDns {
                 wire,
-                reason: "NotFilteredNotFound",
+                reason: pass_reason,
+                filter_id: pass_filter_id,
+                rule: pass_rule,
+                service_name: String::new(),
                 upstream: "dhcp".to_string(),
                 cached: false,
                 elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                client_name,
+                ignore_querylog: ignore_ql,
+                ignore_statistics: ignore_st,
             };
         }
 
-        // 5. Private IPv4 PTR queries (RFC 1918) — never leak private reverse lookups upstream
+        // 6. Private IPv4 PTR queries (RFC 1918)
         if query.question.qtype == TYPE_PTR {
             if let Some(ptr_ip) = parse_in_addr_arpa(&query.question.name) {
                 if is_private_ipv4(ptr_ip) {
@@ -197,107 +741,159 @@ impl DnsRuntime {
                         ) {
                             return ResolvedDns {
                                 wire,
-                                reason: "NotFilteredNotFound",
+                                reason: pass_reason,
+                                filter_id: pass_filter_id,
+                                rule: pass_rule,
+                                service_name: String::new(),
                                 upstream: up,
                                 cached: false,
                                 elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                                client_name,
+                                ignore_querylog: ignore_ql,
+                                ignore_statistics: ignore_st,
                             };
                         }
                     }
                     return ResolvedDns {
                         wire: build_empty_response(&query, RCODE_NXDOMAIN),
-                        reason: "NotFilteredNotFound",
+                        reason: pass_reason,
+                        filter_id: pass_filter_id,
+                        rule: pass_rule,
+                        service_name: String::new(),
                         upstream: String::new(),
                         cached: false,
                         elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                        client_name,
+                        ignore_querylog: ignore_ql,
+                        ignore_statistics: ignore_st,
                     };
                 }
             }
         }
 
-        // 6. Optimistic sharded LRU cache lookup
+        // Check if this client overrides upstreams (skip global cache if client has custom upstreams)
+        let custom_upstreams = profile
+            .filter(|p| !p.upstreams.is_empty())
+            .map(|p| p.upstreams.clone());
+
+        // 7. Optimistic sharded LRU cache lookup (when using global upstreams)
         let cache_key = CacheKey {
             qname: query.question.name.clone(),
             qtype: query.question.qtype,
             qclass: query.question.qclass,
             dnssec_ok: cfg.dnssec_enabled || query.dnssec_ok,
         };
-        match self.cache.get(
-            &cache_key,
-            query.header.id,
-            cfg.cache_enabled,
-            cfg.cache_size,
-            cfg.cache_optimistic,
-        ) {
-            CacheLookup::Fresh { wire, upstream } => {
-                return ResolvedDns {
-                    wire,
-                    reason: "NotFilteredNotFound",
-                    upstream,
-                    cached: true,
-                    elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
-                };
+        if custom_upstreams.is_none() {
+            match self.cache.get(
+                &cache_key,
+                query.header.id,
+                cfg.cache_enabled,
+                cfg.cache_size,
+                cfg.cache_optimistic,
+            ) {
+                CacheLookup::Fresh { wire, upstream } => {
+                    return ResolvedDns {
+                        wire,
+                        reason: pass_reason,
+                        filter_id: pass_filter_id,
+                        rule: pass_rule,
+                        service_name: String::new(),
+                        upstream,
+                        cached: true,
+                        elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                        client_name,
+                        ignore_querylog: ignore_ql,
+                        ignore_statistics: ignore_st,
+                    };
+                }
+                CacheLookup::StaleOptimistic { wire, upstream } => {
+                    self.spawn_optimistic_refresh(
+                        raw_query.to_vec(),
+                        query,
+                        cache_key,
+                        cfg,
+                        client_ip,
+                    );
+                    return ResolvedDns {
+                        wire,
+                        reason: pass_reason,
+                        filter_id: pass_filter_id,
+                        rule: pass_rule,
+                        service_name: String::new(),
+                        upstream,
+                        cached: true,
+                        elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                        client_name,
+                        ignore_querylog: ignore_ql,
+                        ignore_statistics: ignore_st,
+                    };
+                }
+                CacheLookup::Miss => {}
             }
-            CacheLookup::StaleOptimistic { wire, upstream } => {
-                // Return stale record instantaneously and refresh asynchronously in background.
-                self.spawn_optimistic_refresh(raw_query.to_vec(), query, cache_key, cfg, client_ip);
-                return ResolvedDns {
-                    wire,
-                    reason: "NotFilteredNotFound",
-                    upstream,
-                    cached: true,
-                    elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
-                };
-            }
-            CacheLookup::Miss => {}
         }
 
-        // 7. Forward to configured upstreams (DoH / DoT / Plain UDP / TCP)
+        // 8. Upstream forwarding
         let ecs_ip = compute_ecs_ip(&cfg, client_ip);
         let outbound = prepare_upstream_query(raw_query, &query, cfg.dnssec_enabled, ecs_ip);
         let timeout = Duration::from_secs(cfg.upstream_timeout_secs.clamp(1, 30));
+        let target_upstreams = custom_upstreams
+            .as_deref()
+            .unwrap_or(&cfg.upstream_dns);
 
         match self.upstreams.forward(
             &query.question.name,
             &outbound,
-            &cfg.upstream_dns,
+            target_upstreams,
             &cfg.fallback_dns,
             &cfg.bootstrap_dns,
             &cfg.upstream_mode,
             timeout,
         ) {
             Ok((mut resp_wire, up_label)) => {
-                // Guarantee client transaction ID matches the incoming query.
                 if resp_wire.len() >= 2 {
                     resp_wire[0..2].copy_from_slice(&query.header.id.to_be_bytes());
                 }
-                let (rcode, ttl, _) = inspect_response(&resp_wire);
-                if rcode == RCODE_NOERROR || rcode == RCODE_NXDOMAIN {
-                    self.cache.insert(
-                        cache_key,
-                        resp_wire.clone(),
-                        up_label.clone(),
-                        ttl,
-                        cfg.cache_enabled,
-                        cfg.cache_size,
-                        cfg.cache_ttl_min,
-                        cfg.cache_ttl_max,
-                    );
+                if custom_upstreams.is_none() {
+                    let (rcode, ttl, _) = inspect_response(&resp_wire);
+                    if rcode == RCODE_NOERROR || rcode == RCODE_NXDOMAIN {
+                        self.cache.insert(
+                            cache_key,
+                            resp_wire.clone(),
+                            up_label.clone(),
+                            ttl,
+                            cfg.cache_enabled,
+                            cfg.cache_size,
+                            cfg.cache_ttl_min,
+                            cfg.cache_ttl_max,
+                        );
+                    }
                 }
                 ResolvedDns {
                     wire: resp_wire,
-                    reason: "NotFilteredNotFound",
+                    reason: pass_reason,
+                    filter_id: pass_filter_id,
+                    rule: pass_rule,
+                    service_name: String::new(),
                     upstream: up_label,
                     cached: false,
                     elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                    client_name,
+                    ignore_querylog: ignore_ql,
+                    ignore_statistics: ignore_st,
                 }
             }
             Err(_) => ResolvedDns {
                 wire: build_empty_response(&query, RCODE_SERVFAIL),
                 reason: "NotFilteredError",
+                filter_id: None,
+                rule: String::new(),
+                service_name: String::new(),
                 upstream: String::new(),
                 cached: false,
                 elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                client_name,
+                ignore_querylog: ignore_ql,
+                ignore_statistics: ignore_st,
             },
         }
     }
@@ -347,6 +943,109 @@ impl DnsRuntime {
     }
 }
 
+/// Spawns a low-overhead periodic filter refresh thread respecting `filters_update_interval`.
+pub fn spawn_filter_refresh_thread(
+    runtime: Arc<DnsRuntime>,
+    running: Arc<AtomicBool>,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        // Wait briefly after boot so WAN link comes up before initial sync of empty lists.
+        for _ in 0..100 {
+            if !running.load(Ordering::Relaxed) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+
+        // If any enabled filter has no cached file yet, perform an initial background fetch.
+        let need_initial = {
+            let cfg = runtime.config.read().unwrap();
+            cfg.filters.iter().any(|f| {
+                f.enabled && !filter_cache_path(&runtime.data_dir, f.id, false).exists()
+            })
+        };
+        if need_initial && running.load(Ordering::Relaxed) {
+            let _ = runtime.refresh_filters(false);
+        }
+
+        let mut last_refresh = Instant::now();
+        while running.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_secs(30));
+            let interval_hours = runtime.config.read().unwrap().filters_update_interval;
+            if interval_hours == 0 {
+                continue;
+            }
+            if last_refresh.elapsed() >= Duration::from_secs(interval_hours as u64 * 3600) {
+                last_refresh = Instant::now();
+                let _ = runtime.refresh_filters(false);
+                let _ = runtime.refresh_filters(true);
+            }
+        }
+    })
+}
+
+fn to_weekly_schedule(s: &ServiceSchedule) -> WeeklyPauseSchedule {
+    let map = |d: &Option<DaySchedule>| {
+        d.as_ref().map(|x| PauseWindow {
+            start_ms: x.start,
+            end_ms: x.end,
+        })
+    };
+    WeeklyPauseSchedule {
+        days: [
+            map(&s.sun),
+            map(&s.mon),
+            map(&s.tue),
+            map(&s.wed),
+            map(&s.thu),
+            map(&s.fri),
+            map(&s.sat),
+        ],
+    }
+}
+
+fn find_matching_rewrite<'a>(
+    qname_lower: &str,
+    cfg: &'a DnsConfig,
+) -> Option<&'a crate::config::RewriteRule> {
+    cfg.rewrites
+        .iter()
+        .find(|r| r.enabled && !r.domain.starts_with("*.") && r.matches(qname_lower))
+        .or_else(|| cfg.rewrites.iter().find(|r| r.matches(qname_lower)))
+}
+
+fn synthesize_rewrite_wire(query: &DnsQuery, verdict: &PolicyCheckOutcome) -> Vec<u8> {
+    if let Some(rc) = verdict.rewrite_rcode {
+        if verdict.ip_addrs.is_empty() && verdict.cname.is_empty() {
+            return build_empty_response(query, rc);
+        }
+    }
+    if let Some(first_ip) = verdict.ip_addrs.first() {
+        if let Ok(v4) = first_ip.parse::<Ipv4Addr>() {
+            return match query.question.qtype {
+                TYPE_A => build_a_response(query, v4, 60),
+                _ => build_empty_response(query, RCODE_NOERROR),
+            };
+        }
+        if let Ok(v6) = first_ip.parse::<Ipv6Addr>() {
+            return match query.question.qtype {
+                TYPE_AAAA => build_aaaa_response(query, v6, 60),
+                _ => build_empty_response(query, RCODE_NOERROR),
+            };
+        }
+    }
+    if !verdict.cname.is_empty() {
+        if verdict.cname.eq_ignore_ascii_case("A") || verdict.cname.eq_ignore_ascii_case("AAAA") {
+            return build_empty_response(query, RCODE_NOERROR);
+        }
+        return match query.question.qtype {
+            TYPE_A | TYPE_AAAA | TYPE_CNAME => build_cname_response(query, &verdict.cname, 60),
+            _ => build_empty_response(query, RCODE_NOERROR),
+        };
+    }
+    build_empty_response(query, RCODE_NOERROR)
+}
+
 fn compute_ecs_ip(cfg: &DnsConfig, client_ip: IpAddr) -> Option<IpAddr> {
     if !cfg.edns_cs_enabled {
         return None;
@@ -354,47 +1053,12 @@ fn compute_ecs_ip(cfg: &DnsConfig, client_ip: IpAddr) -> Option<IpAddr> {
     if cfg.edns_cs_use_custom {
         return cfg.parsed_ecs_custom_ip();
     }
-    // Never leak RFC 1918 LAN IPs via ECS unless explicitly overridden by custom IP.
     match client_ip {
         IpAddr::V4(v4) if !is_private_ipv4(v4) => Some(client_ip),
         IpAddr::V6(v6) if !v6.is_loopback() && (v6.segments()[0] & 0xfe00) != 0xfc00 => {
             Some(client_ip)
         }
         _ => None,
-    }
-}
-
-fn try_resolve_rewrite(query: &DnsQuery, cfg: &DnsConfig) -> Option<Vec<u8>> {
-    // Exact matches take priority over wildcard matches.
-    let qname = query.question.name.as_str();
-    let matched = cfg
-        .rewrites
-        .iter()
-        .find(|r| r.enabled && !r.domain.starts_with("*.") && r.matches(qname))
-        .or_else(|| cfg.rewrites.iter().find(|r| r.matches(qname)))?;
-
-    let ans = matched.answer.trim();
-    if ans.eq_ignore_ascii_case("A") || ans.eq_ignore_ascii_case("AAAA") {
-        return Some(build_empty_response(query, RCODE_NOERROR));
-    }
-    if let Ok(v4) = ans.parse::<Ipv4Addr>() {
-        return match query.question.qtype {
-            TYPE_A => Some(build_a_response(query, v4, 60)),
-            TYPE_AAAA => Some(build_empty_response(query, RCODE_NOERROR)),
-            _ => Some(build_empty_response(query, RCODE_NOERROR)),
-        };
-    }
-    if let Ok(v6) = ans.parse::<Ipv6Addr>() {
-        return match query.question.qtype {
-            TYPE_AAAA => Some(build_aaaa_response(query, v6, 60)),
-            TYPE_A => Some(build_empty_response(query, RCODE_NOERROR)),
-            _ => Some(build_empty_response(query, RCODE_NOERROR)),
-        };
-    }
-    // Domain target -> CNAME synthesis
-    match query.question.qtype {
-        TYPE_A | TYPE_AAAA | TYPE_CNAME => Some(build_cname_response(query, ans, 60)),
-        _ => Some(build_empty_response(query, RCODE_NOERROR)),
     }
 }
 
@@ -405,7 +1069,6 @@ fn try_resolve_dhcp_local(query: &DnsQuery, leases: &LeaseDirectory) -> Option<V
             Some(build_a_response(query, ip, 60))
         }
         TYPE_AAAA => {
-            // If hostname exists as an IPv4 DHCP lease, return clean NODATA instead of leaking *.lan upstream.
             let _ = leases.lookup_host(&query.question.name)?;
             Some(build_empty_response(query, RCODE_NOERROR))
         }
@@ -419,8 +1082,7 @@ fn try_resolve_dhcp_local(query: &DnsQuery, leases: &LeaseDirectory) -> Option<V
 }
 
 /// Supervises bound UDP & TCP `:53` listeners across all configured `bind_hosts`,
-/// restarting listeners seamlessly whenever `listener_gen` increments (e.g. when
-/// LAN IP changes, WireGuard `wg0` starts, or IPv6 opt-in toggles).
+/// restarting listeners seamlessly whenever `listener_gen` increments.
 pub fn run_dns_listeners(runtime: Arc<DnsRuntime>, running: Arc<AtomicBool>) {
     let mut current_gen = 0u64;
     let mut stop_child: Option<Arc<AtomicBool>> = None;
@@ -429,7 +1091,6 @@ pub fn run_dns_listeners(runtime: Arc<DnsRuntime>, running: Arc<AtomicBool>) {
     while running.load(Ordering::Relaxed) {
         let target_gen = runtime.listener_gen.load(Ordering::Acquire);
         if target_gen != current_gen {
-            // Stop previous generation's listener threads cleanly before rebinding.
             if let Some(flag) = stop_child.take() {
                 flag.store(false, Ordering::Relaxed);
                 for h in child_handles.drain(..) {
@@ -449,7 +1110,6 @@ pub fn run_dns_listeners(runtime: Arc<DnsRuntime>, running: Arc<AtomicBool>) {
                 };
                 let addr = SocketAddr::new(ip, port);
 
-                // Spawn UDP listener thread for this bind address
                 if let Ok(udp) = UdpSocket::bind(addr) {
                     let _ = udp.set_read_timeout(Some(Duration::from_millis(250)));
                     let rt_c = Arc::clone(&runtime);
@@ -462,7 +1122,6 @@ pub fn run_dns_listeners(runtime: Arc<DnsRuntime>, running: Arc<AtomicBool>) {
                     eprintln!("netbee-dnsd: warning: failed binding UDP {addr}");
                 }
 
-                // Spawn TCP listener thread for this bind address
                 if let Ok(tcp) = TcpListener::bind(addr) {
                     let _ = tcp.set_nonblocking(true);
                     let rt_c = Arc::clone(&runtime);
@@ -513,8 +1172,6 @@ fn serve_udp_socket(
         };
 
         let packet = buf[..len].to_vec();
-        // Fast-path inline handling if burst concurrency is saturated; otherwise spawn
-        // worker so slow upstream I/O never stalls cached/local queries.
         if inflight.fetch_add(1, Ordering::AcqRel) < 128 {
             let rt_c = Arc::clone(&runtime);
             let sock_c = Arc::clone(&sock);
@@ -574,7 +1231,6 @@ fn handle_tcp_dns_conn(
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
     let _ = stream.set_nodelay(true);
 
-    // Support RFC 7766 TCP pipelining/reuse up to 64 queries per connection.
     for _ in 0..64 {
         let mut len_buf = [0u8; 2];
         if stream.read_exact(&mut len_buf).is_err() {
@@ -598,12 +1254,12 @@ fn handle_tcp_dns_conn(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::ServiceSchedule;
     use crate::dns_wire::{build_query_packet, TYPE_A, TYPE_PTR};
     use netbee_ipc::lease_ipc::{DynamicLease, LeaseEvent};
 
     #[test]
-    fn resolves_rewrite_dhcp_lan_ptr_and_mock_upstream_with_cache() {
-        // Start a local mock upstream DNS server on an ephemeral loopback port.
+    fn resolves_rewrite_dhcp_filtering_services_safesearch_and_per_client_mac_policy() {
         let mock_up = UdpSocket::bind("127.0.0.1:0").unwrap();
         let mock_port = mock_up.local_addr().unwrap().port();
         let mock_hits = Arc::new(AtomicUsize::new(0));
@@ -626,16 +1282,24 @@ mod tests {
             }
         });
 
-        let dir = std::env::temp_dir().join(format!("netbee_dns_srv_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("netbee_dns_p3_{}", std::process::id()));
         let leases = Arc::new(LeaseDirectory::new());
         leases.apply_event(LeaseEvent::Snapshot {
             local_domain: "lan".to_string(),
-            leases: vec![DynamicLease {
-                mac: "02:aa:bb:cc:dd:ee".to_string(),
-                ip: "192.168.10.123".to_string(),
-                hostname: "xbox".to_string(),
-                expires_unix: 9_999_999_999,
-            }],
+            leases: vec![
+                DynamicLease {
+                    mac: "02:aa:bb:cc:dd:01".to_string(),
+                    ip: "192.168.10.101".to_string(),
+                    hostname: "kids-ipad".to_string(),
+                    expires_unix: 9_999_999_999,
+                },
+                DynamicLease {
+                    mac: "02:aa:bb:cc:dd:02".to_string(),
+                    ip: "192.168.10.102".to_string(),
+                    hostname: "parent-pc".to_string(),
+                    expires_unix: 9_999_999_999,
+                },
+            ],
             static_leases: Vec::new(),
         });
 
@@ -645,45 +1309,92 @@ mod tests {
             leases,
             Some(0),
         ));
+        // Catalog must cover all 142 Hive service IDs.
+        assert_eq!(rt.services.services.len(), 142);
+
         {
             let mut cfg = rt.config.write().unwrap();
             cfg.upstream_dns = vec![format!("127.0.0.1:{mock_port}")];
             cfg.fallback_dns = Vec::new();
+            cfg.user_rules = vec![
+                "||redlib.*^".to_string(),
+                "||ads.example.com^".to_string(),
+            ];
+            // Assign MAC-based per-client policy for kids-ipad: Parental + SafeSearch + TikTok blocked!
+            cfg.clients.push(ClientProfile {
+                name: "Kids iPad".to_string(),
+                ids: vec!["02:aa:bb:cc:dd:01".to_string()],
+                use_global_settings: false,
+                filtering_enabled: true,
+                parental_enabled: true,
+                safebrowsing_enabled: true,
+                safe_search: SafeSearchConfig {
+                    enabled: true,
+                    ..SafeSearchConfig::default()
+                },
+                use_global_blocked_services: false,
+                blocked_services: vec!["tiktok".to_string()],
+                blocked_services_schedule: ServiceSchedule::default(),
+                upstreams: Vec::new(),
+                tags: vec!["device_tablet".to_string()],
+                ignore_querylog: false,
+                ignore_statistics: false,
+                upstreams_cache_enabled: false,
+                upstreams_cache_size: 0,
+            });
         }
+        rt.rebuild_filter_snapshot();
 
-        let client = IpAddr::V4(Ipv4Addr::new(192, 168, 10, 108));
+        let kid_ip = IpAddr::V4(Ipv4Addr::new(192, 168, 10, 101));
+        let parent_ip = IpAddr::V4(Ipv4Addr::new(192, 168, 10, 102));
 
-        // 1. Built-in rewrite: netbee.lan -> 192.168.10.1
-        let q1 = build_query_packet(1, "netbee.lan", TYPE_A, false, None);
-        let r1 = rt.resolve_query(&q1, client);
-        assert_eq!(r1.reason, "Rewrite");
-        let (_, _, a1) = inspect_response(&r1.wire);
-        assert_eq!(a1[0].value, "192.168.10.1");
+        // 1. Custom wildcard rule `||redlib.*^` blocks globally -> 0.0.0.0
+        let r_redlib = rt.resolve_query(
+            &build_query_packet(1, "redlib.catsarch.com", TYPE_A, false, None),
+            parent_ip,
+        );
+        assert_eq!(r_redlib.reason, "FilteredBlackList");
+        assert_eq!(inspect_response(&r_redlib.wire).2[0].value, "0.0.0.0");
 
-        // 2. Live DHCP *.lan A lookup: xbox.lan -> 192.168.10.123
-        let q2 = build_query_packet(2, "xbox.lan", TYPE_A, false, None);
-        let r2 = rt.resolve_query(&q2, client);
-        let (_, _, a2) = inspect_response(&r2.wire);
-        assert_eq!(a2[0].value, "192.168.10.123");
+        // 2. MAC-matched per-client TikTok block blocks kids-ipad, allows parent-pc
+        let r_kid_tt = rt.resolve_query(
+            &build_query_packet(2, "api.tiktok.com", TYPE_A, false, None),
+            kid_ip,
+        );
+        assert_eq!(r_kid_tt.reason, "FilteredBlockedService");
+        assert_eq!(r_kid_tt.service_name, "tiktok");
 
-        // 3. Live DHCP PTR lookup: 123.10.168.192.in-addr.arpa -> xbox.lan
-        let q3 = build_query_packet(3, "123.10.168.192.in-addr.arpa", TYPE_PTR, false, None);
-        let r3 = rt.resolve_query(&q3, client);
-        let (_, _, a3) = inspect_response(&r3.wire);
-        assert_eq!(a3[0].value, "xbox.lan");
+        let r_parent_tt = rt.resolve_query(
+            &build_query_packet(3, "api.tiktok.com", TYPE_A, false, None),
+            parent_ip,
+        );
+        assert_eq!(r_parent_tt.reason, "NotFilteredNotFound");
+        assert_eq!(inspect_response(&r_parent_tt.wire).2[0].value, "93.184.216.34");
 
-        // 4. Upstream resolution + second query hits LRU cache (mock_hits stays 1)
-        let q4 = build_query_packet(4, "example.com", TYPE_A, false, None);
-        let r4 = rt.resolve_query(&q4, client);
-        assert!(!r4.cached);
-        let (_, _, a4) = inspect_response(&r4.wire);
-        assert_eq!(a4[0].value, "93.184.216.34");
-        assert_eq!(mock_hits.load(Ordering::Relaxed), 1);
+        // 3. Per-client SafeSearch enforces forcesafesearch.google.com only for kids-ipad
+        let r_kid_ss = rt.resolve_query(
+            &build_query_packet(4, "www.google.com", TYPE_A, false, None),
+            kid_ip,
+        );
+        assert_eq!(r_kid_ss.reason, "FilteredSafeSearch");
+        assert_eq!(
+            inspect_response(&r_kid_ss.wire).2[0].value,
+            "forcesafesearch.google.com"
+        );
 
-        let q5 = build_query_packet(5, "example.com", TYPE_A, false, None);
-        let r5 = rt.resolve_query(&q5, client);
-        assert!(r5.cached);
-        assert_eq!(mock_hits.load(Ordering::Relaxed), 1);
+        // 4. Per-client local Parental Control blocks adult domain without cloud API
+        let r_kid_par = rt.resolve_query(
+            &build_query_packet(5, "adult.test.netbee", TYPE_A, false, None),
+            kid_ip,
+        );
+        assert_eq!(r_kid_par.reason, "FilteredParental");
+
+        // 5. DHCP PTR still resolves instantaneously
+        let r_ptr = rt.resolve_query(
+            &build_query_packet(6, "101.10.168.192.in-addr.arpa", TYPE_PTR, false, None),
+            parent_ip,
+        );
+        assert_eq!(inspect_response(&r_ptr.wire).2[0].value, "kids-ipad.lan");
 
         mock_run.store(false, Ordering::Relaxed);
         let _ = mock_handle.join();

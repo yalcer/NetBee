@@ -11,3 +11,4 @@ description = "Headless zero-crate Rust DNS resolver, AdBlock filtering engine, 
 
 [dependencies]
 netbee-ipc = { path = "../netbee-ipc" }
+netbee-filter = { path = "../netbee-filter" }
