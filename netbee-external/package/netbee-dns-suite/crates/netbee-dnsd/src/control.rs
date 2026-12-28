@@ -159,8 +159,12 @@ pub fn handle_control_request(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpRe
         ("GET", "/control/tls/status") => handle_tls_status(rt),
         ("POST" | "PUT", "/control/tls/configure") => handle_tls_configure(req, rt),
         ("POST", "/control/tls/validate") => handle_tls_validate(req, rt),
-        ("GET", "/control/apple/doh.mobileconfig") => handle_mobileconfig(req, rt, "doh"),
-        ("GET", "/control/apple/dot.mobileconfig") => handle_mobileconfig(req, rt, "dot"),
+        ("GET", "/control/apple/doh.mobileconfig" | "/apple/doh.mobileconfig") => {
+            handle_mobileconfig(req, rt, "doh")
+        }
+        ("GET", "/control/apple/dot.mobileconfig" | "/apple/dot.mobileconfig") => {
+            handle_mobileconfig(req, rt, "dot")
+        }
 
         // NetBee OS internal runtime RPC replacing fragile YAML bind_hosts rewriting
         ("PUT" | "POST", "/control/runtime/bind_hosts") => handle_bind_hosts(req, rt),

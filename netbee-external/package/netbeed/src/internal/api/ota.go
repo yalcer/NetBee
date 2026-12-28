@@ -467,13 +467,14 @@ func CleanupStaleOTAFiles() {
 }
 
 // gracefulShutdownBeforeTryboot stops stateful daemons (sending PPPoE PADT to ISP,
-// flushing AdGuardHome/vnStat SQLite DBs, saving clock floor) and remounts /data
-// read-only before invoking LINUX_REBOOT_CMD_RESTART2("0 tryboot").
+// flushing netbee-dnsd stats, netbee-dhcpd leases, vnStat DBs, saving clock floor)
+// and remounts /data read-only before invoking LINUX_REBOOT_CMD_RESTART2("0 tryboot").
 func gracefulShutdownBeforeTryboot() {
 	// Send clean PPPoE PADT so ISP BRAS releases session immediately
 	stopPPPDAndWait()
 	for _, script := range []string{
-		"/etc/init.d/S85adguardhome",
+		"/etc/init.d/S85netbee-dnsd",
+		"/etc/init.d/S84netbee-dhcpd",
 		"/etc/init.d/S86vnstatd",
 		"/etc/init.d/S50crond",
 		"/etc/init.d/S50radvd",

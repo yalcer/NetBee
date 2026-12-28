@@ -85,7 +85,8 @@ type ManagedServiceDef struct {
 
 var ManagedServices = []ManagedServiceDef{
 	{"netbeed", "daemon", "Hive HTTPS Control Plane & Telemetry API", "netbeed", []string{"/var/run/netbeed.pid"}, "/etc/init.d/S90netbeed", true, true, []string{"restart", "reload"}},
-	{"adguardhome", "daemon", "DNS Resolver, AdBlock & LAN DHCPv4 Engine", "AdGuardHome", []string{"/var/run/adguardhome.pid"}, "/etc/init.d/S85adguardhome", true, true, []string{"start", "stop", "restart", "reload"}},
+	{"netbee-dnsd", "daemon", "Headless DNS Resolver, AdBlock & DoT/DoH Engine", "netbee-dnsd", []string{"/var/run/netbee-dnsd.pid"}, "/etc/init.d/S85netbee-dnsd", true, true, []string{"start", "stop", "restart", "reload"}},
+	{"netbee-dhcpd", "daemon", "Independent LAN DHCPv4 Server", "netbee-dhcpd", []string{"/var/run/netbee-dhcpd.pid"}, "/etc/init.d/S84netbee-dhcpd", true, true, []string{"start", "stop", "restart", "reload"}},
 	{"dropbear", "daemon", "Secure Shell (SSH) Access Server", "dropbear", []string{"/var/run/dropbear.pid"}, "/etc/init.d/S50dropbear", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"chronyd", "daemon", "Network Time Protocol (NTP) Client & Server", "chronyd", []string{"/var/run/chrony/chronyd.pid", "/var/run/chronyd.pid"}, "/etc/init.d/S49chronyd", false, false, []string{"start", "stop", "restart"}},
 	{"dhcpcd", "daemon", "WAN DHCPv4 & IPv6 Prefix Delegation Client", "dhcpcd", []string{"/var/run/dhcpcd/pid", "/var/run/dhcpcd.pid"}, "/etc/init.d/S41dhcpcd", true, true, []string{"start", "stop", "restart", "reload"}},
@@ -106,7 +107,7 @@ var ManagedServices = []ManagedServiceDef{
 	{"local", "oneshot", "Custom Post-Boot Startup Script", "", nil, "/etc/init.d/S99local", false, false, []string{"start", "restart"}},
 }
 
-// DisabledInitPath converts /etc/init.d/S85adguardhome -> /etc/init.d/K85adguardhome.
+// DisabledInitPath converts /etc/init.d/S85netbee-dnsd -> /etc/init.d/K85netbee-dnsd.
 func DisabledInitPath(sPath string) string {
 	dir, base := filepath.Split(sPath)
 	if strings.HasPrefix(base, "S") && len(base) > 1 {
@@ -474,7 +475,7 @@ func scanUserlandProcs() procSnapshot {
 			addName(base, pid)
 		}
 
-		// 3. /proc/<pid>/exe target basename (handles dhcpcd / dropbear / AdGuardHome even when argv[0] changes)
+		// 3. /proc/<pid>/exe target basename (handles dhcpcd / dropbear / netbee-dnsd / netbee-dhcpd even when argv[0] changes)
 		if exeTarget, lErr := os.Readlink(filepath.Join(pidDir, "exe")); lErr == nil && exeTarget != "" {
 			exeBase := filepath.Base(strings.TrimSuffix(exeTarget, " (deleted)"))
 			if exeBase != "busybox" {

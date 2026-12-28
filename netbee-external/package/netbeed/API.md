@@ -83,7 +83,7 @@ Default credentials on first boot: **`admin` / `netbee`** (`must_change_password
 | `PUT` | `/api/v1/network/wan` | Dynamic physical NIC (`interface`), orthogonal `vlan_enabled` + `vlan_id`, `dhcp` / `static` (`static_ip`, `static_netmask`, `static_gateway`) / `pppoe` / `ont_vlan`, `peerdns` + `dns_servers`, `mac_clone`, `pin_mac`, `mtu` (`576..1508`), `ipv6_pd` + **60s rollback guard** |
 | `POST` | `/api/v1/network/wan/reconnect` | Reconnect PPPoE, reload Static WAN, or renew DHCP |
 | `GET` | `/api/v1/network/lan` | Current LAN interface/IP/netmask/MTU/MAC-pin |
-| `PUT` | `/api/v1/network/lan` | Dynamic LAN `interface`, `ip`, `netmask`, `mtu` (`576..9000`), `pin_mac` — syncs `AdGuardHome.yaml`, Dropbear, `nftables.vars`, `hosts` & applies live with **60s rollback guard** |
+| `PUT` | `/api/v1/network/lan` | Dynamic LAN `interface`, `ip`, `netmask`, `mtu` (`576..9000`), `pin_mac` — live-syncs `netbee-dhcpd`, `netbee-dnsd`, Dropbear, `nftables.vars`, `hosts` & applies live with **60s rollback guard** |
 | `POST` | `/api/v1/network/swap` | Atomically exchange or reassign LAN & WAN physical ports (`{}` or `{"lan":...,"wan":...}`) under **60s rollback guard** |
 | `POST` | `/api/v1/network/devices/pause` | Instantly pause/resume internet access or apply bedtime schedule for a LAN device MAC |
 
@@ -111,53 +111,51 @@ Default credentials on first boot: **`admin` / `netbee`** (`must_change_password
 
 ---
 
-## DNS & DHCP (`AdGuardHome` Integration)
+## DNS & DHCP (`netbee-dnsd` & `netbee-dhcpd` Integration)
 
-The image is pinned to AdGuardHome v1.0.0 (SHA-256 checksum verified against the official release). AdGuardHome's native web UI is restricted strictly to `127.0.0.1:3000` (`skuid == 0` isolated) and managed exclusively through Hive.
+DNS filtering/resolution and LAN DHCPv4 are provided by NetBee's two headless, zero-crate Rust daemons (`netbee-dnsd` and `netbee-dhcpd`, AGPL-3.0-only). Neither daemon opens an HTTP control TCP port (port `3000` is completely eliminated); `netbeed` communicates with both daemons exclusively over `root:root 0600` Unix Domain Sockets (`/run/netbee-dnsd.sock` and `/run/netbee-dhcpd.sock`).
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/v1/dns/status` | AdGuardHome general status |
+| `GET` | `/api/v1/dns/status` | `netbee-dnsd` general status & protection state |
 | `GET` / `PUT` | `/api/v1/dns/config` | Read/update upstream and fallback DNS, bootstrap resolvers, upstream mode/timeout/file, blocking response, cache enable/size/TTL, DNSSEC, IPv6 answers, EDNS Client Subnet, rate-limit subnet/whitelist, and private PTR/client-resolution settings |
 | `POST` | `/api/v1/dns/upstreams/test` | Test proposed `upstream_dns`, `bootstrap_dns`, `fallback_dns`, and optional `private_upstream` (local PTR resolvers) |
-| `GET` / `PUT` | `/api/v1/dns/encryption` | Read/configure DoH/DoT/DoQ/DNSCrypt ports, DNSCrypt config path, plain DNS/HTTP3/HTTPS behavior, certificate paths or base64 PEM chain/key; private keys are redacted from all TLS responses |
+| `GET` / `PUT` | `/api/v1/dns/encryption` | Read/configure plain DNS (`:53`), DoT (`:853`), and DoH (`https://`) TLS settings, certificate paths or base64 PEM chain/key (OpenSSL 3; DoQ is intentionally omitted; private keys are redacted from all TLS responses) |
 | `POST` | `/api/v1/dns/encryption/validate` | Validate proposed encryption settings without applying them |
 | `GET` / `PUT` | `/api/v1/dns/access` | Read/update allowed clients, disallowed clients, and blocked hosts |
-| `GET` | `/api/v1/dns/stats` | Query statistics & top clients/blocked domains; supports AGH `recent` interval in milliseconds |
+| `GET` | `/api/v1/dns/stats` | Query statistics & top clients/blocked domains; supports `recent` interval in milliseconds |
 | `GET` / `PUT` | `/api/v1/dns/stats/config` | Read/update statistics enabled, retention interval in milliseconds, `ignored` domains, and `ignored_enabled` |
-| `POST` | `/api/v1/dns/stats/reset` | Reset AdGuardHome DNS statistics counters |
-| `GET` | `/api/v1/dns/querylog` | Search/paginate query log using AGH `limit`, `offset`, `older_than`, `search`, and repeated `reason` query parameters (no removed `response_status` parameter) |
+| `POST` | `/api/v1/dns/stats/reset` | Reset `netbee-dnsd` DNS statistics counters |
+| `GET` | `/api/v1/dns/querylog` | Search/paginate RAM-backed query log using `limit`, `offset`, `older_than`, `search`, and repeated `reason` query parameters |
 | `GET` / `PUT` | `/api/v1/dns/querylog/config` | Read/update query-log retention in milliseconds, ignored domains and enablement, anonymization, and query-log enabled state |
-| `POST` | `/api/v1/dns/querylog/clear` | Clear in-memory AdGuardHome DNS query log |
+| `POST` | `/api/v1/dns/querylog/clear` | Clear in-memory DNS query log |
 | `GET` / `PUT` | `/api/v1/dns/safesearch` | Read/update global SafeSearch enforcement settings |
 | `GET` / `POST` / `PUT` | `/api/v1/dns/safebrowsing` | Read/toggle SafeBrowsing malware/phishing protection |
 | `GET` / `POST` / `PUT` | `/api/v1/dns/parental` | Read/toggle global Parental Control filtering |
 | `GET` / `POST` / `PUT` / `DELETE` | `/api/v1/dns/filters` | List, add, enable/disable/rename, or remove blocklist/allowlist URLs |
 | `POST` | `/api/v1/dns/filters/refresh` | Force refresh blocklists immediately |
-| `POST` | `/api/v1/dns/filtering/config` | Toggle AdGuardHome filtering engine & refresh interval (`{"enabled":true,"interval":24}`) |
+| `POST` | `/api/v1/dns/filtering/config` | Toggle DNS filtering engine & refresh interval (`{"enabled":true,"interval":24}`) |
 | `GET` | `/api/v1/dns/filtering/check-host?name=example.com` | Test a DNS name against filters; optional `client` and `qtype` parameters |
 | `PUT` | `/api/v1/dns/rules` | Update custom user filtering rules (`{"rules":["||ads.example.com^"]}`) |
-| `GET` / `PUT` | `/api/v1/dns/blocked-services` (`/all`) | View/update one-click blocked services (`{"ids":["youtube"],"schedule":{"time_zone":"Local"}}`) |
+| `GET` / `PUT` | `/api/v1/dns/blocked-services` (`/all`) | View/update one-click blocked services (`{"ids":["youtube"],"schedule":{"time_zone":"Local"}}`) across all 142 clean-room services |
 | `POST` | `/api/v1/dns/cache/clear` | Clear DNS cache |
 | `POST` | `/api/v1/dns/protection` | Enable/disable DNS protection; `{"enabled":false,"duration":3600000}` pauses for one hour (`duration` is milliseconds) |
 | `GET` / `POST` / `PUT` / `DELETE` | `/api/v1/dns/rewrites` | Local DNS rewrite rules |
 | `GET` / `PUT` | `/api/v1/dns/rewrites/settings` | Read/update global rewrite settings |
-| `GET` / `POST` / `PUT` / `DELETE` | `/api/v1/dns/clients` | Persistent profiles and discovered clients; editable v1.0.0 fields include SafeSearch, blocked-service schedules, ignored query-log/statistics, upstream caching, tags, and client upstreams |
-| `GET` | `/api/v1/dns/mobileconfig/{doh\|dot}?host=&client_id=` | Download an Apple DoH or DoT configuration profile; requests remain protected by NetBee authentication and preserve AGH’s attachment filename |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/v1/dns/clients` | Persistent profiles and discovered clients; editable fields include SafeSearch, blocked-service schedules, ignored query-log/statistics, upstream caching, tags, and client upstreams |
+| `GET` | `/api/v1/dns/mobileconfig/{doh\|dot}?host=&client_id=` | Download an Apple DoH or DoT configuration profile; requests remain protected by NetBee authentication and preserve the XML attachment filename |
 | `POST` | `/api/v1/dns/clients/search` | Exact lookup by IP/CIDR, MAC, or ClientID (`{"clients":[{"id":"192.168.10.20"}]}`) |
-| `GET` | `/api/v1/dhcp/status` | Active & static DHCP leases |
+| `GET` | `/api/v1/dhcp/status` | Active & static DHCP leases (routed to `/run/netbee-dhcpd.sock`) |
 | `GET` | `/api/v1/dhcp/interfaces` | Eligible DHCP interfaces and assigned addresses |
 | `POST` | `/api/v1/dhcp/find-active` | Find competing DHCP servers on an interface (`{"interface":"eth0"}`) |
-| `PUT` | `/api/v1/dhcp/config` | Update the single-LAN DHCPv4 pool/gateway/lease/options and optional DHCPv6 range/lease duration |
-| `GET` / `PUT` | `/api/v1/dhcp/options` | Read/update custom DHCPv4 options persisted into `AdGuardHome.yaml` |
+| `PUT` | `/api/v1/dhcp/config` | Update the single-LAN DHCPv4 pool/gateway/lease/options |
+| `GET` / `PUT` | `/api/v1/dhcp/options` | Read/update custom DHCPv4 options live in `netbee-dhcpd` (`/etc/netbee/dhcp.json`) |
 | `POST` / `PUT` / `DELETE` | `/api/v1/dhcp/leases/static` | Add, update, or remove static MAC → IP reservation |
-| `POST` | `/api/v1/dhcp/reset` | Reset AGH DHCP configuration (destructive; may disable DHCP) |
-| `POST` | `/api/v1/dhcp/leases/reset` | Clear DHCP lease state |
-| `ANY` | `/api/v1/adguard/{path...}` | Authenticated compatibility proxy for documented AGH feature APIs only. Install, login/profile, UI configuration, and self-update endpoints are intentionally not exposed. |
+| `POST` | `/api/v1/dhcp/reset` | Safely reset `netbee-dhcpd` to current LAN subnet defaults |
+| `POST` | `/api/v1/dhcp/leases/reset` | Clear dynamic DHCP lease state |
+| `ANY` | `/api/v1/adguard/{path...}` | Authenticated allowlisted compatibility proxy routing `/dhcp/*` to `netbee-dhcpd` and all DNS endpoints to `netbee-dnsd`. |
 
-AGH’s first-run install/configuration endpoints are omitted because NetBee provisions AGH as an embedded service; AGH login/profile and web-UI binding remain owned by NetBee, whose native AGH UI is disabled. The AGH self-update endpoint is omitted because the appliance uses an immutable Buildroot image and package upgrades must ship through NetBee firmware builds. Mobile DoH/DoT profiles remain exposed as authenticated downloads.
-
-Upstream AdGuardHome requests use per-endpoint timeouts: `20s` by default and `120s` for long-running operations (`filtering/refresh`, `filtering/add_url`, `filtering/set_url`, `test_upstream_dns`, `tls/configure`, `tls/validate`, `dhcp/find_active_dhcp`). Proxy failures map to `504` on timeout, `503` when `127.0.0.1:3000` refuses connections, and `502` for other transport errors.
+Upstream Unix-socket requests use per-endpoint timeouts: `20s` by default and `120s` for long-running operations (`filtering/refresh`, `filtering/add_url`, `filtering/set_url`, `test_upstream_dns`, `tls/configure`, `tls/validate`, `dhcp/find_active_dhcp`). Proxy failures map to `504` on timeout, `503` when the daemon Unix socket is unavailable, and `502` for other transport errors.
 
 ---
 

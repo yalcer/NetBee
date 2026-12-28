@@ -7,7 +7,6 @@ package api
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -32,9 +31,26 @@ var (
 	adguardLongTimeout    = 120 * time.Second
 )
 
-// adguardTimeout grants extended deadlines to AdGuardHome operations that perform
-// upstream network fetches (filter downloads, DNS upstream probes, TLS checks,
-// or LAN DHCP scans) while keeping standard control queries fast-failing.
+// newUnixHTTPClient constructs an HTTP/1.1 client dialing a root-only (0600)
+// Unix Domain Socket. No TCP loopback ports or Basic Auth credentials exist.
+func newUnixHTTPClient(socketPath string) *http.Client {
+	dialer := &net.Dialer{Timeout: 3 * time.Second}
+	return &http.Client{
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return dialer.DialContext(ctx, "unix", socketPath)
+			},
+			MaxIdleConns:        16,
+			MaxIdleConnsPerHost: 16,
+			IdleConnTimeout:     60 * time.Second,
+			ForceAttemptHTTP2:   false,
+		},
+	}
+}
+
+// adguardTimeout grants extended deadlines to DNS/DHCP control operations that
+// perform upstream network fetches (filter downloads, DNS upstream probes, TLS
+// checks, or LAN DHCP scans) while keeping standard control queries fast-failing.
 func adguardTimeout(subPath string) time.Duration {
 	clean := strings.TrimPrefix(path.Clean("/"+strings.TrimLeft(subPath, "/")), "/")
 	switch clean {
@@ -55,45 +71,49 @@ func adguardBodyLimit(subPath string) int64 {
 	clean := strings.TrimPrefix(path.Clean("/"+strings.TrimLeft(subPath, "/")), "/")
 	switch clean {
 	case "filtering/set_rules", "access/set":
-		return 4 << 20 // 4 MiB, matching AdGuardHome v1.0.0 limit
+		return 4 << 20 // 4 MiB for large AdBlock rule & access lists
 	default:
 		return 262144 // 256 KB
 	}
 }
 
-func (s *Server) waitForAdGuardReady(maxWait time.Duration) {
-	baseURL, err := url.Parse(s.Cfg.AdGuardURL)
-	if err != nil || baseURL.Host == "" {
-		return
-	}
-	deadline := time.Now().Add(maxWait)
-	for time.Now().Before(deadline) {
-		conn, dErr := net.DialTimeout("tcp", baseURL.Host, 250*time.Millisecond)
-		if dErr == nil {
-			_ = conn.Close()
-			return
-		}
-		time.Sleep(150 * time.Millisecond)
-	}
+func isDHCPControlPath(cleanSub string) bool {
+	return cleanSub == "/dhcp" || strings.HasPrefix(cleanSub, "/dhcp/")
 }
 
-func (s *Server) proxyAdGuard(w http.ResponseWriter, r *http.Request, method, subPath, rawQuery, contentType string, body io.Reader) {
-	baseURL, err := url.Parse(s.Cfg.AdGuardURL)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "invalid configured adguard_url")
-		return
+// selectBackend routes `/dhcp/*` requests to `netbee-dhcpd` (/run/netbee-dhcpd.sock)
+// and all DNS/AdBlock/QueryLog/Stats/TLS/Clients/Rewrites requests to `netbee-dnsd`
+// (/run/netbee-dnsd.sock).
+func (s *Server) selectBackend(cleanSub string) (cli *http.Client, serviceName, sockPath string) {
+	if isDHCPControlPath(cleanSub) {
+		return s.DHCPCli, "netbee-dhcpd", s.Cfg.DHCPSocketPath
 	}
+	return s.DNSCli, "netbee-dnsd", s.Cfg.DNSSocketPath
+}
+
+func (s *Server) proxyControl(w http.ResponseWriter, r *http.Request, method, subPath, rawQuery, contentType string, body io.Reader) {
 	cleanSub := path.Clean("/" + strings.TrimLeft(subPath, "/"))
 	if cleanSub == "/" || strings.HasPrefix(cleanSub, "/..") {
-		writeErr(w, http.StatusBadRequest, "invalid adguard path")
+		writeErr(w, http.StatusBadRequest, "invalid control path")
 		return
 	}
-	if strings.HasPrefix(cleanSub, "/apple/") {
-		baseURL.Path = path.Join(baseURL.Path, cleanSub)
-	} else {
-		baseURL.Path = path.Join(baseURL.Path, "control", cleanSub)
+
+	cli, svcName, sockPath := s.selectBackend(cleanSub)
+	if cli == nil || sockPath == "" {
+		writeErr(w, http.StatusServiceUnavailable, fmt.Sprintf("%s socket is not configured", svcName))
+		return
 	}
-	baseURL.RawQuery = rawQuery
+
+	reqPath := path.Join("/control", cleanSub)
+	if strings.HasPrefix(cleanSub, "/apple/") {
+		reqPath = cleanSub
+	}
+	targetURL := url.URL{
+		Scheme:   "http",
+		Host:     svcName,
+		Path:     reqPath,
+		RawQuery: rawQuery,
+	}
 
 	timeout := adguardTimeout(cleanSub)
 	if timeout > adguardDefaultTimeout {
@@ -108,14 +128,10 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, r *http.Request, method, su
 	ctx, cancel := context.WithTimeout(parentCtx, timeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, method, baseURL.String(), body)
+	req, err := http.NewRequestWithContext(ctx, method, targetURL.String(), body)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
-	}
-	if s.Cfg.AdGuardUser != "" {
-		creds := base64.StdEncoding.EncodeToString([]byte(s.Cfg.AdGuardUser + ":" + s.Cfg.AdGuardPass))
-		req.Header.Set("Authorization", "Basic "+creds)
 	}
 	if body != nil {
 		if contentType == "" {
@@ -124,7 +140,7 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, r *http.Request, method, su
 		req.Header.Set("Content-Type", contentType)
 	}
 
-	resp, err := s.HTTPCli.Do(req)
+	resp, err := cli.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			secs := int(timeout / time.Second)
@@ -134,20 +150,16 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, r *http.Request, method, su
 			writeErr(
 				w,
 				http.StatusGatewayTimeout,
-				fmt.Sprintf("AdGuardHome did not finish %s within %ds (filter downloads may be slow or WAN is offline); try again", strings.TrimPrefix(cleanSub, "/"), secs),
+				fmt.Sprintf("%s did not finish %s within %ds (filter downloads may be slow or WAN is offline); try again", svcName, strings.TrimPrefix(cleanSub, "/"), secs),
 			)
 			return
 		}
 		var opErr *net.OpError
-		if errors.Is(err, syscall.ECONNREFUSED) || (errors.As(err, &opErr) && opErr.Op == "dial") {
-			hostLabel := baseURL.Host
-			if hostLabel == "" {
-				hostLabel = "127.0.0.1:3000"
-			}
-			writeErr(w, http.StatusServiceUnavailable, fmt.Sprintf("AdGuardHome service is not running (%s); restart it from General & Services", hostLabel))
+		if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, os.ErrNotExist) || (errors.As(err, &opErr) && opErr.Op == "dial") {
+			writeErr(w, http.StatusServiceUnavailable, fmt.Sprintf("%s service is not running (%s); restart it from General & Services", svcName, sockPath))
 			return
 		}
-		writeErr(w, http.StatusBadGateway, "AdGuardHome unreachable: "+err.Error())
+		writeErr(w, http.StatusBadGateway, fmt.Sprintf("%s unreachable: %v", svcName, err))
 		return
 	}
 	defer resp.Body.Close()
@@ -156,14 +168,14 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, r *http.Request, method, su
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamResp+1))
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			writeErr(w, http.StatusGatewayTimeout, "AdGuardHome timed out while streaming response")
+			writeErr(w, http.StatusGatewayTimeout, fmt.Sprintf("%s timed out while streaming response", svcName))
 			return
 		}
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	if len(respBody) > maxUpstreamResp {
-		writeErr(w, http.StatusBadGateway, "AdGuardHome response exceeded 4 MiB limit; narrow query limit or filter")
+		writeErr(w, http.StatusBadGateway, fmt.Sprintf("%s response exceeded 4 MiB limit; narrow query limit or filter", svcName))
 		return
 	}
 	if strings.HasPrefix(cleanSub, "/tls/") {
@@ -185,8 +197,8 @@ func (s *Server) proxyAdGuard(w http.ResponseWriter, r *http.Request, method, su
 	}
 }
 
-// redactAdGuardPrivateKey strips PEM private keys from AdGuardHome /tls/* responses
-// so keys stored on disk are never exposed back to the browser.
+// redactAdGuardPrivateKey strips PEM private keys from /tls/* responses so keys
+// stored on disk are never exposed back to the browser.
 func redactAdGuardPrivateKey(body []byte) []byte {
 	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(body, &payload); err != nil {
@@ -194,10 +206,10 @@ func redactAdGuardPrivateKey(body []byte) []byte {
 	}
 	delete(payload, "private_key")
 	if rawConfig, ok := payload["config"]; ok {
-		var config map[string]json.RawMessage
-		if err := json.Unmarshal(rawConfig, &config); err == nil {
-			delete(config, "private_key")
-			if sanitized, err := json.Marshal(config); err == nil {
+		var cfg map[string]json.RawMessage
+		if err := json.Unmarshal(rawConfig, &cfg); err == nil {
+			delete(cfg, "private_key")
+			if sanitized, err := json.Marshal(cfg); err == nil {
 				payload["config"] = sanitized
 			}
 		}
@@ -209,7 +221,7 @@ func redactAdGuardPrivateKey(body []byte) []byte {
 	return sanitized
 }
 
-func (s *Server) proxyAdGuardJSON(w http.ResponseWriter, r *http.Request, method, subPath string) {
+func (s *Server) proxyControlJSON(w http.ResponseWriter, r *http.Request, method, subPath string) {
 	b, err := readBoundedBody(r, adguardBodyLimit(subPath))
 	if err != nil {
 		if errors.Is(err, errPayloadTooLarge) {
@@ -219,16 +231,16 @@ func (s *Server) proxyAdGuardJSON(w http.ResponseWriter, r *http.Request, method
 		writeErr(w, http.StatusBadRequest, "failed to read request body")
 		return
 	}
-	s.proxyAdGuard(w, r, method, subPath, r.URL.RawQuery, "application/json", bytes.NewReader(b))
+	s.proxyControl(w, r, method, subPath, r.URL.RawQuery, "application/json", bytes.NewReader(b))
 }
 
 func (s *Server) adguardEndpoint(method, subPath string, withBody bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if withBody {
-			s.proxyAdGuardJSON(w, r, method, subPath)
+			s.proxyControlJSON(w, r, method, subPath)
 			return
 		}
-		s.proxyAdGuard(w, r, method, subPath, r.URL.RawQuery, "", nil)
+		s.proxyControl(w, r, method, subPath, r.URL.RawQuery, "", nil)
 	}
 }
 
@@ -245,50 +257,109 @@ func (s *Server) adguardToggleEndpoint(prefix string) http.HandlerFunc {
 		if req.Enabled {
 			sub = prefix + "/enable"
 		}
-		s.proxyAdGuard(w, r, http.MethodPost, sub, "", "", nil)
+		s.proxyControl(w, r, http.MethodPost, sub, "", "", nil)
 	}
 }
 
-// updateAdGuardYAML safely transforms /etc/adguardhome/AdGuardHome.yaml under s.aghMu
-// (stop -> re-read after shutdown flush -> atomic write 0600 -> start -> optional readiness wait).
-// No-op if the file does not exist or transform produces identical content.
-func (s *Server) updateAdGuardYAML(waitReady bool, transform func(string) string) error {
-	s.aghMu.Lock()
-	defer s.aghMu.Unlock()
-	rawYAML, err := os.ReadFile(adguardYAMLPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
+// doBackendJSON sends an internal JSON RPC to netbee-dnsd or netbee-dhcpd over
+// its root-only Unix socket.
+func (s *Server) doBackendJSON(ctx context.Context, cli *http.Client, host, method, controlPath string, payload any) (int, []byte, error) {
+	if cli == nil {
+		return 0, nil, fmt.Errorf("%s client unavailable", host)
+	}
+	var bodyReader io.Reader
+	if payload != nil {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return 0, nil, err
 		}
+		bodyReader = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://"+host+controlPath, bodyReader)
+	if err != nil {
+		return 0, nil, err
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := cli.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
+	return resp.StatusCode, respBody, err
+}
+
+// computeDNSBindHosts derives the exact DNS listener bind_hosts list for the
+// active LAN, WireGuard, and opt-in IPv6 states.
+func computeDNSBindHosts(lanIP, wgIP string, wgEnabled, ipv6Enabled bool) []string {
+	if lanIP == "" {
+		lanIP = "192.168.10.1"
+	}
+	if ipv6Enabled {
+		return []string{"0.0.0.0", "::"}
+	}
+	hosts := []string{"127.0.0.1", lanIP}
+	if wgEnabled && wgIP != "" && wgIP != "127.0.0.1" && wgIP != lanIP && net.ParseIP(wgIP) != nil {
+		hosts = append(hosts, wgIP)
+	}
+	return hosts
+}
+
+// syncDNSBindHosts updates netbee-dnsd bind_hosts (and optional LAN IP rewrites)
+// live via PUT /control/runtime/bind_hosts without restarting the DNS daemon.
+func (s *Server) syncDNSBindHosts(hosts []string, lanIP string) error {
+	s.dnsMu.Lock()
+	defer s.dnsMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	payload := map[string]any{"bind_hosts": hosts}
+	if lanIP != "" {
+		payload["lan_ip"] = lanIP
+	}
+	code, body, err := s.doBackendJSON(ctx, s.DNSCli, "netbee-dnsd", http.MethodPut, "/control/runtime/bind_hosts", payload)
+	if err != nil {
 		return err
 	}
-	if transform(string(rawYAML)) == string(rawYAML) {
-		return nil
+	if code < 200 || code >= 300 {
+		return fmt.Errorf("netbee-dnsd rejected bind_hosts update (HTTP %d): %s", code, strings.TrimSpace(string(body)))
 	}
-	aghScript, _, hasAGHInit := sys.ResolveServiceInitScript("/etc/init.d/S85adguardhome")
-	if hasAGHInit {
-		_, _ = sys.Run(10*time.Second, aghScript, "stop")
-		if freshYAML, rErr := os.ReadFile(adguardYAMLPath); rErr == nil {
-			rawYAML = freshYAML
-		}
+	return nil
+}
+
+// syncDHCPLANConfig updates netbee-dhcpd's active LAN interface, gateway, netmask,
+// and derived dynamic range live via POST /control/dhcp/set_config without restarting.
+func (s *Server) syncDHCPLANConfig(lan config.LANState) error {
+	s.dnsMu.Lock()
+	defer s.dnsMu.Unlock()
+	if lan.Interface == "" {
+		lan.Interface = "eth0"
 	}
-	updated := transform(string(rawYAML))
-	if wErr := config.AtomicWriteFile(adguardYAMLPath, []byte(updated), 0600); wErr != nil {
-		if hasAGHInit {
-			_, _ = sys.Run(10*time.Second, aghScript, "start")
-			if waitReady {
-				s.waitForAdGuardReady(8 * time.Second)
-			}
-		}
-		return fmt.Errorf("failed to write AdGuardHome.yaml: %w", wErr)
+	if lan.IP == "" {
+		lan.IP = "192.168.10.1"
 	}
-	if hasAGHInit {
-		if _, sErr := sys.Run(10*time.Second, aghScript, "start"); sErr != nil {
-			return fmt.Errorf("failed to restart AdGuardHome: %w", sErr)
-		}
-		if waitReady {
-			s.waitForAdGuardReady(8 * time.Second)
-		}
+	if lan.Netmask == "" {
+		lan.Netmask = "255.255.255.0"
+	}
+	startIP, endIP := deriveDHCPRange(lan.IP, lan.Netmask)
+	payload := map[string]any{
+		"interface_name": lan.Interface,
+		"v4": map[string]any{
+			"gateway_ip":  lan.IP,
+			"subnet_mask": lan.Netmask,
+			"range_start": startIP,
+			"range_end":   endIP,
+		},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	code, body, err := s.doBackendJSON(ctx, s.DHCPCli, "netbee-dhcpd", http.MethodPost, "/control/dhcp/set_config", payload)
+	if err != nil {
+		return err
+	}
+	if code < 200 || code >= 300 {
+		return fmt.Errorf("netbee-dhcpd rejected LAN sync (HTTP %d): %s", code, strings.TrimSpace(string(body)))
 	}
 	return nil
 }
@@ -355,25 +426,23 @@ var safeAdGuardProxyMethods = map[string]map[string]bool{
 	"apple/dot.mobileconfig":   {http.MethodGet: true},
 }
 
-// handleAdGuardProxy forwards only documented feature APIs, never AGH install,
-// authentication/profile, self-update, or UI configuration endpoints.
+// handleAdGuardProxy preserves backwards-compatible /api/v1/adguard/* allowlisted
+// paths while dispatching cleanly to the headless Rust Unix-socket daemons.
 func (s *Server) handleAdGuardProxy(w http.ResponseWriter, r *http.Request) {
 	sub := strings.TrimPrefix(r.URL.Path, "/api/v1/adguard/")
-	if sub == "" || strings.Contains(sub, "..") || strings.Contains(sub, `\`) {
-		writeErr(w, http.StatusBadRequest, "invalid adguard path")
+	cleanSub := strings.TrimPrefix(path.Clean("/"+sub), "/")
+	allowedMethods, ok := safeAdGuardProxyMethods[cleanSub]
+	if !ok {
+		writeErr(w, http.StatusNotFound, "control endpoint is not exposed by NetBee OS")
 		return
 	}
-	if methods := safeAdGuardProxyMethods[sub]; methods == nil || !methods[r.Method] {
-		writeErr(w, http.StatusNotFound, "AdGuardHome endpoint is not exposed by NetBee")
+	if !allowedMethods[r.Method] {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed for control endpoint")
 		return
 	}
 	var body io.Reader
 	if r.Body != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
-		limit := adguardBodyLimit(sub)
-		if limit < 1<<20 {
-			limit = 1 << 20
-		}
-		b, err := readBoundedBody(r, limit)
+		b, err := readBoundedBody(r, adguardBodyLimit(cleanSub))
 		if err != nil {
 			if errors.Is(err, errPayloadTooLarge) {
 				writeErr(w, http.StatusRequestEntityTooLarge, err.Error())
@@ -384,7 +453,7 @@ func (s *Server) handleAdGuardProxy(w http.ResponseWriter, r *http.Request) {
 		}
 		body = bytes.NewReader(b)
 	}
-	s.proxyAdGuard(w, r, r.Method, sub, r.URL.RawQuery, r.Header.Get("Content-Type"), body)
+	s.proxyControl(w, r, r.Method, cleanSub, r.URL.RawQuery, r.Header.Get("Content-Type"), body)
 }
 
 func (s *Server) handleDNSFiltersRefresh(w http.ResponseWriter, r *http.Request) {
@@ -400,7 +469,7 @@ func (s *Server) handleDNSFiltersRefresh(w http.ResponseWriter, r *http.Request)
 	if len(bytes.TrimSpace(b)) == 0 {
 		b = []byte(`{"whitelist":false}`)
 	}
-	s.proxyAdGuard(w, r, http.MethodPost, "filtering/refresh", "", "application/json", bytes.NewReader(b))
+	s.proxyControl(w, r, http.MethodPost, "filtering/refresh", "", "application/json", bytes.NewReader(b))
 }
 
 func (s *Server) handleDNSBlockedServicesSet(w http.ResponseWriter, r *http.Request) {
@@ -419,8 +488,6 @@ func (s *Server) handleDNSBlockedServicesSet(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// AdGuardHome v0.107.36+ / v1.0.0 uses PUT /control/blocked_services/update
-	// with {"ids":[...], "schedule":{"time_zone":"Local"}} instead of legacy POST /blocked_services/set.
 	var normalized []byte
 	if trimmed[0] == '[' {
 		var ids []string
@@ -450,13 +517,9 @@ func (s *Server) handleDNSBlockedServicesSet(w http.ResponseWriter, r *http.Requ
 		normalized, _ = json.Marshal(obj)
 	}
 
-	s.proxyAdGuard(w, r, http.MethodPut, "blocked_services/update", "", "application/json", bytes.NewReader(normalized))
+	s.proxyControl(w, r, http.MethodPut, "blocked_services/update", "", "application/json", bytes.NewReader(normalized))
 }
 
-// --- DHCP Pool, Static Leases & Custom DHCPv4 Options ---
-
-// handleDHCPReset restores NetBee OS's safe default LAN DHCPv4 pool (matching active LAN subnet)
-// instead of calling AdGuardHome's raw /control/dhcp/reset which disables LAN DHCP completely.
 func (s *Server) handleDHCPReset(w http.ResponseWriter, r *http.Request) {
 	st := s.Store.Get()
 	lan := st.LAN
@@ -471,65 +534,28 @@ func (s *Server) handleDHCPReset(w http.ResponseWriter, r *http.Request) {
 	}
 	startIP, endIP := deriveDHCPRange(lan.IP, lan.Netmask)
 	payload := map[string]any{
-		"enabled":        true,
 		"interface_name": lan.Interface,
-		"v4": map[string]any{
-			"gateway_ip":     lan.IP,
-			"subnet_mask":    lan.Netmask,
-			"range_start":    startIP,
-			"range_end":      endIP,
-			"lease_duration": 43200,
-		},
-		"v6": map[string]any{
-			"range_start":    "",
-			"lease_duration": 86400,
-		},
+		"gateway_ip":     lan.IP,
+		"subnet_mask":    lan.Netmask,
 	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	baseURL, err := url.Parse(s.Cfg.AdGuardURL)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "invalid configured adguard_url")
-		return
-	}
-	baseURL.Path = path.Join(baseURL.Path, "control", "dhcp/set_config")
 	ctx, cancel := context.WithTimeout(r.Context(), adguardDefaultTimeout)
 	defer cancel()
-	aghReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL.String(), bytes.NewReader(body))
+	code, respBody, err := s.doBackendJSON(ctx, s.DHCPCli, "netbee-dhcpd", http.MethodPost, "/control/dhcp/reset", payload)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusBadGateway, "netbee-dhcpd unreachable: "+err.Error())
 		return
 	}
-	if s.Cfg.AdGuardUser != "" {
-		creds := base64.StdEncoding.EncodeToString([]byte(s.Cfg.AdGuardUser + ":" + s.Cfg.AdGuardPass))
-		aghReq.Header.Set("Authorization", "Basic "+creds)
-	}
-	aghReq.Header.Set("Content-Type", "application/json")
-	resp, err := s.HTTPCli.Do(aghReq)
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, "AdGuardHome unreachable: "+err.Error())
-		return
-	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	if code < 200 || code >= 300 {
 		msg := strings.TrimSpace(string(respBody))
 		if msg == "" {
-			msg = fmt.Sprintf("AdGuardHome rejected DHCP reset (HTTP %d)", resp.StatusCode)
+			msg = fmt.Sprintf("netbee-dhcpd rejected DHCP reset (HTTP %d)", code)
 		}
-		writeErr(w, resp.StatusCode, msg)
+		writeErr(w, code, msg)
 		return
 	}
 	_ = s.Store.Update(func(cur *config.State) error {
 		cur.DHCPOptions = []string{}
 		return nil
-	})
-	// Clear any custom dhcp.dhcpv4.options from AdGuardHome.yaml (AdGuardHome's /control/dhcp/set_config does not clear them)
-	_ = s.updateAdGuardYAML(true, func(raw string) string {
-		return UpdateAdGuardDHCPOptionsYAML(raw, nil)
 	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
@@ -542,8 +568,8 @@ func (s *Server) handleDHCPReset(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ValidateDHCPOptionLine validates an AdGuardHome DHCPv4 option string:
-// "<code 1..254> <ip|ips|text|hex|bool|dur|u8|u16> <value>" or "<code 1..254> del".
+// ValidateDHCPOptionLine validates and normalizes a single custom RFC 2132
+// DHCPv4 option line (`<code 1-254> <ip|ips|text|hex|bool|dur|u8|u16|del> [val]`).
 func ValidateDHCPOptionLine(raw string) (string, error) {
 	line := strings.TrimSpace(raw)
 	if line == "" || len(line) > 256 || !sys.ValidSafeString(line) {
@@ -632,72 +658,15 @@ func ValidateDHCPOptionLine(raw string) (string, error) {
 	return fmt.Sprintf("%d %s %s", code, typ, val), nil
 }
 
-// UpdateAdGuardDHCPOptionsYAML updates or inserts dhcp.dhcpv4.options inside AdGuardHome.yaml.
-// Handles both indented ("      - ...") and yaml/v4 SetIndent(2) aligned ("    - ...") sequences.
-func UpdateAdGuardDHCPOptionsYAML(raw string, opts []string) string {
-	lines := strings.Split(raw, "\n")
-	var out []string
-	inDHCP := false
-	inDHCPv4 := false
-	skippingOptions := false
-	inserted := false
-	v4Indent := "  "
-
-	emitOptions := func(indent string) {
-		if inserted {
-			return
-		}
-		inserted = true
-		if len(opts) == 0 {
-			out = append(out, indent+"options: []")
-			return
-		}
-		out = append(out, indent+"options:")
-		for _, o := range opts {
-			out = append(out, fmt.Sprintf("%s  - %q", indent, o))
-		}
-	}
-
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		leading := len(line) - len(strings.TrimLeft(line, " "))
-
-		if trimmed != "" && !strings.HasPrefix(trimmed, "#") && leading == 0 {
-			if inDHCPv4 && !inserted {
-				emitOptions(v4Indent + "  ")
-			}
-			inDHCP = trimmed == "dhcp:"
-			inDHCPv4 = false
-			skippingOptions = false
-		} else if inDHCP && trimmed != "" && !strings.HasPrefix(trimmed, "#") && leading == 2 {
-			if inDHCPv4 && !inserted {
-				emitOptions(v4Indent + "  ")
-			}
-			inDHCPv4 = trimmed == "dhcpv4:"
-			if inDHCPv4 {
-				v4Indent = line[:leading]
-			}
-			skippingOptions = false
-		} else if skippingOptions && (trimmed == "" || leading > len(v4Indent)+2 || (leading == len(v4Indent)+2 && strings.HasPrefix(trimmed, "-"))) {
-			continue
-		} else if inDHCPv4 && trimmed != "" && !strings.HasPrefix(trimmed, "#") && leading == len(v4Indent)+2 {
-			if strings.HasPrefix(trimmed, "options:") {
-				skippingOptions = true
-				emitOptions(v4Indent + "  ")
-				continue
-			}
-			skippingOptions = false
-		}
-
-		out = append(out, line)
-	}
-	if inDHCPv4 && !inserted {
-		emitOptions(v4Indent + "  ")
-	}
-	return strings.Join(out, "\n")
-}
-
 func (s *Server) handleDHCPOptionsGet(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if code, body, err := s.doBackendJSON(ctx, s.DHCPCli, "netbee-dhcpd", http.MethodGet, "/control/dhcp/options", nil); err == nil && code == http.StatusOK {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(body)
+		return
+	}
 	opts := s.Store.Get().DHCPOptions
 	if opts == nil {
 		opts = []string{}
@@ -740,14 +709,18 @@ func (s *Server) handleDHCPOptionsSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Sync into /etc/adguardhome/AdGuardHome.yaml on live NetBee OS when present
-	if os.Geteuid() == 0 {
-		if err := s.updateAdGuardYAML(true, func(raw string) string {
-			return UpdateAdGuardDHCPOptionsYAML(raw, cleaned)
-		}); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
+	// Apply live via netbee-dhcpd Unix socket without any daemon restart.
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if code, body, err := s.doBackendJSON(ctx, s.DHCPCli, "netbee-dhcpd", http.MethodPut, "/control/dhcp/options", map[string]any{
+		"options": cleaned,
+	}); err == nil && (code < 200 || code >= 300) {
+		msg := strings.TrimSpace(string(body))
+		if msg == "" {
+			msg = fmt.Sprintf("netbee-dhcpd rejected DHCP options (HTTP %d)", code)
 		}
+		writeErr(w, code, msg)
+		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{

@@ -198,9 +198,8 @@ func (m *iperfServerManager) Status() map[string]any {
 }
 
 func (m *iperfServerManager) Start(bindIP string, port, durationSec int, lanIf, wgIf string) (map[string]any, error) {
-	// Port 3000 is reserved for the loopback-only AdGuardHome control API.
-	if port < 1024 || port > 65535 || port == 3000 {
-		return nil, fmt.Errorf("port must be between 1024 and 65535 (excluding 3000)")
+	if port < 1024 || port > 65535 {
+		return nil, fmt.Errorf("port must be between 1024 and 65535")
 	}
 	if durationSec < 10 || durationSec > 3600 {
 		return nil, fmt.Errorf("duration_seconds must be between 10 and 3600")

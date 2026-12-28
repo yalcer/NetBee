@@ -38,7 +38,8 @@ type Server struct {
 	Auth       *auth.Manager
 	Rollback   *sys.RollbackManager
 	Version    string
-	HTTPCli    *http.Client
+	DNSCli     *http.Client
+	DHCPCli    *http.Client
 	diagSem    chan struct{} // caps concurrent diagnostic subprocesses (ping/mtr/iperf3/tcpdump)
 	sseSem     chan struct{} // caps concurrent /system/stream SSE subscribers
 	iperfSrv   *iperfServerManager
@@ -50,7 +51,7 @@ type Server struct {
 	hub        *telemetryHub
 	telemetry  *localTelemetry
 	presence   *neighborPresenceTracker
-	aghMu      sync.Mutex // serializes AdGuardHome.yaml read-modify-write and daemon reloads
+	dnsMu      sync.Mutex // serializes live netbee-dnsd / netbee-dhcpd control RPCs
 	netApplyMu sync.Mutex // serializes WAN/LAN interface reconfigurations and rollback hooks
 	fwMu       sync.Mutex // serializes nftables drop-in generation, validation, and reloads
 }
@@ -67,16 +68,8 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		Auth:     authMgr,
 		Rollback: sys.NewRollbackManager(),
 		Version:  version,
-		HTTPCli: &http.Client{
-			Transport: &http.Transport{
-				DialContext:         (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
-				MaxIdleConns:        32,
-				MaxIdleConnsPerHost: 24,
-				IdleConnTimeout:     60 * time.Second,
-				// AdGuardHome's control API listens over plain loopback HTTP/1.1.
-				ForceAttemptHTTP2: false,
-			},
-		},
+		DNSCli:   newUnixHTTPClient(cfg.DNSSocketPath),
+		DHCPCli:  newUnixHTTPClient(cfg.DHCPSocketPath),
 		diagSem:   make(chan struct{}, 2),
 		sseSem:    make(chan struct{}, 16),
 		iperfSrv:  newIperfServerManager(),
@@ -514,11 +507,11 @@ func (s *Server) RestoreRuntimeOnBoot() {
 			log.Printf("boot restore WireGuard failed: %v", err)
 		} else {
 			log.Printf("boot restore WireGuard (%s) active", st.WireGuard.Interface)
-			// Ensure AdGuardHome is running and listening on wg0 if it exited before wg0 came up
-			if !sys.ProcessRunning("AdGuardHome") {
-				aghInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S85adguardhome")
-				if _, sErr := os.Stat(aghInit); sErr == nil {
-					_, _ = sys.Run(8*time.Second, aghInit, "start")
+			// Ensure netbee-dnsd is running and bound on wg0 once WireGuard comes up
+			if !sys.ProcessRunning("netbee-dnsd") {
+				dnsInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S85netbee-dnsd")
+				if _, sErr := os.Stat(dnsInit); sErr == nil {
+					_, _ = sys.Run(8*time.Second, dnsInit, "start")
 				}
 			}
 		}

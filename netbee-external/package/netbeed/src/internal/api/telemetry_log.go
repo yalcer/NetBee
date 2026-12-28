@@ -261,7 +261,7 @@ func (s *Server) StartTelemetryMonitor(ctx context.Context) {
 				disabled := s.Store.Get().DisabledServices
 				svcs := sys.ListServicesWithDisabled(disabled)
 				for _, svc := range svcs {
-					if (svc.Name == "adguardhome" || svc.Name == "nftables") && svc.Autostart && !svc.Running {
+					if (svc.Name == "netbee-dnsd" || svc.Name == "netbee-dhcpd" || svc.Name == "nftables") && svc.Autostart && !svc.Running {
 						s.telemetry.RecordThrottled("svc_down:"+svc.Name, 30*time.Minute, "error", "service", "critical_service_down",
 							fmt.Sprintf("Critical service %s is not running", svc.Name),
 							map[string]string{"service": svc.Name})

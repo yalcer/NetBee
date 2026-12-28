@@ -22,7 +22,8 @@ import (
 )
 
 var (
-	adguardYAMLPath     = "/etc/adguardhome/AdGuardHome.yaml"
+	dnsConfigPath       = "/etc/netbee/dns.json"
+	dhcpConfigPath      = "/etc/netbee/dhcp.json"
 	nftVarsPath         = "/etc/nftables.vars"
 	netifEnvPath        = "/etc/netbee/netif.env"
 	customUdevNetRules  = "/etc/udev/rules.d/11-netbee-custom-net.rules"
@@ -157,15 +158,15 @@ func syncNetIfConfigs(st config.State) error {
 	return nil
 }
 
-// routerResolvConf keeps local AdGuardHome first (glibc queries sequentially, so filtering
+// routerResolvConf keeps local netbee-dnsd first (glibc queries sequentially, so filtering
 // still applies) and adds public fallbacks so router-local OTA/DDNS/NTP lookups survive
-// an AdGuardHome stop or crash.
+// a netbee-dnsd stop or crash.
 const routerResolvConf = "search lan\nnameserver 127.0.0.1\nnameserver 1.1.1.1\nnameserver 9.9.9.9\noptions timeout:2 attempts:2\n"
 
 func syncCustomWANDNS(wan config.WANState) {
-	// Keep router-local /etc/resolv.conf pointing at local AdGuardHome (127.0.0.1)
-	// whenever AdGuardHome is installed so router CLI tools honor DNS filtering.
-	if _, err := os.Stat("/usr/bin/AdGuardHome"); err == nil {
+	// Keep router-local /etc/resolv.conf pointing at local netbee-dnsd (127.0.0.1)
+	// whenever netbee-dnsd is installed so router CLI tools honor DNS filtering.
+	if _, err := os.Stat("/usr/sbin/netbee-dnsd"); err == nil {
 		_ = config.AtomicWriteFile("/run/resolv.conf", []byte(routerResolvConf), 0644)
 		return
 	}
@@ -817,7 +818,7 @@ func RenderDHCPCDConf(lan config.LANState, wan config.WANState) string {
 	if wanPeerDNS(wan) {
 		b.WriteString("option domain_name_servers, domain_name, domain_search\n")
 	}
-	// Always keep /etc/resolv.conf pointing to local AdGuardHome (127.0.0.1)
+	// Always keep /etc/resolv.conf pointing to local netbee-dnsd (127.0.0.1)
 	b.WriteString("nohook resolv.conf\n")
 	b.WriteString("option classless_static_routes\noption interface_mtu\noption host_name\n")
 	b.WriteString("require dhcp_server_identifier\nslaac private\n")
@@ -1022,7 +1023,7 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 		"/etc/ppp/peers/wan-pppoe",
 		"/etc/ppp/pap-secrets",
 		"/etc/ppp/chap-secrets",
-		adguardYAMLPath,
+		dnsConfigPath,
 		s.sqmConfPath(),
 		nftVarsPath,
 		ipv6GateNftPath,
@@ -1062,7 +1063,7 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
 		if oldWAN.IPv6PD != req.IPv6PD {
-			s.syncIPv6AdGuardBindHosts(reverted, reverted.WAN.IPv6PD || radvdConfExists())
+			s.syncIPv6DNSBindHosts(reverted, reverted.WAN.IPv6PD || radvdConfExists())
 		}
 		s.iperfSrv.ReapplyFirewallRules()
 		restorePersistedRoutes(reverted.StaticRoutes)
@@ -1163,7 +1164,7 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 	s.iperfSrv.ReapplyFirewallRules()
 	restorePersistedRoutes(st.StaticRoutes)
 	if oldWAN.IPv6PD != req.IPv6PD {
-		s.syncIPv6AdGuardBindHosts(st, ipv6Enabled)
+		s.syncIPv6DNSBindHosts(st, ipv6Enabled)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1214,185 +1215,17 @@ func deriveDHCPRange(ipStr, maskStr string) (string, string) {
 	return first.String(), last.String()
 }
 
-// UpdateAdGuardLANConfig updates AdGuardHome.yaml DNS bind_hosts and DHCPv4 subnet/gateway/pool
-// when the LAN interface or IP changes, without touching dhcp.dhcpv6.range_start or unrelated lists.
-func UpdateAdGuardLANConfig(raw string, oldLAN, newLAN config.LANState) string {
-	startIP, endIP := deriveDHCPRange(newLAN.IP, newLAN.Netmask)
-	lines := strings.Split(raw, "\n")
-	section := ""
-	inBindHosts := false
-	inDHCPv4 := false
-	inRewrites := false
-
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		leading := len(line) - len(strings.TrimLeft(line, " \t"))
-		indent := line[:leading]
-
-		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
-			if leading == 0 {
-				section = strings.TrimSuffix(trimmed, ":")
-				inBindHosts = false
-				inDHCPv4 = false
-				inRewrites = false
-				continue
-			}
-			if section == "dns" && leading == 2 {
-				if inBindHosts && strings.HasPrefix(trimmed, "-") {
-					// yaml/v4 SetIndent(2) aligns sequence items with key indent
-				} else {
-					inBindHosts = strings.HasPrefix(trimmed, "bind_hosts:")
-					continue
-				}
-			}
-			if section == "filtering" && leading == 2 {
-				if inRewrites && strings.HasPrefix(trimmed, "-") {
-					// yaml/v4 SetIndent(2) aligns sequence items with key indent
-				} else {
-					inRewrites = strings.HasPrefix(trimmed, "rewrites:")
-					continue
-				}
-			}
-			if section == "dhcp" && leading == 2 {
-				inDHCPv4 = trimmed == "dhcpv4:"
-				if strings.HasPrefix(trimmed, "interface_name:") {
-					lines[i] = indent + "interface_name: " + newLAN.Interface
-				}
-				continue
-			}
-		}
-
-		switch {
-		case inBindHosts && oldLAN.IP != "" && strings.HasPrefix(trimmed, "-") && strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "-")), `"'`) == oldLAN.IP:
-			lines[i] = indent + "- " + newLAN.IP
-		case inRewrites && oldLAN.IP != "" && strings.HasPrefix(trimmed, "answer:") && strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "answer:")), `"'`) == oldLAN.IP:
-			lines[i] = indent + "answer: " + newLAN.IP
-		case inDHCPv4 && strings.HasPrefix(trimmed, "gateway_ip:"):
-			lines[i] = indent + "gateway_ip: " + newLAN.IP
-		case inDHCPv4 && strings.HasPrefix(trimmed, "subnet_mask:"):
-			lines[i] = indent + "subnet_mask: " + newLAN.Netmask
-		case inDHCPv4 && strings.HasPrefix(trimmed, "range_start:"):
-			lines[i] = indent + "range_start: " + startIP
-		case inDHCPv4 && strings.HasPrefix(trimmed, "range_end:"):
-			lines[i] = indent + "range_end: " + endIP
+// syncLANDNSAndDHCP live-updates netbee-dhcpd (LAN interface, gateway, subnet & pool)
+// and netbee-dnsd (bind_hosts & lan_ip) over their root-only Unix control sockets.
+func (s *Server) syncLANDNSAndDHCP(st config.State, lan config.LANState) {
+	_ = s.syncDHCPLANConfig(lan)
+	wgIPStr := ""
+	if st.WireGuard.Enabled && st.WireGuard.Address != "" {
+		if parsedIP, _, pErr := net.ParseCIDR(st.WireGuard.Address); pErr == nil && parsedIP != nil {
+			wgIPStr = parsedIP.String()
 		}
 	}
-	return strings.Join(lines, "\n")
-}
-
-// replaceAdGuardBindHosts rewrites dns.bind_hosts in AdGuardHome.yaml cleanly while
-// preserving YAML indentation and avoiding redundant rewrites across quote styles.
-func replaceAdGuardBindHosts(raw string, desired, desiredNorm []string, preserveWildcardV6 bool) string {
-	lines := strings.Split(raw, "\n")
-	section := ""
-	startIdx := -1
-	endIdx := -1
-	itemIndent := "    "
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		leading := len(line) - len(strings.TrimLeft(line, " \t"))
-		if trimmed != "" && !strings.HasPrefix(trimmed, "#") {
-			if leading == 0 {
-				if startIdx >= 0 && endIdx < 0 {
-					endIdx = i
-				}
-				section = strings.TrimSuffix(trimmed, ":")
-				continue
-			}
-			if section == "dns" && leading == 2 {
-				if startIdx >= 0 && endIdx < 0 {
-					if strings.HasPrefix(trimmed, "-") {
-						itemIndent = line[:leading]
-						continue
-					}
-					endIdx = i
-				}
-				if strings.HasPrefix(trimmed, "bind_hosts:") {
-					startIdx = i
-				}
-				continue
-			}
-			if startIdx >= 0 && endIdx < 0 && strings.HasPrefix(trimmed, "-") {
-				itemIndent = line[:leading]
-			}
-		}
-	}
-	if startIdx < 0 {
-		return raw
-	}
-	if endIdx < 0 {
-		endIdx = len(lines)
-	}
-	existingNorm := make([]string, 0, endIdx-startIdx)
-	for i := startIdx + 1; i < endIdx; i++ {
-		t := strings.TrimSpace(lines[i])
-		if strings.HasPrefix(t, "-") {
-			val := strings.Trim(strings.TrimSpace(strings.TrimPrefix(t, "-")), `"'`)
-			if preserveWildcardV6 && val == "::" {
-				return raw
-			}
-			if val != "" {
-				existingNorm = append(existingNorm, val)
-			}
-		}
-	}
-	if len(existingNorm) == len(desiredNorm) {
-		same := true
-		for i := range desiredNorm {
-			if existingNorm[i] != desiredNorm[i] {
-				same = false
-				break
-			}
-		}
-		if same {
-			return raw
-		}
-	}
-	replacement := make([]string, 0, len(desired)+1)
-	replacement = append(replacement, lines[startIdx])
-	for _, host := range desired {
-		replacement = append(replacement, itemIndent+"- "+host)
-	}
-	out := make([]string, 0, len(lines)-(endIdx-startIdx)+len(replacement))
-	out = append(out, lines[:startIdx]...)
-	out = append(out, replacement...)
-	out = append(out, lines[endIdx:]...)
-	return strings.Join(out, "\n")
-}
-
-// UpdateAdGuardWireGuardBindHost ensures AdGuardHome.yaml dns.bind_hosts includes
-// 127.0.0.1, lanIP, and (when enabled) wgIP so WireGuard peers can resolve DNS on
-// either the LAN gateway IP or the WireGuard gateway IP without touching other sections.
-func UpdateAdGuardWireGuardBindHost(raw, lanIP, wgIP string, enabled bool) string {
-	if lanIP == "" {
-		lanIP = "192.168.10.1"
-	}
-	desired := []string{"127.0.0.1", lanIP}
-	if enabled && wgIP != "" && wgIP != "127.0.0.1" && wgIP != lanIP && net.ParseIP(wgIP) != nil {
-		desired = append(desired, wgIP)
-	}
-	return replaceAdGuardBindHosts(raw, desired, desired, true)
-}
-
-// UpdateAdGuardIPv6BindHosts switches AdGuardHome.yaml dns.bind_hosts between dual-stack
-// (["0.0.0.0", "::"] when IPv6 is explicitly enabled) and strict IPv4-only (127.0.0.1, lanIP,
-// and optional wgIP when IPv6 is disabled) so DNS never exposes IPv6 sockets when IPv6 is off.
-func UpdateAdGuardIPv6BindHosts(raw, lanIP, wgIP string, wgEnabled, ipv6Enabled bool) string {
-	if lanIP == "" {
-		lanIP = "192.168.10.1"
-	}
-	var desired, desiredNorm []string
-	if ipv6Enabled {
-		desired = []string{"0.0.0.0", `'::'`}
-		desiredNorm = []string{"0.0.0.0", "::"}
-	} else {
-		desired = []string{"127.0.0.1", lanIP}
-		if wgEnabled && wgIP != "" && wgIP != "127.0.0.1" && wgIP != lanIP && net.ParseIP(wgIP) != nil {
-			desired = append(desired, wgIP)
-		}
-		desiredNorm = desired
-	}
-	return replaceAdGuardBindHosts(raw, desired, desiredNorm, false)
+	_ = s.syncDNSBindHosts(computeDNSBindHosts(lan.IP, wgIPStr, st.WireGuard.Enabled, st.WAN.IPv6PD || radvdConfExists()), lan.IP)
 }
 
 func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
@@ -1419,23 +1252,29 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 		"/etc/chrony.conf",
 		"/etc/default/dropbear",
 		"/etc/hosts",
-		adguardYAMLPath,
+		dnsConfigPath,
+		dhcpConfigPath,
 		nftVarsPath,
 		netifEnvPath,
 		customUdevNetRules,
 		uiNftDropInPath,
 		s.Cfg.StatePath,
 	}
-	origAGHBytes, _ := os.ReadFile(adguardYAMLPath)
+	origDNSBytes, _ := os.ReadFile(dnsConfigPath)
+	origDHCPBytes, _ := os.ReadFile(dhcpConfigPath)
 	s.Rollback.Begin("LAN configuration update", time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
 		s.netApplyMu.Lock()
 		defer s.netApplyMu.Unlock()
 		_ = s.Store.Reload()
 		reverted := s.Store.Get()
-		s.aghMu.Lock()
-		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85adguardhome", "stop")
-		if len(origAGHBytes) > 0 {
-			_ = config.AtomicWriteFile(adguardYAMLPath, origAGHBytes, 0600)
+		s.dnsMu.Lock()
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85netbee-dnsd", "stop")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S84netbee-dhcpd", "stop")
+		if len(origDNSBytes) > 0 {
+			_ = config.AtomicWriteFile(dnsConfigPath, origDNSBytes, 0600)
+		}
+		if len(origDHCPBytes) > 0 {
+			_ = config.AtomicWriteFile(dhcpConfigPath, origDHCPBytes, 0600)
 		}
 		_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", req.Interface)
 		_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", reverted.LAN.Interface)
@@ -1457,8 +1296,9 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 		} else if reverted.Firewall.FlowOffload {
 			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
-		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85adguardhome", "start")
-		s.aghMu.Unlock()
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S84netbee-dhcpd", "start")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85netbee-dnsd", "start")
+		s.dnsMu.Unlock()
 		s.iperfSrv.ReapplyFirewallRules()
 		restorePersistedRoutes(reverted.StaticRoutes)
 	})
@@ -1499,25 +1339,12 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 	_ = config.AtomicWriteFile("/etc/hosts", []byte(renderHostsFile(req.IP, host)), 0644)
 	_ = config.AtomicWriteFile(uiNftDropInPath, []byte(RenderCustomNFTForLAN(st.Firewall, req)), 0644)
 
-	hasAGHYAML := false
-	if aghRaw, err := os.ReadFile(adguardYAMLPath); err == nil {
-		hasAGHYAML = true
-		_ = config.AtomicWriteFile(adguardYAMLPath, []byte(UpdateAdGuardLANConfig(string(aghRaw), oldLAN, req)), 0600)
-	}
-
 	// Apply live after flushing HTTP 200 response, flushing the old LAN IP first so phantom IPs never remain
 	if _, err := os.Stat("/etc/init.d/S40network"); err == nil {
-		go func(updateAGH bool, prevLAN, nextLAN config.LANState, stateSnap config.State) {
+		go func(prevLAN, nextLAN config.LANState, stateSnap config.State) {
 			time.Sleep(400 * time.Millisecond)
 			s.netApplyMu.Lock()
 			defer s.netApplyMu.Unlock()
-			if updateAGH {
-				s.aghMu.Lock()
-				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S85adguardhome", "stop")
-				if freshYAML, rErr := os.ReadFile(adguardYAMLPath); rErr == nil {
-					_ = config.AtomicWriteFile(adguardYAMLPath, []byte(UpdateAdGuardLANConfig(string(freshYAML), prevLAN, nextLAN)), 0600)
-				}
-			}
 			_, _ = sys.Run(5*time.Second, "vnstat", "--add", "-i", nextLAN.Interface)
 			_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", prevLAN.Interface)
 			_, _ = sys.Run(10*time.Second, "ifup", "-f", nextLAN.Interface)
@@ -1546,14 +1373,10 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 			} else if stateSnap.Firewall.FlowOffload {
 				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 			}
-			if updateAGH {
-				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S85adguardhome", "start")
-				s.waitForAdGuardReady(8 * time.Second)
-				s.aghMu.Unlock()
-			}
+			s.syncLANDNSAndDHCP(stateSnap, nextLAN)
 			s.iperfSrv.ReapplyFirewallRules()
 			restorePersistedRoutes(stateSnap.StaticRoutes)
-		}(hasAGHYAML, oldLAN, req, st)
+		}(oldLAN, req, st)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1618,7 +1441,8 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		chapSecretsPath,
 		dropbearDefaultPath,
 		hostsConfPath,
-		adguardYAMLPath,
+		dnsConfigPath,
+		dhcpConfigPath,
 		sqmConfPath,
 		nftVarsPath,
 		ipv6GateNftPath,
@@ -1628,16 +1452,21 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		s.Cfg.StatePath,
 	}
 
-	origAGHBytes, _ := os.ReadFile(adguardYAMLPath)
+	origDNSBytes, _ := os.ReadFile(dnsConfigPath)
+	origDHCPBytes, _ := os.ReadFile(dhcpConfigPath)
 	s.Rollback.Begin("LAN/WAN interface role swap", time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
 		s.netApplyMu.Lock()
 		defer s.netApplyMu.Unlock()
 		_ = s.Store.Reload()
 		reverted := s.Store.Get()
-		s.aghMu.Lock()
-		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85adguardhome", "stop")
-		if len(origAGHBytes) > 0 {
-			_ = config.AtomicWriteFile(adguardYAMLPath, origAGHBytes, 0600)
+		s.dnsMu.Lock()
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85netbee-dnsd", "stop")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S84netbee-dhcpd", "stop")
+		if len(origDNSBytes) > 0 {
+			_ = config.AtomicWriteFile(dnsConfigPath, origDNSBytes, 0600)
+		}
+		if len(origDHCPBytes) > 0 {
+			_ = config.AtomicWriteFile(dhcpConfigPath, origDHCPBytes, 0600)
 		}
 		stopPPPDAndWait()
 		if wanUsesVLAN(nextWAN) {
@@ -1669,8 +1498,9 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		} else if !revSQM && reverted.Firewall.FlowOffload {
 			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
-		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85adguardhome", "start")
-		s.aghMu.Unlock()
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S84netbee-dhcpd", "start")
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85netbee-dnsd", "start")
+		s.dnsMu.Unlock()
 		s.iperfSrv.ReapplyFirewallRules()
 		restorePersistedRoutes(reverted.StaticRoutes)
 	})
@@ -1727,12 +1557,6 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 	_ = config.AtomicWriteFile(hostsConfPath, []byte(renderHostsFile(nextLAN.IP, host)), 0644)
 	_ = config.AtomicWriteFile(uiNftDropInPath, []byte(RenderCustomNFTForLAN(st.Firewall, nextLAN)), 0644)
 
-	hasAGHYAML := false
-	if aghRaw, err := os.ReadFile(adguardYAMLPath); err == nil {
-		hasAGHYAML = true
-		_ = config.AtomicWriteFile(adguardYAMLPath, []byte(UpdateAdGuardLANConfig(string(aghRaw), oldLAN, nextLAN)), 0600)
-	}
-
 	var sqmEnabled bool
 	if sqmRaw, err := os.ReadFile(sqmConfPath); err == nil {
 		sqmCfg := ParseSQMConf(string(sqmRaw))
@@ -1742,17 +1566,10 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if _, err := os.Stat("/etc/init.d/S40network"); err == nil {
-		go func(updateAGH bool, prevLAN, curLAN config.LANState, stateSnap config.State, runSQM bool) {
+		go func(prevLAN, curLAN config.LANState, stateSnap config.State, runSQM bool) {
 			time.Sleep(400 * time.Millisecond)
 			s.netApplyMu.Lock()
 			defer s.netApplyMu.Unlock()
-			if updateAGH {
-				s.aghMu.Lock()
-				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S85adguardhome", "stop")
-				if freshYAML, rErr := os.ReadFile(adguardYAMLPath); rErr == nil {
-					_ = config.AtomicWriteFile(adguardYAMLPath, []byte(UpdateAdGuardLANConfig(string(freshYAML), prevLAN, curLAN)), 0600)
-				}
-			}
 			stopPPPDAndWait()
 			if wanUsesVLAN(oldWAN) {
 				_, _ = sys.Run(3*time.Second, "ip", "link", "del", wanLogicalDev(oldWAN))
@@ -1798,14 +1615,10 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 			} else if !runSQM && stateSnap.Firewall.FlowOffload {
 				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 			}
-			if updateAGH {
-				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S85adguardhome", "start")
-				s.waitForAdGuardReady(8 * time.Second)
-				s.aghMu.Unlock()
-			}
+			s.syncLANDNSAndDHCP(stateSnap, curLAN)
 			s.iperfSrv.ReapplyFirewallRules()
 			restorePersistedRoutes(stateSnap.StaticRoutes)
-		}(hasAGHYAML, oldLAN, nextLAN, st, sqmEnabled)
+		}(oldLAN, nextLAN, st, sqmEnabled)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{

@@ -237,14 +237,13 @@ func (s *Server) handleSetWireGuard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	// Sync AdGuardHome DNS bind_hosts cleanly under s.aghMu so WireGuard clients can resolve DNS
+	// Sync netbee-dnsd bind_hosts live over Unix socket so WireGuard peers can resolve DNS
 	wgIPStr := ""
 	if parsedIP, _, pErr := net.ParseCIDR(next.Address); pErr == nil && parsedIP != nil {
 		wgIPStr = parsedIP.String()
 	}
-	_ = s.updateAdGuardYAML(true, func(raw string) string {
-		return UpdateAdGuardWireGuardBindHost(raw, fullState.LAN.IP, wgIPStr, next.Enabled)
-	})
+	ipv6On := fullState.WAN.IPv6PD || radvdConfExists()
+	_ = s.syncDNSBindHosts(computeDNSBindHosts(fullState.LAN.IP, wgIPStr, next.Enabled, ipv6On), "")
 	if _, err := os.Stat(nftVarsPath); err == nil {
 		_ = syncNetIfConfigs(fullState)
 	}

@@ -153,16 +153,14 @@ func flushGlobalIPv6Addresses(st config.State) {
 	}
 }
 
-func (s *Server) syncIPv6AdGuardBindHosts(st config.State, ipv6Enabled bool) {
+func (s *Server) syncIPv6DNSBindHosts(st config.State, ipv6Enabled bool) {
 	wgIPStr := ""
 	if st.WireGuard.Enabled && st.WireGuard.Address != "" {
 		if parsedIP, _, pErr := net.ParseCIDR(st.WireGuard.Address); pErr == nil && parsedIP != nil {
 			wgIPStr = parsedIP.String()
 		}
 	}
-	_ = s.updateAdGuardYAML(true, func(raw string) string {
-		return UpdateAdGuardIPv6BindHosts(raw, st.LAN.IP, wgIPStr, st.WireGuard.Enabled, ipv6Enabled)
-	})
+	_ = s.syncDNSBindHosts(computeDNSBindHosts(st.LAN.IP, wgIPStr, st.WireGuard.Enabled, ipv6Enabled), "")
 }
 
 func (s *Server) syncIPv6SecurityGate(st config.State, ipv6Enabled bool, forceReload bool) {
@@ -179,7 +177,7 @@ func (s *Server) syncIPv6SecurityGate(st config.State, ipv6Enabled bool, forceRe
 	if !ipv6Enabled {
 		flushGlobalIPv6Addresses(st)
 	}
-	s.syncIPv6AdGuardBindHosts(st, ipv6Enabled)
+	s.syncIPv6DNSBindHosts(st, ipv6Enabled)
 }
 
 func lanIPv6Addresses(lanIface string) (globalCIDR, prefixCIDR, linkLocal string, rdnss []string) {
@@ -806,7 +804,9 @@ var SupportedCronActions = []CronActionSpec{
 }
 
 var cronControllableServices = map[string]string{
-	"adguardhome": "/etc/init.d/S85adguardhome",
+	"netbee-dnsd":  "/etc/init.d/S85netbee-dnsd",
+	"netbee-dhcpd": "/etc/init.d/S84netbee-dhcpd",
+	"adguardhome":  "/etc/init.d/S85netbee-dnsd",
 	"chronyd":     "/etc/init.d/S49chronyd",
 	"dhcpcd":      "/etc/init.d/S41dhcpcd",
 	"dropbear":    "/etc/init.d/S50dropbear",

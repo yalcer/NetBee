@@ -36,12 +36,34 @@ import (
 	"github.com/yalcer/netbee/netbeed/internal/sys"
 )
 
-func newTestServer(t *testing.T, adguardURL string, corsOrigins ...string) (*Server, string) {
+func newTestUnixBackend(t *testing.T, handler http.HandlerFunc) string {
+	t.Helper()
+	sockPath := filepath.Join(t.TempDir(), "ctl.sock")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: handler}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() {
+		_ = srv.Close()
+		_ = ln.Close()
+	})
+	return sockPath
+}
+
+func newTestServer(t *testing.T, backendSock string, corsOrigins ...string) (*Server, string) {
 	t.Helper()
 	dir := t.TempDir()
 	webDir := filepath.Join(dir, "web")
 	_ = os.MkdirAll(webDir, 0755)
 	_ = os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<html>netbee-spa</html>"), 0644)
+
+	dnsSock, dhcpSock := backendSock, backendSock
+	if backendSock == "" {
+		dnsSock = filepath.Join(dir, "missing-dns.sock")
+		dhcpSock = filepath.Join(dir, "missing-dhcp.sock")
+	}
 
 	if len(corsOrigins) == 0 {
 		corsOrigins = []string{"http://localhost:5173"}
@@ -55,9 +77,8 @@ func newTestServer(t *testing.T, adguardURL string, corsOrigins ...string) (*Ser
 		RCLocalPath:            filepath.Join(dir, "rc.local"),
 		PacketSteeringConfPath: filepath.Join(dir, "packet-steering.conf"),
 		SQMConfPath:            filepath.Join(dir, "sqm.conf"),
-		AdGuardURL:             adguardURL,
-		AdGuardUser:            "admin",
-		AdGuardPass:            "netbee",
+		DNSSocketPath:          dnsSock,
+		DHCPSocketPath:         dhcpSock,
 		RollbackSeconds:        2,
 		CORSOrigins:            corsOrigins,
 	}
@@ -534,7 +555,7 @@ func TestSubsystemIntegrationsWireGuardTLSAndServices(t *testing.T) {
 		t.Fatalf("DELETE /api/v1/services/cron/nightly_wan failed: %d", rec.Code)
 	}
 
-	// iperf3 server status & port validation guard (port 3000 AdGuardHome and <1024 rejected)
+	// iperf3 server status & port validation guard (<1024 and >65535 rejected)
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/diag/iperf3/server", nil)
 	req.Header.Set("Authorization", authHdr)
 	rec = httptest.NewRecorder()
@@ -542,7 +563,7 @@ func TestSubsystemIntegrationsWireGuardTLSAndServices(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"running":false`) {
 		t.Fatalf("GET /api/v1/diag/iperf3/server unexpected: %d %s", rec.Code, rec.Body.String())
 	}
-	for _, badPort := range []string{`{"port":80}`, `{"port":3000}`} {
+	for _, badPort := range []string{`{"port":80}`, `{"port":70000}`} {
 		req = httptest.NewRequest(http.MethodPost, "/api/v1/diag/iperf3/server", bytes.NewBufferString(badPort))
 		req.Header.Set("Authorization", authHdr)
 		rec = httptest.NewRecorder()
@@ -582,16 +603,15 @@ func TestFirewallDropbearAndAdGuardExtendedEndpoints(t *testing.T) {
 		t.Fatalf("unexpected WG client config:\n%s", conf)
 	}
 
-	// AdGuard extended DNS endpoints (dns_info, filtering/refresh, blocked_services, cache_clear)
+	// Extended DNS endpoints (dns_info, filtering/refresh, blocked_services, cache_clear)
 	seen := map[string]bool{}
-	mockAGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mockSock := newTestUnixBackend(t, func(w http.ResponseWriter, r *http.Request) {
 		seen[r.Method+" "+r.URL.Path] = true
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
-	}))
-	defer mockAGH.Close()
+	})
 
-	srv, _ := newTestServer(t, mockAGH.URL)
+	srv, _ := newTestServer(t, mockSock)
 	h := srv.Handler()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewBufferString(`{"username":"admin","password":"netbee"}`)))
@@ -633,7 +653,7 @@ func TestAdGuardParityRoutesAndSafeProxyAllowlist(t *testing.T) {
 		body   string
 	}
 	var calls []upstreamCall
-	mockAGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mockSock := newTestUnixBackend(t, func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		calls = append(calls, upstreamCall{method: r.Method, path: r.URL.Path, query: r.URL.RawQuery, body: string(body)})
 		w.Header().Set("Content-Type", "application/json")
@@ -648,10 +668,9 @@ func TestAdGuardParityRoutesAndSafeProxyAllowlist(t *testing.T) {
 			return
 		}
 		_, _ = w.Write([]byte(`{"ok":true,"enabled":true}`))
-	}))
-	defer mockAGH.Close()
+	})
 
-	srv, _ := newTestServer(t, mockAGH.URL)
+	srv, _ := newTestServer(t, mockSock)
 	defer srv.Close()
 	h := srv.Handler()
 	loginRec := httptest.NewRecorder()
@@ -687,7 +706,7 @@ func TestAdGuardParityRoutesAndSafeProxyAllowlist(t *testing.T) {
 		{http.MethodGet, "/api/v1/dns/mobileconfig/doh?host=dns.example.net&client_id=lan-client", "", http.MethodGet, "/apple/doh.mobileconfig", "host=dns.example.net&client_id=lan-client"},
 		{http.MethodGet, "/api/v1/dns/mobileconfig/dot?host=dns.example.net", "", http.MethodGet, "/apple/dot.mobileconfig", "host=dns.example.net"},
 		{http.MethodPost, "/api/v1/dhcp/find-active", `{"interface":"eth0"}`, http.MethodPost, "/control/dhcp/find_active_dhcp", ""},
-		{http.MethodPost, "/api/v1/dhcp/reset", "", http.MethodPost, "/control/dhcp/set_config", ""},
+		{http.MethodPost, "/api/v1/dhcp/reset", "", http.MethodPost, "/control/dhcp/reset", ""},
 		{http.MethodPost, "/api/v1/dhcp/leases/reset", "", http.MethodPost, "/control/dhcp/reset_leases", ""},
 	}
 
@@ -1238,17 +1257,16 @@ func TestFirewallMultiMemberSetsAndCSPHeader(t *testing.T) {
 func TestAdGuardV1BlockedServicesAndTLSReset(t *testing.T) {
 	var lastMethod, lastPath string
 	var lastBody map[string]any
-	mockAGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mockSock := newTestUnixBackend(t, func(w http.ResponseWriter, r *http.Request) {
 		lastMethod = r.Method
 		lastPath = r.URL.Path
 		lastBody = nil
 		_ = json.NewDecoder(r.Body).Decode(&lastBody)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
-	}))
-	defer mockAGH.Close()
+	})
 
-	srv, _ := newTestServer(t, mockAGH.URL)
+	srv, _ := newTestServer(t, mockSock)
 	defer srv.Close()
 	h := srv.Handler()
 
@@ -1309,14 +1327,17 @@ func TestAdGuardV1BlockedServicesAndTLSReset(t *testing.T) {
 
 func TestPhase1All13BackendFeatures(t *testing.T) {
 	seenAGH := map[string]bool{}
-	mockAGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mockSock := newTestUnixBackend(t, func(w http.ResponseWriter, r *http.Request) {
 		seenAGH[r.Method+" "+r.URL.Path] = true
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/control/dhcp/status" {
+			_, _ = w.Write([]byte(`{"enabled":true,"interface_name":"eth0","v4":{"gateway_ip":"192.168.10.1","subnet_mask":"255.255.255.0","range_start":"192.168.10.100","range_end":"192.168.10.200","lease_duration":43200,"options":[]}}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"ok":true,"enabled":true}`))
-	}))
-	defer mockAGH.Close()
+	})
 
-	srv, _ := newTestServer(t, mockAGH.URL)
+	srv, _ := newTestServer(t, mockSock)
 	defer srv.Close()
 	h := srv.Handler()
 
@@ -1371,18 +1392,13 @@ func TestPhase1All13BackendFeatures(t *testing.T) {
 		t.Fatalf("expected packet steering mode all_cpus, got %q", got)
 	}
 
-	// #32: Custom DHCPv4 Options validation + AdGuardHome.yaml updater + API persistence
+	// #32: Custom DHCPv4 Options validation + live Unix socket persistence
 	optNorm, err := ValidateDHCPOptionLine("42 ip 192.168.10.1")
 	if err != nil || optNorm != "42 ip 192.168.10.1" {
 		t.Fatalf("ValidateDHCPOptionLine failed: %v %q", err, optNorm)
 	}
 	if _, err := ValidateDHCPOptionLine("999 ip 192.168.10.1"); err == nil {
 		t.Fatal("expected invalid DHCP option code 999 to fail")
-	}
-	sampleYAML := "dns:\n  port: 53\ndhcp:\n  enabled: true\n  interface_name: eth0\n  dhcpv4:\n    gateway_ip: 192.168.10.1\n    range_start: 192.168.10.100\n  dhcpv6:\n    range_start: \"\"\n"
-	updatedYAML := UpdateAdGuardDHCPOptionsYAML(sampleYAML, []string{"42 ip 192.168.10.1", "66 text 192.168.10.50"})
-	if !strings.Contains(updatedYAML, "options:\n      - \"42 ip 192.168.10.1\"\n      - \"66 text 192.168.10.50\"") {
-		t.Fatalf("unexpected UpdateAdGuardDHCPOptionsYAML output:\n%s", updatedYAML)
 	}
 	if r := doReq(http.MethodPut, "/api/v1/dhcp/options", `{"options":["42 ip 192.168.10.1","6 ips 192.168.10.1,1.1.1.1"]}`); r.Code != http.StatusOK {
 		t.Fatalf("PUT /api/v1/dhcp/options failed: %d %s", r.Code, r.Body.String())
@@ -1552,7 +1568,7 @@ func TestAdGuardPerEndpointTimeoutsAndErrors(t *testing.T) {
 	adguardDefaultTimeout = 120 * time.Millisecond
 	adguardLongTimeout = 500 * time.Millisecond
 
-	slowAGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	slowSock := newTestUnixBackend(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/control/filtering/refresh":
 			// Exceeds adguardDefaultTimeout (120ms) but finishes within adguardLongTimeout (500ms)
@@ -1567,8 +1583,7 @@ func TestAdGuardPerEndpointTimeoutsAndErrors(t *testing.T) {
 		default:
 			w.WriteHeader(http.StatusOK)
 		}
-	}))
-	defer slowAGH.Close()
+	})
 
 	loginToken := func(h http.Handler) string {
 		t.Helper()
@@ -1583,7 +1598,7 @@ func TestAdGuardPerEndpointTimeoutsAndErrors(t *testing.T) {
 		return body.Token
 	}
 
-	srv, _ := newTestServer(t, slowAGH.URL)
+	srv, _ := newTestServer(t, slowSock)
 	defer srv.Close()
 	h := srv.Handler()
 	token := loginToken(h)
@@ -1603,16 +1618,12 @@ func TestAdGuardPerEndpointTimeoutsAndErrors(t *testing.T) {
 	reqTimeout.Header.Set("Authorization", "Bearer "+token)
 	recTimeout := httptest.NewRecorder()
 	h.ServeHTTP(recTimeout, reqTimeout)
-	if recTimeout.Code != http.StatusGatewayTimeout || !strings.Contains(recTimeout.Body.String(), "AdGuardHome did not finish status") {
+	if recTimeout.Code != http.StatusGatewayTimeout || !strings.Contains(recTimeout.Body.String(), "netbee-dnsd did not finish status") {
 		t.Fatalf("expected 504 timeout error, got %d: %s", recTimeout.Code, recTimeout.Body.String())
 	}
 
-	// 4. Connection refused maps to 503 Service Unavailable
-	deadAGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	deadURL := deadAGH.URL
-	deadAGH.Close()
-
-	srvDead, _ := newTestServer(t, deadURL)
+	// 4. Missing/stopped Unix socket maps to 503 Service Unavailable
+	srvDead, _ := newTestServer(t, filepath.Join(t.TempDir(), "dead-dns.sock"))
 	defer srvDead.Close()
 	hDead := srvDead.Handler()
 	tokenDead := loginToken(hDead)
@@ -1620,7 +1631,7 @@ func TestAdGuardPerEndpointTimeoutsAndErrors(t *testing.T) {
 	reqRefused.Header.Set("Authorization", "Bearer "+tokenDead)
 	recRefused := httptest.NewRecorder()
 	hDead.ServeHTTP(recRefused, reqRefused)
-	if recRefused.Code != http.StatusServiceUnavailable || !strings.Contains(recRefused.Body.String(), "AdGuardHome service is not running") {
+	if recRefused.Code != http.StatusServiceUnavailable || !strings.Contains(recRefused.Body.String(), "netbee-dnsd service is not running") {
 		t.Fatalf("expected 503 refused error, got %d: %s", recRefused.Code, recRefused.Body.String())
 	}
 }
@@ -1696,7 +1707,7 @@ func TestRAUCOTAHelpersAndEndpoints(t *testing.T) {
 	}
 
 	// 5. Authenticated GET /api/v1/system/ota/status & /progress respond 200 cleanly
-	srv, _ := newTestServer(t, "http://127.0.0.1:1")
+	srv, _ := newTestServer(t, "")
 	defer srv.Close()
 	h := srv.Handler()
 	loginRec := httptest.NewRecorder()
@@ -1722,68 +1733,7 @@ func TestRAUCOTAHelpersAndEndpoints(t *testing.T) {
 }
 
 func TestAdGuardYAMLHardeningAndNullSafety(t *testing.T) {
-	// 1. UpdateAdGuardDHCPOptionsYAML must cleanly replace yaml/v4 SetIndent(2) sequences
-	sampleYAML := strings.Join([]string{
-		"dhcp:",
-		"  enabled: true",
-		"  interface_name: eth0",
-		"  dhcpv4:",
-		"    gateway_ip: 192.168.10.1",
-		"    options:",
-		"    - 42 ip 192.168.10.1",
-		"    - 66 text old.lan",
-		"    lease_duration: 43200",
-		"  dhcpv6:",
-		"    range_start: \"\"",
-		"    lease_duration: 86400",
-	}, "\n")
-	cleared := UpdateAdGuardDHCPOptionsYAML(sampleYAML, nil)
-	if strings.Contains(cleared, "42 ip 192.168.10.1") || strings.Contains(cleared, "old.lan") {
-		t.Fatalf("stale yaml/v4 option items leaked after clear:\n%s", cleared)
-	}
-	if !strings.Contains(cleared, "    options: []\n    lease_duration: 43200") {
-		t.Fatalf("unexpected cleared options YAML:\n%s", cleared)
-	}
-
-	// 2. UpdateAdGuardLANConfig must NOT corrupt dhcp.dhcpv6.range_start or unrelated lists
-	lanYAML := strings.Join([]string{
-		"dns:",
-		"  bind_hosts:",
-		"  - 127.0.0.1",
-		"  - 192.168.10.1",
-		"  allowed_clients:",
-		"  - 192.168.10.1",
-		"dhcp:",
-		"  enabled: true",
-		"  interface_name: eth0",
-		"  dhcpv4:",
-		"    gateway_ip: 192.168.10.1",
-		"    subnet_mask: 255.255.255.0",
-		"    range_start: 192.168.10.100",
-		"    range_end: 192.168.10.200",
-		"  dhcpv6:",
-		"    range_start: \"\"",
-		"    lease_duration: 86400",
-	}, "\n")
-	updatedLAN := UpdateAdGuardLANConfig(
-		lanYAML,
-		config.LANState{Interface: "eth0", IP: "192.168.10.1", Netmask: "255.255.255.0"},
-		config.LANState{Interface: "eth1", IP: "10.20.0.1", Netmask: "255.255.255.0"},
-	)
-	if !strings.Contains(updatedLAN, "  bind_hosts:\n  - 127.0.0.1\n  - 10.20.0.1") {
-		t.Fatalf("bind_hosts not updated properly:\n%s", updatedLAN)
-	}
-	if !strings.Contains(updatedLAN, "  allowed_clients:\n  - 192.168.10.1") {
-		t.Fatalf("unrelated allowed_clients list was unexpectedly rewritten:\n%s", updatedLAN)
-	}
-	if !strings.Contains(updatedLAN, "  dhcpv6:\n    range_start: \"\"") {
-		t.Fatalf("dhcpv6.range_start was corrupted with IPv4:\n%s", updatedLAN)
-	}
-	if !strings.Contains(updatedLAN, "    range_start: 10.20.0.100") {
-		t.Fatalf("dhcpv4.range_start not updated:\n%s", updatedLAN)
-	}
-
-	// 3. ValidateDHCPOptionLine accepts extended AGH v1.0.0 types (u16, del, bool, dur)
+	// 1. ValidateDHCPOptionLine accepts extended AGH v1.0.0 types (u16, del, bool, dur)
 	for _, good := range []string{"26 u16 1500", "6 del", "42   ip   192.168.10.1", "51 dur 12h"} {
 		if _, err := ValidateDHCPOptionLine(good); err != nil {
 			t.Fatalf("expected valid DHCP option %q, got err=%v", good, err)
@@ -1791,7 +1741,7 @@ func TestAdGuardYAMLHardeningAndNullSafety(t *testing.T) {
 	}
 
 	// 4. PUT /api/v1/dns/blocked-services with JSON null must return 400 (never panic)
-	srv, _ := newTestServer(t, "http://127.0.0.1:1")
+	srv, _ := newTestServer(t, "")
 	defer srv.Close()
 	h := srv.Handler()
 	loginRec := httptest.NewRecorder()
@@ -2001,32 +1951,18 @@ func TestDDNSConfigValidationRedactionAndEndpoints(t *testing.T) {
 	}
 }
 
-func TestUpdateAdGuardWireGuardBindHost(t *testing.T) {
-	sample := strings.Join([]string{
-		"http:",
-		"  address: 127.0.0.1:3000",
-		"dns:",
-		"  bind_hosts:",
-		"    - 127.0.0.1",
-		"    - 192.168.10.1",
-		"  port: 53",
-		"dhcp:",
-		"  enabled: true",
-	}, "\n") + "\n"
-
-	withWG := UpdateAdGuardWireGuardBindHost(sample, "192.168.10.1", "10.99.0.1", true)
-	for _, want := range []string{"- 127.0.0.1", "- 192.168.10.1", "- 10.99.0.1", "port: 53", "address: 127.0.0.1:3000"} {
-		if !strings.Contains(withWG, want) {
-			t.Fatalf("expected %q in updated AdGuardHome.yaml:\n%s", want, withWG)
-		}
+func TestComputeDNSBindHosts(t *testing.T) {
+	withWG := computeDNSBindHosts("192.168.10.1", "10.99.0.1", true, false)
+	if strings.Join(withWG, ",") != "127.0.0.1,192.168.10.1,10.99.0.1" {
+		t.Fatalf("unexpected IPv4+WG bind_hosts: %v", withWG)
 	}
-
-	withoutWG := UpdateAdGuardWireGuardBindHost(withWG, "192.168.10.1", "10.99.0.1", false)
-	if strings.Contains(withoutWG, "10.99.0.1") {
-		t.Fatalf("expected WireGuard bind host removed when disabled:\n%s", withoutWG)
+	withoutWG := computeDNSBindHosts("192.168.10.1", "10.99.0.1", false, false)
+	if strings.Join(withoutWG, ",") != "127.0.0.1,192.168.10.1" {
+		t.Fatalf("unexpected IPv4-only bind_hosts: %v", withoutWG)
 	}
-	if !strings.Contains(withoutWG, "- 192.168.10.1") || !strings.Contains(withoutWG, "- 127.0.0.1") {
-		t.Fatalf("expected loopback and LAN bind hosts preserved:\n%s", withoutWG)
+	dual := computeDNSBindHosts("192.168.10.1", "10.99.0.1", true, true)
+	if strings.Join(dual, ",") != "0.0.0.0,::" {
+		t.Fatalf("unexpected IPv6 dual-stack bind_hosts: %v", dual)
 	}
 }
 
@@ -2687,19 +2623,12 @@ func TestIPv6HardeningRadvdPPPoEAndConntrack(t *testing.T) {
 		t.Fatalf("RenderIPv6GateNFT(true) should not drop IPv6, got:\n%s", gateOn)
 	}
 
-	// 2d. UpdateAdGuardIPv6BindHosts toggles dual-stack vs strict IPv4-only bind_hosts cleanly (and is quote-style idempotent)
-	baseAGH := "dns:\n  bind_hosts:\n    - 127.0.0.1\n    - 192.168.10.1\n  port: 53\n"
-	dualAGH := UpdateAdGuardIPv6BindHosts(baseAGH, "192.168.10.1", "10.66.66.1", true, true)
-	if !strings.Contains(dualAGH, "- 0.0.0.0") || !strings.Contains(dualAGH, "- '::'") {
-		t.Fatalf("UpdateAdGuardIPv6BindHosts(true) missing dual-stack wildcard binds:\n%s", dualAGH)
+	// 2d. computeDNSBindHosts toggles dual-stack vs strict IPv4-only bind_hosts cleanly
+	if got := strings.Join(computeDNSBindHosts("192.168.10.1", "10.66.66.1", true, true), ","); got != "0.0.0.0,::" {
+		t.Fatalf("computeDNSBindHosts(ipv6=true) = %q, want 0.0.0.0,::", got)
 	}
-	quotedDual := "dns:\n  bind_hosts:\n    - \"0.0.0.0\"\n    - \"::\"\n  port: 53\n"
-	if got := UpdateAdGuardIPv6BindHosts(quotedDual, "192.168.10.1", "", false, true); got != quotedDual {
-		t.Fatalf("UpdateAdGuardIPv6BindHosts(true) should be idempotent across YAML quote styles, got:\n%s", got)
-	}
-	v4OnlyAGH := UpdateAdGuardIPv6BindHosts(dualAGH, "192.168.10.1", "10.66.66.1", true, false)
-	if strings.Contains(v4OnlyAGH, "::") || !strings.Contains(v4OnlyAGH, "- 127.0.0.1") || !strings.Contains(v4OnlyAGH, "- 192.168.10.1") || !strings.Contains(v4OnlyAGH, "- 10.66.66.1") {
-		t.Fatalf("UpdateAdGuardIPv6BindHosts(false) failed to restore IPv4-only binds:\n%s", v4OnlyAGH)
+	if got := strings.Join(computeDNSBindHosts("192.168.10.1", "10.66.66.1", true, false), ","); got != "127.0.0.1,192.168.10.1,10.66.66.1" {
+		t.Fatalf("computeDNSBindHosts(ipv6=false) = %q, want IPv4-only list", got)
 	}
 
 	// 3. RenderRouterSysctlConf enforces IPv6 router hardening (accept_ra=0, autoconf=0, drop_unicast_in_l2_multicast=1)
@@ -2961,35 +2890,72 @@ func TestFirstBootPasswordChangeGate(t *testing.T) {
 	}
 }
 
-func TestEnsureAdGuardInternalAuth(t *testing.T) {
-	dir := t.TempDir()
-	cfgPath := filepath.Join(dir, "netbeed.json")
-	agYAML := filepath.Join(dir, "AdGuardHome.yaml")
-	_ = os.WriteFile(cfgPath, []byte(`{"adguard_user":"admin","adguard_pass":"netbee"}`), 0600)
-	_ = os.WriteFile(agYAML, []byte("http:\n  address: 127.0.0.1:3000\nusers:\n  - name: admin\n    password: $2b$12$UiGQSiUDfSYIXgWeaPk2LuFqAf.LRqms6o9ojTaQkp5lDErMvSPly\ndns:\n  port: 53\n"), 0600)
+func TestSplitUnixSocketRoutingDNSvsDHCP(t *testing.T) {
+	var dnsCalls, dhcpCalls []string
+	dnsSock := newTestUnixBackend(t, func(w http.ResponseWriter, r *http.Request) {
+		dnsCalls = append(dnsCalls, r.Method+" "+r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"running":true,"backend":"dns"}`))
+	})
+	dhcpSock := newTestUnixBackend(t, func(w http.ResponseWriter, r *http.Request) {
+		dhcpCalls = append(dhcpCalls, r.Method+" "+r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"enabled":true,"interface_name":"eth0","v4":{"gateway_ip":"192.168.10.1","subnet_mask":"255.255.255.0","range_start":"192.168.10.100","range_end":"192.168.10.200","lease_duration":43200,"options":["42 ip 192.168.10.1"]}}`))
+	})
 
-	cfg := config.RuntimeConfig{AdGuardUser: "admin", AdGuardPass: "netbee"}
-	rotated, err := EnsureAdGuardInternalAuth(cfgPath, &cfg, agYAML)
-	if err != nil || !rotated {
-		t.Fatalf("expected rotation=true, err=nil; got rotated=%v err=%v", rotated, err)
+	dir := t.TempDir()
+	webDir := filepath.Join(dir, "web")
+	_ = os.MkdirAll(webDir, 0755)
+	_ = os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<html>netbee</html>"), 0644)
+	cfg := config.RuntimeConfig{
+		TLSDIR:          filepath.Join(dir, "tls"),
+		WebDir:          webDir,
+		StatePath:       filepath.Join(dir, "state.json"),
+		AuthPath:        filepath.Join(dir, "auth.json"),
+		DNSSocketPath:   dnsSock,
+		DHCPSocketPath:  dhcpSock,
+		RollbackSeconds: 2,
 	}
-	if cfg.AdGuardPass == "" || cfg.AdGuardPass == "netbee" || len(cfg.AdGuardPass) < 24 {
-		t.Fatalf("expected random per-device secret, got %q", cfg.AdGuardPass)
+	store, err := config.NewStore(cfg.StatePath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	rawYAML, _ := os.ReadFile(agYAML)
-	var newHash string
-	for _, ln := range strings.Split(string(rawYAML), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(ln), "password:") {
-			newHash = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ln), "password:"))
+	authMgr, err := auth.NewManager(cfg.AuthPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rawAuth, rErr := os.ReadFile(cfg.AuthPath); rErr == nil {
+		_ = os.WriteFile(cfg.AuthPath, []byte(strings.Replace(string(rawAuth), `"must_change_password": true`, `"must_change_password": false`, 1)), 0600)
+		_ = authMgr.Reload()
+	}
+	srv := NewServer(cfg, store, authMgr, "test")
+	defer srv.Close()
+	h := srv.Handler()
+
+	recLogin := httptest.NewRecorder()
+	h.ServeHTTP(recLogin, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"netbee"}`)))
+	var lb struct{ Token string `json:"token"` }
+	_ = json.Unmarshal(recLogin.Body.Bytes(), &lb)
+
+	for _, tc := range []struct{ m, p string }{
+		{http.MethodGet, "/api/v1/dns/status"},
+		{http.MethodGet, "/api/v1/dhcp/status"},
+		{http.MethodGet, "/api/v1/dhcp/options"},
+		{http.MethodPost, "/api/v1/dhcp/reset"},
+	} {
+		req := httptest.NewRequest(tc.m, tc.p, nil)
+		req.Header.Set("Authorization", "Bearer "+lb.Token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s returned %d: %s", tc.m, tc.p, rec.Code, rec.Body.String())
 		}
 	}
-	if !auth.BcryptVerify(newHash, cfg.AdGuardPass) {
-		t.Fatalf("rotated AdGuardHome.yaml hash %q does not match saved password", newHash)
+	if len(dnsCalls) != 1 || dnsCalls[0] != "GET /control/status" {
+		t.Fatalf("unexpected DNS socket calls: %v", dnsCalls)
 	}
-	// Idempotent second run must not rotate again
-	rotated2, err := EnsureAdGuardInternalAuth(cfgPath, &cfg, agYAML)
-	if err != nil || rotated2 {
-		t.Fatalf("expected second run rotated=false err=nil, got %v %v", rotated2, err)
+	if len(dhcpCalls) != 3 {
+		t.Fatalf("expected 3 DHCP socket calls, got %v", dhcpCalls)
 	}
 }
 

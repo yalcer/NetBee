@@ -295,13 +295,6 @@ func main() {
 		log.Fatalf("init auth manager: %v", err)
 	}
 
-	if rotated, err := api.EnsureAdGuardInternalAuth(*cfgPath, &cfg, "/etc/adguardhome/AdGuardHome.yaml"); err != nil {
-		log.Printf("warning: failed to rotate default AdGuardHome internal password: %v", err)
-	} else if rotated {
-		log.Printf("rotated factory-default AdGuardHome internal API password to per-device secret")
-		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S85adguardhome", "restart")
-	}
-
 	certPath, keyPath, err := ensureSelfSignedTLS(cfg.TLSDIR, store.Get().LAN.IP)
 	if err != nil {
 		log.Fatalf("ensure TLS cert: %v", err)

@@ -19,7 +19,7 @@ func TestLoadRuntimeConfigDefaultsAndOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("missing config returned error: %v", err)
 	}
-	if cfg.HTTPSAddr != ":443" || cfg.AdGuardURL != "http://127.0.0.1:3000" || cfg.RollbackSeconds != 60 {
+	if cfg.HTTPSAddr != ":443" || cfg.DNSSocketPath != "/run/netbee-dnsd.sock" || cfg.DHCPSocketPath != "/run/netbee-dhcpd.sock" || cfg.RollbackSeconds != 60 {
 		t.Fatalf("unexpected default runtime config: %+v", cfg)
 	}
 

@@ -25,9 +25,8 @@ type RuntimeConfig struct {
 	PacketSteeringConfPath string   `json:"packet_steering_conf_path,omitempty"`
 	SQMConfPath            string   `json:"sqm_conf_path,omitempty"`
 	FlowdSocketPath        string   `json:"flowd_socket_path,omitempty"`
-	AdGuardURL             string   `json:"adguard_url"`
-	AdGuardUser            string   `json:"adguard_user"`
-	AdGuardPass            string   `json:"adguard_pass"`
+	DNSSocketPath          string   `json:"dns_socket_path,omitempty"`
+	DHCPSocketPath         string   `json:"dhcp_socket_path,omitempty"`
 	RollbackSeconds        int      `json:"rollback_seconds"`
 	CORSOrigins            []string `json:"cors_origins"`
 }
@@ -46,9 +45,8 @@ func DefaultRuntimeConfig() RuntimeConfig {
 		PacketSteeringConfPath: "/etc/netbee/packet-steering.conf",
 		SQMConfPath:            "/etc/netbee/sqm.conf",
 		FlowdSocketPath:        "/run/netbee-flowd.sock",
-		AdGuardURL:             "http://127.0.0.1:3000",
-		AdGuardUser:            "admin",
-		AdGuardPass:            "netbee",
+		DNSSocketPath:          "/run/netbee-dnsd.sock",
+		DHCPSocketPath:         "/run/netbee-dhcpd.sock",
 		RollbackSeconds:        60,
 		CORSOrigins:            []string{},
 	}
@@ -77,6 +75,12 @@ func LoadRuntimeConfig(path string) (RuntimeConfig, error) {
 	}
 	if cfg.SQMConfPath == "" {
 		cfg.SQMConfPath = "/etc/netbee/sqm.conf"
+	}
+	if cfg.DNSSocketPath == "" {
+		cfg.DNSSocketPath = "/run/netbee-dnsd.sock"
+	}
+	if cfg.DHCPSocketPath == "" {
+		cfg.DHCPSocketPath = "/run/netbee-dhcpd.sock"
 	}
 	return cfg, nil
 }
