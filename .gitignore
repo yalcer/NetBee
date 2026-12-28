@@ -3,6 +3,7 @@ buildroot-*/
 
 # Out-of-tree Buildroot build output & images
 output/
+netbee-external/package/**/target/
 *.img
 *.qcow2
 *.raucb

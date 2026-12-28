@@ -1,0 +1,404 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Y.A.C. (yalcer)
+// Project: NetBee OS (https://github.com/yalcer/NetBee)
+
+//! Pure-Rust RFC 2131 / RFC 2132 DHCPv4 wire packet parser and builder.
+
+use std::net::Ipv4Addr;
+
+use netbee_ipc::netutil::{sanitize_hostname, subnet_broadcast};
+
+use crate::config::{CompiledDhcpOption, DhcpConfig};
+
+pub const DHCP_SERVER_PORT: u16 = 67;
+pub const DHCP_CLIENT_PORT: u16 = 68;
+pub const BOOTP_REQUEST: u8 = 1;
+pub const BOOTP_REPLY: u8 = 2;
+pub const HTYPE_ETHERNET: u8 = 1;
+pub const HLEN_ETHERNET: u8 = 6;
+pub const MAGIC_COOKIE: [u8; 4] = [99, 130, 83, 99];
+pub const BROADCAST_FLAG: u16 = 0x8000;
+
+/// Standard BOOTP fixed header size before the 4-byte DHCP magic cookie.
+const BOOTP_HEADER_LEN: usize = 236;
+/// Minimum BOOTP/DHCP frame size for legacy switch/client compatibility (RFC 1542).
+const MIN_DHCP_PACKET_LEN: usize = 300;
+
+// Standard RFC 2132 option codes
+pub const OPT_SUBNET_MASK: u8 = 1;
+pub const OPT_ROUTER: u8 = 3;
+pub const OPT_DNS_SERVER: u8 = 6;
+pub const OPT_HOSTNAME: u8 = 12;
+pub const OPT_DOMAIN_NAME: u8 = 15;
+pub const OPT_BROADCAST: u8 = 28;
+pub const OPT_REQUESTED_IP: u8 = 50;
+pub const OPT_LEASE_TIME: u8 = 51;
+pub const OPT_MESSAGE_TYPE: u8 = 53;
+pub const OPT_SERVER_ID: u8 = 54;
+pub const OPT_PARAM_REQ_LIST: u8 = 55;
+pub const OPT_MESSAGE: u8 = 56;
+pub const OPT_RENEWAL_TIME: u8 = 58;
+pub const OPT_REBINDING_TIME: u8 = 59;
+pub const OPT_CLIENT_FQDN: u8 = 81;
+pub const OPT_END: u8 = 255;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DhcpMessageType {
+    Discover = 1,
+    Offer = 2,
+    Request = 3,
+    Decline = 4,
+    Ack = 5,
+    Nak = 6,
+    Release = 7,
+    Inform = 8,
+}
+
+impl DhcpMessageType {
+    pub fn from_u8(v: u8) -> Option<Self> {
+        match v {
+            1 => Some(Self::Discover),
+            2 => Some(Self::Offer),
+            3 => Some(Self::Request),
+            4 => Some(Self::Decline),
+            5 => Some(Self::Ack),
+            6 => Some(Self::Nak),
+            7 => Some(Self::Release),
+            8 => Some(Self::Inform),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DhcpPacket {
+    pub op: u8,
+    pub xid: u32,
+    pub flags: u16,
+    pub ciaddr: Ipv4Addr,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub yiaddr: Ipv4Addr,
+    pub giaddr: Ipv4Addr,
+    pub chaddr: [u8; 6],
+    pub msg_type: DhcpMessageType,
+    pub requested_ip: Option<Ipv4Addr>,
+    pub server_id: Option<Ipv4Addr>,
+    pub hostname: String,
+}
+
+impl DhcpPacket {
+    /// Parses a raw UDP payload into a validated DHCPv4 packet.
+    pub fn parse(buf: &[u8]) -> Result<Self, &'static str> {
+        if buf.len() < BOOTP_HEADER_LEN + 4 {
+            return Err("packet shorter than BOOTP header + magic cookie");
+        }
+        let op = buf[0];
+        let htype = buf[1];
+        let hlen = buf[2];
+        if htype != HTYPE_ETHERNET || hlen != HLEN_ETHERNET {
+            return Err("unsupported hardware address type/length");
+        }
+        if buf[BOOTP_HEADER_LEN..BOOTP_HEADER_LEN + 4] != MAGIC_COOKIE {
+            return Err("missing DHCP magic cookie");
+        }
+
+        let xid = u32::from_be_bytes([buf[4], buf[5], buf[6], buf[7]]);
+        let flags = u16::from_be_bytes([buf[10], buf[11]]);
+        let ciaddr = Ipv4Addr::new(buf[12], buf[13], buf[14], buf[15]);
+        let yiaddr = Ipv4Addr::new(buf[16], buf[17], buf[18], buf[19]);
+        let giaddr = Ipv4Addr::new(buf[24], buf[25], buf[26], buf[27]);
+        let mut chaddr = [0u8; 6];
+        chaddr.copy_from_slice(&buf[28..34]);
+
+        let mut msg_type: Option<DhcpMessageType> = None;
+        let mut requested_ip: Option<Ipv4Addr> = None;
+        let mut server_id: Option<Ipv4Addr> = None;
+        let mut raw_hostname = String::new();
+        let mut fqdn_hostname = String::new();
+
+        let mut i = BOOTP_HEADER_LEN + 4;
+        while i < buf.len() {
+            let code = buf[i];
+            i += 1;
+            if code == 0 {
+                // PAD option
+                continue;
+            }
+            if code == OPT_END {
+                break;
+            }
+            if i >= buf.len() {
+                break;
+            }
+            let len = buf[i] as usize;
+            i += 1;
+            if i + len > buf.len() {
+                return Err("truncated DHCP option payload");
+            }
+            let data = &buf[i..i + len];
+            i += len;
+
+            match code {
+                OPT_MESSAGE_TYPE if len == 1 => {
+                    msg_type = DhcpMessageType::from_u8(data[0]);
+                }
+                OPT_REQUESTED_IP if len == 4 => {
+                    requested_ip = Some(Ipv4Addr::new(data[0], data[1], data[2], data[3]));
+                }
+                OPT_SERVER_ID if len == 4 => {
+                    server_id = Some(Ipv4Addr::new(data[0], data[1], data[2], data[3]));
+                }
+                OPT_HOSTNAME if len > 0 => {
+                    raw_hostname = String::from_utf8_lossy(data).into_owned();
+                }
+                OPT_CLIENT_FQDN if len > 3 => {
+                    // RFC 4702: 3 header bytes (flags, rcode1, rcode2) followed by ASCII or wire domain
+                    if (data[0] & 0x04) == 0 {
+                        fqdn_hostname = String::from_utf8_lossy(&data[3..]).into_owned();
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let msg_type = msg_type.ok_or("missing DHCP message type option (53)")?;
+        let chosen_host = if !raw_hostname.trim().is_empty() {
+            sanitize_hostname(&raw_hostname)
+        } else {
+            sanitize_hostname(&fqdn_hostname)
+        };
+
+        Ok(Self {
+            op,
+            xid,
+            flags,
+            ciaddr,
+            yiaddr,
+            giaddr,
+            chaddr,
+            msg_type,
+            requested_ip,
+            server_id,
+            hostname: chosen_host,
+        })
+    }
+
+    pub fn wants_broadcast(&self) -> bool {
+        (self.flags & BROADCAST_FLAG) != 0
+    }
+}
+
+/// Builds a DHCPv4 `OFFER` or `ACK` packet for `req`, merging server defaults
+/// with any user-configured RFC 2132 custom options and `del` suppressions.
+pub fn build_reply(
+    req: &DhcpPacket,
+    reply_type: DhcpMessageType,
+    yiaddr: Ipv4Addr,
+    lease_secs: u32,
+    assigned_hostname: &str,
+    cfg: &DhcpConfig,
+    is_inform: bool,
+) -> Vec<u8> {
+    let mut pkt = vec![0u8; BOOTP_HEADER_LEN + 4];
+    pkt[0] = BOOTP_REPLY;
+    pkt[1] = HTYPE_ETHERNET;
+    pkt[2] = HLEN_ETHERNET;
+    pkt[3] = 0; // hops
+    pkt[4..8].copy_from_slice(&req.xid.to_be_bytes());
+    pkt[10..12].copy_from_slice(&req.flags.to_be_bytes());
+    if is_inform {
+        pkt[12..16].copy_from_slice(&req.ciaddr.octets());
+    } else {
+        pkt[16..20].copy_from_slice(&yiaddr.octets());
+    }
+    pkt[24..28].copy_from_slice(&req.giaddr.octets());
+    pkt[28..34].copy_from_slice(&req.chaddr);
+    pkt[BOOTP_HEADER_LEN..BOOTP_HEADER_LEN + 4].copy_from_slice(&MAGIC_COOKIE);
+
+    // Mandatory protocol options
+    push_opt(&mut pkt, OPT_MESSAGE_TYPE, &[reply_type as u8]);
+    push_opt(&mut pkt, OPT_SERVER_ID, &cfg.v4.gateway_ip.octets());
+
+    let custom = cfg.compiled_options();
+    let is_suppressed_or_overridden = |code: u8| -> bool {
+        custom.iter().any(|c| match c {
+            CompiledDhcpOption::Set { code: c_code, .. }
+            | CompiledDhcpOption::Delete { code: c_code } => *c_code == code,
+        })
+    };
+
+    if !is_inform {
+        if !is_suppressed_or_overridden(OPT_LEASE_TIME) {
+            push_opt(&mut pkt, OPT_LEASE_TIME, &lease_secs.to_be_bytes());
+        }
+        if !is_suppressed_or_overridden(OPT_RENEWAL_TIME) {
+            let t1 = (lease_secs / 2).max(30);
+            push_opt(&mut pkt, OPT_RENEWAL_TIME, &t1.to_be_bytes());
+        }
+        if !is_suppressed_or_overridden(OPT_REBINDING_TIME) {
+            let t2 = ((lease_secs as u64 * 7) / 8).max(45) as u32;
+            push_opt(&mut pkt, OPT_REBINDING_TIME, &t2.to_be_bytes());
+        }
+    }
+
+    if !is_suppressed_or_overridden(OPT_SUBNET_MASK) {
+        push_opt(&mut pkt, OPT_SUBNET_MASK, &cfg.v4.subnet_mask.octets());
+    }
+    if !is_suppressed_or_overridden(OPT_ROUTER) {
+        push_opt(&mut pkt, OPT_ROUTER, &cfg.v4.gateway_ip.octets());
+    }
+    if !is_suppressed_or_overridden(OPT_DNS_SERVER) {
+        push_opt(&mut pkt, OPT_DNS_SERVER, &cfg.v4.gateway_ip.octets());
+    }
+    if !is_suppressed_or_overridden(OPT_DOMAIN_NAME) && !cfg.local_domain_name.is_empty() {
+        push_opt(&mut pkt, OPT_DOMAIN_NAME, cfg.local_domain_name.as_bytes());
+    }
+    if !is_suppressed_or_overridden(OPT_BROADCAST) {
+        let bcast = subnet_broadcast(cfg.v4.gateway_ip, cfg.v4.subnet_mask);
+        push_opt(&mut pkt, OPT_BROADCAST, &bcast.octets());
+    }
+    if !is_suppressed_or_overridden(OPT_HOSTNAME) && !assigned_hostname.is_empty() {
+        push_opt(&mut pkt, OPT_HOSTNAME, assigned_hostname.as_bytes());
+    }
+
+    // Apply all user-defined custom RFC 2132 options (skipping reserved message/server ID codes).
+    for opt in &custom {
+        if let CompiledDhcpOption::Set { code, payload } = opt {
+            if *code == OPT_MESSAGE_TYPE || *code == OPT_SERVER_ID || payload.len() > 255 {
+                continue;
+            }
+            push_opt(&mut pkt, *code, payload);
+        }
+    }
+
+    pkt.push(OPT_END);
+    if pkt.len() < MIN_DHCP_PACKET_LEN {
+        pkt.resize(MIN_DHCP_PACKET_LEN, 0);
+    }
+    pkt
+}
+
+/// Builds an RFC 2131 `DHCPNAK` reply instructing a client to restart discovery.
+pub fn build_nak(req: &DhcpPacket, server_ip: Ipv4Addr, reason: &str) -> Vec<u8> {
+    let mut pkt = vec![0u8; BOOTP_HEADER_LEN + 4];
+    pkt[0] = BOOTP_REPLY;
+    pkt[1] = HTYPE_ETHERNET;
+    pkt[2] = HLEN_ETHERNET;
+    pkt[4..8].copy_from_slice(&req.xid.to_be_bytes());
+    // RFC 2131 §4.1: set broadcast flag on NAK when giaddr == 0
+    let flags = if req.giaddr.is_unspecified() {
+        req.flags | BROADCAST_FLAG
+    } else {
+        req.flags
+    };
+    pkt[10..12].copy_from_slice(&flags.to_be_bytes());
+    pkt[24..28].copy_from_slice(&req.giaddr.octets());
+    pkt[28..34].copy_from_slice(&req.chaddr);
+    pkt[BOOTP_HEADER_LEN..BOOTP_HEADER_LEN + 4].copy_from_slice(&MAGIC_COOKIE);
+
+    push_opt(&mut pkt, OPT_MESSAGE_TYPE, &[DhcpMessageType::Nak as u8]);
+    push_opt(&mut pkt, OPT_SERVER_ID, &server_ip.octets());
+    if !reason.is_empty() {
+        let trimmed = &reason.as_bytes()[..reason.len().min(128)];
+        push_opt(&mut pkt, OPT_MESSAGE, trimmed);
+    }
+    pkt.push(OPT_END);
+    if pkt.len() < MIN_DHCP_PACKET_LEN {
+        pkt.resize(MIN_DHCP_PACKET_LEN, 0);
+    }
+    pkt
+}
+
+/// Builds a lightweight `DHCPDISCOVER` probe frame used by `find_active_dhcp`.
+pub fn build_discover_probe(xid: u32, mac: [u8; 6]) -> Vec<u8> {
+    let mut pkt = vec![0u8; BOOTP_HEADER_LEN + 4];
+    pkt[0] = BOOTP_REQUEST;
+    pkt[1] = HTYPE_ETHERNET;
+    pkt[2] = HLEN_ETHERNET;
+    pkt[4..8].copy_from_slice(&xid.to_be_bytes());
+    pkt[10..12].copy_from_slice(&BROADCAST_FLAG.to_be_bytes());
+    pkt[28..34].copy_from_slice(&mac);
+    pkt[BOOTP_HEADER_LEN..BOOTP_HEADER_LEN + 4].copy_from_slice(&MAGIC_COOKIE);
+
+    push_opt(&mut pkt, OPT_MESSAGE_TYPE, &[DhcpMessageType::Discover as u8]);
+    push_opt(
+        &mut pkt,
+        OPT_PARAM_REQ_LIST,
+        &[OPT_SUBNET_MASK, OPT_ROUTER, OPT_DNS_SERVER],
+    );
+    pkt.push(OPT_END);
+    if pkt.len() < MIN_DHCP_PACKET_LEN {
+        pkt.resize(MIN_DHCP_PACKET_LEN, 0);
+    }
+    pkt
+}
+
+fn push_opt(pkt: &mut Vec<u8>, code: u8, payload: &[u8]) {
+    if payload.len() > 255 {
+        return;
+    }
+    pkt.push(code);
+    pkt.push(payload.len() as u8);
+    pkt.extend_from_slice(payload);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_discover_offer_and_custom_options() {
+        let mac = [0xaa, 0xbb, 0xcc, 0x11, 0x22, 0x33];
+        let raw = build_discover_probe(0x1234_5678, mac);
+        let req = DhcpPacket::parse(&raw).unwrap();
+        assert_eq!(req.msg_type, DhcpMessageType::Discover);
+        assert_eq!(req.xid, 0x1234_5678);
+        assert_eq!(req.chaddr, mac);
+        assert!(req.wants_broadcast());
+
+        let mut cfg = DhcpConfig::default();
+        cfg.v4.options = vec![
+            "6 ips 192.168.10.1,1.1.1.1".to_string(),
+            "15 del".to_string(),
+            "42 ip 192.168.10.1".to_string(),
+        ];
+        let reply = build_reply(
+            &req,
+            DhcpMessageType::Offer,
+            Ipv4Addr::new(192, 168, 10, 120),
+            43_200,
+            "gaming-pc",
+            &cfg,
+            false,
+        );
+        let parsed = DhcpPacket::parse(&reply).unwrap();
+        assert_eq!(parsed.op, BOOTP_REPLY);
+        assert_eq!(parsed.msg_type, DhcpMessageType::Offer);
+        assert_eq!(parsed.yiaddr, Ipv4Addr::new(192, 168, 10, 120));
+        assert_eq!(parsed.server_id, Some(Ipv4Addr::new(192, 168, 10, 1)));
+        assert_eq!(parsed.hostname, "gaming-pc");
+
+        // Verify Option 15 was suppressed by `15 del` and Option 42 was included
+        let opts = &reply[BOOTP_HEADER_LEN + 4..];
+        let mut saw_15 = false;
+        let mut saw_42 = false;
+        let mut idx = 0;
+        while idx < opts.len() && opts[idx] != OPT_END {
+            let code = opts[idx];
+            if code == 0 {
+                idx += 1;
+                continue;
+            }
+            let len = opts[idx + 1] as usize;
+            if code == OPT_DOMAIN_NAME {
+                saw_15 = true;
+            }
+            if code == 42 && len == 4 {
+                saw_42 = &opts[idx + 2..idx + 6] == &[192, 168, 10, 1];
+            }
+            idx += 2 + len;
+        }
+        assert!(!saw_15, "Option 15 should be suppressed by '15 del'");
+        assert!(saw_42, "Option 42 NTP server should be encoded");
+    }
+}

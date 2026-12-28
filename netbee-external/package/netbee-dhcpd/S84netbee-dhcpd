@@ -1,0 +1,96 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+#
+# NetBee OS - Independent Headless LAN DHCPv4 Server (netbee-dhcpd)
+
+DAEMON="netbee-dhcpd"
+BIN="/usr/sbin/netbee-dhcpd"
+PIDFILE="/var/run/${DAEMON}.pid"
+CONFIG="/etc/netbee/dhcp.json"
+LEASES="/var/lib/netbee-dhcp/leases.json"
+SOCK="/run/netbee-dhcpd.sock"
+EVENTS_SOCK="/run/netbee-dhcp-events.sock"
+
+start() {
+	printf "Starting %s: " "$DAEMON"
+	if [ ! -x "$BIN" ]; then
+		echo "SKIP (missing binary)"
+		return 0
+	fi
+	mkdir -p /etc/netbee /var/lib/netbee-dhcp /run
+	if [ ! -f "$CONFIG" ] && [ -f /usr/share/netbee/dhcp.default.json ]; then
+		cp /usr/share/netbee/dhcp.default.json "$CONFIG"
+		chmod 0600 "$CONFIG" 2>/dev/null || true
+	fi
+	rm -f "$SOCK" "$EVENTS_SOCK"
+	start-stop-daemon -S -q -b -m -p "$PIDFILE" \
+		-x "$BIN" -- \
+		--config "$CONFIG" \
+		--leases "$LEASES" \
+		--socket "$SOCK" \
+		--events-socket "$EVENTS_SOCK"
+	status=$?
+	if [ "$status" -eq 0 ]; then
+		pid="$(cat "$PIDFILE" 2>/dev/null || true)"
+		if [ -n "$pid" ] && [ -d "/proc/$pid" ]; then
+			renice -n -5 "$pid" >/dev/null 2>&1 || true
+			echo -850 > "/proc/$pid/oom_score_adj" 2>/dev/null || true
+		fi
+		# Wait briefly for control and lease-event Unix sockets so S85netbee-dnsd connects cleanly
+		i=0
+		while [ "$i" -lt 25 ] && [ ! -S "$EVENTS_SOCK" ]; do
+			usleep 100000 2>/dev/null || sleep 1
+			i=$((i + 1))
+		done
+		echo "OK"
+	else
+		echo "FAIL"
+	fi
+	return "$status"
+}
+
+stop() {
+	printf "Stopping %s: " "$DAEMON"
+	if [ ! -f "$PIDFILE" ]; then
+		rm -f "$SOCK" "$EVENTS_SOCK"
+		echo "OK"
+		return 0
+	fi
+	pid="$(cat "$PIDFILE" 2>/dev/null || true)"
+	start-stop-daemon -K -q -p "$PIDFILE" -x "$BIN"
+	if [ -n "$pid" ]; then
+		i=0
+		while [ "$i" -lt 30 ] && kill -0 "$pid" 2>/dev/null; do
+			usleep 100000 2>/dev/null || sleep 1
+			i=$((i + 1))
+		done
+		if kill -0 "$pid" 2>/dev/null; then
+			kill -KILL "$pid" 2>/dev/null || true
+		fi
+	fi
+	rm -f "$PIDFILE" "$SOCK" "$EVENTS_SOCK"
+	echo "OK"
+	return 0
+}
+
+restart() {
+	stop
+	start
+}
+
+case "$1" in
+	start|stop|restart)
+		"$1"
+		;;
+	reload)
+		restart
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac
+
+exit $?

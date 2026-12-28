@@ -1,0 +1,700 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Y.A.C. (yalcer)
+// Project: NetBee OS (https://github.com/yalcer/NetBee)
+
+//! Thread-safe DHCP lease table, deterministic pool allocator, static
+//! reservations, atomic disk persistence, and live NDJSON event hub for
+//! `netbee-dnsd`.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::Write;
+use std::net::Ipv4Addr;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use netbee_ipc::atomic_io::write_atomic;
+use netbee_ipc::json::{self, JsonValue};
+use netbee_ipc::lease_ipc::{DynamicLease, LeaseEvent, StaticLease};
+use netbee_ipc::netutil::{
+    format_mac, ip_in_subnet, is_valid_client_mac, normalize_mac, now_unix_secs, parse_mac,
+    sanitize_hostname, subnet_broadcast, subnet_network,
+};
+
+use crate::config::DhcpConfig;
+
+/// Quarantines a `DHCPDECLINE`d IPv4 address for 10 minutes to avoid conflict loops.
+const DECLINE_QUARANTINE_SECS: u64 = 600;
+
+/// Broadcasts live NDJSON `LeaseEvent` lines to connected subscribers (`netbee-dnsd`).
+#[derive(Default)]
+pub struct EventHub {
+    subscribers: Mutex<Vec<UnixStream>>,
+}
+
+impl EventHub {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add_subscriber(&self, mut stream: UnixStream, initial_snapshot: &LeaseEvent) {
+        let _ = stream.set_nonblocking(false);
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+        let line = format!("{}\n", initial_snapshot.to_json_line());
+        if stream.write_all(line.as_bytes()).is_ok() && stream.flush().is_ok() {
+            if let Ok(mut subs) = self.subscribers.lock() {
+                // Cap subscribers so a runaway local client cannot exhaust FDs.
+                if subs.len() < 16 {
+                    subs.push(stream);
+                }
+            }
+        }
+    }
+
+    pub fn broadcast(&self, event: &LeaseEvent) {
+        let Ok(mut subs) = self.subscribers.lock() else {
+            return;
+        };
+        if subs.is_empty() {
+            return;
+        }
+        let payload = format!("{}\n", event.to_json_line());
+        let bytes = payload.as_bytes();
+        subs.retain_mut(|stream| stream.write_all(bytes).is_ok() && stream.flush().is_ok());
+    }
+}
+
+/// Spawns the `/run/netbee-dhcp-events.sock` accept thread that immediately pushes
+/// a full `LeaseEvent::Snapshot` to newly connected subscribers (`netbee-dnsd`).
+pub fn spawn_events_listener(
+    listener: UnixListener,
+    running: Arc<AtomicBool>,
+    state: Arc<Mutex<DhcpRuntime>>,
+    hub: Arc<EventHub>,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        while running.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    let snapshot = {
+                        let guard = state.lock().unwrap();
+                        guard.snapshot_event()
+                    };
+                    hub.add_subscriber(stream, &snapshot);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(_) => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        }
+    })
+}
+
+/// Complete mutable runtime state of `netbee-dhcpd`, guarded by a single mutex.
+pub struct DhcpRuntime {
+    pub config: DhcpConfig,
+    pub config_path: PathBuf,
+    pub leases_path: PathBuf,
+    /// Dynamic leases keyed by canonical lowercase MAC (`aa:bb:cc:dd:ee:ff`).
+    dynamic: HashMap<String, DynamicLease>,
+    /// Static reservations keyed by canonical lowercase MAC.
+    statics: HashMap<String, StaticLease>,
+    /// Recently `DHCPDECLINE`d IPs keyed by IPv4 -> quarantine expiry unix timestamp.
+    declined: HashMap<Ipv4Addr, u64>,
+    /// True whenever in-memory leases differ from on-disk `leases.json`.
+    pub dirty: bool,
+    /// Incremented whenever interface/subnet/enabled changes so the UDP server rebinds live.
+    pub reload_gen: u64,
+}
+
+impl DhcpRuntime {
+    pub fn load(config_path: PathBuf, leases_path: PathBuf) -> Self {
+        let config = DhcpConfig::load_or_default(&config_path);
+        let mut rt = Self {
+            config,
+            config_path,
+            leases_path: leases_path.clone(),
+            dynamic: HashMap::new(),
+            statics: HashMap::new(),
+            declined: HashMap::new(),
+            dirty: false,
+            reload_gen: 1,
+        };
+        rt.load_leases_file(&leases_path);
+        rt
+    }
+
+    fn load_leases_file(&mut self, path: &Path) {
+        let Ok(raw) = fs::read_to_string(path) else {
+            return;
+        };
+        let Ok(root) = json::parse(&raw) else {
+            return;
+        };
+        let now = now_unix_secs();
+
+        // Supports both NetBee's split format (`leases` + `static_leases`) and
+        // AdGuardHome's legacy `leases.json` format (`leases` with `"static": true`).
+        if let Some(arr) = root.get_array("leases") {
+            for item in arr {
+                let is_legacy_static = item.get_bool("static").unwrap_or(false)
+                    || item.get_str("expires").is_some_and(|e| e.starts_with("1970-01-01"));
+                if is_legacy_static {
+                    if let Some(sl) = StaticLease::from_json(item) {
+                        if let Some(mac) = normalize_mac(&sl.mac) {
+                            self.statics.insert(
+                                mac.clone(),
+                                StaticLease {
+                                    mac,
+                                    ip: sl.ip,
+                                    hostname: sanitize_hostname(&sl.hostname),
+                                },
+                            );
+                        }
+                    }
+                } else if let Some(dl) = DynamicLease::from_json(item) {
+                    if dl.expires_unix > now {
+                        if let Some(mac) = normalize_mac(&dl.mac) {
+                            self.dynamic.insert(
+                                mac.clone(),
+                                DynamicLease {
+                                    mac,
+                                    ip: dl.ip,
+                                    hostname: sanitize_hostname(&dl.hostname),
+                                    expires_unix: dl.expires_unix,
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(arr) = root.get_array("static_leases") {
+            for item in arr {
+                if let Some(sl) = StaticLease::from_json(item) {
+                    if let Some(mac) = normalize_mac(&sl.mac) {
+                        self.statics.insert(
+                            mac.clone(),
+                            StaticLease {
+                                mac,
+                                ip: sl.ip,
+                                hostname: sanitize_hostname(&sl.hostname),
+                            },
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn save_leases(&mut self) -> std::io::Result<()> {
+        let mut root = JsonValue::object();
+        root.insert("version", 1i64.into());
+        root.insert(
+            "leases",
+            JsonValue::Array(self.active_dynamic_leases().iter().map(DynamicLease::to_json).collect()),
+        );
+        root.insert(
+            "static_leases",
+            JsonValue::Array(self.sorted_static_leases().iter().map(StaticLease::to_json).collect()),
+        );
+        let payload = root.to_pretty_string();
+        write_atomic(&self.leases_path, payload.as_bytes(), 0o600)?;
+        self.dirty = false;
+        Ok(())
+    }
+
+    pub fn active_dynamic_leases(&self) -> Vec<DynamicLease> {
+        let now = now_unix_secs();
+        let mut list: Vec<DynamicLease> = self
+            .dynamic
+            .values()
+            .filter(|l| l.expires_unix > now)
+            .cloned()
+            .collect();
+        list.sort_by(|a, b| a.ip.cmp(&b.ip).then_with(|| a.mac.cmp(&b.mac)));
+        list
+    }
+
+    pub fn sorted_static_leases(&self) -> Vec<StaticLease> {
+        let mut list: Vec<StaticLease> = self.statics.values().cloned().collect();
+        list.sort_by(|a, b| a.ip.cmp(&b.ip).then_with(|| a.mac.cmp(&b.mac)));
+        list
+    }
+
+    pub fn snapshot_event(&self) -> LeaseEvent {
+        LeaseEvent::Snapshot {
+            local_domain: self.config.local_domain_name.clone(),
+            leases: self.active_dynamic_leases(),
+            static_leases: self.sorted_static_leases(),
+        }
+    }
+
+    /// Expires stale dynamic leases and expired decline quarantines; returns
+    /// removal events to broadcast to `netbee-dnsd`.
+    pub fn sweep_expired(&mut self) -> Vec<LeaseEvent> {
+        let now = now_unix_secs();
+        self.declined.retain(|_, exp| *exp > now);
+
+        let expired_keys: Vec<String> = self
+            .dynamic
+            .iter()
+            .filter(|(_, l)| l.expires_unix <= now)
+            .map(|(k, _)| k.clone())
+            .collect();
+
+        let mut events = Vec::with_capacity(expired_keys.len());
+        for key in expired_keys {
+            if let Some(removed) = self.dynamic.remove(&key) {
+                self.dirty = true;
+                events.push(LeaseEvent::Remove {
+                    mac: removed.mac,
+                    ip: removed.ip,
+                    is_static: false,
+                });
+            }
+        }
+        events
+    }
+
+    /// Selects an IPv4 address to offer in response to `DHCPDISCOVER`.
+    pub fn select_offer(
+        &mut self,
+        mac_bytes: &[u8; 6],
+        requested_ip: Option<Ipv4Addr>,
+        client_hostname: &str,
+    ) -> Option<(Ipv4Addr, String, u32)> {
+        if !is_valid_client_mac(mac_bytes) {
+            return None;
+        }
+        let mac = format_mac(mac_bytes);
+        let now = now_unix_secs();
+        let lease_secs = self.config.v4.lease_duration;
+
+        // 1. Static reservation always takes precedence.
+        if let Some(sl) = self.statics.get(&mac) {
+            if let Ok(ip) = sl.ip.parse::<Ipv4Addr>() {
+                if self.is_usable_subnet_ip(ip) {
+                    let host = if !sl.hostname.is_empty() {
+                        sl.hostname.clone()
+                    } else {
+                        client_hostname.to_string()
+                    };
+                    return Some((ip, host, lease_secs));
+                }
+            }
+        }
+
+        // 2. Keep sticky existing dynamic lease if still inside the active pool.
+        if let Some(existing) = self.dynamic.get(&mac) {
+            if existing.expires_unix > now {
+                if let Ok(ip) = existing.ip.parse::<Ipv4Addr>() {
+                    if self.is_in_dynamic_pool(ip) && !self.is_ip_taken_by_other(ip, &mac, now) {
+                        let host = if !client_hostname.is_empty() {
+                            client_hostname.to_string()
+                        } else {
+                            existing.hostname.clone()
+                        };
+                        return Some((ip, host, lease_secs));
+                    }
+                }
+            }
+        }
+
+        // 3. Honor client's requested IP if free and inside dynamic pool.
+        if let Some(req_ip) = requested_ip {
+            if self.is_in_dynamic_pool(req_ip) && !self.is_ip_taken_by_other(req_ip, &mac, now) {
+                return Some((req_ip, client_hostname.to_string(), lease_secs));
+            }
+        }
+
+        // 4. Deterministic hash-seeded scan across dynamic pool for sticky allocation.
+        let ip = self.find_free_pool_ip(mac_bytes, &mac, now)?;
+        Some((ip, client_hostname.to_string(), lease_secs))
+    }
+
+    /// Commits a lease on `DHCPREQUEST`; returns `Ok((ip, hostname, lease_secs, event))`
+    /// for `DHCPACK`, or `Err(reason)` when `DHCPNAK` must be sent.
+    pub fn commit_request(
+        &mut self,
+        mac_bytes: &[u8; 6],
+        requested_ip: Option<Ipv4Addr>,
+        ciaddr: Ipv4Addr,
+        client_hostname: &str,
+    ) -> Result<(Ipv4Addr, String, u32, LeaseEvent), &'static str> {
+        if !is_valid_client_mac(mac_bytes) {
+            return Err("invalid client MAC");
+        }
+        let mac = format_mac(mac_bytes);
+        let now = now_unix_secs();
+        let lease_secs = self.config.v4.lease_duration;
+
+        let target_ip = match requested_ip {
+            Some(ip) if !ip.is_unspecified() => ip,
+            _ if !ciaddr.is_unspecified() => ciaddr,
+            _ => return Err("missing requested IP"),
+        };
+
+        if !self.is_usable_subnet_ip(target_ip) {
+            return Err("requested IP is outside configured LAN subnet");
+        }
+
+        // If client has a static reservation, enforce that exact IP (NAK any mismatch).
+        if let Some(sl) = self.statics.get(&mac).cloned() {
+            let Ok(reserved_ip) = sl.ip.parse::<Ipv4Addr>() else {
+                return Err("malformed static lease IP");
+            };
+            if target_ip != reserved_ip {
+                return Err("client has a different static IP reservation");
+            }
+            let host = if !sl.hostname.is_empty() {
+                sl.hostname.clone()
+            } else {
+                client_hostname.to_string()
+            };
+            let ev = LeaseEvent::Upsert {
+                mac,
+                ip: reserved_ip.to_string(),
+                hostname: host.clone(),
+                is_static: true,
+                expires_unix: 0,
+            };
+            return Ok((reserved_ip, host, lease_secs, ev));
+        }
+
+        // Dynamic client: target must lie inside dynamic pool and not be reserved/held by another MAC.
+        if !self.is_in_dynamic_pool(target_ip) {
+            return Err("requested IP is outside DHCP dynamic range");
+        }
+        if self.is_ip_taken_by_other(target_ip, &mac, now) {
+            return Err("requested IP is already allocated to another host");
+        }
+
+        let clean_host = sanitize_hostname(client_hostname);
+        let expires_unix = now.saturating_add(lease_secs as u64);
+        let lease = DynamicLease {
+            mac: mac.clone(),
+            ip: target_ip.to_string(),
+            hostname: clean_host.clone(),
+            expires_unix,
+        };
+        self.dynamic.insert(mac.clone(), lease);
+        self.dirty = true;
+
+        let ev = LeaseEvent::Upsert {
+            mac,
+            ip: target_ip.to_string(),
+            hostname: clean_host.clone(),
+            is_static: false,
+            expires_unix,
+        };
+        Ok((target_ip, clean_host, lease_secs, ev))
+    }
+
+    /// Handles `DHCPRELEASE` for a dynamic lease owned by `mac_bytes`.
+    pub fn handle_release(&mut self, mac_bytes: &[u8; 6], ciaddr: Ipv4Addr) -> Option<LeaseEvent> {
+        let mac = format_mac(mac_bytes);
+        let existing = self.dynamic.get(&mac)?;
+        if !ciaddr.is_unspecified() && existing.ip != ciaddr.to_string() {
+            return None;
+        }
+        let removed = self.dynamic.remove(&mac)?;
+        self.dirty = true;
+        Some(LeaseEvent::Remove {
+            mac: removed.mac,
+            ip: removed.ip,
+            is_static: false,
+        })
+    }
+
+    /// Handles `DHCPDECLINE` by quarantining the conflicted IP and dropping any lease for it.
+    pub fn handle_decline(
+        &mut self,
+        mac_bytes: &[u8; 6],
+        declined_ip: Option<Ipv4Addr>,
+    ) -> Option<LeaseEvent> {
+        let ip = declined_ip?;
+        if !self.is_usable_subnet_ip(ip) {
+            return None;
+        }
+        let until = now_unix_secs().saturating_add(DECLINE_QUARANTINE_SECS);
+        self.declined.insert(ip, until);
+
+        let mac = format_mac(mac_bytes);
+        if let Some(existing) = self.dynamic.get(&mac) {
+            if existing.ip == ip.to_string() {
+                let removed = self.dynamic.remove(&mac)?;
+                self.dirty = true;
+                return Some(LeaseEvent::Remove {
+                    mac: removed.mac,
+                    ip: removed.ip,
+                    is_static: false,
+                });
+            }
+        }
+        None
+    }
+
+    /// Adds a new static lease reservation (rejecting duplicate MAC or IP conflicts).
+    pub fn add_static_lease(
+        &mut self,
+        mac_raw: &str,
+        ip_raw: &str,
+        hostname_raw: &str,
+    ) -> Result<LeaseEvent, String> {
+        let (mac, ip, hostname) = self.validate_static_fields(mac_raw, ip_raw, hostname_raw)?;
+        if self.statics.contains_key(&mac) {
+            return Err(format!("static lease already exists for MAC {mac}"));
+        }
+        let ip_str = ip.to_string();
+        if self.statics.values().any(|s| s.ip == ip_str) {
+            return Err(format!("static lease already exists for IP {ip_str}"));
+        }
+        // Evict any conflicting dynamic lease holding the same MAC or IP.
+        self.dynamic
+            .retain(|k, v| k != &mac && v.ip != ip_str);
+
+        self.statics.insert(
+            mac.clone(),
+            StaticLease {
+                mac: mac.clone(),
+                ip: ip_str.clone(),
+                hostname: hostname.clone(),
+            },
+        );
+        self.dirty = true;
+        Ok(LeaseEvent::Upsert {
+            mac,
+            ip: ip_str,
+            hostname,
+            is_static: true,
+            expires_unix: 0,
+        })
+    }
+
+    /// Updates an existing static lease reservation identified by MAC address.
+    pub fn update_static_lease(
+        &mut self,
+        mac_raw: &str,
+        ip_raw: &str,
+        hostname_raw: &str,
+    ) -> Result<LeaseEvent, String> {
+        let (mac, ip, hostname) = self.validate_static_fields(mac_raw, ip_raw, hostname_raw)?;
+        if !self.statics.contains_key(&mac) {
+            return Err(format!("static lease not found for MAC {mac}"));
+        }
+        let ip_str = ip.to_string();
+        if self.statics.values().any(|s| s.mac != mac && s.ip == ip_str) {
+            return Err(format!("static lease already exists for IP {ip_str}"));
+        }
+        self.dynamic
+            .retain(|k, v| k != &mac && v.ip != ip_str);
+        self.statics.insert(
+            mac.clone(),
+            StaticLease {
+                mac: mac.clone(),
+                ip: ip_str.clone(),
+                hostname: hostname.clone(),
+            },
+        );
+        self.dirty = true;
+        Ok(LeaseEvent::Upsert {
+            mac,
+            ip: ip_str,
+            hostname,
+            is_static: true,
+            expires_unix: 0,
+        })
+    }
+
+    /// Removes a static lease reservation identified by MAC address (or IP fallback).
+    pub fn remove_static_lease(
+        &mut self,
+        mac_raw: &str,
+        ip_raw: &str,
+    ) -> Result<LeaseEvent, String> {
+        let key = if let Some(mac) = normalize_mac(mac_raw) {
+            mac
+        } else if !ip_raw.trim().is_empty() {
+            self.statics
+                .values()
+                .find(|s| s.ip == ip_raw.trim())
+                .map(|s| s.mac.clone())
+                .ok_or_else(|| "static lease not found".to_string())?
+        } else {
+            return Err("invalid MAC address".to_string());
+        };
+
+        let removed = self
+            .statics
+            .remove(&key)
+            .ok_or_else(|| format!("static lease not found for MAC {key}"))?;
+        self.dirty = true;
+        Ok(LeaseEvent::Remove {
+            mac: removed.mac,
+            ip: removed.ip,
+            is_static: true,
+        })
+    }
+
+    /// Clears all dynamic leases while preserving static reservations.
+    pub fn reset_dynamic_leases(&mut self) -> LeaseEvent {
+        self.dynamic.clear();
+        self.declined.clear();
+        self.dirty = true;
+        self.snapshot_event()
+    }
+
+    fn validate_static_fields(
+        &self,
+        mac_raw: &str,
+        ip_raw: &str,
+        hostname_raw: &str,
+    ) -> Result<(String, Ipv4Addr, String), String> {
+        let mac_bytes = parse_mac(mac_raw).ok_or_else(|| format!("invalid MAC '{mac_raw}'"))?;
+        if !is_valid_client_mac(&mac_bytes) {
+            return Err("MAC address cannot be zero or broadcast".to_string());
+        }
+        let mac = format_mac(&mac_bytes);
+        let ip: Ipv4Addr = ip_raw
+            .trim()
+            .parse()
+            .map_err(|_| format!("invalid IPv4 address '{ip_raw}'"))?;
+        if !self.is_usable_subnet_ip(ip) {
+            return Err(format!(
+                "IP {ip} is outside LAN subnet or conflicts with router gateway/network/broadcast"
+            ));
+        }
+        let hostname = sanitize_hostname(hostname_raw);
+        Ok((mac, ip, hostname))
+    }
+
+    fn is_usable_subnet_ip(&self, ip: Ipv4Addr) -> bool {
+        if !ip_in_subnet(ip, self.config.v4.gateway_ip, self.config.v4.subnet_mask) {
+            return false;
+        }
+        let net = subnet_network(self.config.v4.gateway_ip, self.config.v4.subnet_mask);
+        let bcast = subnet_broadcast(self.config.v4.gateway_ip, self.config.v4.subnet_mask);
+        ip != self.config.v4.gateway_ip && ip != net && ip != bcast
+    }
+
+    fn is_in_dynamic_pool(&self, ip: Ipv4Addr) -> bool {
+        if !self.is_usable_subnet_ip(ip) {
+            return false;
+        }
+        let v = u32::from(ip);
+        v >= u32::from(self.config.v4.range_start) && v <= u32::from(self.config.v4.range_end)
+    }
+
+    fn is_ip_taken_by_other(&self, ip: Ipv4Addr, requester_mac: &str, now: u64) -> bool {
+        if self.declined.get(&ip).is_some_and(|exp| *exp > now) {
+            return true;
+        }
+        let ip_str = ip.to_string();
+        if self
+            .statics
+            .values()
+            .any(|s| s.ip == ip_str && s.mac != requester_mac)
+        {
+            return true;
+        }
+        if self
+            .dynamic
+            .values()
+            .any(|d| d.ip == ip_str && d.mac != requester_mac && d.expires_unix > now)
+        {
+            return true;
+        }
+        false
+    }
+
+    fn find_free_pool_ip(
+        &self,
+        mac_bytes: &[u8; 6],
+        requester_mac: &str,
+        now: u64,
+    ) -> Option<Ipv4Addr> {
+        let start = u32::from(self.config.v4.range_start);
+        let end = u32::from(self.config.v4.range_end);
+        if start > end {
+            return None;
+        }
+        let pool_size = end - start + 1;
+        // FNV-1a hash of client MAC gives stable, well-distributed sticky IPs.
+        let mut hash: u32 = 0x811c_9dc5;
+        for &b in mac_bytes {
+            hash ^= b as u32;
+            hash = hash.wrapping_mul(0x0100_0193);
+        }
+        let offset = hash % pool_size;
+        for step in 0..pool_size {
+            let candidate = Ipv4Addr::from(start + ((offset + step) % pool_size));
+            if self.is_usable_subnet_ip(candidate)
+                && !self.is_ip_taken_by_other(candidate, requester_mac, now)
+            {
+                return Some(candidate);
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_runtime() -> (DhcpRuntime, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "netbee_dhcp_test_{}_{}",
+            std::process::id(),
+            now_unix_secs()
+        ));
+        let rt = DhcpRuntime::load(dir.join("dhcp.json"), dir.join("leases.json"));
+        (rt, dir)
+    }
+
+    #[test]
+    fn dora_allocation_static_precedence_and_conflict_nak() {
+        let (mut rt, dir) = temp_runtime();
+        let mac1 = [0x02, 0x00, 0x00, 0x00, 0x00, 0x01];
+        let mac2 = [0x02, 0x00, 0x00, 0x00, 0x00, 0x02];
+
+        // Static reservation outside dynamic range (.50) is honored.
+        rt.add_static_lease("02:00:00:00:00:01", "192.168.10.50", "nas")
+            .unwrap();
+        let (offer_ip, host, _) = rt.select_offer(&mac1, None, "ignored").unwrap();
+        assert_eq!(offer_ip, Ipv4Addr::new(192, 168, 10, 50));
+        assert_eq!(host, "nas");
+
+        // Static client requesting wrong IP receives NAK error.
+        assert!(rt
+            .commit_request(&mac1, Some(Ipv4Addr::new(192, 168, 10, 120)), Ipv4Addr::UNSPECIFIED, "nas")
+            .is_err());
+        assert!(rt
+            .commit_request(&mac1, Some(Ipv4Addr::new(192, 168, 10, 50)), Ipv4Addr::UNSPECIFIED, "nas")
+            .is_ok());
+
+        // Dynamic client receives valid IP in .100-.200 and keeps sticky IP on re-discover.
+        let (dyn_ip, _, _) = rt.select_offer(&mac2, None, "laptop").unwrap();
+        assert!(u32::from(dyn_ip) >= u32::from(Ipv4Addr::new(192, 168, 10, 100)));
+        assert!(u32::from(dyn_ip) <= u32::from(Ipv4Addr::new(192, 168, 10, 200)));
+        rt.commit_request(&mac2, Some(dyn_ip), Ipv4Addr::UNSPECIFIED, "laptop")
+            .unwrap();
+        let (sticky_ip, _, _) = rt.select_offer(&mac2, None, "laptop").unwrap();
+        assert_eq!(sticky_ip, dyn_ip);
+
+        // Save and reload from leases.json
+        rt.save_leases().unwrap();
+        let reloaded = DhcpRuntime::load(dir.join("dhcp.json"), dir.join("leases.json"));
+        assert_eq!(reloaded.sorted_static_leases().len(), 1);
+        assert_eq!(reloaded.active_dynamic_leases().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+
+config BR2_PACKAGE_NETBEE_DHCPD
+	bool "netbee-dhcpd"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	depends on BR2_TOOLCHAIN_HAS_SYNC_4
+	help
+	  NetBee OS standalone headless LAN DHCPv4 server daemon written in
+	  zero-dependency Rust. Manages dynamic leases, static reservations,
+	  RFC 2132 custom DHCPv4 options, and active rogue-server detection
+	  over /run/netbee-dhcpd.sock while streaming live lease events to
+	  netbee-dnsd over /run/netbee-dhcp-events.sock.

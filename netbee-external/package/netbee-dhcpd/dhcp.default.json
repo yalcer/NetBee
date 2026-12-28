@@ -1,0 +1,17 @@
+{
+  "enabled": true,
+  "interface_name": "eth0",
+  "local_domain_name": "lan",
+  "v4": {
+    "gateway_ip": "192.168.10.1",
+    "subnet_mask": "255.255.255.0",
+    "range_start": "192.168.10.100",
+    "range_end": "192.168.10.200",
+    "lease_duration": 43200,
+    "options": []
+  },
+  "v6": {
+    "range_start": "",
+    "lease_duration": 86400
+  }
+}
