@@ -16,7 +16,7 @@ Read / Diagnostics Commands:
   routes                        Show IPv4 & IPv6 routing tables
   firewall                      Display active nftables ruleset
   conntrack                     Display active NAT connection tracking entries
-  leases                        Display AdGuardHome DHCP leases
+  leases                        Display LAN DHCP leases
   services                      List status of all router daemons
   logs [lines]                  Show recent system syslog lines (default: 50)
   users                         List interactive OS accounts & SSH key counts
@@ -67,8 +67,8 @@ case "$sub" in
 		/usr/sbin/conntrack -L 2>/dev/null | head -n 100
 		;;
 	leases)
-		if [ -r /var/lib/adguardhome/data/leases.json ]; then
-			cat /var/lib/adguardhome/data/leases.json
+		if [ -r /var/lib/netbee-dhcp/leases.json ]; then
+			cat /var/lib/netbee-dhcp/leases.json
 			echo ""
 		else
 			echo "No DHCP lease database found."

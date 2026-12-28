@@ -66,7 +66,8 @@ protect_oom_by_name() {
 }
 
 # 1. Revive critical daemons that crashed unexpectedly
-check_and_revive "adguardhome" "/etc/init.d/S85adguardhome" "/var/run/adguardhome.pid" "AdGuardHome"
+check_and_revive "netbee-dhcpd" "/etc/init.d/S84netbee-dhcpd" "/var/run/netbee-dhcpd.pid" "netbee-dhcpd"
+check_and_revive "netbee-dnsd" "/etc/init.d/S85netbee-dnsd" "/var/run/netbee-dnsd.pid" "netbee-dnsd"
 check_and_revive "netbeed" "/etc/init.d/S90netbeed" "/var/run/netbeed.pid" "netbeed"
 check_and_revive "netbee-flowd" "/etc/init.d/S44netbee-flowd" "/var/run/netbee-flowd.pid" "netbee-flowd"
 

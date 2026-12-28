@@ -717,7 +717,7 @@
       var whoisOrg = (client.whois_info && (client.whois_info.orgname || client.whois_info.org)) || '';
       return '<tr><td><strong>' + esc(client.name || client.hostname || 'Unknown client') + '</strong><span class="q-rule-desc">' + esc(client.source || client.source_name || 'Detected automatically') + '</span></td><td class="q-mono">' + esc(ids.join(', ')) + '</td><td class="q-mono">' + esc((client.mac || client.ip || '') + (whoisOrg ? ' · ' + whoisOrg : '')) + '</td></tr>';
     }).join('');
-    state.$root.find('#q-ab-autoclients-tbody').html(autoRows || '<tr><td colspan="3" style="text-align:center;padding:16px;color:var(--q-text-muted);">No automatically detected clients returned by AdGuardHome.</td></tr>');
+    state.$root.find('#q-ab-autoclients-tbody').html(autoRows || '<tr><td colspan="3" style="text-align:center;padding:16px;color:var(--q-text-muted);">No automatically detected clients reported by NetBee DNS.</td></tr>');
 
     var searchRows = state.clientSearchResults.map(function (client) {
       var ids = clientIdentifiers(client);
@@ -1442,7 +1442,7 @@
         '      </div>' +
         '      <div class="q-collapsible-body" id="q-ab-rawrules-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
         '        <form class="ui form" id="q-ab-advanced-rules-form">' +
-        '          <div class="field"><label for="q-ab-advanced-rules">One AdGuard rule per line</label><textarea id="q-ab-advanced-rules" rows="6" class="q-mono" placeholder="||ads.example.com^&#10;@@||safe.example.com^&#10;||example.org^$important"></textarea><div class="q-text-muted" style="font-size:11px;">Edits here automatically sync with the tables above. Click Apply in the pending changes bar to push to AdGuardHome.</div></div>' +
+        '          <div class="field"><label for="q-ab-advanced-rules">One AdGuard rule per line</label><textarea id="q-ab-advanced-rules" rows="6" class="q-mono" placeholder="||ads.example.com^&#10;@@||safe.example.com^&#10;||example.org^$important"></textarea><div class="q-text-muted" style="font-size:11px;">Edits here automatically sync with the tables above. Click Apply in the pending changes bar to push to NetBee DNS.</div></div>' +
         '          <div style="display:flex;justify-content:flex-end;"><button type="submit" class="ui mini primary button">Save Rules</button></div>' +
         '        </form>' +
         '      </div>' +
@@ -1500,7 +1500,7 @@
         '    <div class="q-ab-rules-grid" style="margin-bottom:var(--q-space-4);">' +
         '      <div class="q-card">' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;">' +
-        '          <div><h2 class="q-card-title" style="margin-bottom:4px;"><i data-lucide="shield-check" class="q-icon q-text-success"></i><span>Browsing Security (Malware &amp; Phishing)</span></h2><p class="q-card-subtitle">Checks queried domains against AdGuard Safe Browsing privacy-preserving prefix hashes.</p></div>' +
+        '          <div><h2 class="q-card-title" style="margin-bottom:4px;"><i data-lucide="shield-check" class="q-icon q-text-success"></i><span>Browsing Security (Malware &amp; Phishing)</span></h2><p class="q-card-subtitle">Checks queried domains locally against malware and phishing threat feeds.</p></div>' +
         '          <div class="ui toggle checkbox" id="q-ab-sb-chk"><input type="checkbox" id="q-ab-sb"><label></label></div>' +
         '        </div>' +
         '      </div>' +
@@ -1533,7 +1533,7 @@
         '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Client Name</th><th>Matched IP / CIDR / MAC</th><th>Effective Policy</th><th style="width:86px;">Edit</th></tr></thead><tbody id="q-ab-clients-tbody"></tbody></table></div>' +
         '    </div>' +
         '    <div class="q-card" style="margin-top:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title">Automatically Detected Clients</h2><p class="q-card-subtitle">Devices known to AdGuardHome but not explicitly configured as client profiles.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title">Automatically Detected Clients</h2><p class="q-card-subtitle">Devices known to NetBee DNS/DHCP but not explicitly configured as client profiles.</p></div></div>' +
         '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Client</th><th>Identifiers</th><th>Details</th></tr></thead><tbody id="q-ab-autoclients-tbody"></tbody></table></div>' +
         '      <form class="ui form" id="q-ab-client-search-form" style="padding:12px 14px 0;"><div class="fields"><div class="twelve wide field"><label for="q-ab-client-search">Lookup client by IP, CIDR, MAC, or ClientID</label><input id="q-ab-client-search" type="search" placeholder="e.g. 192.168.10.20 or aa:bb:cc:dd:ee:ff"></div><div class="four wide field" style="display:flex;align-items:flex-end;"><button type="submit" class="ui mini secondary button" id="q-ab-client-search-btn">Search Clients</button></div></div></form>' +
         '      <div id="q-ab-client-search-results" style="padding:0 14px 10px;"></div>' +
@@ -1602,7 +1602,7 @@
         '      </div>' +
         '    </div>' +
         '    <div class="q-card">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title">Filtering Check</h2><p class="q-card-subtitle">Check how a hostname is evaluated by DNS filtering rules (AdGuardHome). Layer-3/4 Firewall IP blocks are noted when resolved IPs match.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title">Filtering Check</h2><p class="q-card-subtitle">Check how a hostname is evaluated by NetBee DNS filtering rules. Layer-3/4 Firewall IP blocks are noted when resolved IPs match.</p></div></div>' +
         '      <form class="ui form" id="q-ab-check-host-form"><div class="fields"><div class="six wide field"><label for="q-ab-check-host">Hostname</label><input id="q-ab-check-host" type="text" class="q-mono" placeholder="ads.example.com"></div><div class="four wide field"><label for="q-ab-check-client">Client identifier (optional)</label><input id="q-ab-check-client" type="text" class="q-mono" placeholder="192.168.10.20"></div><div class="three wide field"><label>Query type</label><div class="ui fluid selection dropdown" id="q-ab-check-qtype-dd"><input type="hidden" id="q-ab-check-qtype" value=""><i class="dropdown icon"></i><div class="text">Any</div><div class="menu"><div class="item active selected" data-value="">Any</div><div class="item" data-value="A">A</div><div class="item" data-value="AAAA">AAAA</div><div class="item" data-value="HTTPS">HTTPS</div><div class="item" data-value="CNAME">CNAME</div><div class="item" data-value="TXT">TXT</div><div class="item" data-value="MX">MX</div><div class="item" data-value="SRV">SRV</div><div class="item" data-value="PTR">PTR</div><div class="item" data-value="NS">NS</div><div class="item" data-value="CAA">CAA</div></div></div></div><div class="three wide field" style="display:flex;align-items:flex-end;"><button type="submit" class="ui mini secondary button" id="q-ab-check-host-btn">Check Host</button></div></div></form><div id="q-ab-check-host-result" style="margin:8px 14px 14px;" hidden></div>' +
         '    </div>' +
         '  </div>' +
@@ -1628,7 +1628,7 @@
       if (!state.$root || token !== state.mountToken) return;
       Hive.ui.renderErrorState($container, {
         title: 'Failed to Load Ad/Tracker Block',
-        message: (err && err.message) || 'Could not connect to AdGuardHome filtering engine.',
+        message: (err && err.message) || 'Could not connect to NetBee DNS filtering engine.',
         onRetry: function () { mount($container); }
       });
     });
@@ -2018,7 +2018,7 @@
       Hive.services.adblock
         .refreshFeeds()
         .then(function () {
-          Hive.ui.notify({ title: 'Filter Lists Synced', message: 'AdGuardHome refreshed all active DNSBL subscriptions.', type: 'success' });
+          Hive.ui.notify({ title: 'Filter Lists Synced', message: 'NetBee DNS refreshed all active DNSBL subscriptions.', type: 'success' });
           loadAndRender();
         })
         .catch(function (err) {

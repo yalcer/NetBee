@@ -41,8 +41,15 @@ build:
 		      "$(OUTPUT_DIR)"/build/netbee-flowd-*/.stamp_built \
 		      "$(OUTPUT_DIR)"/build/netbee-flowd-*/.stamp_*installed; \
 	fi
-	@if ls "$(OUTPUT_DIR)"/build/adguardhome-*/.stamp_target_installed >/dev/null 2>&1; then \
-		$(BR_MAKE) adguardhome-reinstall; \
+	@if ls -d "$(OUTPUT_DIR)"/build/netbee-dhcpd-* >/dev/null 2>&1; then \
+		rm -f "$(OUTPUT_DIR)"/build/netbee-dhcpd-*/.stamp_rsynced \
+		      "$(OUTPUT_DIR)"/build/netbee-dhcpd-*/.stamp_built \
+		      "$(OUTPUT_DIR)"/build/netbee-dhcpd-*/.stamp_*installed; \
+	fi
+	@if ls -d "$(OUTPUT_DIR)"/build/netbee-dnsd-* >/dev/null 2>&1; then \
+		rm -f "$(OUTPUT_DIR)"/build/netbee-dnsd-*/.stamp_rsynced \
+		      "$(OUTPUT_DIR)"/build/netbee-dnsd-*/.stamp_built \
+		      "$(OUTPUT_DIR)"/build/netbee-dnsd-*/.stamp_*installed; \
 	fi
 	$(BR_MAKE) -j$(NPROC)
 

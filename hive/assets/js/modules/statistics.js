@@ -774,7 +774,7 @@
       colorB: 'var(--q-danger)',
       showRatio: true,
       ariaLabel: 'DNS queries versus blocked ads trend',
-      emptyText: 'AdGuardHome DNS query history is empty or disabled.'
+      emptyText: 'NetBee DNS query history is empty or disabled.'
     });
 
     // 6. Ranked Horizontal Comparison Bars (Top Busiest Days & Top Clients) — smooth in-place width updates
@@ -1001,7 +1001,7 @@
       '      <div class="q-card-header">' +
       '        <div>' +
       '          <h2 class="q-card-title"><i data-lucide="shield-ban" class="q-icon q-text-accent"></i><span>DNS Queries &amp; Ad-Blocking Trend</span></h2>' +
-      '          <p class="q-card-subtitle">AdGuardHome query volume vs. blocked trackers and advertisements over time.</p>' +
+      '          <p class="q-card-subtitle">NetBee DNS query volume vs. blocked trackers and advertisements over time.</p>' +
       '        </div>' +
       '        <div class="q-stat-inline-chips">' +
       '          <span class="ui mini label q-mono">Queries: <strong id="q-stat-dns-total">0</strong></span>' +

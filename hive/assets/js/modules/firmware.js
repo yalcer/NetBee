@@ -555,7 +555,7 @@
         '    </div>' +
         '    <div class="q-fw-license-body">' +
         '      <div class="q-fw-license-heading">Third-Party Open-Source Notices</div>' +
-        '      <p class="q-text-secondary">Copyright &copy; 2026 Y.A.C. (yalcer) &mdash; Licensed under GNU AGPL-3.0-only (provided WITHOUT WARRANTY; Section 13 source available via GitHub above). Includes AdGuardHome (GPL-3.0-only), Linux Kernel &amp; BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), and Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0). Full texts: <code class="q-mono">/usr/share/licenses/netbee/</code>.</p>' +
+        '      <p class="q-text-secondary">Copyright &copy; 2026 Y.A.C. (yalcer) &mdash; Licensed under GNU AGPL-3.0-only (provided WITHOUT WARRANTY; Section 13 source available via GitHub above). Includes NetBee DNS/DHCP &amp; Flow daemons (AGPL-3.0-only), Blocked Service Icons (GPL-3.0-only), Linux Kernel &amp; BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), and Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0). Full texts: <code class="q-mono">/usr/share/licenses/netbee/</code>.</p>' +
         '    </div>' +
         '  </div>' +
         '</div>' +

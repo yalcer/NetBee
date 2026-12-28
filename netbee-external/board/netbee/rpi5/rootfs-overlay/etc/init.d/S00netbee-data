@@ -4,7 +4,7 @@
 # Project: NetBee OS (https://github.com/yalcer/NetBee)
 #
 # NetBee OS - Persistent /data Partition Binder (A/B OTA Config Preservation)
-# Runs before network, firewall, AdGuardHome, SSH, and netbeed so all router
+# Runs before network, firewall, netbee-dhcpd, netbee-dnsd, SSH, and netbeed so all router
 # state lives on /data (LABEL=netbee-data / /dev/mmcblk0p6) and survives A <-> B RAUC upgrades.
 # Also safely expands /dev/mmcblk0p6 offline BEFORE mounting on first boot.
 
@@ -13,14 +13,14 @@ PERSIST_ROOT="${DATA_MNT}/persist"
 
 PERSIST_DIRS="
 /etc/netbee
-/etc/adguardhome
 /etc/wireguard
 /etc/nftables.d
 /etc/dropbear
 /etc/ppp
 /etc/cron/crontabs
 /root/.ssh
-/var/lib/adguardhome
+/var/lib/netbee-dhcp
+/var/lib/netbee-dns
 /var/lib/chrony
 /var/lib/vnstat
 /var/lib/netbee
@@ -184,8 +184,12 @@ start() {
 			mkdir -p "$(dirname "$target")"
 			cp -a "$dir" "$target" 2>/dev/null || mkdir -p "$target"
 		fi
-		if [ "$dir" = "/etc/netbee" ] && [ -f /etc/netbee/netbeed.json ] && [ ! -f "${target}/netbeed.json" ]; then
-			cp -a /etc/netbee/netbeed.json "${target}/netbeed.json" 2>/dev/null || true
+		if [ "$dir" = "/etc/netbee" ]; then
+			for seed in netbeed.json dns.json dhcp.json; do
+				if [ -f "/etc/netbee/${seed}" ] && [ ! -f "${target}/${seed}" ]; then
+					cp -a "/etc/netbee/${seed}" "${target}/${seed}" 2>/dev/null || true
+				fi
+			done
 		fi
 		if [ "$dir" = "/etc/netbee" ] && [ -f /etc/netbee/build-epoch ]; then
 			cp -f /etc/netbee/build-epoch "${target}/build-epoch" 2>/dev/null || true
@@ -209,8 +213,21 @@ start() {
 	if [ -f /etc/cron/crontabs/root ] && ! grep -q "netbee-supervisor" /etc/cron/crontabs/root 2>/dev/null; then
 		printf '\n# Recover crashed critical router daemons (respects deliberate operator stops)\n* * * * * /usr/sbin/netbee-supervisor >/dev/null 2>&1\n' >> /etc/cron/crontabs/root 2>/dev/null || true
 	fi
+	# One-time seamless migration from legacy AdGuardHome (NetBee <= 0.3.6) to netbee-dnsd + netbee-dhcpd
+	if [ -x /usr/sbin/netbee-dnsd ] && [ ! -f /etc/netbee/.aghome-migrated ]; then
+		if [ -f "${PERSIST_ROOT}/etc/adguardhome/AdGuardHome.yaml" ]; then
+			/usr/sbin/netbee-dnsd --migrate-adguard \
+				"${PERSIST_ROOT}/etc/adguardhome/AdGuardHome.yaml" \
+				"${PERSIST_ROOT}/var/lib/adguardhome/data/leases.json" >/dev/null 2>&1 || true
+		elif [ -f /etc/adguardhome/AdGuardHome.yaml ]; then
+			/usr/sbin/netbee-dnsd --migrate-adguard \
+				/etc/adguardhome/AdGuardHome.yaml \
+				/var/lib/adguardhome/data/leases.json >/dev/null 2>&1 || true
+		fi
+	fi
 	chmod 0600 \
-		/etc/adguardhome/AdGuardHome.yaml \
+		/etc/netbee/dns.json \
+		/etc/netbee/dhcp.json \
 		/etc/netbee/netbeed.json \
 		/etc/netbee/auth.json \
 		/etc/netbee/state.json \

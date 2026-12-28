@@ -76,7 +76,9 @@ for dir in \
 	"${TARGET_DIR}/etc/nftables.d" \
 	"${TARGET_DIR}/etc/wireguard" \
 	"${TARGET_DIR}/usr/share/netbee" \
-	"${TARGET_DIR}/var/lib/netbee"; do
+	"${TARGET_DIR}/var/lib/netbee" \
+	"${TARGET_DIR}/var/lib/netbee-dhcp" \
+	"${TARGET_DIR}/var/lib/netbee-dns"; do
 	[ -e "$dir" ] || mkdir -p "$dir"
 done
 chmod 0700 "${TARGET_DIR}/root/.ssh" "${TARGET_DIR}/etc/netbee/tls" "${TARGET_DIR}/etc/wireguard"
@@ -126,11 +128,8 @@ else
 	echo "WARNING: ${KEYRING_SRC} not found — building without /etc/rauc/keyring.pem (OTA updates disabled). Run 'make ota-keys' before 'make build' to enable signed OTA updates." >&2
 fi
 
-# Preserve pristine AdGuardHome.yaml and netbeed.json templates for one-click factory reset
-if [ -f "${TARGET_DIR}/etc/adguardhome/AdGuardHome.yaml" ]; then
-	cp -f "${TARGET_DIR}/etc/adguardhome/AdGuardHome.yaml" "${TARGET_DIR}/usr/share/netbee/AdGuardHome.default.yaml"
-	chmod 0600 "${TARGET_DIR}/usr/share/netbee/AdGuardHome.default.yaml"
-fi
+# Preserve pristine netbeed.json template for one-click factory reset
+# (netbee-dhcpd.mk and netbee-dnsd.mk install /usr/share/netbee/{dhcp,dns}.default.json directly)
 if [ -f "${TARGET_DIR}/etc/netbee/netbeed.json" ]; then
 	cp -f "${TARGET_DIR}/etc/netbee/netbeed.json" "${TARGET_DIR}/usr/share/netbee/netbeed.default.json"
 	chmod 0600 "${TARGET_DIR}/usr/share/netbee/netbeed.default.json"
@@ -146,7 +145,10 @@ for script in \
 	"${TARGET_DIR}/etc/init.d/S18packet-steering" \
 	"${TARGET_DIR}/etc/init.d/S41eth-eee-off" \
 	"${TARGET_DIR}/etc/init.d/S42nft-offload" \
+	"${TARGET_DIR}/etc/init.d/S44netbee-flowd" \
 	"${TARGET_DIR}/etc/init.d/S45sqm" \
+	"${TARGET_DIR}/etc/init.d/S84netbee-dhcpd" \
+	"${TARGET_DIR}/etc/init.d/S85netbee-dnsd" \
 	"${TARGET_DIR}/etc/init.d/S86vnstatd" \
 	"${TARGET_DIR}/etc/init.d/S95rauc-mark-good" \
 	"${TARGET_DIR}/etc/init.d/S99local" \

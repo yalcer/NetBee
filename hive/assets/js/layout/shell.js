@@ -860,7 +860,7 @@
     all.push({
       group: 'Actions',
       label: 'Flush DNS Cache',
-      sub: 'AdGuard Home Resolver',
+      sub: 'NetBee DNS Resolver',
       icon: 'eraser',
       keywords: 'flush clear dns cache resolver adguard refresh',
       run: function () {

@@ -180,7 +180,7 @@
       '      </div>' +
 
       '      <div class="field">' +
-      '        <div class="q-field-hint">DNS resolution for both LAN devices and router lookups is managed by AdGuardHome in <a href="#/network/services" style="text-decoration:underline;">Network → DHCP &amp; DNS</a>.</div>' +
+      '        <div class="q-field-hint">DNS resolution for both LAN devices and router lookups is managed by NetBee DNS in <a href="#/network/services" style="text-decoration:underline;">Network → DHCP &amp; DNS</a>.</div>' +
       '      </div>' +
 
       '      <div class="two fields" style="margin-bottom:0;">' +

@@ -1,6 +1,6 @@
 # Third-Party Licenses & Open-Source Attributions
 
-**NetBee OS** (including `netbeed`, **Hive**, `netbee-external/`, and `scripts/`) is licensed under the **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+**NetBee OS** (including `netbeed`, `netbee-dnsd`, `netbee-dhcpd`, `netbee-flowd`, **Hive**, `netbee-external/`, and `scripts/`) is licensed under the **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
 
 NetBee OS also bundles vendored frontend assets and builds a complete embedded Linux OS image via Buildroot containing independent third-party open-source software and hardware firmware. Each component remains under its own upstream license listed below.
 
@@ -19,7 +19,7 @@ NetBee OS also bundles vendored frontend assets and builds a complete embedded L
 
 Full verbatim license texts for all vendored assets above are bundled in [`LICENSES/`](LICENSES/) and installed on target devices under `/usr/share/licenses/netbee/LICENSES/`.
 
-> **Go Backend (`netbeed`)**: Compiled strictly with the Go standard library (`BSD-3-Clause` runtime/stdlib, zero external Go modules in `go.mod`).
+> **Original Daemons (`netbeed`, `netbee-dnsd`, `netbee-dhcpd`, `netbee-flowd`)**: Compiled strictly with zero third-party Go modules or Rust crates (`go.mod` / `Cargo.toml` have zero external dependencies; `netbee-dnsd` links directly against the target system OpenSSL 3 library). All four daemons are original NetBee OS code under `AGPL-3.0-only`.
 
 ---
 
@@ -31,7 +31,6 @@ When compiled into a Raspberry Pi 5 OS image (`sdcard.img`) or RAUC OTA bundle (
 | :--- | :--- | :--- |
 | **Buildroot** (`2026.11`) | **GPL-2.0-or-later** | [buildroot.org](https://buildroot.org/) |
 | **Linux Kernel** (Raspberry Pi `bcm2712`, commit `0ee8ea6879f3`) | **GPL-2.0-only** | [github.com/raspberrypi/linux](https://github.com/raspberrypi/linux/tree/0ee8ea6879f3fb11df93ec906ccc37a7ef93fc1f) |
-| **AdGuardHome** (`v1.0.0`) | **GPL-3.0-only** | [github.com/AdguardTeam/AdGuardHome](https://github.com/AdguardTeam/AdGuardHome/tree/v1.0.0) *(binary release packaged in `adguardhome.mk`; full matching source available at the linked v1.0.0 tag)* |
 | **RAUC** | **LGPL-2.1-only** | [rauc.io](https://rauc.io/) / [github.com/rauc/rauc](https://github.com/rauc/rauc) |
 | **BusyBox** | **GPL-2.0-only** | [busybox.net](https://busybox.net/) |
 | **glibc** (Bootlin AArch64 Toolchain) | **LGPL-2.1-or-later** | [gnu.org/software/libc](https://www.gnu.org/software/libc/) |
@@ -65,7 +64,5 @@ make legal-info
 
 Buildroot automatically generates `output/legal-info/` containing:
 - `manifest.csv` — complete machine-readable list of every target & host package, version, and license.
-- `licenses/` — verbatim upstream license texts for all included packages (including `netbeed` `AGPL-3.0-only` and `adguardhome` `GPL-3.0`).
+- `licenses/` — verbatim upstream license texts for all included packages (including `netbeed`, `netbee-dnsd`, `netbee-dhcpd`, and `netbee-flowd` under `AGPL-3.0-only`).
 - `sources/` — archived upstream source tarballs and applied patches required to satisfy GPL-2.0 / GPL-3.0 / LGPL-2.1 / AGPL-3.0 Corresponding Source obligations.
-
-> **Note on AdGuardHome (`GPL-3.0-only` Section 6(d))**: Because `netbee-external/package/adguardhome/adguardhome.mk` packages the official upstream `AdGuardHome_linux_arm64.tar.gz` binary release, Buildroot's `output/legal-info/sources/` archives that binary tarball rather than AdGuardHome's Go/JS source tree. Whenever publishing prebuilt binary images (`sdcard.img.xz`) or OTA bundles (`.raucb`) on a public release page (e.g., GitHub Releases), **attach or self-host the matching upstream `AdGuardHome` `v1.0.0` Corresponding Source tarball** (archived from `https://github.com/AdguardTeam/AdGuardHome/archive/refs/tags/v1.0.0.tar.gz`) directly alongside `output/legal-info/` rather than relying solely on a third-party external URL.

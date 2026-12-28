@@ -3,7 +3,8 @@
 # Project: NetBee OS (https://github.com/yalcer/NetBee)
 
 menu "NetBee OS Packages"
-source "$BR2_EXTERNAL_NETBEE_PATH/package/adguardhome/Config.in"
+source "$BR2_EXTERNAL_NETBEE_PATH/package/netbee-dhcpd/Config.in"
+source "$BR2_EXTERNAL_NETBEE_PATH/package/netbee-dnsd/Config.in"
 source "$BR2_EXTERNAL_NETBEE_PATH/package/netbeed/Config.in"
 source "$BR2_EXTERNAL_NETBEE_PATH/package/netbee-flowd/Config.in"
 endmenu

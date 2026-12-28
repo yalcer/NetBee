@@ -179,7 +179,8 @@
 
     var specs = [
       { keys: ['nftables'], label: 'Firewall', activeText: 'Active', offText: 'Stopped', optional: false, route: '#/security/firewall' },
-      { keys: ['adguardhome'], label: 'DNS & DHCP', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/network/services' },
+      { keys: ['netbee-dnsd', 'adguardhome'], label: 'DNS Resolver', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/network/services' },
+      { keys: ['netbee-dhcpd'], label: 'LAN DHCP', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/network/services' },
       wanClientSpec,
       { keys: ['chronyd', 'chrony'], label: 'NTP Sync', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/system/settings?tab=general' },
       { keys: ['dropbear'], label: 'SSH Server', activeText: 'Enabled', offText: 'Disabled', optional: true, route: '#/system/access?tab=ssh' },
@@ -284,7 +285,7 @@
       };
     }
     var daemons = (snapshot && snapshot.daemons) || (Hive.store ? Hive.store.getState().daemons : []) || [];
-    var aghDaemon = daemons.find(function (d) { return d && String(d.name || '').toLowerCase() === 'adguardhome'; });
+    var aghDaemon = daemons.find(function (d) { var n = String((d && d.name) || '').toLowerCase(); return n === 'netbee-dnsd' || n === 'adguardhome'; });
     var aghUp = aghDaemon ? Boolean(aghDaemon.running) : true;
     var $abBar = state.$root.find('#q-ov-ab-bar');
     if (!aghUp) {

@@ -255,7 +255,7 @@
         'dns:settings',
         'DNS',
         'EDIT',
-        'Updated AdGuardHome upstream DNS settings',
+        'Updated NetBee upstream DNS settings',
         'Mode: ' + (next.dns.upstreamMode || 'load_balance') + ' · Upstreams: ' + next.dns.resolvers.join(', ')
       );
     }

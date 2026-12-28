@@ -822,8 +822,8 @@
         '        </div>' +
         '        <div class="field">' +
         '          <label for="q-wgc-dns">VPN Tunnel DNS Server (Optional — Anti-DNS Leak)</label>' +
-        '          <input id="q-wgc-dns" type="text" class="q-mono" placeholder="e.g. 10.64.0.1 (Mullvad) or leave blank to use local AdGuardHome DoH">' +
-        '          <div class="q-field-hint">When set, DNS queries (:53) from VPN-routed devices are forced through <code>wg1</code> to this server (zero ISP DNS leak; bypasses local AdBlock for routed devices). Leave blank to keep AdGuardHome encrypted DoH filtering.</div>' +
+        '          <input id="q-wgc-dns" type="text" class="q-mono" placeholder="e.g. 10.64.0.1 (Mullvad) or leave blank to use local NetBee DNS DoH">' +
+        '          <div class="q-field-hint">When set, DNS queries (:53) from VPN-routed devices are forced through <code>wg1</code> to this server (zero ISP DNS leak; bypasses local AdBlock for routed devices). Leave blank to keep NetBee DNS encrypted DoH filtering.</div>' +
         '        </div>' +
 
         '        <div class="q-setup-subpanel" style="margin-top:4px;margin-bottom:var(--q-space-4);">' +

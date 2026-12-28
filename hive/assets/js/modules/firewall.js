@@ -1129,7 +1129,7 @@
         '        <div class="ui fitted toggle checkbox" id="q-fw-offload-chk"><input type="checkbox" id="q-fw-offload" aria-label="Toggle Flowtable Offload"><label></label></div>' +
         '      </div>' +
         '      <div class="q-fw-posture-item" data-posture-tile="tdns">' +
-        '        <span class="q-fw-item-label"><label for="q-fw-tdns">Transparent DNS <span class="q-mono q-text-muted">:53</span></label><button type="button" class="q-help-tip" data-q-popup data-content="Redirects LAN devices that hardcode external DNS servers (like 8.8.8.8) back into NetBee AdGuard Home." aria-label="Help: Transparent LAN DNS">?</button></span>' +
+        '        <span class="q-fw-item-label"><label for="q-fw-tdns">Transparent DNS <span class="q-mono q-text-muted">:53</span></label><button type="button" class="q-help-tip" data-q-popup data-content="Redirects LAN devices that hardcode external DNS servers (like 8.8.8.8) back into NetBee DNS." aria-label="Help: Transparent LAN DNS">?</button></span>' +
         '        <div class="ui fitted toggle checkbox" id="q-fw-tdns-chk"><input type="checkbox" id="q-fw-tdns" aria-label="Toggle Transparent LAN DNS"><label></label></div>' +
         '      </div>' +
         '      <div class="q-fw-posture-item" data-posture-tile="wanping">' +

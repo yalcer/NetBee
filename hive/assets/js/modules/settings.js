@@ -14,7 +14,8 @@
 
 
   var CRON_SERVICE_TARGETS = [
-    'adguardhome',
+    'netbee-dnsd',
+    'netbee-dhcpd',
     'chronyd',
     'dhcpcd',
     'dropbear',
@@ -209,7 +210,7 @@
       '        <div class="field" id="q-cron-target-wrap">' +
       '          <label>Target Service (for service_restart)</label>' +
       '          <div class="ui fluid selection dropdown" id="q-cron-target-dd">' +
-      '            <input type="hidden" id="q-cron-target" value="adguardhome"><i class="dropdown icon"></i><div class="text">adguardhome</div>' +
+      '            <input type="hidden" id="q-cron-target" value="netbee-dnsd"><i class="dropdown icon"></i><div class="text">netbee-dnsd</div>' +
       '            <div class="menu">' + targetMenu + '</div>' +
       '          </div>' +
       '        </div>' +
@@ -700,7 +701,7 @@
     $('#q-cron-action-dd')
       .dropdown({ onChange: syncCronTargetField })
       .dropdown('set selected', act);
-    $('#q-cron-target-dd').dropdown('set selected', j && j.target ? j.target : 'adguardhome');
+    $('#q-cron-target-dd').dropdown('set selected', j && j.target ? j.target : 'netbee-dnsd');
     syncCronTargetField(act);
     $('#q-cron-enabled-chk').checkbox(!j || j.enabled ? 'set checked' : 'set unchecked');
 
@@ -715,7 +716,7 @@
     var name = $.trim($('#q-cron-name').val());
     var schedule = $.trim($('#q-cron-sched').val()).replace(/\s+/g, ' ');
     var action = $('#q-cron-action').val() || 'wan_reconnect';
-    var target = action === 'service_restart' ? ($('#q-cron-target').val() || 'adguardhome') : '';
+    var target = action === 'service_restart' ? ($('#q-cron-target').val() || 'netbee-dnsd') : '';
     var script = action === 'custom_script' ? ($('#q-cron-script').val() || '') : '';
     var enabled = $('#q-cron-enabled').is(':checked');
 

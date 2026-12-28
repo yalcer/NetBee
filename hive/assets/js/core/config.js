@@ -101,7 +101,7 @@
             route: '/network/services',
             group: 'Network',
             status: 'active',
-            description: 'AdGuardHome LAN DHCP pool, active leases, static MAC reservations, upstream DNS, and rewrites.'
+            description: 'NetBee LAN DHCP pool, active leases, static MAC reservations, upstream DNS, and rewrites.'
           },
           {
             id: 'network-sqm',
@@ -161,7 +161,7 @@
             route: '/security/adblock',
             group: 'Security',
             status: 'active',
-            description: 'AdGuardHome filter lists, custom block/allowlist domains, one-click blocked services, and query log.'
+            description: 'NetBee DNS filter lists, custom block/allowlist domains, one-click blocked services, and query log.'
           }
         ]
       },

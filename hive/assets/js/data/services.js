@@ -1349,7 +1349,7 @@
               ip: sl.ip || '',
               mac: macUp,
               iface: dhcpRes.interface_name || lanIf,
-              description: 'AdGuardHome Static Lease'
+              description: 'NetBee Static Lease'
             };
           });
         }
@@ -1410,7 +1410,7 @@
               type: recType,
               value: ans,
               ttl: 300,
-              description: 'AdGuard DNS Rewrite'
+              description: 'DNS Rewrite'
             };
           });
         }
@@ -3066,7 +3066,7 @@
             type: recType,
             value: cleanVal,
             ttl: 300,
-            description: ov.description || 'AdGuard DNS Rewrite'
+            description: ov.description || 'DNS Rewrite'
           };
           if (isEdit) {
             var idx = state.dns.overrides.findIndex(function (x) { return x.id === id; });
@@ -4517,7 +4517,7 @@
                   }, 'service-refresh');
                 }
               }));
-            } else if (svc.indexOf('adguard') !== -1) {
+            } else if (svc.indexOf('dnsd') !== -1 || svc.indexOf('adguard') !== -1) {
               followups.push(safeGet('/dns/status').then(function (dnsRes) {
                 if (dnsRes) {
                   Hive.store.updateRuntimeState(function (st) {

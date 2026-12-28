@@ -10,6 +10,8 @@ All original source code, build recipes, scripts, configuration overlays,
 documentation, and artwork authored for NetBee OS — including:
 
   - netbeed (netbee-external/package/netbeed/src/)
+  - netbee-dnsd & netbee-dhcpd (netbee-external/package/netbee-dns-suite/)
+  - netbee-flowd (netbee-external/package/netbee-flowd/src/)
   - Hive Web Interface (hive/, excluding third-party vendored files)
   - Buildroot external tree (netbee-external/)
   - Helper scripts and build wrappers (scripts/, Makefile)
@@ -44,7 +46,7 @@ Buildroot license manifest and source compliance archive.
 
 NetBee OS is a Linux-based router/firewall distribution assembled via
 Buildroot. Third-party open-source packages and vendored libraries (such as
-the Linux kernel, Buildroot, AdGuardHome, BusyBox, RAUC, nftables, WireGuard,
+the Linux kernel, Buildroot, BusyBox, RAUC, nftables, WireGuard,
 Dropbear, OpenSSL, Fomantic-UI, jQuery, and Lucide) remain licensed under
 their own respective upstream licenses.
 

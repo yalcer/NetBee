@@ -4,7 +4,7 @@
 # Project: NetBee OS (https://github.com/yalcer/NetBee)
 #
 # NetBee OS - Compressed In-Memory Swap (ZRAM LZ4)
-# Provides an emergency OOM cushion for large AdGuardHome blocklists, OTA staging,
+# Provides an emergency OOM cushion for large netbee-dnsd blocklists, OTA staging,
 # and backup compression without writing a single byte to microSD flash.
 
 ZRAM_DEV="/dev/zram0"
