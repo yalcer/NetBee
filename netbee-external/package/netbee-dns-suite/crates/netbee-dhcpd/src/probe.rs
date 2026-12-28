@@ -5,10 +5,9 @@
 //! Active rogue DHCPv4/v6 server scanner (`find_active_dhcp`) and Linux
 //! network interface enumeration (`/control/dhcp/interfaces`).
 
-use std::ffi::{c_int, c_void, CString};
+use std::ffi::{c_int, c_void};
 use std::fs;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddrV4, SocketAddrV6, UdpSocket};
-use std::os::fd::AsRawFd;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddrV6, UdpSocket};
 use std::time::{Duration, Instant};
 
 use netbee_ipc::json::JsonValue;
@@ -19,12 +18,44 @@ use crate::wire::{
     DHCP_SERVER_PORT,
 };
 
+const AF_PACKET: c_int = 17;
+const SOCK_RAW: c_int = 3;
+const ETH_P_IP: u16 = 0x0800;
 const SOL_SOCKET: c_int = 1;
-const SO_REUSEADDR: c_int = 2;
-const SO_BROADCAST: c_int = 6;
-const SO_BINDTODEVICE: c_int = 25;
+const SO_RCVTIMEO: c_int = 20;
+
+#[repr(C)]
+struct SockAddrLl {
+    sll_family: u16,
+    sll_protocol: u16,
+    sll_ifindex: c_int,
+    sll_hatype: u16,
+    sll_pkttype: u8,
+    sll_halen: u8,
+    sll_addr: [u8; 8],
+}
+
+#[repr(C)]
+struct TimeVal {
+    tv_sec: i64,
+    tv_usec: i64,
+}
+
+struct OwnedRawFd(c_int);
+
+impl Drop for OwnedRawFd {
+    fn drop(&mut self) {
+        if self.0 >= 0 {
+            unsafe {
+                close(self.0);
+            }
+        }
+    }
+}
 
 extern "C" {
+    fn socket(domain: c_int, ty: c_int, protocol: c_int) -> c_int;
+    fn bind(fd: c_int, addr: *const c_void, addrlen: u32) -> c_int;
     fn setsockopt(
         socket: c_int,
         level: c_int,
@@ -32,6 +63,16 @@ extern "C" {
         value: *const c_void,
         option_len: u32,
     ) -> c_int;
+    fn sendto(
+        fd: c_int,
+        buf: *const c_void,
+        len: usize,
+        flags: c_int,
+        dest_addr: *const c_void,
+        addrlen: u32,
+    ) -> isize;
+    fn recv(fd: c_int, buf: *mut c_void, len: usize, flags: c_int) -> isize;
+    fn close(fd: c_int) -> c_int;
 }
 
 /// Builds the `/control/dhcp/interfaces` JSON map compatible with Hive's
@@ -159,6 +200,79 @@ fn check_static_ipv4(
     }
 }
 
+fn ipv4_header_checksum(hdr: &[u8]) -> u16 {
+    let mut sum: u32 = 0;
+    let mut i = 0;
+    while i + 1 < hdr.len() {
+        sum += u16::from_be_bytes([hdr[i], hdr[i + 1]]) as u32;
+        i += 2;
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 0xffff) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+fn build_discover_eth_frame(probe_mac: [u8; 6], dhcp_payload: &[u8]) -> Vec<u8> {
+    let udp_len = (8 + dhcp_payload.len()) as u16;
+    let ip_len = (20 + udp_len as usize) as u16;
+    let mut frame = Vec::with_capacity(14 + ip_len as usize);
+
+    // Ethernet header: broadcast dst, probe_mac src, EtherType IPv4 (0x0800)
+    frame.extend_from_slice(&[0xff; 6]);
+    frame.extend_from_slice(&probe_mac);
+    frame.extend_from_slice(&ETH_P_IP.to_be_bytes());
+
+    // IPv4 header: 0.0.0.0 -> 255.255.255.255, UDP (17), TTL 64
+    let mut ip_hdr = [0u8; 20];
+    ip_hdr[0] = 0x45;
+    ip_hdr[2..4].copy_from_slice(&ip_len.to_be_bytes());
+    ip_hdr[8] = 64;
+    ip_hdr[9] = 17; // UDP
+    ip_hdr[16..20].copy_from_slice(&[255, 255, 255, 255]);
+    let csum = ipv4_header_checksum(&ip_hdr);
+    ip_hdr[10..12].copy_from_slice(&csum.to_be_bytes());
+    frame.extend_from_slice(&ip_hdr);
+
+    // UDP header: sport=68 (DHCP client), dport=67 (DHCP server), checksum=0 (RFC 768 optional for IPv4)
+    frame.extend_from_slice(&DHCP_CLIENT_PORT.to_be_bytes());
+    frame.extend_from_slice(&DHCP_SERVER_PORT.to_be_bytes());
+    frame.extend_from_slice(&udp_len.to_be_bytes());
+    frame.extend_from_slice(&0u16.to_be_bytes());
+    frame.extend_from_slice(dhcp_payload);
+    frame
+}
+
+fn parse_offer_eth_frame(frame: &[u8], expected_xid: u32) -> Option<Ipv4Addr> {
+    if frame.len() < 14 + 20 + 8 + 240 {
+        return None;
+    }
+    if u16::from_be_bytes([frame[12], frame[13]]) != ETH_P_IP {
+        return None;
+    }
+    let ip = &frame[14..];
+    let ihl = ((ip[0] & 0x0f) as usize) * 4;
+    if ihl < 20 || ip.len() < ihl + 8 || ip[9] != 17 {
+        return None;
+    }
+    let src_ip = Ipv4Addr::new(ip[12], ip[13], ip[14], ip[15]);
+    let udp = &ip[ihl..];
+    let sport = u16::from_be_bytes([udp[0], udp[1]]);
+    let dport = u16::from_be_bytes([udp[2], udp[3]]);
+    let ulen = u16::from_be_bytes([udp[4], udp[5]]) as usize;
+    if sport != DHCP_SERVER_PORT || dport != DHCP_CLIENT_PORT || ulen < 8 || udp.len() < ulen {
+        return None;
+    }
+    let pkt = DhcpPacket::parse(&udp[8..ulen]).ok()?;
+    if pkt.op == BOOTP_REPLY && pkt.xid == expected_xid && pkt.msg_type == DhcpMessageType::Offer {
+        return pkt.server_id.or(Some(src_ip));
+    }
+    None
+}
+
+/// Probes `iface_name` for competing DHCPv4 servers using a raw `AF_PACKET`
+/// socket bound strictly to the interface index. Using L2 raw sockets avoids
+/// UDP port 68 `EADDRINUSE` conflicts when `dhcpcd` is active on WAN.
 fn probe_dhcpv4(
     iface_name: &str,
     iface: Option<&netbee_ipc::netutil::NetInterfaceInfo>,
@@ -167,90 +281,102 @@ fn probe_dhcpv4(
     let Some(info) = iface else {
         return ("error", Some(format!("interface '{iface_name}' not found")));
     };
+    let Some(ifidx) = interface_index(iface_name) else {
+        return ("error", Some(format!("interface '{iface_name}' index not found")));
+    };
+
     let mut probe_mac = parse_mac(&info.hardware_address).unwrap_or([0x02, 0x4e, 0x42, 0, 0, 1]);
     // Set locally-administered bit so probing never mutates our own MAC lease.
     probe_mac[0] |= 0x02;
     probe_mac[5] ^= 0x5a;
 
-    let sock = match UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, DHCP_CLIENT_PORT))
-        .or_else(|_| UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)))
-    {
-        Ok(s) => s,
-        Err(e) => return ("error", Some(format!("unable to open probe socket: {e}"))),
-    };
+    let raw_fd = unsafe { socket(AF_PACKET, SOCK_RAW, (ETH_P_IP.to_be()) as c_int) };
+    if raw_fd < 0 {
+        return (
+            "error",
+            Some(format!(
+                "unable to open AF_PACKET probe socket: {}",
+                std::io::Error::last_os_error()
+            )),
+        );
+    }
+    let fd = OwnedRawFd(raw_fd);
 
-    let fd = sock.as_raw_fd();
-    let one: c_int = 1;
+    let sll = SockAddrLl {
+        sll_family: AF_PACKET as u16,
+        sll_protocol: ETH_P_IP.to_be(),
+        sll_ifindex: ifidx as c_int,
+        sll_hatype: 0,
+        sll_pkttype: 0,
+        sll_halen: 6,
+        sll_addr: [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0],
+    };
+    let rc_bind = unsafe {
+        bind(
+            fd.0,
+            (&sll as *const SockAddrLl).cast(),
+            std::mem::size_of::<SockAddrLl>() as u32,
+        )
+    };
+    if rc_bind < 0 {
+        return (
+            "error",
+            Some(format!(
+                "AF_PACKET bind({iface_name}) failed: {}",
+                std::io::Error::last_os_error()
+            )),
+        );
+    }
+
+    let tv = TimeVal {
+        tv_sec: 0,
+        tv_usec: 300_000,
+    };
     unsafe {
         let _ = setsockopt(
-            fd,
+            fd.0,
             SOL_SOCKET,
-            SO_REUSEADDR,
-            (&one as *const c_int).cast(),
-            std::mem::size_of::<c_int>() as u32,
-        );
-        let _ = setsockopt(
-            fd,
-            SOL_SOCKET,
-            SO_BROADCAST,
-            (&one as *const c_int).cast(),
-            std::mem::size_of::<c_int>() as u32,
+            SO_RCVTIMEO,
+            (&tv as *const TimeVal).cast(),
+            std::mem::size_of::<TimeVal>() as u32,
         );
     }
-    if let Ok(c_iface) = CString::new(iface_name) {
-        let rc = unsafe {
-            setsockopt(
-                fd,
-                SOL_SOCKET,
-                SO_BINDTODEVICE,
-                c_iface.as_ptr().cast(),
-                c_iface.as_bytes_with_nul().len() as u32,
-            )
-        };
-        if rc != 0 {
-            return (
-                "error",
-                Some(format!(
-                    "SO_BINDTODEVICE({iface_name}) failed: {}",
-                    std::io::Error::last_os_error()
-                )),
-            );
-        }
-    }
-
-    let _ = sock.set_broadcast(true);
-    let _ = sock.set_read_timeout(Some(Duration::from_millis(300)));
 
     let xid = ((now_unix_secs() as u32) ^ (std::process::id().wrapping_mul(2654435761))) | 1;
     let discover = build_discover_probe(xid, probe_mac);
-    if let Err(e) = sock.send_to(
-        &discover,
-        SocketAddrV4::new(Ipv4Addr::BROADCAST, DHCP_SERVER_PORT),
-    ) {
-        return ("error", Some(format!("failed sending DHCPDISCOVER: {e}")));
+    let frame = build_discover_eth_frame(probe_mac, &discover);
+    let sent = unsafe {
+        sendto(
+            fd.0,
+            frame.as_ptr().cast(),
+            frame.len(),
+            0,
+            (&sll as *const SockAddrLl).cast(),
+            std::mem::size_of::<SockAddrLl>() as u32,
+        )
+    };
+    if sent < 0 {
+        return (
+            "error",
+            Some(format!(
+                "failed sending L2 DHCPDISCOVER: {}",
+                std::io::Error::last_os_error()
+            )),
+        );
     }
 
     let deadline = Instant::now() + Duration::from_millis(2000);
-    let mut buf = [0u8; 1500];
+    let mut buf = [0u8; 2048];
     while Instant::now() < deadline {
-        match sock.recv_from(&mut buf) {
-            Ok((n, src)) => {
-                if let Ok(pkt) = DhcpPacket::parse(&buf[..n]) {
-                    if pkt.op == BOOTP_REPLY
-                        && pkt.xid == xid
-                        && pkt.msg_type == DhcpMessageType::Offer
-                    {
-                        let responder = pkt.server_id.or_else(|| match src.ip() {
-                            std::net::IpAddr::V4(ip) => Some(ip),
-                            _ => None,
-                        });
-                        if responder.is_some_and(|ip| ip != own_server_ip) {
-                            return ("yes", None);
-                        }
-                    }
-                }
+        let n = unsafe { recv(fd.0, buf.as_mut_ptr().cast(), buf.len(), 0) };
+        if n <= 0 {
+            continue;
+        }
+        if let Some(responder_ip) = parse_offer_eth_frame(&buf[..n as usize], xid) {
+            let is_self = responder_ip == own_server_ip || info.ipv4_addresses.contains(&responder_ip);
+            if !is_self {
+                return ("yes", None);
             }
-            Err(_) => continue,
         }
     }
     ("no", None)
@@ -317,4 +443,58 @@ fn probe_dhcpv6(
         }
     }
     ("no", None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_valid_l2_discover_and_parses_rogue_offer_frame() {
+        let mac = [0x02, 0xaa, 0xbb, 0xcc, 0xdd, 0xee];
+        let disc = build_discover_probe(0x1122_3344, mac);
+        let frame = build_discover_eth_frame(mac, &disc);
+        assert_eq!(&frame[0..6], &[0xff; 6]);
+        assert_eq!(&frame[6..12], &mac);
+        assert_eq!(u16::from_be_bytes([frame[12], frame[13]]), ETH_P_IP);
+        assert_eq!(ipv4_header_checksum(&frame[14..34]), 0);
+        assert_eq!(u16::from_be_bytes([frame[34], frame[35]]), 68);
+        assert_eq!(u16::from_be_bytes([frame[36], frame[37]]), 67);
+
+        let mut offer_dhcp = vec![0u8; 260];
+        offer_dhcp[0] = BOOTP_REPLY;
+        offer_dhcp[1] = 1;
+        offer_dhcp[2] = 6;
+        offer_dhcp[4..8].copy_from_slice(&0x1122_3344u32.to_be_bytes());
+        offer_dhcp[236..240].copy_from_slice(&[99, 130, 83, 99]);
+        offer_dhcp[240..243].copy_from_slice(&[53, 1, 2]);
+        offer_dhcp[243..249].copy_from_slice(&[54, 4, 192, 168, 55, 254]);
+        offer_dhcp[249] = 255;
+
+        let ulen = (8 + offer_dhcp.len()) as u16;
+        let ip_len = 20 + ulen;
+        let mut offer_frame = Vec::new();
+        offer_frame.extend_from_slice(&[0xff; 6]);
+        offer_frame.extend_from_slice(&[0x02, 1, 2, 3, 4, 5]);
+        offer_frame.extend_from_slice(&ETH_P_IP.to_be_bytes());
+        let mut ip_hdr = [0u8; 20];
+        ip_hdr[0] = 0x45;
+        ip_hdr[2..4].copy_from_slice(&ip_len.to_be_bytes());
+        ip_hdr[8] = 64;
+        ip_hdr[9] = 17;
+        ip_hdr[12..16].copy_from_slice(&[192, 168, 55, 254]);
+        ip_hdr[16..20].copy_from_slice(&[255, 255, 255, 255]);
+        offer_frame.extend_from_slice(&ip_hdr);
+        offer_frame.extend_from_slice(&67u16.to_be_bytes());
+        offer_frame.extend_from_slice(&68u16.to_be_bytes());
+        offer_frame.extend_from_slice(&ulen.to_be_bytes());
+        offer_frame.extend_from_slice(&0u16.to_be_bytes());
+        offer_frame.extend_from_slice(&offer_dhcp);
+
+        assert_eq!(
+            parse_offer_eth_frame(&offer_frame, 0x1122_3344),
+            Some(Ipv4Addr::new(192, 168, 55, 254))
+        );
+        assert_eq!(parse_offer_eth_frame(&offer_frame, 0x9999_9999), None);
+    }
 }

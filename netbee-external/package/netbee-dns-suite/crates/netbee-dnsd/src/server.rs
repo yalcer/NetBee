@@ -22,7 +22,7 @@ use netbee_filter::safesearch::{match_safesearch, SafeSearchFlags};
 use netbee_filter::services::{PauseWindow, ServiceCatalog, WeeklyPauseSchedule};
 use netbee_ipc::netutil::{format_rfc3339_utc, now_unix_secs};
 
-use crate::cache::{CacheKey, CacheLookup, DnsCache};
+use crate::cache::{clamp_ttl, CacheKey, CacheLookup, DnsCache};
 use crate::config::{
     ClientProfile, DaySchedule, DnsConfig, SafeSearchConfig, ServiceSchedule,
     DEFAULT_SERVICES_CATALOG,
@@ -31,7 +31,8 @@ use crate::dhcp_sync::LeaseDirectory;
 use crate::dns_wire::{
     build_a_response, build_aaaa_response, build_blocked_response, build_cname_response,
     build_empty_response, build_ptr_response, inspect_response, is_private_ipv4,
-    parse_in_addr_arpa, parse_query, prepare_upstream_query, qtype_name, DnsQuery, MAX_TCP_DNS_LEN,
+    parse_in_addr_arpa, parse_query, prepare_upstream_query, qtype_name, rewrite_cached_response,
+    DnsQuery, MAX_TCP_DNS_LEN,
     MAX_UDP_DNS_LEN, RCODE_FORMERR, RCODE_NOERROR, RCODE_NXDOMAIN, RCODE_REFUSED, RCODE_SERVFAIL,
     TYPE_A, TYPE_AAAA, TYPE_CNAME, TYPE_PTR,
 };
@@ -907,14 +908,22 @@ impl DnsRuntime {
                 if resp_wire.len() >= 2 {
                     resp_wire[0..2].copy_from_slice(&query.header.id.to_be_bytes());
                 }
-                if custom_upstreams.is_none() {
-                    let (rcode, ttl, _) = inspect_response(&resp_wire);
-                    if rcode == RCODE_NOERROR || rcode == RCODE_NXDOMAIN {
+                let (rcode, ttl, _) = inspect_response(&resp_wire);
+                if rcode == RCODE_NOERROR || rcode == RCODE_NXDOMAIN {
+                    let clamped_ttl = clamp_ttl(ttl, cfg.cache_ttl_min, cfg.cache_ttl_max);
+                    if (cfg.cache_ttl_min > 0 || cfg.cache_ttl_max > 0)
+                        && clamped_ttl > 0
+                        && clamped_ttl != ttl
+                    {
+                        resp_wire =
+                            rewrite_cached_response(&resp_wire, query.header.id, 0, Some(clamped_ttl));
+                    }
+                    if custom_upstreams.is_none() {
                         self.cache.insert(
                             cache_key,
                             resp_wire.clone(),
                             up_label.clone(),
-                            ttl,
+                            clamped_ttl,
                             cfg.cache_enabled,
                             cfg.cache_size,
                             cfg.cache_ttl_min,

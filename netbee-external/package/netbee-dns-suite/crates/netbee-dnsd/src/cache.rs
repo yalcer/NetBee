@@ -62,6 +62,19 @@ struct Shard {
     next_seq: u64,
 }
 
+/// Clamps an upstream DNS record TTL against optional `cache_ttl_min` and
+/// `cache_ttl_max` overrides (0 disables the respective bound).
+pub fn clamp_ttl(raw_ttl: u32, ttl_min: u32, ttl_max: u32) -> u32 {
+    let mut effective_ttl = raw_ttl;
+    if ttl_min > 0 && effective_ttl < ttl_min {
+        effective_ttl = ttl_min;
+    }
+    if ttl_max > 0 && effective_ttl > ttl_max {
+        effective_ttl = ttl_max;
+    }
+    effective_ttl
+}
+
 pub struct DnsCache {
     shards: Vec<RwLock<Shard>>,
 }
@@ -141,16 +154,15 @@ impl DnsCache {
         if !cache_enabled || cache_size == 0 {
             return;
         }
-        let mut effective_ttl = raw_ttl;
-        if ttl_min > 0 && effective_ttl < ttl_min {
-            effective_ttl = ttl_min;
-        }
-        if ttl_max > 0 && effective_ttl > ttl_max {
-            effective_ttl = ttl_max;
-        }
+        let effective_ttl = clamp_ttl(raw_ttl, ttl_min, ttl_max);
         if effective_ttl == 0 {
             return;
         }
+        let wire = if effective_ttl != raw_ttl {
+            rewrite_cached_response(&wire, 0, 0, Some(effective_ttl))
+        } else {
+            wire
+        };
 
         let shard_budget = (cache_size / NUM_SHARDS).max(4096);
         let entry_size = key.qname.len() + wire.len() + upstream.len() + 128;
@@ -254,6 +266,23 @@ mod tests {
             }
             other => panic!("expected Fresh hit, got {other:?}"),
         }
+        // Verify ttl_max clamps stored wire TTL cleanly
+        let key2 = CacheKey {
+            qname: "clamped.test".to_string(),
+            qtype: 1,
+            qclass: 1,
+            dnssec_ok: false,
+        };
+        let resp300 = build_a_response(&q, Ipv4Addr::new(1, 2, 3, 4), 300);
+        cache.insert(key2.clone(), resp300, "1.1.1.1".to_string(), 300, true, 65536, 60, 180);
+        match cache.get(&key2, 0x3344, true, 65536, true) {
+            CacheLookup::Fresh { wire, .. } => {
+                let (_, hit_ttl, _) = crate::dns_wire::inspect_response(&wire);
+                assert!(hit_ttl <= 180 && hit_ttl > 0, "expected wire TTL <= 180, got {hit_ttl}");
+            }
+            _ => panic!("expected fresh hit for clamped key"),
+        }
+
         cache.clear();
         assert!(matches!(
             cache.get(&key, 0x9999, true, 1024 * 1024, true),
