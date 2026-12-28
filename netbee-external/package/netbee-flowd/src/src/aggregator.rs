@@ -129,7 +129,7 @@ impl RateAggregator {
                 tx_bytes: fm.tx_bytes,
                 rx_bps,
                 tx_bps,
-                pps: fm.pps_est,
+                pps: fm.pps_est as u32,
                 avg_pkt_len: fm.avg_pkt_len,
                 dscp: fm.dscp,
                 dscp_name: dscp_to_name(fm.dscp).to_string(),

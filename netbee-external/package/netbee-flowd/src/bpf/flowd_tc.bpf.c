@@ -108,14 +108,15 @@ struct flow_meta {
 	__u64 rx_packets;
 	__u64 last_seen_ns;
 	__u64 win_start_ns;
-	__u32 win_packets;
-	__u32 pps_est;
+	__u16 win_packets;
+	__u16 pps_est;
 	__u16 avg_pkt_len;
 	__u8 dscp;
 	__u8 reason;
 	__u8 lan_mac[6];
-	__u8 pad[6];
+	__u8 pad[2];
 };
+_Static_assert(sizeof(struct flow_meta) == 64, "flow_meta must fit in a single 64-byte cache line");
 
 struct device_policy {
 	__u8 profile;
@@ -487,8 +488,8 @@ int netbee_lan_ingress(struct __sk_buff *skb)
 
 	// Update per-flow EWMA packet length, PPS window, and byte/packet totals
 	struct flow_meta *fm = bpf_map_lookup_elem(&flow_state, &pkt.fk);
-	struct flow_meta init_fm = {};
 	if (!fm) {
+		struct flow_meta init_fm = {};
 		init_fm.tx_bytes = pkt_len;
 		init_fm.tx_packets = 1;
 		init_fm.last_seen_ns = now;
@@ -509,7 +510,8 @@ int netbee_lan_ingress(struct __sk_buff *skb)
 			fm->pps_est = fm->win_packets;
 			fm->win_start_ns = now;
 			fm->win_packets = 1;
-		} else {
+		} else if (fm->win_packets < 0xFFFFU) {
+			// Saturate at u16::MAX so >65.5 kpps floods cannot wrap into low-PPS gaming thresholds
 			fm->win_packets += 1;
 		}
 	}

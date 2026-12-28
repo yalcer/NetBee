@@ -218,13 +218,13 @@ pub struct FlowMeta {
     pub rx_packets: u64,
     pub last_seen_ns: u64,
     pub win_start_ns: u64,
-    pub win_packets: u32,
-    pub pps_est: u32,
+    pub win_packets: u16,
+    pub pps_est: u16,
     pub avg_pkt_len: u16,
     pub dscp: u8,
     pub reason: u8,
     pub lan_mac: [u8; 6],
-    pub pad: [u8; 6],
+    pub pad: [u8; 2],
 }
 
 #[repr(C)]
@@ -277,7 +277,7 @@ mod tests {
         assert_eq!(size_of::<DeviceKey>(), 8);
         assert_eq!(size_of::<DeviceCounters>(), 80);
         assert_eq!(size_of::<FlowKey>(), 40);
-        assert_eq!(size_of::<FlowMeta>(), 72);
+        assert_eq!(size_of::<FlowMeta>(), 64);
         assert_eq!(size_of::<DevicePolicy>(), 8);
         assert_eq!(size_of::<EngineConfig>(), 24);
     }
