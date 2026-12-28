@@ -10,5 +10,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "netbee-dnsd"
+version = "0.3.6"
+dependencies = [
+ "netbee-ipc",
+]
+
+[[package]]
 name = "netbee-ipc"
 version = "0.3.6"

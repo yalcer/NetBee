@@ -1,0 +1,692 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Y.A.C. (yalcer)
+// Project: NetBee OS (https://github.com/yalcer/NetBee)
+
+//! Multi-protocol DNS upstream forwarder supporting Plain UDP, TCP, DoT
+//! (`tls://`), and DoH (`https://`) via hardened system OpenSSL 3.
+//!
+//! Deliberately excludes DoQ (`quic://`/`h3://`) per NetBee OS architecture.
+//! Supports `parallel`, `fastest_addr`, and `load_balance` selection modes,
+//! domain-specific routing (`[/domain/]upstream`), bootstrap DNS resolution,
+//! and `/control/test_upstream_dns`.
+
+use std::collections::HashMap;
+use std::io::{self, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
+
+use crate::dns_wire::{
+    build_query_packet, inspect_response, parse_header, RCODE_SERVFAIL, TYPE_A, TYPE_AAAA,
+};
+use crate::tls::TlsClientStream;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpstreamProto {
+    Udp,
+    Tcp,
+    Dot,
+    Doh { path: String },
+}
+
+#[derive(Debug, Clone)]
+pub struct UpstreamSpec {
+    pub raw: String,
+    pub domains: Vec<String>, // empty = default global upstream
+    pub proto: UpstreamProto,
+    pub host: String,
+    pub port: u16,
+}
+
+impl UpstreamSpec {
+    /// Parses one AdGuardHome-compatible upstream specification line.
+    /// Returns `Ok(None)` for blank lines or `#` comments.
+    pub fn parse(line: &str) -> Result<Option<Self>, String> {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            return Ok(None);
+        }
+
+        // Optional domain-specific prefix: `[/example.corp/local/]10.0.0.1`
+        let (domains, addr_part) = if let Some(rest) = trimmed.strip_prefix("[/") {
+            let Some((dom_list, after)) = rest.split_once("/]") else {
+                return Err(format!("malformed domain upstream prefix in '{trimmed}'"));
+            };
+            let domains: Vec<String> = dom_list
+                .split('/')
+                .map(|d| d.trim().trim_matches('.').to_ascii_lowercase())
+                .filter(|d| !d.is_empty())
+                .collect();
+            (domains, after.trim())
+        } else {
+            (Vec::new(), trimmed)
+        };
+
+        let lower = addr_part.to_ascii_lowercase();
+        if lower.starts_with("quic://") || lower.starts_with("h3://") {
+            return Err(
+                "DoQ/QUIC upstreams are disabled in NetBee OS; use https://, tls://, or plain DNS"
+                    .to_string(),
+            );
+        }
+
+        let (proto, host, port) = if let Some(rest) = addr_part.strip_prefix("https://") {
+            let (authority, path) = match rest.split_once('/') {
+                Some((a, p)) => (a, format!("/{p}")),
+                None => (rest, "/dns-query".to_string()),
+            };
+            let (h, p) = split_host_port(authority, 443)?;
+            (UpstreamProto::Doh { path }, h, p)
+        } else if let Some(rest) = addr_part.strip_prefix("tls://") {
+            let authority = rest.split('/').next().unwrap_or(rest);
+            let (h, p) = split_host_port(authority, 853)?;
+            (UpstreamProto::Dot, h, p)
+        } else if let Some(rest) = addr_part.strip_prefix("tcp://") {
+            let (h, p) = split_host_port(rest, 53)?;
+            (UpstreamProto::Tcp, h, p)
+        } else if let Some(rest) = addr_part.strip_prefix("udp://") {
+            let (h, p) = split_host_port(rest, 53)?;
+            (UpstreamProto::Udp, h, p)
+        } else {
+            let (h, p) = split_host_port(addr_part, 53)?;
+            (UpstreamProto::Udp, h, p)
+        };
+
+        Ok(Some(Self {
+            raw: trimmed.to_string(),
+            domains,
+            proto,
+            host,
+            port,
+        }))
+    }
+
+    pub fn matches_domain(&self, qname_lower: &str) -> bool {
+        self.domains.iter().any(|d| {
+            qname_lower == d
+                || (qname_lower.len() > d.len()
+                    && qname_lower.ends_with(d)
+                    && qname_lower.as_bytes()[qname_lower.len() - d.len() - 1] == b'.')
+        })
+    }
+}
+
+fn split_host_port(authority: &str, default_port: u16) -> Result<(String, u16), String> {
+    let auth = authority.trim();
+    if auth.is_empty() {
+        return Err("empty upstream host".to_string());
+    }
+    if let Some(rest) = auth.strip_prefix('[') {
+        let Some((ip6, tail)) = rest.split_once(']') else {
+            return Err(format!("unclosed IPv6 bracket in '{auth}'"));
+        };
+        let port = if let Some(p_str) = tail.strip_prefix(':') {
+            p_str
+                .parse::<u16>()
+                .map_err(|_| format!("invalid port '{p_str}'"))?
+        } else {
+            default_port
+        };
+        return Ok((ip6.to_string(), port));
+    }
+    if auth.parse::<IpAddr>().is_ok() {
+        return Ok((auth.to_string(), default_port));
+    }
+    if let Some((h, p_str)) = auth.rsplit_once(':') {
+        if let Ok(p) = p_str.parse::<u16>() {
+            return Ok((h.to_string(), p));
+        }
+    }
+    Ok((auth.to_string(), default_port))
+}
+
+struct BootstrapEntry {
+    ips: Vec<IpAddr>,
+    expires_at: Instant,
+}
+
+/// Manages upstream forwarding, bootstrap IP resolution, and latency tracking.
+pub struct UpstreamPool {
+    bootstrap_cache: RwLock<HashMap<String, BootstrapEntry>>,
+    rr_cursor: AtomicUsize,
+    /// Exponential moving average RTT in microseconds per upstream raw spec.
+    ema_rtt_us: Mutex<HashMap<String, u64>>,
+}
+
+impl UpstreamPool {
+    pub fn new() -> Self {
+        Self {
+            bootstrap_cache: RwLock::new(HashMap::new()),
+            rr_cursor: AtomicUsize::new(0),
+            ema_rtt_us: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Forwards `query_wire` for `qname_lower` across configured upstreams
+    /// (with domain-specific matching and fallback_dns resilience).
+    /// Returns `(response_wire, upstream_label)` on success.
+    #[allow(clippy::too_many_arguments)]
+    pub fn forward(
+        &self,
+        qname_lower: &str,
+        query_wire: &[u8],
+        upstreams_raw: &[String],
+        fallback_raw: &[String],
+        bootstrap_raw: &[String],
+        upstream_mode: &str,
+        timeout: Duration,
+    ) -> Result<(Vec<u8>, String), String> {
+        let parsed: Vec<UpstreamSpec> = upstreams_raw
+            .iter()
+            .filter_map(|s| UpstreamSpec::parse(s).ok().flatten())
+            .collect();
+
+        // Check domain-specific rules first (longest matching domain wins).
+        let mut specific: Vec<UpstreamSpec> = parsed
+            .iter()
+            .filter(|u| !u.domains.is_empty() && u.matches_domain(qname_lower))
+            .cloned()
+            .collect();
+        if !specific.is_empty() {
+            specific.sort_by(|a, b| {
+                let la = a.domains.iter().map(String::len).max().unwrap_or(0);
+                let lb = b.domains.iter().map(String::len).max().unwrap_or(0);
+                lb.cmp(&la)
+            });
+            if let Ok(res) = self.execute_set(&specific, query_wire, bootstrap_raw, upstream_mode, timeout) {
+                return Ok(res);
+            }
+        }
+
+        let globals: Vec<UpstreamSpec> = parsed
+            .into_iter()
+            .filter(|u| u.domains.is_empty())
+            .collect();
+        if !globals.is_empty() {
+            if let Ok(res) = self.execute_set(&globals, query_wire, bootstrap_raw, upstream_mode, timeout) {
+                return Ok(res);
+            }
+        }
+
+        // Fallback upstreams when primary servers fail or time out.
+        let fallbacks: Vec<UpstreamSpec> = fallback_raw
+            .iter()
+            .filter_map(|s| UpstreamSpec::parse(s).ok().flatten())
+            .collect();
+        if !fallbacks.is_empty() {
+            return self.execute_set(&fallbacks, query_wire, bootstrap_raw, "load_balance", timeout);
+        }
+
+        Err("all DNS upstreams failed".to_string())
+    }
+
+    fn execute_set(
+        &self,
+        specs: &[UpstreamSpec],
+        query_wire: &[u8],
+        bootstrap_raw: &[String],
+        mode: &str,
+        timeout: Duration,
+    ) -> Result<(Vec<u8>, String), String> {
+        if specs.is_empty() {
+            return Err("no upstreams configured".to_string());
+        }
+        if specs.len() == 1 {
+            let wire = self.exchange_one(&specs[0], query_wire, bootstrap_raw, timeout)?;
+            return Ok((wire, specs[0].raw.clone()));
+        }
+
+        match mode {
+            "parallel" => self.execute_parallel(specs, query_wire, bootstrap_raw, timeout),
+            "fastest_addr" => {
+                // Sort by lowest observed EMA latency, trying fastest first with failover.
+                let mut ordered = specs.to_vec();
+                if let Ok(map) = self.ema_rtt_us.lock() {
+                    ordered.sort_by_key(|u| map.get(&u.raw).copied().unwrap_or(50_000));
+                }
+                let mut last_err = String::new();
+                for spec in &ordered {
+                    match self.exchange_one(spec, query_wire, bootstrap_raw, timeout) {
+                        Ok(wire) => return Ok((wire, spec.raw.clone())),
+                        Err(e) => last_err = e,
+                    }
+                }
+                Err(last_err)
+            }
+            // "load_balance" or default: round-robin with immediate failover
+            _ => {
+                let start = self.rr_cursor.fetch_add(1, Ordering::Relaxed) % specs.len();
+                let mut last_err = String::new();
+                for offset in 0..specs.len() {
+                    let spec = &specs[(start + offset) % specs.len()];
+                    match self.exchange_one(spec, query_wire, bootstrap_raw, timeout) {
+                        Ok(wire) => return Ok((wire, spec.raw.clone())),
+                        Err(e) => last_err = e,
+                    }
+                }
+                Err(last_err)
+            }
+        }
+    }
+
+    fn execute_parallel(
+        &self,
+        specs: &[UpstreamSpec],
+        query_wire: &[u8],
+        bootstrap_raw: &[String],
+        timeout: Duration,
+    ) -> Result<(Vec<u8>, String), String> {
+        let (tx, rx) = std::sync::mpsc::channel::<Result<(Vec<u8>, String), String>>();
+        let count = specs.len().min(6);
+        let qbuf = Arc::new(query_wire.to_vec());
+        let boot = Arc::new(bootstrap_raw.to_vec());
+
+        // Resolve candidate IPs upfront so scoped worker threads share only owned values.
+        let mut jobs = Vec::with_capacity(count);
+        for spec in &specs[..count] {
+            let resolved = self.resolve_upstream_ips(spec, &boot, timeout);
+            jobs.push((spec.clone(), resolved));
+        }
+
+        for (spec, resolved) in jobs {
+            let tx_c = tx.clone();
+            let q_c = Arc::clone(&qbuf);
+            std::thread::spawn(move || {
+                let res = match resolved {
+                    Ok(ips) => exchange_with_ips(&spec, &ips, &q_c, timeout)
+                        .map(|wire| (wire, spec.raw.clone())),
+                    Err(e) => Err(e),
+                };
+                let _ = tx_c.send(res);
+            });
+        }
+        drop(tx);
+
+        let mut fallback_servfail: Option<(Vec<u8>, String)> = None;
+        let mut last_err = "parallel upstreams failed".to_string();
+        let deadline = Instant::now() + timeout;
+
+        for _ in 0..count {
+            let remain = deadline.saturating_duration_since(Instant::now());
+            if remain.is_zero() {
+                break;
+            }
+            match rx.recv_timeout(remain) {
+                Ok(Ok((wire, label))) => {
+                    let rcode = parse_header(&wire)
+                        .map(|h| h.rcode())
+                        .unwrap_or(RCODE_SERVFAIL);
+                    if rcode != RCODE_SERVFAIL {
+                        return Ok((wire, label));
+                    }
+                    fallback_servfail = Some((wire, label));
+                }
+                Ok(Err(e)) => last_err = e,
+                Err(_) => break,
+            }
+        }
+
+        if let Some(sf) = fallback_servfail {
+            return Ok(sf);
+        }
+        Err(last_err)
+    }
+
+    pub fn exchange_one(
+        &self,
+        spec: &UpstreamSpec,
+        query_wire: &[u8],
+        bootstrap_raw: &[String],
+        timeout: Duration,
+    ) -> Result<Vec<u8>, String> {
+        let ips = self.resolve_upstream_ips(spec, bootstrap_raw, timeout)?;
+        let started = Instant::now();
+        let res = exchange_with_ips(spec, &ips, query_wire, timeout);
+        if res.is_ok() {
+            let rtt_us = started.elapsed().as_micros() as u64;
+            if let Ok(mut map) = self.ema_rtt_us.lock() {
+                let entry = map.entry(spec.raw.clone()).or_insert(rtt_us);
+                *entry = (*entry * 3 + rtt_us) / 4;
+            }
+        }
+        res
+    }
+
+    /// Probes every upstream in `/control/test_upstream_dns`, returning a map
+    /// of `upstream_spec -> "OK" | "<error message>"`.
+    pub fn test_upstreams(
+        &self,
+        upstreams: &[String],
+        bootstrap: &[String],
+    ) -> Vec<(String, String)> {
+        let test_query = build_query_packet(0x4e42, "example.com", TYPE_A, false, None);
+        let timeout = Duration::from_secs(5);
+        let mut results = Vec::new();
+        for raw in upstreams {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            match UpstreamSpec::parse(trimmed) {
+                Ok(Some(spec)) => match self.exchange_one(&spec, &test_query, bootstrap, timeout) {
+                    Ok(_) => results.push((trimmed.to_string(), "OK".to_string())),
+                    Err(e) => results.push((trimmed.to_string(), e)),
+                },
+                Ok(None) => {}
+                Err(e) => results.push((trimmed.to_string(), e)),
+            }
+        }
+        results
+    }
+
+    fn resolve_upstream_ips(
+        &self,
+        spec: &UpstreamSpec,
+        bootstrap_raw: &[String],
+        timeout: Duration,
+    ) -> Result<Vec<IpAddr>, String> {
+        if let Ok(ip) = spec.host.parse::<IpAddr>() {
+            return Ok(vec![ip]);
+        }
+
+        // Check in-memory bootstrap IP cache first.
+        {
+            let guard = self.bootstrap_cache.read().unwrap();
+            if let Some(entry) = guard.get(&spec.host) {
+                if Instant::now() < entry.expires_at && !entry.ips.is_empty() {
+                    return Ok(entry.ips.clone());
+                }
+            }
+        }
+
+        // Query bootstrap DNS servers directly over UDP :53 (never relying on /etc/resolv.conf -> 127.0.0.1!).
+        let boot_servers: Vec<SocketAddr> = bootstrap_raw
+            .iter()
+            .filter_map(|s| {
+                let t = s.trim();
+                if let Ok(sa) = t.parse::<SocketAddr>() {
+                    Some(sa)
+                } else if let Ok(ip) = t.parse::<IpAddr>() {
+                    Some(SocketAddr::new(ip, 53))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let servers = if boot_servers.is_empty() {
+            vec![
+                SocketAddr::new(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)), 53),
+                SocketAddr::new(IpAddr::V4(Ipv4Addr::new(9, 9, 9, 9)), 53),
+            ]
+        } else {
+            boot_servers
+        };
+
+        let mut ips = Vec::new();
+        let mut min_ttl = 300u32;
+        let qpkt = build_query_packet(0x7a31, &spec.host, TYPE_A, false, None);
+        for srv in &servers {
+            if let Ok(resp) = exchange_udp(*srv, &qpkt, timeout.min(Duration::from_secs(3))) {
+                let (_, ttl, answers) = inspect_response(&resp);
+                for ans in answers {
+                    if ans.rtype == TYPE_A || ans.rtype == TYPE_AAAA {
+                        if let Ok(ip) = ans.value.parse::<IpAddr>() {
+                            ips.push(ip);
+                        }
+                    }
+                }
+                if !ips.is_empty() {
+                    min_ttl = ttl.clamp(60, 3600);
+                    break;
+                }
+            }
+        }
+
+        if ips.is_empty() {
+            return Err(format!("bootstrap DNS could not resolve '{}'", spec.host));
+        }
+
+        let mut guard = self.bootstrap_cache.write().unwrap();
+        guard.insert(
+            spec.host.clone(),
+            BootstrapEntry {
+                ips: ips.clone(),
+                expires_at: Instant::now() + Duration::from_secs(min_ttl as u64),
+            },
+        );
+        Ok(ips)
+    }
+}
+
+fn exchange_with_ips(
+    spec: &UpstreamSpec,
+    ips: &[IpAddr],
+    query_wire: &[u8],
+    timeout: Duration,
+) -> Result<Vec<u8>, String> {
+    let mut last_err = String::from("no upstream IP reachable");
+    for &ip in ips.iter().take(2) {
+        let addr = SocketAddr::new(ip, spec.port);
+        let res = match &spec.proto {
+            UpstreamProto::Udp => match exchange_udp(addr, query_wire, timeout) {
+                Ok(resp) => {
+                    // RFC 1035: retry over TCP automatically if upstream set TC (truncated) bit.
+                    if parse_header(&resp).is_ok_and(|h| h.tc()) {
+                        exchange_tcp(addr, query_wire, timeout).or(Ok(resp))
+                    } else {
+                        Ok(resp)
+                    }
+                }
+                Err(e) => Err(e),
+            },
+            UpstreamProto::Tcp => exchange_tcp(addr, query_wire, timeout),
+            UpstreamProto::Dot => exchange_dot(addr, &spec.host, query_wire, timeout),
+            UpstreamProto::Doh { path } => exchange_doh(addr, &spec.host, path, query_wire, timeout),
+        };
+        match res {
+            Ok(resp) => return Ok(resp),
+            Err(e) => last_err = e.to_string(),
+        }
+    }
+    Err(last_err)
+}
+
+fn exchange_udp(addr: SocketAddr, query: &[u8], timeout: Duration) -> io::Result<Vec<u8>> {
+    let bind_addr = if addr.is_ipv4() {
+        "0.0.0.0:0"
+    } else {
+        "[::]:0"
+    };
+    let sock = UdpSocket::bind(bind_addr)?;
+    sock.set_read_timeout(Some(timeout))?;
+    sock.set_write_timeout(Some(timeout))?;
+    sock.connect(addr)?;
+    sock.send(query)?;
+    let mut buf = vec![0u8; 4096];
+    let n = sock.recv(&mut buf)?;
+    buf.truncate(n);
+    if buf.len() < 12 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "truncated UDP DNS reply",
+        ));
+    }
+    Ok(buf)
+}
+
+fn exchange_tcp(addr: SocketAddr, query: &[u8], timeout: Duration) -> io::Result<Vec<u8>> {
+    let mut tcp = TcpStream::connect_timeout(&addr, timeout)?;
+    tcp.set_read_timeout(Some(timeout))?;
+    tcp.set_write_timeout(Some(timeout))?;
+    let _ = tcp.set_nodelay(true);
+    let len_be = (query.len() as u16).to_be_bytes();
+    tcp.write_all(&len_be)?;
+    tcp.write_all(query)?;
+    tcp.flush()?;
+
+    let mut hdr = [0u8; 2];
+    tcp.read_exact(&mut hdr)?;
+    let resp_len = u16::from_be_bytes(hdr) as usize;
+    if resp_len < 12 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "truncated TCP DNS reply",
+        ));
+    }
+    let mut resp = vec![0u8; resp_len];
+    tcp.read_exact(&mut resp)?;
+    Ok(resp)
+}
+
+fn exchange_dot(
+    addr: SocketAddr,
+    host: &str,
+    query: &[u8],
+    timeout: Duration,
+) -> io::Result<Vec<u8>> {
+    let mut tls = TlsClientStream::connect(addr, host, Some(b"dot"), timeout)?;
+    let mut frame = Vec::with_capacity(2 + query.len());
+    frame.extend_from_slice(&(query.len() as u16).to_be_bytes());
+    frame.extend_from_slice(query);
+    tls.write_all_tls(&frame)?;
+
+    let mut hdr = [0u8; 2];
+    tls.read_exact_tls(&mut hdr)?;
+    let resp_len = u16::from_be_bytes(hdr) as usize;
+    if resp_len < 12 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "truncated DoT DNS reply",
+        ));
+    }
+    let mut resp = vec![0u8; resp_len];
+    tls.read_exact_tls(&mut resp)?;
+    Ok(resp)
+}
+
+fn exchange_doh(
+    addr: SocketAddr,
+    host: &str,
+    path: &str,
+    query: &[u8],
+    timeout: Duration,
+) -> io::Result<Vec<u8>> {
+    let mut tls = TlsClientStream::connect(addr, host, Some(b"http/1.1"), timeout)?;
+    let req_head = format!(
+        "POST {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/dns-message\r\nContent-Type: application/dns-message\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        query.len()
+    );
+    tls.write_all_tls(req_head.as_bytes())?;
+    tls.write_all_tls(query)?;
+
+    let mut raw = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 2048];
+    loop {
+        match tls.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                raw.extend_from_slice(&chunk[..n]);
+                if raw.len() > 131_072 {
+                    break;
+                }
+            }
+            Err(e) if !raw.is_empty() => {
+                let _ = e;
+                break;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "malformed DoH HTTP response"))?;
+    let head_str = std::str::from_utf8(&raw[..split])
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid DoH HTTP headers"))?;
+    let status = head_str
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    if status != 200 {
+        return Err(io::Error::other(format!("DoH upstream returned HTTP {status}")));
+    }
+    let body = &raw[split + 4..];
+    let payload = if head_str.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        decode_http_chunked(body)?
+    } else {
+        body.to_vec()
+    };
+    if payload.len() < 12 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "truncated DoH DNS payload",
+        ));
+    }
+    Ok(payload)
+}
+
+pub fn decode_http_chunked(mut data: &[u8]) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    loop {
+        let Some(crlf) = data.windows(2).position(|w| w == b"\r\n") else {
+            break;
+        };
+        let size_str = std::str::from_utf8(&data[..crlf])
+            .unwrap_or("")
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim();
+        let len = usize::from_str_radix(size_str, 16)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad chunk size"))?;
+        data = &data[crlf + 2..];
+        if len == 0 {
+            break;
+        }
+        if data.len() < len {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "truncated HTTP chunk",
+            ));
+        }
+        out.extend_from_slice(&data[..len]);
+        data = &data[len..];
+        if data.starts_with(b"\r\n") {
+            data = &data[2..];
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_upstream_protocols_and_rejects_doq() {
+        let doh = UpstreamSpec::parse("https://dns.cloudflare.com/dns-query")
+            .unwrap()
+            .unwrap();
+        assert_eq!(doh.host, "dns.cloudflare.com");
+        assert_eq!(doh.port, 443);
+        assert!(matches!(doh.proto, UpstreamProto::Doh { ref path } if path == "/dns-query"));
+
+        let dot = UpstreamSpec::parse("tls://dns.quad9.net").unwrap().unwrap();
+        assert_eq!(dot.port, 853);
+        assert_eq!(dot.proto, UpstreamProto::Dot);
+
+        let dom = UpstreamSpec::parse("[/corp.internal/]10.0.0.53:5353")
+            .unwrap()
+            .unwrap();
+        assert_eq!(dom.port, 5353);
+        assert!(dom.matches_domain("git.corp.internal"));
+        assert!(!dom.matches_domain("notcorp.internal"));
+
+        assert!(UpstreamSpec::parse("quic://dns.adguard-dns.com").is_err());
+        assert!(UpstreamSpec::parse("h3://dns.google/dns-query").is_err());
+    }
+}
