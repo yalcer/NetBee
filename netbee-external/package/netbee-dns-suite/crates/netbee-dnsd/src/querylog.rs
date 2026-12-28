@@ -4,7 +4,7 @@
 
 //! Fixed-capacity RAM ring-buffer DNS Query Log (zero SD-card writes).
 //!
-//! Matches AdGuardHome's `/control/querylog` JSON schema and filtering
+//! Implements NetBee DNS `/control/querylog` JSON schema and filtering
 //! semantics (`limit`, `offset`, `search`, `response_status`, repeated
 //! `reason`, `older_than`, `anonymize_client_ip`, `ignored`).
 

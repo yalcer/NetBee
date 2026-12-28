@@ -140,8 +140,8 @@ impl DhcpRuntime {
         let now = now_unix_secs();
         let mut pruned_expired = false;
 
-        // Supports both NetBee's split format (`leases` + `static_leases`) and
-        // AdGuardHome's legacy `leases.json` format (`leases` with `"static": true`).
+        // Load dynamic leases from `leases` (also tolerating inline `"static": true` entries)
+        // and reserved bindings from `static_leases`.
         if let Some(arr) = root.get_array("leases") {
             for item in arr {
                 let is_legacy_static = item.get_bool("static").unwrap_or(false)

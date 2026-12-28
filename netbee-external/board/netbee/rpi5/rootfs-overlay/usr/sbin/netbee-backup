@@ -35,13 +35,6 @@ etc/default/dropbear
 root/.ssh/authorized_keys
 "
 
-# Legacy AdGuardHome paths remain accepted during restore so pre-0.4.0 backups
-# auto-migrate cleanly to /etc/netbee/{dns,dhcp}.json.
-LEGACY_RESTORE_PATHS="
-etc/adguardhome/AdGuardHome.yaml
-var/lib/adguardhome/data/leases.json
-"
-
 usage() {
 	echo "Usage:"
 	echo "  $0 create [output.tar.gz]   - Archive persistent NetBee configs"
@@ -114,7 +107,7 @@ case "$cmd" in
 					;;
 			esac
 			allowed=0
-			for p in $PATHS $LEGACY_RESTORE_PATHS; do
+			for p in $PATHS; do
 				# Allow exact path, children of path, or parent directory prefix of an allowed path (for directory entries)
 				if [ "$clean" = "$p" ] || [ "${clean#"$p/"}" != "$clean" ] || [ "${p#"$clean/"}" != "$p" ]; then
 					allowed=1
@@ -129,13 +122,6 @@ case "$cmd" in
 $LIST_NAMES
 EOF
 		tar -xzf "$IN" --no-same-owner --no-same-permissions -C /
-		if [ -f /etc/adguardhome/AdGuardHome.yaml ] && ! printf '%s\n' "$LIST_NAMES" | grep -Eq '^(\./)?etc/netbee/dns\.json$'; then
-			if [ -x /usr/sbin/netbee-dnsd ]; then
-				/usr/sbin/netbee-dnsd --migrate-adguard \
-					/etc/adguardhome/AdGuardHome.yaml \
-					/var/lib/adguardhome/data/leases.json --force >/dev/null 2>&1 || true
-			fi
-		fi
 		if [ -f /etc/timezone ]; then
 			tz="$(tr -d '\r\n' < /etc/timezone)"
 			case "$tz" in

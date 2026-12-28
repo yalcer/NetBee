@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Y.A.C. (yalcer)
 // Project: NetBee OS (https://github.com/yalcer/NetBee)
 
-//! 16-shard bounded LRU DNS cache with AdGuardHome-compatible Optimistic
+//! 16-shard bounded LRU DNS cache with Optimistic
 //! Caching (`cache_optimistic`, `cache_ttl_min`, `cache_ttl_max`, `cache_size`).
 //!
 //! Sharding keeps lock contention near zero across worker threads while the

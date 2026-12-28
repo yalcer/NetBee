@@ -40,7 +40,7 @@ pub struct UpstreamSpec {
 }
 
 impl UpstreamSpec {
-    /// Parses one AdGuardHome-compatible upstream specification line.
+    /// Parses one upstream resolver specification line.
     /// Returns `Ok(None)` for blank lines or `#` comments.
     pub fn parse(line: &str) -> Result<Option<Self>, String> {
         let trimmed = line.trim();
@@ -906,7 +906,7 @@ mod tests {
         assert!(dom.matches_domain("git.corp.internal"));
         assert!(!dom.matches_domain("notcorp.internal"));
 
-        assert!(UpstreamSpec::parse("quic://dns.adguard-dns.com").is_err());
+        assert!(UpstreamSpec::parse("quic://dns.example.net").is_err());
         assert!(UpstreamSpec::parse("h3://dns.google/dns-query").is_err());
     }
 

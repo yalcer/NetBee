@@ -213,18 +213,6 @@ start() {
 	if [ -f /etc/cron/crontabs/root ] && ! grep -q "netbee-supervisor" /etc/cron/crontabs/root 2>/dev/null; then
 		printf '\n# Recover crashed critical router daemons (respects deliberate operator stops)\n* * * * * /usr/sbin/netbee-supervisor >/dev/null 2>&1\n' >> /etc/cron/crontabs/root 2>/dev/null || true
 	fi
-	# One-time seamless migration from legacy AdGuardHome (NetBee <= 0.3.6) to netbee-dnsd + netbee-dhcpd
-	if [ -x /usr/sbin/netbee-dnsd ] && [ ! -f /etc/netbee/.aghome-migrated ]; then
-		if [ -f "${PERSIST_ROOT}/etc/adguardhome/AdGuardHome.yaml" ]; then
-			/usr/sbin/netbee-dnsd --migrate-adguard \
-				"${PERSIST_ROOT}/etc/adguardhome/AdGuardHome.yaml" \
-				"${PERSIST_ROOT}/var/lib/adguardhome/data/leases.json" >/dev/null 2>&1 || true
-		elif [ -f /etc/adguardhome/AdGuardHome.yaml ]; then
-			/usr/sbin/netbee-dnsd --migrate-adguard \
-				/etc/adguardhome/AdGuardHome.yaml \
-				/var/lib/adguardhome/data/leases.json >/dev/null 2>&1 || true
-		fi
-	fi
 	chmod 0600 \
 		/etc/netbee/dns.json \
 		/etc/netbee/dhcp.json \

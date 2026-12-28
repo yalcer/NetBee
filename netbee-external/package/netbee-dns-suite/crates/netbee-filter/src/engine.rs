@@ -14,7 +14,7 @@ use std::net::IpAddr;
 
 use crate::regex_nfa::NfaRegex;
 
-/// Synthetic filter ID used for user custom rules (`user_rules[]`), matching AdGuardHome (`0`).
+/// Synthetic filter ID used for user custom rules (`user_rules[]`, ID `0`).
 pub const USER_RULES_FILTER_ID: u64 = 0;
 
 #[derive(Debug, Clone)]
@@ -681,7 +681,7 @@ impl FilterBuilder {
 
 impl FilterSnapshot {
     /// Evaluates AdBlock/Hosts/Wildcard/Regex rules for `(qname_lower, qtype_upper, client_keys)`
-    /// following exact AdGuardHome precedence.
+    /// following strict rule precedence.
     pub fn evaluate(
         &self,
         qname_lower: &str,

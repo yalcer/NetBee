@@ -495,7 +495,7 @@ pub fn build_ptr_response(query: &DnsQuery, target: &str, ttl: u32) -> Vec<u8> {
     build_single_answer_response(query, TYPE_PTR, ttl, &rdata)
 }
 
-/// Builds a blocking response honoring AdGuardHome's `blocking_mode` setting
+/// Builds a blocking response honoring the configured `blocking_mode` setting
 /// (`default`, `null_ip`, `nxdomain`, `custom_ip`, `refused`).
 pub fn build_blocked_response(
     query: &DnsQuery,

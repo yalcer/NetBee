@@ -497,9 +497,9 @@ impl Default for DnsConfig {
             filters: vec![FilterSubscription {
                 id: 1,
                 enabled: true,
-                url: "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt"
+                url: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/light.txt"
                     .to_string(),
-                name: "AdGuard DNS filter".to_string(),
+                name: "HaGeZi Multi Light".to_string(),
                 rules_count: 0,
                 last_updated: String::new(),
                 whitelist: false,

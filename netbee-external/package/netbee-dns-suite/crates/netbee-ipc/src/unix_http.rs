@@ -4,7 +4,7 @@
 
 //! Minimal HTTP/1.1 server & client over root-only (`0600`) Unix Domain Sockets.
 //!
-//! Replaces AdGuardHome's loopback TCP `:3000` web server and Basic Auth layer
+//! Root-only Unix Domain Socket control API transport (no TCP loopback port
 //! completely. `netbeed` talks directly to `/run/netbee-dhcpd.sock` and
 //! `/run/netbee-dnsd.sock` with standard `net/http` over `unix` transport.
 
@@ -20,7 +20,7 @@ use crate::atomic_io::chmod_path;
 use crate::json::JsonValue;
 
 /// Maximum request body size accepted over control sockets (4 MiB for large
-/// AdBlock rule / access lists, matching `netbeed`'s `adguardBodyLimit`).
+/// AdBlock rule / access lists, matching `netbeed`'s `controlBodyLimit`).
 pub const MAX_CONTROL_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 32 * 1024;
 

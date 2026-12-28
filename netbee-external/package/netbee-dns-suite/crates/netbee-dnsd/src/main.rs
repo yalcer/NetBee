@@ -11,7 +11,6 @@ mod control;
 mod dhcp_sync;
 mod dns_wire;
 mod fetcher;
-mod migrate;
 mod querylog;
 mod ratelimit;
 mod server;
@@ -83,50 +82,6 @@ fn main() {
             "--port" if i + 1 < args.len() => {
                 port_override = args[i + 1].parse::<u16>().ok();
                 i += 2;
-            }
-            "--migrate-adguard" => {
-                let yaml_p = args
-                    .get(i + 1)
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| PathBuf::from("/etc/adguardhome/AdGuardHome.yaml"));
-                let legacy_leases = args
-                    .get(i + 2)
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| PathBuf::from("/var/lib/adguardhome/data/leases.json"));
-                let force = args.iter().any(|a| a == "--force");
-                let out_dns = PathBuf::from(
-                    std::env::var("NETBEE_DNS_CONFIG")
-                        .unwrap_or_else(|_| DEFAULT_DNS_CONFIG_PATH.to_string()),
-                );
-                let out_dhcp = PathBuf::from(
-                    std::env::var("NETBEE_DHCP_CONFIG")
-                        .unwrap_or_else(|_| "/etc/netbee/dhcp.json".to_string()),
-                );
-                let out_leases = PathBuf::from(
-                    std::env::var("NETBEE_DHCP_LEASES")
-                        .unwrap_or_else(|_| "/var/lib/netbee-dhcp/leases.json".to_string()),
-                );
-                let marker = PathBuf::from(
-                    std::env::var("NETBEE_MIGRATE_MARKER")
-                        .unwrap_or_else(|_| "/etc/netbee/.aghome-migrated".to_string()),
-                );
-                match migrate::migrate_adguard_files(
-                    &yaml_p,
-                    &legacy_leases,
-                    out_dns.as_path(),
-                    out_dhcp.as_path(),
-                    out_leases.as_path(),
-                    marker.as_path(),
-                    force,
-                ) {
-                    Ok(true) => println!("netbee-dnsd: migrated legacy AdGuardHome configuration"),
-                    Ok(false) => println!("netbee-dnsd: already migrated (skipped)"),
-                    Err(e) => {
-                        eprintln!("netbee-dnsd: migration error: {e}");
-                        std::process::exit(1);
-                    }
-                }
-                return;
             }
             "--version" => {
                 println!("netbee-dnsd {SUITE_VERSION}");

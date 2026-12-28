@@ -72,7 +72,6 @@ echo "Removing custom runtime configuration files..."
 rm -f \
 	/etc/netbee/state.json \
 	/etc/netbee/auth.json \
-	/etc/netbee/.aghome-migrated \
 	/etc/netbee/traffic-peaks.json \
 	/etc/netbee/cmdline-extra \
 	/etc/netbee/tls/server.crt \
@@ -87,7 +86,7 @@ rm -f \
 	/etc/ppp/pap-secrets \
 	/etc/ppp/chap-secrets \
 	/root/.ssh/authorized_keys
-rm -rf /etc/wireguard/* /etc/netbee/scripts /var/lib/netbee-dns/* /var/lib/netbee-dhcp/* /var/lib/adguardhome/data/* /var/lib/vnstat/* /data/telemetry /var/lib/netbee/telemetry 2>/dev/null || true
+rm -rf /etc/wireguard/* /etc/netbee/scripts /var/lib/netbee-dns/* /var/lib/netbee-dhcp/* /var/lib/vnstat/* /data/telemetry /var/lib/netbee/telemetry 2>/dev/null || true
 rm -f /data/ota/*.raucb 2>/dev/null || true
 
 echo "Restoring hardened NetBee OS factory defaults..."

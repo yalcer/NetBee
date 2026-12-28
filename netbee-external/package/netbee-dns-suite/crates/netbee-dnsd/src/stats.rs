@@ -7,7 +7,7 @@
 //!
 //! Guarantees 100% numeric consistency across Hive's Overview, AdBlock, and
 //! Statistics views, supports `?recent=<ms>`, and returns `avg_processing_time`
-//! in seconds (float) matching AdGuardHome's `/control/stats` contract.
+//! in seconds (float) for the `/control/stats` control API contract.
 
 use std::collections::HashMap;
 use std::fs;
@@ -219,7 +219,7 @@ impl DnsStats {
         let _ = write_atomic(&self.persist_path, root.to_compact_string().as_bytes(), 0o600);
     }
 
-    /// Computes the AdGuardHome-compatible `/control/stats` JSON snapshot over
+    /// Computes the `/control/stats` JSON snapshot over
     /// `window_ms` (defaulting to `configured_interval_ms`, overridable via `?recent=`).
     pub fn to_api_json(&self, configured_interval_ms: u64, recent_ms: Option<u64>) -> JsonValue {
         let window_ms = recent_ms

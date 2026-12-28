@@ -49,7 +49,7 @@ pub struct WeeklyPauseSchedule {
 
 impl WeeklyPauseSchedule {
     /// Returns true if blocking is currently paused according to the configured
-    /// weekly schedule (AdGuardHome schedule semantics: schedule defines when
+    /// weekly schedule (schedule defines when
     /// service blocking is *paused*).
     pub fn is_paused_now(&self) -> bool {
         let now = now_unix_secs();
