@@ -54,6 +54,9 @@ pub struct DnsHeader {
 }
 
 impl DnsHeader {
+    pub fn qr(&self) -> bool {
+        (self.flags & 0x8000) != 0
+    }
     pub fn rcode(&self) -> u8 {
         (self.flags & 0x000f) as u8
     }
@@ -62,6 +65,9 @@ impl DnsHeader {
     }
     pub fn tc(&self) -> bool {
         (self.flags & 0x0200) != 0
+    }
+    pub fn cd(&self) -> bool {
+        (self.flags & 0x0010) != 0
     }
 }
 
@@ -86,6 +92,7 @@ pub struct DnsQuery {
     pub question: DnsQuestion,
     pub edns_udp_size: u16,
     pub dnssec_ok: bool,
+    pub checking_disabled: bool,
     pub has_edns: bool,
     /// Offset in the wire buffer immediately after the Question section.
     pub question_end: usize,
@@ -163,6 +170,9 @@ pub fn parse_header(buf: &[u8]) -> Result<DnsHeader, &'static str> {
 /// Parses an incoming DNS query packet (header, first question, and EDNS0 OPT flags).
 pub fn parse_query(buf: &[u8]) -> Result<DnsQuery, &'static str> {
     let header = parse_header(buf)?;
+    if header.qr() {
+        return Err("DNS packet is a response (QR=1), not a query");
+    }
     if header.qdcount == 0 {
         return Err("DNS query has zero questions");
     }
@@ -217,6 +227,7 @@ pub fn parse_query(buf: &[u8]) -> Result<DnsQuery, &'static str> {
         }
     }
 
+    let checking_disabled = header.cd();
     Ok(DnsQuery {
         header,
         question: DnsQuestion {
@@ -226,6 +237,7 @@ pub fn parse_query(buf: &[u8]) -> Result<DnsQuery, &'static str> {
         },
         edns_udp_size,
         dnssec_ok,
+        checking_disabled,
         has_edns,
         question_end,
     })
@@ -234,6 +246,7 @@ pub fn parse_query(buf: &[u8]) -> Result<DnsQuery, &'static str> {
 /// Decodes a DNS wire domain name with compression pointer loop protection.
 pub fn read_name(buf: &[u8], start: usize) -> Result<(String, usize), &'static str> {
     let mut labels = Vec::new();
+    let mut total_chars = 0usize;
     let mut pos = start;
     let mut end_pos = start;
     let mut jumped = false;
@@ -278,6 +291,10 @@ pub fn read_name(buf: &[u8], start: usize) -> Result<(String, usize), &'static s
             return Err("truncated DNS label");
         }
         let label = String::from_utf8_lossy(&buf[pos..pos + label_len]).into_owned();
+        total_chars += label.len() + usize::from(!labels.is_empty());
+        if total_chars > 253 {
+            return Err("DNS name exceeds RFC 1035 253-character maximum");
+        }
         labels.push(label);
         pos += label_len;
         if labels.len() > 128 {
@@ -859,10 +876,7 @@ pub fn is_local_only_domain(qname: &str, qtype: u16) -> bool {
     }
     // Single-label unqualified hostnames (e.g. `wpad`, `printer`, `my-nas`) must not leak to
     // public DNS servers; keep NS/SOA/DS/DNSKEY queries for TLD diagnostics unaffected.
-    if !qname.contains('.') && !matches!(qtype, 2 | 6 | 43 | 48) {
-        return true;
-    }
-    false
+    !qname.contains('.') && !matches!(qtype, 2 | 6 | 43 | 48)
 }
 
 /// Enforces RFC 1035/6891 client UDP payload size (`512` for non-EDNS0 clients,
@@ -930,6 +944,12 @@ mod tests {
         bad[12] = 0xc0;
         bad[13] = 0x0c;
         assert!(parse_query(&bad).is_err());
+
+        // QR=1 response sent to query parser must be rejected to prevent UDP reflection loops
+        let q = build_query_packet(0x1111, "example.com", TYPE_A, false, None);
+        let parsed = parse_query(&q).unwrap();
+        let resp = build_a_response(&parsed, Ipv4Addr::new(1, 1, 1, 1), 60);
+        assert!(parse_query(&resp).is_err());
     }
 
     #[test]

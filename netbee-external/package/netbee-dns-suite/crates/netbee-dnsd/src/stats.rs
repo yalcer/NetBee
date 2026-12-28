@@ -24,6 +24,18 @@ use crate::querylog::domain_is_ignored;
 const MAX_HOURS: usize = 720;
 const TOP_LIMIT: usize = 100;
 const MAX_MAP_KEYS_PER_HOUR: usize = 512;
+/// Separates 1970 cold-boot hours from NTP-synced wall-clock hours (`2023-11-14`).
+const MIN_SANE_HOUR_ID: u64 = 1_700_000_000 / 3600;
+
+pub struct StatsRecord<'a> {
+    pub enabled: bool,
+    pub ignored_domains: &'a [String],
+    pub client_key: &'a str,
+    pub qname: &'a str,
+    pub reason: &'a str,
+    pub upstream: &'a str,
+    pub elapsed_ms: f64,
+}
 
 #[derive(Default, Clone)]
 struct HourBucket {
@@ -130,56 +142,97 @@ impl DnsStats {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn record(
-        &self,
-        enabled: bool,
-        ignored_domains: &[String],
-        client_key: &str,
-        qname: &str,
-        reason: &str,
-        upstream: &str,
-        elapsed_ms: f64,
-    ) {
-        if !enabled || domain_is_ignored(qname, ignored_domains) {
+    pub fn record(&self, rec: StatsRecord<'_>) {
+        if !rec.enabled || domain_is_ignored(rec.qname, rec.ignored_domains) {
             return;
         }
         let cur_hour = now_unix_secs() / 3600;
-        let elapsed_us = (elapsed_ms * 1000.0).max(0.0) as u64;
+        let elapsed_us = (rec.elapsed_ms * 1000.0).max(0.0) as u64;
 
-        let mut guard = self.inner.lock().unwrap();
-        let need_new = guard
-            .buckets
-            .last()
-            .is_none_or(|b| b.hour_id != cur_hour);
-        if need_new {
-            guard.buckets.push(HourBucket::new(cur_hour));
-            let min_hour = cur_hour.saturating_sub(MAX_HOURS as u64 - 1);
-            guard.buckets.retain(|b| b.hour_id >= min_hour);
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        // When chronyd steps the RPi 5 clock from 1970 to valid wall time, fold any
+        // cold-boot pre-NTP buckets into `cur_hour` so boot queries are preserved.
+        if cur_hour >= MIN_SANE_HOUR_ID
+            && guard.buckets.iter().any(|b| b.hour_id < MIN_SANE_HOUR_ID)
+        {
+            let mut target = HourBucket::new(cur_hour);
+            let mut kept = Vec::with_capacity(guard.buckets.len());
+            for b in guard.buckets.drain(..) {
+                if b.hour_id < MIN_SANE_HOUR_ID || b.hour_id == cur_hour {
+                    target.dns_queries = target.dns_queries.saturating_add(b.dns_queries);
+                    target.blocked_filtering =
+                        target.blocked_filtering.saturating_add(b.blocked_filtering);
+                    target.replaced_safebrowsing = target
+                        .replaced_safebrowsing
+                        .saturating_add(b.replaced_safebrowsing);
+                    target.replaced_safesearch = target
+                        .replaced_safesearch
+                        .saturating_add(b.replaced_safesearch);
+                    target.replaced_parental =
+                        target.replaced_parental.saturating_add(b.replaced_parental);
+                    target.total_elapsed_us =
+                        target.total_elapsed_us.saturating_add(b.total_elapsed_us);
+                    merge_counts(&mut target.queried_domains, &b.queried_domains);
+                    merge_counts(&mut target.blocked_domains, &b.blocked_domains);
+                    merge_counts(&mut target.clients, &b.clients);
+                    merge_counts(&mut target.upstream_count, &b.upstream_count);
+                    merge_counts(&mut target.upstream_us, &b.upstream_us);
+                } else {
+                    kept.push(b);
+                }
+            }
+            kept.push(target);
+            kept.sort_by_key(|b| b.hour_id);
+            guard.buckets = kept;
         }
 
-        let bucket = guard.buckets.last_mut().unwrap();
+        let pos = match guard.buckets.iter().position(|b| b.hour_id == cur_hour) {
+            Some(idx) => idx,
+            None => {
+                guard.buckets.push(HourBucket::new(cur_hour));
+                if cur_hour >= MIN_SANE_HOUR_ID {
+                    let min_hour = cur_hour.saturating_sub(MAX_HOURS as u64 - 1);
+                    guard.buckets.retain(|b| b.hour_id >= min_hour);
+                } else if guard.buckets.len() > MAX_HOURS {
+                    let drop_n = guard.buckets.len() - MAX_HOURS;
+                    guard.buckets.drain(0..drop_n);
+                }
+                guard
+                    .buckets
+                    .iter()
+                    .position(|b| b.hour_id == cur_hour)
+                    .unwrap_or(0)
+            }
+        };
+
+        let Some(bucket) = guard.buckets.get_mut(pos) else {
+            return;
+        };
         bucket.dns_queries = bucket.dns_queries.saturating_add(1);
         bucket.total_elapsed_us = bucket.total_elapsed_us.saturating_add(elapsed_us);
-        HourBucket::bump_bounded(&mut bucket.queried_domains, qname, 1);
-        if !client_key.is_empty() {
-            HourBucket::bump_bounded(&mut bucket.clients, client_key, 1);
+        HourBucket::bump_bounded(&mut bucket.queried_domains, rec.qname, 1);
+        if !rec.client_key.is_empty() {
+            HourBucket::bump_bounded(&mut bucket.clients, rec.client_key, 1);
         }
 
-        match reason {
+        match rec.reason {
             "FilteredBlackList" | "FilteredBlockedService" | "FilteredInvalid" => {
                 bucket.blocked_filtering = bucket.blocked_filtering.saturating_add(1);
-                HourBucket::bump_bounded(&mut bucket.blocked_domains, qname, 1);
+                HourBucket::bump_bounded(&mut bucket.blocked_domains, rec.qname, 1);
             }
             "FilteredSafeBrowsing" => {
                 bucket.replaced_safebrowsing = bucket.replaced_safebrowsing.saturating_add(1);
                 bucket.blocked_filtering = bucket.blocked_filtering.saturating_add(1);
-                HourBucket::bump_bounded(&mut bucket.blocked_domains, qname, 1);
+                HourBucket::bump_bounded(&mut bucket.blocked_domains, rec.qname, 1);
             }
             "FilteredParental" => {
                 bucket.replaced_parental = bucket.replaced_parental.saturating_add(1);
                 bucket.blocked_filtering = bucket.blocked_filtering.saturating_add(1);
-                HourBucket::bump_bounded(&mut bucket.blocked_domains, qname, 1);
+                HourBucket::bump_bounded(&mut bucket.blocked_domains, rec.qname, 1);
             }
             "FilteredSafeSearch" => {
                 bucket.replaced_safesearch = bucket.replaced_safesearch.saturating_add(1);
@@ -187,16 +240,19 @@ impl DnsStats {
             _ => {}
         }
 
-        if !upstream.is_empty() {
-            HourBucket::bump_bounded(&mut bucket.upstream_count, upstream, 1);
-            HourBucket::bump_bounded(&mut bucket.upstream_us, upstream, elapsed_us);
+        if !rec.upstream.is_empty() {
+            HourBucket::bump_bounded(&mut bucket.upstream_count, rec.upstream, 1);
+            HourBucket::bump_bounded(&mut bucket.upstream_us, rec.upstream, elapsed_us);
         }
 
         guard.dirty = true;
     }
 
     pub fn reset(&self) {
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         guard.buckets.clear();
         guard.dirty = false;
         let _ = fs::remove_file(&self.persist_path);
@@ -204,7 +260,10 @@ impl DnsStats {
 
     pub fn flush_if_dirty(&self) {
         let snapshot = {
-            let mut guard = self.inner.lock().unwrap();
+            let mut guard = self
+                .inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             if !guard.dirty {
                 return;
             }
@@ -227,12 +286,15 @@ impl DnsStats {
             .unwrap_or(configured_interval_ms.max(3_600_000));
         let hours = ((window_ms / 3_600_000) as usize).clamp(1, MAX_HOURS);
         let use_days = hours > 48;
-        let num_points = if use_days { (hours + 23) / 24 } else { hours };
+        let num_points = if use_days { hours.div_ceil(24) } else { hours };
 
         let cur_hour = now_unix_secs() / 3600;
         let start_hour = cur_hour.saturating_sub(hours as u64 - 1);
 
-        let guard = self.inner.lock().unwrap();
+        let guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut series_q = vec![0u64; num_points];
         let mut series_blk = vec![0u64; num_points];
         let mut series_sb = vec![0u64; num_points];
@@ -391,8 +453,24 @@ mod tests {
     fn aggregates_and_persists_hourly_stats() {
         let path = std::env::temp_dir().join(format!("netbee_stats_{}.json", std::process::id()));
         let stats = DnsStats::load(path.clone());
-        stats.record(true, &[], "192.168.10.50", "example.com", "NotFilteredNotFound", "1.1.1.1", 12.0);
-        stats.record(true, &[], "192.168.10.50", "ads.example.com", "FilteredBlackList", "", 0.4);
+        stats.record(StatsRecord {
+            enabled: true,
+            ignored_domains: &[],
+            client_key: "192.168.10.50",
+            qname: "example.com",
+            reason: "NotFilteredNotFound",
+            upstream: "1.1.1.1",
+            elapsed_ms: 12.0,
+        });
+        stats.record(StatsRecord {
+            enabled: true,
+            ignored_domains: &[],
+            client_key: "192.168.10.50",
+            qname: "ads.example.com",
+            reason: "FilteredBlackList",
+            upstream: "",
+            elapsed_ms: 0.4,
+        });
         stats.flush_if_dirty();
 
         let reloaded = DnsStats::load(path.clone());

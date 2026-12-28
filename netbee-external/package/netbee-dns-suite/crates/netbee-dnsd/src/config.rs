@@ -58,6 +58,7 @@ impl RewriteRule {
         if !self.enabled {
             return false;
         }
+        let qname_lower = qname_lower.trim_end_matches('.');
         let pat = self.domain.trim_end_matches('.');
         if let Some(suffix) = pat.strip_prefix("*.") {
             qname_lower.len() > suffix.len()
@@ -934,7 +935,7 @@ fn parse_timeout_ms(raw: &str) -> Option<u64> {
         return ms.trim().parse::<u64>().ok();
     }
     if let Some(sec) = s.strip_suffix('s') {
-        return sec.trim().parse::<u64>().ok().map(|v| v * 1000);
+        return sec.trim().parse::<u64>().ok()?.checked_mul(1000);
     }
     s.parse::<u64>().ok()
 }

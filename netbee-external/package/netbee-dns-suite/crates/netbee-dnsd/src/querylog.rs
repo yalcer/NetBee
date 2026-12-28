@@ -103,6 +103,26 @@ pub struct QueryLogParams<'a> {
     pub older_than: Option<&'a str>,
 }
 
+pub struct QueryLogRecord<'a> {
+    pub enabled: bool,
+    pub max_entries: usize,
+    pub anonymize: bool,
+    pub ignored_domains: &'a [String],
+    pub client_ip: IpAddr,
+    pub client_name: &'a str,
+    pub qname: &'a str,
+    pub qtype: u16,
+    pub rcode: u8,
+    pub answers: Vec<ParsedAnswer>,
+    pub reason: &'a str,
+    pub filter_id: Option<u64>,
+    pub rule: &'a str,
+    pub service_name: &'a str,
+    pub upstream: &'a str,
+    pub cached: bool,
+    pub elapsed_ms: f64,
+}
+
 pub struct QueryLog {
     entries: Mutex<VecDeque<QueryLogEntry>>,
 }
@@ -114,73 +134,67 @@ impl QueryLog {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn record(
-        &self,
-        enabled: bool,
-        max_entries: usize,
-        anonymize: bool,
-        ignored_domains: &[String],
-        client_ip: IpAddr,
-        client_name: &str,
-        qname: &str,
-        qtype: u16,
-        rcode: u8,
-        answers: Vec<ParsedAnswer>,
-        reason: &str,
-        filter_id: Option<u64>,
-        rule: &str,
-        service_name: &str,
-        upstream: &str,
-        cached: bool,
-        elapsed_ms: f64,
-    ) {
-        if !enabled || max_entries == 0 {
+    pub fn record(&self, rec: QueryLogRecord<'_>) {
+        if !rec.enabled || rec.max_entries == 0 {
             return;
         }
-        if domain_is_ignored(qname, ignored_domains) {
+        if domain_is_ignored(rec.qname, rec.ignored_domains) {
             return;
         }
 
         let now = now_unix_secs();
-        let client_str = if anonymize {
-            anonymize_ip(client_ip)
+        let client_str = if rec.anonymize {
+            anonymize_ip(rec.client_ip)
         } else {
-            client_ip.to_string()
+            rec.client_ip.to_string()
         };
 
         let entry = QueryLogEntry {
             time_unix: now,
             time_iso: format_rfc3339_utc(now),
-            elapsed_ms,
+            elapsed_ms: rec.elapsed_ms,
             client: client_str,
-            client_name: client_name.to_string(),
-            qname: qname.to_string(),
-            qtype: qtype_name(qtype),
-            answers,
-            reason: reason.to_string(),
-            filter_id,
-            rule: rule.to_string(),
-            service_name: service_name.to_string(),
-            status: rcode_name(rcode).to_string(),
-            upstream: upstream.to_string(),
-            cached,
+            client_name: rec.client_name.to_string(),
+            qname: rec.qname.to_string(),
+            qtype: qtype_name(rec.qtype),
+            answers: rec.answers,
+            reason: rec.reason.to_string(),
+            filter_id: rec.filter_id,
+            rule: rec.rule.to_string(),
+            service_name: rec.service_name.to_string(),
+            status: rcode_name(rec.rcode).to_string(),
+            upstream: rec.upstream.to_string(),
+            cached: rec.cached,
         };
 
-        let mut guard = self.entries.lock().unwrap();
+        let mut guard = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         guard.push_front(entry);
-        let cap = max_entries.clamp(100, 50_000);
+        let cap = rec.max_entries.clamp(100, 50_000);
         while guard.len() > cap {
             guard.pop_back();
+        }
+        if guard.capacity() > cap.saturating_mul(2).max(1024) {
+            guard.shrink_to(cap);
         }
     }
 
     pub fn clear(&self) {
-        self.entries.lock().unwrap().clear();
+        let mut guard = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.clear();
+        guard.shrink_to(512);
     }
 
     pub fn query_json(&self, params: &QueryLogParams<'_>) -> JsonValue {
-        let guard = self.entries.lock().unwrap();
+        let guard = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let search_low = params.search.trim().to_ascii_lowercase();
         let older_ts = params.older_than.and_then(parse_rfc3339_utc);
         let limit = params.limit.clamp(1, 1000);
@@ -283,44 +297,44 @@ mod tests {
     #[test]
     fn ring_buffer_filters_and_anonymizes() {
         let ql = QueryLog::new();
-        ql.record(
-            true,
-            100,
-            true,
-            &[],
-            IpAddr::V4(Ipv4Addr::new(192, 168, 10, 55)),
-            "phone",
-            "ads.example.com",
-            1,
-            0,
-            Vec::new(),
-            "FilteredBlackList",
-            Some(1),
-            "||ads.example.com^",
-            "",
-            "",
-            false,
-            0.25,
-        );
-        ql.record(
-            true,
-            100,
-            false,
-            &[],
-            IpAddr::V4(Ipv4Addr::new(192, 168, 10, 55)),
-            "phone",
-            "github.com",
-            1,
-            0,
-            Vec::new(),
-            "NotFilteredNotFound",
-            None,
-            "",
-            "",
-            "1.1.1.1",
-            true,
-            0.10,
-        );
+        ql.record(QueryLogRecord {
+            enabled: true,
+            max_entries: 100,
+            anonymize: true,
+            ignored_domains: &[],
+            client_ip: IpAddr::V4(Ipv4Addr::new(192, 168, 10, 55)),
+            client_name: "phone",
+            qname: "ads.example.com",
+            qtype: 1,
+            rcode: 0,
+            answers: Vec::new(),
+            reason: "FilteredBlackList",
+            filter_id: Some(1),
+            rule: "||ads.example.com^",
+            service_name: "",
+            upstream: "",
+            cached: false,
+            elapsed_ms: 0.25,
+        });
+        ql.record(QueryLogRecord {
+            enabled: true,
+            max_entries: 100,
+            anonymize: false,
+            ignored_domains: &[],
+            client_ip: IpAddr::V4(Ipv4Addr::new(192, 168, 10, 55)),
+            client_name: "phone",
+            qname: "github.com",
+            qtype: 1,
+            rcode: 0,
+            answers: Vec::new(),
+            reason: "NotFilteredNotFound",
+            filter_id: None,
+            rule: "",
+            service_name: "",
+            upstream: "1.1.1.1",
+            cached: true,
+            elapsed_ms: 0.10,
+        });
 
         let res = ql.query_json(&QueryLogParams {
             limit: 20,

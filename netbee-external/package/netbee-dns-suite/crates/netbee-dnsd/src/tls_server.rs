@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use netbee_ipc::atomic_io::write_atomic;
 use netbee_ipc::json::JsonValue;
+use netbee_ipc::unix_http::percent_decode;
 
 use crate::config::{str_array, TlsConfig};
 use crate::dns_wire::MAX_TCP_DNS_LEN;
@@ -175,7 +176,7 @@ pub fn build_apple_mobileconfig(
       <key>PayloadType</key>
       <string>com.apple.dnsSettings.managed</string>
       <key>PayloadUUID</key>
-      <string>7d4e2f10-8a5c-4b3e-9f11-netbee000001</string>
+      <string>7d4e2f10-8a5c-4b3e-9f11-4e6574420001</string>
       <key>PayloadVersion</key>
       <integer>1</integer>
     </dict>
@@ -191,7 +192,7 @@ pub fn build_apple_mobileconfig(
   <key>PayloadType</key>
   <string>Configuration</string>
   <key>PayloadUUID</key>
-  <string>7d4e2f10-8a5c-4b3e-9f11-netbee000002</string>
+  <string>7d4e2f10-8a5c-4b3e-9f11-4e6574420002</string>
   <key>PayloadVersion</key>
   <integer>1</integer>
 </dict>
@@ -218,7 +219,10 @@ pub fn run_tls_listeners(runtime: Arc<DnsRuntime>, running: Arc<AtomicBool>) {
             }
 
             let (tls_cfg, bind_hosts) = {
-                let cfg = runtime.config.read().unwrap();
+                let cfg = runtime
+                    .config
+                    .read()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
                 (cfg.tls.clone(), cfg.bind_hosts.clone())
             };
 
@@ -346,7 +350,7 @@ fn handle_dot_conn(
             return Ok(());
         }
         let msg_len = u16::from_be_bytes(len_buf) as usize;
-        if msg_len < 12 || msg_len > MAX_TCP_DNS_LEN {
+        if !(12..=MAX_TCP_DNS_LEN).contains(&msg_len) {
             return Ok(());
         }
         let mut msg = vec![0u8; msg_len];
@@ -416,12 +420,10 @@ fn handle_doh_conn(
     } else if method == "GET" && target.starts_with("/dns-query") {
         let dns_b64 = target
             .split_once('?')
-            .and_then(|(_, qs)| {
-                qs.split('&')
-                    .find_map(|kv| kv.strip_prefix("dns="))
-            })
-            .unwrap_or("");
-        base64_decode(dns_b64).unwrap_or_default()
+            .and_then(|(_, qs)| qs.split('&').find_map(|kv| kv.strip_prefix("dns=")))
+            .map(percent_decode)
+            .unwrap_or_default();
+        base64_decode(&dns_b64).unwrap_or_default()
     } else {
         let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         let _ = stream.write_all_tls(resp.as_bytes());

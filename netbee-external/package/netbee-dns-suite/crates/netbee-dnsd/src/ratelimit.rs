@@ -20,6 +20,8 @@ pub struct RateLimiter {
     buckets: Mutex<HashMap<IpAddr, Bucket>>,
 }
 
+const MAX_RATE_BUCKETS: usize = 8192;
+
 impl RateLimiter {
     pub fn new() -> Self {
         Self {
@@ -48,10 +50,20 @@ impl RateLimiter {
         let now = Instant::now();
         let cap = (limit_qps as f64).max(1.0);
 
-        let mut guard = self.buckets.lock().unwrap();
-        // Bound bucket table size under spoofed-source floods.
-        if guard.len() > 8192 {
+        let mut guard = self
+            .buckets
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Bound bucket table size strictly even under high-rate spoofed-source floods.
+        if !guard.contains_key(&key) && guard.len() >= MAX_RATE_BUCKETS {
             guard.retain(|_, b| now.saturating_duration_since(b.last_refill).as_secs() < 60);
+            if guard.len() >= MAX_RATE_BUCKETS {
+                guard.retain(|_, b| now.saturating_duration_since(b.last_refill).as_secs() < 2);
+            }
+            if guard.len() >= MAX_RATE_BUCKETS {
+                // Hard cap reached under active spoof flood: shed new unseen source buckets.
+                return false;
+            }
         }
 
         let bucket = guard.entry(key).or_insert(Bucket {

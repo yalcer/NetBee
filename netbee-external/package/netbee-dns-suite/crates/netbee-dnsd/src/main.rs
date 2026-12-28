@@ -116,7 +116,10 @@ fn main() {
     ));
 
     if !runtime.config_path.exists() {
-        let cfg = runtime.config.read().unwrap();
+        let cfg = runtime
+            .config
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Err(e) = cfg.save(&runtime.config_path) {
             eprintln!("netbee-dnsd: warning: failed initializing config file: {e}");
         }

@@ -89,15 +89,20 @@ pub struct LeaseDirectory {
 
 impl LeaseDirectory {
     pub fn new() -> Self {
-        let mut t = LeaseTable::default();
-        t.local_domain = "lan".to_string();
+        let t = LeaseTable {
+            local_domain: "lan".to_string(),
+            ..LeaseTable::default()
+        };
         Self {
             inner: RwLock::new(t),
         }
     }
 
     pub fn apply_event(&self, ev: LeaseEvent) {
-        let mut table = self.inner.write().unwrap();
+        let mut table = self
+            .inner
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         match ev {
             LeaseEvent::Snapshot {
                 local_domain,
@@ -156,13 +161,19 @@ impl LeaseDirectory {
 
     /// Resolves a local LAN hostname (`laptop.lan` or bare `laptop`) from live DHCP leases.
     pub fn lookup_host(&self, qname_lower: &str) -> Option<Ipv4Addr> {
-        let table = self.inner.read().unwrap();
-        table.host_to_ip.get(qname_lower).copied()
+        let table = self
+            .inner
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        table.host_to_ip.get(qname_lower.trim_end_matches('.')).copied()
     }
 
     /// Resolves an IPv4 address back to its local FQDN (`laptop.lan`) for PTR queries.
     pub fn lookup_ptr(&self, ip: Ipv4Addr) -> Option<String> {
-        let table = self.inner.read().unwrap();
+        let table = self
+            .inner
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         table.ip_to_host.get(&ip).map(|(_, fqdn)| fqdn.clone())
     }
 
@@ -170,7 +181,10 @@ impl LeaseDirectory {
     /// live DHCP leases first, then falling back to Linux `/proc/net/arp`).
     pub fn resolve_client_identity(&self, ip: IpAddr) -> ClientIdentity {
         let (mac, hostname) = {
-            let table = self.inner.read().unwrap();
+            let table = self
+                .inner
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             let mac = table.ip_to_mac.get(&ip).cloned().unwrap_or_default();
             let hostname = match ip {
                 IpAddr::V4(v4) => table
@@ -198,17 +212,24 @@ impl LeaseDirectory {
         }
     }
 
-    /// Returns all known DHCP-discovered clients for `/control/clients` `auto_clients[]`.
+    /// Returns all known DHCP-discovered clients (including MAC-only devices
+    /// that omitted DHCP Option 12 hostname) for `/control/clients` `auto_clients[]`.
     pub fn auto_clients(&self) -> Vec<(String, String, String)> {
-        let table = self.inner.read().unwrap();
-        let mut out = Vec::new();
-        for (ip, (bare, _)) in &table.ip_to_host {
-            let mac = table
-                .ip_to_mac
-                .get(&IpAddr::V4(*ip))
-                .cloned()
-                .unwrap_or_default();
-            out.push((ip.to_string(), bare.clone(), mac));
+        let table = self
+            .inner
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut out = Vec::with_capacity(table.ip_to_mac.len());
+        for (ip, mac) in &table.ip_to_mac {
+            let bare = match ip {
+                IpAddr::V4(v4) => table
+                    .ip_to_host
+                    .get(v4)
+                    .map(|(b, _)| b.clone())
+                    .unwrap_or_default(),
+                IpAddr::V6(_) => String::new(),
+            };
+            out.push((ip.to_string(), bare, mac.clone()));
         }
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out

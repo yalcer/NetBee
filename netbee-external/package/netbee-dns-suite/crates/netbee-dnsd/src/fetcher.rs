@@ -15,9 +15,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use netbee_ipc::atomic_io::write_atomic;
+use netbee_ipc::SUITE_VERSION;
 
 use crate::tls::TlsClientStream;
-use crate::upstream::{decode_http_chunked, UpstreamPool, UpstreamSpec};
+use crate::upstream::{decode_http_chunked, ForwardConfig, UpstreamPool, UpstreamSpec};
 
 /// Maximum size of a single downloaded filter list (32 MiB).
 const MAX_FILTER_BYTES: usize = 32 * 1024 * 1024;
@@ -62,19 +63,34 @@ pub fn fetch_filter_list(
         return Err("empty filter URL".to_string());
     }
 
-    // Local filesystem rule files (e.g. `/etc/netbee/custom.txt`) are supported directly.
+    // Local filesystem rule files are restricted strictly to `/etc/netbee/` or `/var/lib/netbee-dns/`
+    // with no `..` parent traversal so arbitrary system files can never be ingested as filters.
     if trimmed.starts_with('/') {
         let p = Path::new(trimmed);
+        if p.components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+            || (!p.starts_with("/etc/netbee") && !p.starts_with("/var/lib/netbee-dns"))
+        {
+            return Err("local filter path must reside under /etc/netbee or /var/lib/netbee-dns".to_string());
+        }
         return fs::read_to_string(p).map_err(|e| format!("failed reading local filter '{trimmed}': {e}"));
     }
 
     let mut current_url = trimmed.to_string();
-    for _ in 0..=MAX_REDIRECTS {
+    for hop in 0..=MAX_REDIRECTS {
         let (is_https, host, port, path) = parse_http_url(&current_url)?;
+        if host.contains(['\r', '\n', ' ']) || path.contains(['\r', '\n', ' ']) {
+            return Err("filter URL contains forbidden control characters".to_string());
+        }
+        let spec_host = if host.contains(':') && !host.starts_with('[') {
+            format!("[{host}]")
+        } else {
+            host.clone()
+        };
         let spec = UpstreamSpec::parse(&format!(
             "{}://{}:{}",
             if is_https { "https" } else { "tcp" },
-            host,
+            spec_host,
             port
         ))
         .ok()
@@ -82,6 +98,10 @@ pub fn fetch_filter_list(
         .ok_or_else(|| format!("invalid filter host '{host}'"))?;
 
         let ip = resolve_host_ip(&spec, upstreams, bootstrap_dns, timeout)?;
+        // Block HTTP redirects onto loopback or link-local endpoints (SSRF protection).
+        if hop > 0 && is_disallowed_redirect_ip(ip) {
+            return Err(format!("refusing redirect to local address {ip}"));
+        }
         let addr = SocketAddr::new(ip, port);
 
         let raw = if is_https {
@@ -146,7 +166,19 @@ pub fn fetch_filter_list(
         } else {
             body_bytes.to_vec()
         };
-        return Ok(String::from_utf8_lossy(&payload).into_owned());
+        let text = String::from_utf8_lossy(&payload).into_owned();
+        let lead = text.trim_start();
+        if lead.len() >= 5
+            && (lead[..lead.len().min(32)]
+                .to_ascii_lowercase()
+                .starts_with("<!doctype html")
+                || lead[..lead.len().min(16)]
+                    .to_ascii_lowercase()
+                    .starts_with("<html"))
+        {
+            return Err("filter endpoint returned an HTML page instead of a filter list".to_string());
+        }
+        return Ok(text);
     }
 
     Err("too many HTTP redirects".to_string())
@@ -178,7 +210,21 @@ fn parse_http_url(url: &str) -> Result<(bool, String, u16, String), String> {
     if authority.is_empty() {
         return Err("missing host in URL".to_string());
     }
-    let (host, port) = if let Some((h, p_str)) = authority.rsplit_once(':') {
+    let (host, port) = if let Some(rest_v6) = authority.strip_prefix('[') {
+        let Some((ip6, tail)) = rest_v6.split_once(']') else {
+            return Err("unclosed IPv6 bracket in URL".to_string());
+        };
+        let port = if let Some(p_str) = tail.strip_prefix(':') {
+            p_str
+                .parse::<u16>()
+                .map_err(|_| format!("invalid port '{p_str}'"))?
+        } else if tail.is_empty() {
+            default_port
+        } else {
+            return Err("invalid authority after IPv6 literal".to_string());
+        };
+        (ip6.to_string(), port)
+    } else if let Some((h, p_str)) = authority.rsplit_once(':') {
         if let Ok(p) = p_str.parse::<u16>() {
             (h.to_string(), p)
         } else {
@@ -187,7 +233,21 @@ fn parse_http_url(url: &str) -> Result<(bool, String, u16, String), String> {
     } else {
         (authority.to_string(), default_port)
     };
+    if host.is_empty() || port == 0 {
+        return Err("invalid host or port in URL".to_string());
+    }
     Ok((is_https, host, port, path))
+}
+
+fn is_disallowed_redirect_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_link_local() || v4.is_unspecified(),
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    }
 }
 
 fn resolve_host_ip(
@@ -206,7 +266,17 @@ fn resolve_host_ip(
     } else {
         bootstrap_dns.to_vec()
     };
-    if let Ok((resp, _)) = upstreams.forward(&spec.host, &q, &boot_list, &[], &boot_list, "load_balance", timeout.min(Duration::from_secs(5))) {
+    if let Ok((resp, _)) = upstreams.forward(
+        &spec.host,
+        &q,
+        &ForwardConfig {
+            upstreams: &boot_list,
+            fallbacks: &[],
+            bootstrap: &boot_list,
+            mode: "load_balance",
+            timeout: timeout.min(Duration::from_secs(5)),
+        },
+    ) {
         let (_, _, answers) = crate::dns_wire::inspect_response(&resp);
         for ans in answers {
             if let Ok(ip) = ans.value.parse::<IpAddr>() {
@@ -225,8 +295,13 @@ fn resolve_host_ip(
 
 fn http_get_https(addr: SocketAddr, host: &str, path: &str, timeout: Duration) -> io::Result<Vec<u8>> {
     let mut tls = TlsClientStream::connect(addr, host, Some(b"http/1.1"), timeout)?;
+    let host_hdr = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_string()
+    };
     let req = format!(
-        "GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: NetBee-DNS/0.3\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {host_hdr}\r\nUser-Agent: NetBee-DNS/{SUITE_VERSION}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
     );
     tls.write_all_tls(req.as_bytes())?;
     read_bounded(&mut tls)
@@ -236,8 +311,13 @@ fn http_get_plain(addr: SocketAddr, host: &str, path: &str, timeout: Duration) -
     let mut tcp = TcpStream::connect_timeout(&addr, timeout)?;
     tcp.set_read_timeout(Some(timeout))?;
     tcp.set_write_timeout(Some(timeout))?;
+    let host_hdr = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_string()
+    };
     let req = format!(
-        "GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: NetBee-DNS/0.3\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {host_hdr}\r\nUser-Agent: NetBee-DNS/{SUITE_VERSION}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
     );
     tcp.write_all(req.as_bytes())?;
     tcp.flush()?;

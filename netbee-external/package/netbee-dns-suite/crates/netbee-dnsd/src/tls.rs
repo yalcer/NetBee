@@ -26,6 +26,11 @@ const X509_V_OK: c_long = 0;
 const NID_SUBJECT_ALT_NAME: c_int = 85;
 const GEN_DNS: c_int = 2;
 const GEN_IPADD: c_int = 7;
+const EVP_PKEY_RSA: c_int = 6;
+const EVP_PKEY_RSA_PSS: c_int = 912;
+const EVP_PKEY_EC: c_int = 408;
+const EVP_PKEY_ED25519: c_int = 1087;
+const EVP_PKEY_ED448: c_int = 1088;
 
 #[repr(C)]
 struct SslMethod {
@@ -120,6 +125,7 @@ extern "C" {
     fn SSL_shutdown(ssl: *mut Ssl) -> c_int;
     fn SSL_get_verify_result(ssl: *const Ssl) -> c_long;
 
+    fn ERR_clear_error();
     fn ERR_get_error() -> c_ulong;
     fn ERR_error_string_n(e: c_ulong, buf: *mut c_char, len: usize);
 
@@ -143,6 +149,7 @@ extern "C" {
     ) -> *mut EvpPkey;
     fn X509_free(x: *mut X509);
     fn EVP_PKEY_free(pkey: *mut EvpPkey);
+    fn EVP_PKEY_get_base_id(pkey: *const EvpPkey) -> c_int;
     fn X509_check_private_key(x: *const X509, pkey: *const EvpPkey) -> c_int;
     fn X509_get_subject_name(x: *const X509) -> *mut X509Name;
     fn X509_get_issuer_name(x: *const X509) -> *mut X509Name;
@@ -185,6 +192,7 @@ unsafe impl Sync for SharedClientCtx {}
 fn shared_client_ctx() -> io::Result<*mut SslCtx> {
     static CTX: OnceLock<Result<SharedClientCtx, String>> = OnceLock::new();
     let res = CTX.get_or_init(|| {
+        unsafe { ERR_clear_error() };
         let ctx = unsafe { SSL_CTX_new(TLS_client_method()) };
         if ctx.is_null() {
             return Err(last_openssl_error());
@@ -250,15 +258,16 @@ impl TlsClientStream {
         let _ = tcp.set_nodelay(true);
 
         let ctx = shared_client_ctx()?;
+        let host_c = CString::new(verify_host)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid TLS host"))?;
+
+        unsafe { ERR_clear_error() };
         let ssl = unsafe { SSL_new(ctx) };
         if ssl.is_null() {
             return Err(io::Error::other(last_openssl_error()));
         }
 
         let stream = Self { _tcp: tcp, ssl };
-
-        let host_c = CString::new(verify_host)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid TLS host"))?;
 
         unsafe {
             if let Some(proto) = alpn_proto {
@@ -307,7 +316,10 @@ impl Read for TlsClientStream {
             return Ok(0);
         }
         let len = buf.len().min(i32::MAX as usize) as c_int;
-        let rc = unsafe { SSL_read(self.ssl, buf.as_mut_ptr().cast::<c_void>(), len) };
+        let rc = unsafe {
+            ERR_clear_error();
+            SSL_read(self.ssl, buf.as_mut_ptr().cast::<c_void>(), len)
+        };
         if rc > 0 {
             Ok(rc as usize)
         } else if rc == 0 {
@@ -324,7 +336,10 @@ impl Write for TlsClientStream {
             return Ok(0);
         }
         let chunk = buf.len().min(i32::MAX as usize) as c_int;
-        let rc = unsafe { SSL_write(self.ssl, buf.as_ptr().cast::<c_void>(), chunk) };
+        let rc = unsafe {
+            ERR_clear_error();
+            SSL_write(self.ssl, buf.as_ptr().cast::<c_void>(), chunk)
+        };
         if rc > 0 {
             Ok(rc as usize)
         } else {
@@ -340,7 +355,10 @@ impl TlsClientStream {
     pub fn write_all_tls(&mut self, mut data: &[u8]) -> io::Result<()> {
         while !data.is_empty() {
             let chunk = data.len().min(i32::MAX as usize) as c_int;
-            let rc = unsafe { SSL_write(self.ssl, data.as_ptr().cast::<c_void>(), chunk) };
+            let rc = unsafe {
+                ERR_clear_error();
+                SSL_write(self.ssl, data.as_ptr().cast::<c_void>(), chunk)
+            };
             if rc <= 0 {
                 return Err(io::Error::other(last_openssl_error()));
             }
@@ -400,14 +418,15 @@ impl Drop for TlsServerStream {
 
 impl TlsServerCtx {
     pub fn from_pem_files(cert_chain_path: &str, private_key_path: &str) -> io::Result<Self> {
-        let ctx = unsafe { SSL_CTX_new(TLS_server_method()) };
-        if ctx.is_null() {
-            return Err(io::Error::other(last_openssl_error()));
-        }
         let cert_c = CString::new(cert_chain_path)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid cert path"))?;
         let key_c = CString::new(private_key_path)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid key path"))?;
+        unsafe { ERR_clear_error() };
+        let ctx = unsafe { SSL_CTX_new(TLS_server_method()) };
+        if ctx.is_null() {
+            return Err(io::Error::other(last_openssl_error()));
+        }
 
         unsafe {
             SSL_CTX_ctrl(
@@ -439,6 +458,7 @@ impl TlsServerCtx {
         tcp.set_read_timeout(Some(timeout))?;
         tcp.set_write_timeout(Some(timeout))?;
         let _ = tcp.set_nodelay(true);
+        unsafe { ERR_clear_error() };
         let ssl = unsafe { SSL_new(self.ctx) };
         if ssl.is_null() {
             return Err(io::Error::other(last_openssl_error()));
@@ -462,7 +482,10 @@ impl Read for TlsServerStream {
             return Ok(0);
         }
         let len = buf.len().min(i32::MAX as usize) as c_int;
-        let rc = unsafe { SSL_read(self.ssl, buf.as_mut_ptr().cast::<c_void>(), len) };
+        let rc = unsafe {
+            ERR_clear_error();
+            SSL_read(self.ssl, buf.as_mut_ptr().cast::<c_void>(), len)
+        };
         if rc > 0 {
             Ok(rc as usize)
         } else if rc == 0 {
@@ -477,7 +500,10 @@ impl TlsServerStream {
     pub fn write_all_tls(&mut self, mut data: &[u8]) -> io::Result<()> {
         while !data.is_empty() {
             let chunk = data.len().min(i32::MAX as usize) as c_int;
-            let rc = unsafe { SSL_write(self.ssl, data.as_ptr().cast::<c_void>(), chunk) };
+            let rc = unsafe {
+                ERR_clear_error();
+                SSL_write(self.ssl, data.as_ptr().cast::<c_void>(), chunk)
+            };
             if rc <= 0 {
                 return Err(io::Error::other(last_openssl_error()));
             }
@@ -512,7 +538,12 @@ pub fn validate_pem_pair(cert_pem: &str, key_pem: &str) -> CertValidationInfo {
         return info;
     }
 
-    let cert_bio = unsafe { BIO_new_mem_buf(cert_bytes.as_ptr().cast(), cert_bytes.len() as c_int) };
+    let Ok(cert_len) = c_int::try_from(cert_bytes.len()) else {
+        info.warning_validation = "certificate chain is too large".to_string();
+        return info;
+    };
+    unsafe { ERR_clear_error() };
+    let cert_bio = unsafe { BIO_new_mem_buf(cert_bytes.as_ptr().cast(), cert_len) };
     if cert_bio.is_null() {
         info.warning_validation = "failed allocating OpenSSL BIO".to_string();
         return info;
@@ -602,8 +633,13 @@ pub fn validate_pem_pair(cert_pem: &str, key_pem: &str) -> CertValidationInfo {
 
     if !key_pem.trim().is_empty() {
         let key_bytes = key_pem.as_bytes();
-        let key_bio =
-            unsafe { BIO_new_mem_buf(key_bytes.as_ptr().cast(), key_bytes.len() as c_int) };
+        let Ok(key_len) = c_int::try_from(key_bytes.len()) else {
+            info.warning_validation = "private key is too large".to_string();
+            unsafe { X509_free(leaf) };
+            return info;
+        };
+        unsafe { ERR_clear_error() };
+        let key_bio = unsafe { BIO_new_mem_buf(key_bytes.as_ptr().cast(), key_len) };
         if !key_bio.is_null() {
             let pkey = unsafe {
                 PEM_read_bio_PrivateKey(
@@ -616,10 +652,13 @@ pub fn validate_pem_pair(cert_pem: &str, key_pem: &str) -> CertValidationInfo {
             unsafe { BIO_free(key_bio) };
             if !pkey.is_null() {
                 info.valid_key = true;
-                info.key_type = if key_pem.contains("EC PRIVATE KEY") {
-                    "ECDSA".to_string()
-                } else {
-                    "RSA".to_string()
+                let base_id = unsafe { EVP_PKEY_get_base_id(pkey) };
+                info.key_type = match base_id {
+                    EVP_PKEY_EC => "ECDSA".to_string(),
+                    EVP_PKEY_ED25519 | EVP_PKEY_ED448 => "EDDSA".to_string(),
+                    EVP_PKEY_RSA | EVP_PKEY_RSA_PSS => "RSA".to_string(),
+                    _ if key_pem.contains("EC PRIVATE KEY") => "ECDSA".to_string(),
+                    _ => "RSA".to_string(),
                 };
                 info.valid_pair = unsafe { X509_check_private_key(leaf, pkey) == 1 };
                 if !info.valid_pair {

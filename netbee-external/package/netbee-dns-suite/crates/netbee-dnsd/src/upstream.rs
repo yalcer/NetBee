@@ -93,6 +93,14 @@ impl UpstreamSpec {
             (UpstreamProto::Udp, h, p)
         };
 
+        if host.is_empty()
+            || port == 0
+            || host.contains(['\r', '\n', ' '])
+            || matches!(proto, UpstreamProto::Doh { ref path } if path.contains(['\r', '\n', ' ']))
+        {
+            return Err(format!("invalid upstream address '{trimmed}'"));
+        }
+
         Ok(Some(Self {
             raw: trimmed.to_string(),
             domains,
@@ -220,6 +228,14 @@ fn checkin_tls(pool: &TlsConnPool, key: String, stream: TlsClientStream) {
     }
 }
 
+pub struct ForwardConfig<'a> {
+    pub upstreams: &'a [String],
+    pub fallbacks: &'a [String],
+    pub bootstrap: &'a [String],
+    pub mode: &'a str,
+    pub timeout: Duration,
+}
+
 impl UpstreamPool {
     pub fn new() -> Self {
         Self {
@@ -233,17 +249,17 @@ impl UpstreamPool {
     /// Forwards `query_wire` for `qname_lower` across configured upstreams
     /// (with domain-specific matching and fallback_dns resilience).
     /// Returns `(response_wire, upstream_label)` on success.
-    #[allow(clippy::too_many_arguments)]
     pub fn forward(
         &self,
         qname_lower: &str,
         query_wire: &[u8],
-        upstreams_raw: &[String],
-        fallback_raw: &[String],
-        bootstrap_raw: &[String],
-        upstream_mode: &str,
-        timeout: Duration,
+        fcfg: &ForwardConfig<'_>,
     ) -> Result<(Vec<u8>, String), String> {
+        let upstreams_raw = fcfg.upstreams;
+        let fallback_raw = fcfg.fallbacks;
+        let bootstrap_raw = fcfg.bootstrap;
+        let upstream_mode = fcfg.mode;
+        let timeout = fcfg.timeout;
         let parsed: Vec<UpstreamSpec> = upstreams_raw
             .iter()
             .filter_map(|s| UpstreamSpec::parse(s).ok().flatten())
@@ -414,6 +430,9 @@ impl UpstreamPool {
         if res.is_ok() {
             let rtt_us = started.elapsed().as_micros() as u64;
             if let Ok(mut map) = self.ema_rtt_us.lock() {
+                if !map.contains_key(&spec.raw) && map.len() >= 256 {
+                    map.clear();
+                }
                 let entry = map.entry(spec.raw.clone()).or_insert(rtt_us);
                 *entry = (*entry * 3 + rtt_us) / 4;
             }
@@ -460,7 +479,10 @@ impl UpstreamPool {
 
         // Check in-memory bootstrap IP cache first.
         {
-            let guard = self.bootstrap_cache.read().unwrap();
+            let guard = self
+                .bootstrap_cache
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             if let Some(entry) = guard.get(&spec.host) {
                 if Instant::now() < entry.expires_at && !entry.ips.is_empty() {
                     return Ok(entry.ips.clone());
@@ -515,12 +537,22 @@ impl UpstreamPool {
             return Err(format!("bootstrap DNS could not resolve '{}'", spec.host));
         }
 
-        let mut guard = self.bootstrap_cache.write().unwrap();
+        let mut guard = self
+            .bootstrap_cache
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let now = Instant::now();
+        if !guard.contains_key(&spec.host) && guard.len() >= 256 {
+            guard.retain(|_, v| now < v.expires_at);
+            if guard.len() >= 256 {
+                guard.clear();
+            }
+        }
         guard.insert(
             spec.host.clone(),
             BootstrapEntry {
                 ips: ips.clone(),
-                expires_at: Instant::now() + Duration::from_secs(min_ttl as u64),
+                expires_at: now + Duration::from_secs(min_ttl as u64),
             },
         );
         Ok(ips)
@@ -563,6 +595,28 @@ fn exchange_with_ips(
     Err(last_err)
 }
 
+fn validate_upstream_dns_reply(query: &[u8], resp: &[u8], check_txid: bool) -> io::Result<()> {
+    if resp.len() < 12 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "truncated DNS reply",
+        ));
+    }
+    if (resp[2] & 0x80) == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "upstream DNS packet missing QR response bit",
+        ));
+    }
+    if check_txid && query.len() >= 2 && resp[0..2] != query[0..2] {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "upstream DNS transaction ID mismatch",
+        ));
+    }
+    Ok(())
+}
+
 fn exchange_udp(addr: SocketAddr, query: &[u8], timeout: Duration) -> io::Result<Vec<u8>> {
     let bind_addr = if addr.is_ipv4() {
         "0.0.0.0:0"
@@ -577,12 +631,7 @@ fn exchange_udp(addr: SocketAddr, query: &[u8], timeout: Duration) -> io::Result
     let mut buf = vec![0u8; 4096];
     let n = sock.recv(&mut buf)?;
     buf.truncate(n);
-    if buf.len() < 12 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "truncated UDP DNS reply",
-        ));
-    }
+    validate_upstream_dns_reply(query, &buf, true)?;
     Ok(buf)
 }
 
@@ -607,6 +656,7 @@ fn exchange_tcp(addr: SocketAddr, query: &[u8], timeout: Duration) -> io::Result
     }
     let mut resp = vec![0u8; resp_len];
     tcp.read_exact(&mut resp)?;
+    validate_upstream_dns_reply(query, &resp, true)?;
     Ok(resp)
 }
 
@@ -627,6 +677,7 @@ fn exchange_dot_once(tls: &mut TlsClientStream, query: &[u8]) -> io::Result<Vec<
     }
     let mut resp = vec![0u8; resp_len];
     tls.read_exact_tls(&mut resp)?;
+    validate_upstream_dns_reply(query, &resp, true)?;
     Ok(resp)
 }
 
@@ -778,12 +829,7 @@ fn exchange_doh_once(
         (body, false)
     };
 
-    if payload.len() < 12 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "truncated DoH DNS payload",
-        ));
-    }
+    validate_upstream_dns_reply(query, &payload, false)?;
     Ok((payload, keep_alive))
 }
 
@@ -851,10 +897,7 @@ fn try_decode_http_chunked(mut data: &[u8]) -> io::Result<Option<Vec<u8>>> {
 
 pub fn decode_http_chunked(mut data: &[u8]) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
-    loop {
-        let Some(crlf) = data.windows(2).position(|w| w == b"\r\n") else {
-            break;
-        };
+    while let Some(crlf) = data.windows(2).position(|w| w == b"\r\n") {
         let size_str = std::str::from_utf8(&data[..crlf])
             .unwrap_or("")
             .split(';')
@@ -865,9 +908,9 @@ pub fn decode_http_chunked(mut data: &[u8]) -> io::Result<Vec<u8>> {
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad chunk size"))?;
         data = &data[crlf + 2..];
         if len == 0 {
-            break;
+            return Ok(out);
         }
-        if data.len() < len {
+        if data.len() < len + 2 {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 "truncated HTTP chunk",
@@ -875,11 +918,18 @@ pub fn decode_http_chunked(mut data: &[u8]) -> io::Result<Vec<u8>> {
         }
         out.extend_from_slice(&data[..len]);
         data = &data[len..];
-        if data.starts_with(b"\r\n") {
-            data = &data[2..];
+        if !data.starts_with(b"\r\n") {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "missing CRLF after HTTP chunk",
+            ));
         }
+        data = &data[2..];
     }
-    Ok(out)
+    Err(io::Error::new(
+        io::ErrorKind::UnexpectedEof,
+        "unterminated HTTP chunked body",
+    ))
 }
 
 #[cfg(test)]

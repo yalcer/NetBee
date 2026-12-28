@@ -26,6 +26,15 @@ pub struct CacheKey {
     pub qtype: u16,
     pub qclass: u16,
     pub dnssec_ok: bool,
+    pub checking_disabled: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CacheStorePolicy {
+    pub enabled: bool,
+    pub max_bytes: usize,
+    pub ttl_min: u32,
+    pub ttl_max: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -95,7 +104,10 @@ impl DnsCache {
             h ^= b as u64;
             h = h.wrapping_mul(0x0000_0100_0000_01b3);
         }
-        h ^= (key.qtype as u64) << 16 | (key.qclass as u64) | if key.dnssec_ok { 1 << 32 } else { 0 };
+        h ^= (key.qtype as u64) << 16
+            | (key.qclass as u64)
+            | if key.dnssec_ok { 1 << 32 } else { 0 }
+            | if key.checking_disabled { 1 << 33 } else { 0 };
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
         (h as usize) % NUM_SHARDS
     }
@@ -112,7 +124,9 @@ impl DnsCache {
             return CacheLookup::Miss;
         }
         let idx = Self::shard_index(key);
-        let guard = self.shards[idx].read().unwrap();
+        let guard = self.shards[idx]
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let Some(entry) = guard.map.get(key) else {
             return CacheLookup::Miss;
         };
@@ -139,22 +153,18 @@ impl DnsCache {
         CacheLookup::Miss
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn insert(
         &self,
         key: CacheKey,
         wire: Vec<u8>,
         upstream: String,
         raw_ttl: u32,
-        cache_enabled: bool,
-        cache_size: usize,
-        ttl_min: u32,
-        ttl_max: u32,
+        policy: CacheStorePolicy,
     ) {
-        if !cache_enabled || cache_size == 0 {
+        if !policy.enabled || policy.max_bytes == 0 {
             return;
         }
-        let effective_ttl = clamp_ttl(raw_ttl, ttl_min, ttl_max);
+        let effective_ttl = clamp_ttl(raw_ttl, policy.ttl_min, policy.ttl_max);
         if effective_ttl == 0 {
             return;
         }
@@ -164,7 +174,7 @@ impl DnsCache {
             wire
         };
 
-        let shard_budget = (cache_size / NUM_SHARDS).max(4096);
+        let shard_budget = (policy.max_bytes / NUM_SHARDS).max(4096);
         let entry_size = key.qname.len() + wire.len() + upstream.len() + 128;
         if entry_size > shard_budget {
             return;
@@ -172,7 +182,9 @@ impl DnsCache {
 
         let now = Instant::now();
         let idx = Self::shard_index(&key);
-        let mut shard = self.shards[idx].write().unwrap();
+        let mut shard = self.shards[idx]
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
 
         if let Some(old) = shard.map.remove(&key) {
             shard.bytes_used = shard.bytes_used.saturating_sub(old.size_bytes);
@@ -224,9 +236,13 @@ impl DnsCache {
 
     pub fn clear(&self) {
         for lock in &self.shards {
-            let mut shard = lock.write().unwrap();
+            let mut shard = lock
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             shard.map.clear();
+            shard.map.shrink_to_fit();
             shard.order.clear();
+            shard.order.shrink_to_fit();
             shard.bytes_used = 0;
         }
     }
@@ -248,16 +264,19 @@ mod tests {
             qtype: TYPE_A,
             qclass: 1,
             dnssec_ok: false,
+            checking_disabled: false,
         };
         cache.insert(
             key.clone(),
             resp,
             "1.1.1.1".to_string(),
             120,
-            true,
-            1024 * 1024,
-            0,
-            0,
+            CacheStorePolicy {
+                enabled: true,
+                max_bytes: 1024 * 1024,
+                ttl_min: 0,
+                ttl_max: 0,
+            },
         );
         match cache.get(&key, 0x9999, true, 1024 * 1024, true) {
             CacheLookup::Fresh { wire, upstream } => {
@@ -272,9 +291,21 @@ mod tests {
             qtype: 1,
             qclass: 1,
             dnssec_ok: false,
+            checking_disabled: false,
         };
         let resp300 = build_a_response(&q, Ipv4Addr::new(1, 2, 3, 4), 300);
-        cache.insert(key2.clone(), resp300, "1.1.1.1".to_string(), 300, true, 65536, 60, 180);
+        cache.insert(
+            key2.clone(),
+            resp300,
+            "1.1.1.1".to_string(),
+            300,
+            CacheStorePolicy {
+                enabled: true,
+                max_bytes: 65536,
+                ttl_min: 60,
+                ttl_max: 180,
+            },
+        );
         match cache.get(&key2, 0x3344, true, 65536, true) {
             CacheLookup::Fresh { wire, .. } => {
                 let (_, hit_ttl, _) = crate::dns_wire::inspect_response(&wire);
