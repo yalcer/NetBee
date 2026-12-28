@@ -152,6 +152,45 @@ pub struct UpstreamPool {
     rr_cursor: AtomicUsize,
     /// Exponential moving average RTT in microseconds per upstream raw spec.
     ema_rtt_us: Mutex<HashMap<String, u64>>,
+    /// Warm TLS 1.2/1.3 keep-alive connection pool shared across DoH and DoT queries.
+    tls_pool: TlsConnPool,
+}
+
+struct PooledTls {
+    stream: TlsClientStream,
+    last_used: Instant,
+}
+
+type TlsConnPool = Arc<Mutex<HashMap<String, Vec<PooledTls>>>>;
+
+const MAX_IDLE_TLS_PER_UPSTREAM: usize = 4;
+const TLS_POOL_IDLE_TTL: Duration = Duration::from_secs(45);
+
+fn checkout_tls(pool: &TlsConnPool, key: &str, timeout: Duration) -> Option<TlsClientStream> {
+    let mut map = pool.lock().ok()?;
+    let list = map.get_mut(key)?;
+    let now = Instant::now();
+    while let Some(entry) = list.pop() {
+        if now.saturating_duration_since(entry.last_used) <= TLS_POOL_IDLE_TTL {
+            entry.stream.set_timeouts(timeout);
+            return Some(entry.stream);
+        }
+    }
+    None
+}
+
+fn checkin_tls(pool: &TlsConnPool, key: String, stream: TlsClientStream) {
+    if let Ok(mut map) = pool.lock() {
+        let now = Instant::now();
+        let list = map.entry(key).or_default();
+        list.retain(|e| now.saturating_duration_since(e.last_used) <= TLS_POOL_IDLE_TTL);
+        if list.len() < MAX_IDLE_TLS_PER_UPSTREAM {
+            list.push(PooledTls {
+                stream,
+                last_used: now,
+            });
+        }
+    }
 }
 
 impl UpstreamPool {
@@ -160,6 +199,7 @@ impl UpstreamPool {
             bootstrap_cache: RwLock::new(HashMap::new()),
             rr_cursor: AtomicUsize::new(0),
             ema_rtt_us: Mutex::new(HashMap::new()),
+            tls_pool: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -292,9 +332,10 @@ impl UpstreamPool {
         for (spec, resolved) in jobs {
             let tx_c = tx.clone();
             let q_c = Arc::clone(&qbuf);
+            let pool_c = Arc::clone(&self.tls_pool);
             std::thread::spawn(move || {
                 let res = match resolved {
-                    Ok(ips) => exchange_with_ips(&spec, &ips, &q_c, timeout)
+                    Ok(ips) => exchange_with_ips(&spec, &ips, &q_c, timeout, &pool_c)
                         .map(|wire| (wire, spec.raw.clone())),
                     Err(e) => Err(e),
                 };
@@ -342,7 +383,7 @@ impl UpstreamPool {
     ) -> Result<Vec<u8>, String> {
         let ips = self.resolve_upstream_ips(spec, bootstrap_raw, timeout)?;
         let started = Instant::now();
-        let res = exchange_with_ips(spec, &ips, query_wire, timeout);
+        let res = exchange_with_ips(spec, &ips, query_wire, timeout, &self.tls_pool);
         if res.is_ok() {
             let rtt_us = started.elapsed().as_micros() as u64;
             if let Ok(mut map) = self.ema_rtt_us.lock() {
@@ -464,6 +505,7 @@ fn exchange_with_ips(
     ips: &[IpAddr],
     query_wire: &[u8],
     timeout: Duration,
+    tls_pool: &TlsConnPool,
 ) -> Result<Vec<u8>, String> {
     let mut last_err = String::from("no upstream IP reachable");
     for &ip in ips.iter().take(2) {
@@ -481,8 +523,10 @@ fn exchange_with_ips(
                 Err(e) => Err(e),
             },
             UpstreamProto::Tcp => exchange_tcp(addr, query_wire, timeout),
-            UpstreamProto::Dot => exchange_dot(addr, &spec.host, query_wire, timeout),
-            UpstreamProto::Doh { path } => exchange_doh(addr, &spec.host, path, query_wire, timeout),
+            UpstreamProto::Dot => exchange_dot(addr, &spec.host, query_wire, timeout, tls_pool),
+            UpstreamProto::Doh { path } => {
+                exchange_doh(addr, &spec.host, path, query_wire, timeout, tls_pool)
+            }
         };
         match res {
             Ok(resp) => return Ok(resp),
@@ -539,13 +583,7 @@ fn exchange_tcp(addr: SocketAddr, query: &[u8], timeout: Duration) -> io::Result
     Ok(resp)
 }
 
-fn exchange_dot(
-    addr: SocketAddr,
-    host: &str,
-    query: &[u8],
-    timeout: Duration,
-) -> io::Result<Vec<u8>> {
-    let mut tls = TlsClientStream::connect(addr, host, Some(b"dot"), timeout)?;
+fn exchange_dot_once(tls: &mut TlsClientStream, query: &[u8]) -> io::Result<Vec<u8>> {
     let mut frame = Vec::with_capacity(2 + query.len());
     frame.extend_from_slice(&(query.len() as u16).to_be_bytes());
     frame.extend_from_slice(query);
@@ -565,45 +603,71 @@ fn exchange_dot(
     Ok(resp)
 }
 
-fn exchange_doh(
+fn exchange_dot(
     addr: SocketAddr,
+    host: &str,
+    query: &[u8],
+    timeout: Duration,
+    tls_pool: &TlsConnPool,
+) -> io::Result<Vec<u8>> {
+    let pool_key = format!("dot|{addr}|{host}");
+    if let Some(mut tls) = checkout_tls(tls_pool, &pool_key, timeout) {
+        if let Ok(resp) = exchange_dot_once(&mut tls, query) {
+            checkin_tls(tls_pool, pool_key, tls);
+            return Ok(resp);
+        }
+    }
+    let mut tls = TlsClientStream::connect(addr, host, Some(b"dot"), timeout)?;
+    let resp = exchange_dot_once(&mut tls, query)?;
+    checkin_tls(tls_pool, pool_key, tls);
+    Ok(resp)
+}
+
+fn build_doh_http_request(host: &str, path: &str, query: &[u8]) -> Vec<u8> {
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/dns-message\r\nContent-Type: application/dns-message\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",
+        query.len()
+    );
+    let mut req = Vec::with_capacity(head.len() + query.len());
+    req.extend_from_slice(head.as_bytes());
+    req.extend_from_slice(query);
+    req
+}
+
+fn exchange_doh_once(
+    tls: &mut TlsClientStream,
     host: &str,
     path: &str,
     query: &[u8],
-    timeout: Duration,
-) -> io::Result<Vec<u8>> {
-    let mut tls = TlsClientStream::connect(addr, host, Some(b"http/1.1"), timeout)?;
-    let req_head = format!(
-        "POST {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/dns-message\r\nContent-Type: application/dns-message\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        query.len()
-    );
-    tls.write_all_tls(req_head.as_bytes())?;
-    tls.write_all_tls(query)?;
+) -> io::Result<(Vec<u8>, bool)> {
+    // Coalesce HTTP/1.1 headers and DNS wire body into one TLS record.
+    let req = build_doh_http_request(host, path, query);
+    tls.write_all_tls(&req)?;
 
-    let mut raw = Vec::with_capacity(1024);
+    // Read HTTP response headers incrementally without waiting for peer EOF.
+    let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 2048];
-    loop {
-        match tls.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                raw.extend_from_slice(&chunk[..n]);
-                if raw.len() > 131_072 {
-                    break;
-                }
-            }
-            Err(e) if !raw.is_empty() => {
-                let _ = e;
-                break;
-            }
-            Err(e) => return Err(e),
+    let split = loop {
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos;
         }
-    }
+        if buf.len() > 16_384 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "DoH response headers too large",
+            ));
+        }
+        let n = tls.read(&mut chunk)?;
+        if n == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "EOF while reading DoH headers",
+            ));
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    };
 
-    let split = raw
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "malformed DoH HTTP response"))?;
-    let head_str = std::str::from_utf8(&raw[..split])
+    let head_str = std::str::from_utf8(&buf[..split])
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid DoH HTTP headers"))?;
     let status = head_str
         .lines()
@@ -614,19 +678,148 @@ fn exchange_doh(
     if status != 200 {
         return Err(io::Error::other(format!("DoH upstream returned HTTP {status}")));
     }
-    let body = &raw[split + 4..];
-    let payload = if head_str.to_ascii_lowercase().contains("transfer-encoding: chunked") {
-        decode_http_chunked(body)?
+
+    let mut content_len: Option<usize> = None;
+    let mut is_chunked = false;
+    let mut conn_close = false;
+    for line in head_str.lines().skip(1) {
+        if let Some((k, v)) = line.split_once(':') {
+            let kl = k.trim().to_ascii_lowercase();
+            let vl = v.trim().to_ascii_lowercase();
+            if kl == "content-length" {
+                content_len = vl.parse::<usize>().ok();
+            } else if kl == "transfer-encoding" && vl.contains("chunked") {
+                is_chunked = true;
+            } else if kl == "connection" && vl.contains("close") {
+                conn_close = true;
+            }
+        }
+    }
+
+    let mut body = buf[split + 4..].to_vec();
+    let (payload, keep_alive) = if let Some(clen) = content_len {
+        if clen > 131_072 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "DoH response exceeds 128 KiB limit",
+            ));
+        }
+        if body.len() < clen {
+            let need = clen - body.len();
+            let start = body.len();
+            body.resize(clen, 0);
+            tls.read_exact_tls(&mut body[start..start + need])?;
+        } else {
+            body.truncate(clen);
+        }
+        (body, !conn_close)
+    } else if is_chunked {
+        let decoded = loop {
+            if let Some(done) = try_decode_http_chunked(&body)? {
+                break done;
+            }
+            if body.len() >= 131_072 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "chunked DoH response exceeds 128 KiB limit",
+                ));
+            }
+            let n = tls.read(&mut chunk)?;
+            if n == 0 {
+                break decode_http_chunked(&body)?;
+            }
+            body.extend_from_slice(&chunk[..n]);
+        };
+        (decoded, !conn_close)
     } else {
-        body.to_vec()
+        loop {
+            match tls.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    body.extend_from_slice(&chunk[..n]);
+                    if body.len() > 131_072 {
+                        break;
+                    }
+                }
+                Err(e) if !body.is_empty() => {
+                    let _ = e;
+                    break;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        (body, false)
     };
+
     if payload.len() < 12 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "truncated DoH DNS payload",
         ));
     }
+    Ok((payload, keep_alive))
+}
+
+fn exchange_doh(
+    addr: SocketAddr,
+    host: &str,
+    path: &str,
+    query: &[u8],
+    timeout: Duration,
+    tls_pool: &TlsConnPool,
+) -> io::Result<Vec<u8>> {
+    let pool_key = format!("doh|{addr}|{host}");
+    if let Some(mut tls) = checkout_tls(tls_pool, &pool_key, timeout) {
+        if let Ok((payload, keep_alive)) = exchange_doh_once(&mut tls, host, path, query) {
+            if keep_alive {
+                checkin_tls(tls_pool, pool_key, tls);
+            }
+            return Ok(payload);
+        }
+    }
+    let mut tls = TlsClientStream::connect(addr, host, Some(b"http/1.1"), timeout)?;
+    let (payload, keep_alive) = exchange_doh_once(&mut tls, host, path, query)?;
+    if keep_alive {
+        checkin_tls(tls_pool, pool_key, tls);
+    }
     Ok(payload)
+}
+
+fn try_decode_http_chunked(mut data: &[u8]) -> io::Result<Option<Vec<u8>>> {
+    let mut out = Vec::new();
+    loop {
+        let Some(crlf) = data.windows(2).position(|w| w == b"\r\n") else {
+            return Ok(None);
+        };
+        let size_str = std::str::from_utf8(&data[..crlf])
+            .unwrap_or("")
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim();
+        let len = usize::from_str_radix(size_str, 16)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "bad chunk size"))?;
+        data = &data[crlf + 2..];
+        if len == 0 {
+            // Require trailing CRLF (or end of trailers) before considering chunked stream complete.
+            if data.starts_with(b"\r\n") || data.windows(4).any(|w| w == b"\r\n\r\n") {
+                return Ok(Some(out));
+            }
+            return Ok(None);
+        }
+        if data.len() < len + 2 {
+            return Ok(None);
+        }
+        out.extend_from_slice(&data[..len]);
+        data = &data[len..];
+        if !data.starts_with(b"\r\n") {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "missing CRLF after HTTP chunk",
+            ));
+        }
+        data = &data[2..];
+    }
 }
 
 pub fn decode_http_chunked(mut data: &[u8]) -> io::Result<Vec<u8>> {
@@ -688,5 +881,23 @@ mod tests {
 
         assert!(UpstreamSpec::parse("quic://dns.adguard-dns.com").is_err());
         assert!(UpstreamSpec::parse("h3://dns.google/dns-query").is_err());
+    }
+
+    #[test]
+    fn doh_request_uses_strict_crlf_and_chunked_decoder_handles_partials() {
+        let req = build_doh_http_request("dns.cloudflare.com", "/dns-query", b"\x12\x34dns");
+        let head_end = req.windows(4).position(|w| w == b"\r\n\r\n").expect("CRLF header split");
+        let head = std::str::from_utf8(&req[..head_end]).unwrap();
+        assert!(head.contains("POST /dns-query HTTP/1.1\r\n"));
+        assert!(head.contains("Content-Length: 5\r\n"));
+        assert!(head.contains("Connection: keep-alive"));
+        assert_eq!(&req[head_end + 4..], b"\x12\x34dns");
+
+        assert!(try_decode_http_chunked(b"4\r\nab").unwrap().is_none());
+        assert!(try_decode_http_chunked(b"4\r\nabcd\r\n0\r\n").unwrap().is_none());
+        assert_eq!(
+            try_decode_http_chunked(b"4\r\nabcd\r\n2\r\nef\r\n0\r\n\r\n").unwrap(),
+            Some(b"abcdef".to_vec())
+        );
     }
 }

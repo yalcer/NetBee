@@ -13,6 +13,7 @@ use std::ffi::{c_char, c_int, c_long, c_uchar, c_uint, c_ulong, c_void, CStr, CS
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::os::fd::AsRawFd;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 const SSL_VERIFY_PEER: c_int = 0x01;
@@ -96,7 +97,7 @@ extern "C" {
         ca_path: *const c_char,
     ) -> c_int;
     fn SSL_CTX_set_verify(ctx: *mut SslCtx, mode: c_int, cb: *const c_void);
-    fn SSL_CTX_set_alpn_protos(ctx: *mut SslCtx, protos: *const c_uchar, len: c_uint) -> c_int;
+    fn SSL_set_alpn_protos(ssl: *mut Ssl, protos: *const c_uchar, len: c_uint) -> c_int;
     fn SSL_CTX_use_certificate_chain_file(ctx: *mut SslCtx, file: *const c_char) -> c_int;
     fn SSL_CTX_use_PrivateKey_file(
         ctx: *mut SslCtx,
@@ -175,10 +176,43 @@ fn last_openssl_error() -> String {
     cstr.to_string_lossy().into_owned()
 }
 
+struct SharedClientCtx(*mut SslCtx);
+unsafe impl Send for SharedClientCtx {}
+unsafe impl Sync for SharedClientCtx {}
+
+/// Process-wide OpenSSL 3 client context with system root CAs loaded once at startup.
+/// Avoids re-parsing ~140 PEM CA certificates from disk on every DoH/DoT connection.
+fn shared_client_ctx() -> io::Result<*mut SslCtx> {
+    static CTX: OnceLock<Result<SharedClientCtx, String>> = OnceLock::new();
+    let res = CTX.get_or_init(|| {
+        let ctx = unsafe { SSL_CTX_new(TLS_client_method()) };
+        if ctx.is_null() {
+            return Err(last_openssl_error());
+        }
+        unsafe {
+            SSL_CTX_ctrl(
+                ctx,
+                SSL_CTRL_SET_MIN_PROTO_VERSION,
+                TLS1_2_VERSION,
+                std::ptr::null_mut(),
+            );
+            let _ = SSL_CTX_set_default_verify_paths(ctx);
+            if let Ok(ca_file) = CString::new("/etc/ssl/certs/ca-certificates.crt") {
+                let _ = SSL_CTX_load_verify_locations(ctx, ca_file.as_ptr(), std::ptr::null());
+            }
+            SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, std::ptr::null());
+        }
+        Ok(SharedClientCtx(ctx))
+    });
+    match res {
+        Ok(c) => Ok(c.0),
+        Err(e) => Err(io::Error::other(e.clone())),
+    }
+}
+
 /// Active TLS client stream backed by a blocking `TcpStream` with timeouts.
 pub struct TlsClientStream {
     _tcp: TcpStream,
-    ctx: *mut SslCtx,
     ssl: *mut Ssl,
 }
 
@@ -191,14 +225,17 @@ impl Drop for TlsClientStream {
                 SSL_shutdown(self.ssl);
                 SSL_free(self.ssl);
             }
-            if !self.ctx.is_null() {
-                SSL_CTX_free(self.ctx);
-            }
         }
     }
 }
 
 impl TlsClientStream {
+    /// Updates read/write deadlines before reusing a pooled keep-alive connection.
+    pub fn set_timeouts(&self, timeout: Duration) {
+        let _ = self._tcp.set_read_timeout(Some(timeout));
+        let _ = self._tcp.set_write_timeout(Some(timeout));
+    }
+
     /// Connects over TCP to `addr` and performs a verified TLS 1.2/1.3 client
     /// handshake checking `verify_host` (DNS hostname or IP literal).
     pub fn connect(
@@ -212,51 +249,26 @@ impl TlsClientStream {
         tcp.set_write_timeout(Some(timeout))?;
         let _ = tcp.set_nodelay(true);
 
-        let ctx = unsafe { SSL_CTX_new(TLS_client_method()) };
-        if ctx.is_null() {
-            return Err(io::Error::other(last_openssl_error()));
-        }
-
-        unsafe {
-            SSL_CTX_ctrl(
-                ctx,
-                SSL_CTRL_SET_MIN_PROTO_VERSION,
-                TLS1_2_VERSION,
-                std::ptr::null_mut(),
-            );
-            // Load both standard system CA bundle and default OpenSSL paths.
-            let _ = SSL_CTX_set_default_verify_paths(ctx);
-            if let Ok(ca_file) = CString::new("/etc/ssl/certs/ca-certificates.crt") {
-                let _ = SSL_CTX_load_verify_locations(ctx, ca_file.as_ptr(), std::ptr::null());
-            }
-            SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, std::ptr::null());
-
-            if let Some(proto) = alpn_proto {
-                if !proto.is_empty() && proto.len() <= 255 {
-                    let mut wire = Vec::with_capacity(proto.len() + 1);
-                    wire.push(proto.len() as u8);
-                    wire.extend_from_slice(proto);
-                    let _ = SSL_CTX_set_alpn_protos(ctx, wire.as_ptr(), wire.len() as c_uint);
-                }
-            }
-        }
-
+        let ctx = shared_client_ctx()?;
         let ssl = unsafe { SSL_new(ctx) };
         if ssl.is_null() {
-            unsafe { SSL_CTX_free(ctx) };
             return Err(io::Error::other(last_openssl_error()));
         }
 
-        let stream = Self {
-            _tcp: tcp,
-            ctx,
-            ssl,
-        };
+        let stream = Self { _tcp: tcp, ssl };
 
         let host_c = CString::new(verify_host)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid TLS host"))?;
 
         unsafe {
+            if let Some(proto) = alpn_proto {
+                if !proto.is_empty() && proto.len() <= 255 {
+                    let mut wire = Vec::with_capacity(proto.len() + 1);
+                    wire.push(proto.len() as u8);
+                    wire.extend_from_slice(proto);
+                    let _ = SSL_set_alpn_protos(stream.ssl, wire.as_ptr(), wire.len() as c_uint);
+                }
+            }
             if SSL_set_fd(stream.ssl, stream._tcp.as_raw_fd()) != 1 {
                 return Err(io::Error::other(last_openssl_error()));
             }
