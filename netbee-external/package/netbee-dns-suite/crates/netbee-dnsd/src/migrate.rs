@@ -194,7 +194,10 @@ pub fn parse_adguard_yaml(raw: &str) -> (DnsConfig, JsonValue) {
                             dns.ratelimit = n;
                         }
                     }
-                    ("dns", "disable_ipv6") => dns.disable_ipv6 = val == "true",
+                    ("dns", "disable_ipv6") | ("dns", "aaaa_disabled") => dns.disable_ipv6 = val == "true",
+                    ("dns", "use_private_ptr_resolvers") => {
+                        dns.use_private_ptr_resolvers = val == "true"
+                    }
                     ("dns", "edns_client_subnet") => {}
                     ("filtering", "protection_enabled") => dns.protection_enabled = val == "true",
                     ("filtering", "filtering_enabled") => dns.filtering_enabled = val == "true",
@@ -276,6 +279,13 @@ pub fn parse_adguard_yaml(raw: &str) -> (DnsConfig, JsonValue) {
                     let v = unquote_yaml(item.trim());
                     if !v.is_empty() {
                         blocked_services.push(v);
+                    }
+                } else if let Some((k, v)) = trimmed.split_once(':') {
+                    if k.trim() == "time_zone" {
+                        let tz = unquote_yaml(v.trim());
+                        if !tz.is_empty() {
+                            dns.blocked_services_schedule.time_zone = tz;
+                        }
                     }
                 }
             }
@@ -451,6 +461,7 @@ dns:
     - quic://dns.adguard-dns.com
   cache_optimistic: true
   enable_dnssec: true
+  use_private_ptr_resolvers: false
 filtering:
   protection_enabled: true
   rewrites:
@@ -458,7 +469,10 @@ filtering:
       answer: 192.168.50.1
       enabled: true
   blocked_services:
-    - tiktok
+    schedule:
+      time_zone: Local
+    ids:
+      - tiktok
 filters:
   - enabled: true
     url: https://example.org/list.txt
@@ -485,6 +499,8 @@ dhcp:
         assert_eq!(dns.upstream_dns, vec!["https://dns.cloudflare.com/dns-query"]);
         assert_eq!(dns.user_rules, vec!["||redlib.*^"]);
         assert_eq!(dns.blocked_services, vec!["tiktok"]);
+        assert_eq!(dns.blocked_services_schedule.time_zone, "Local");
+        assert!(!dns.use_private_ptr_resolvers);
         assert_eq!(dns.filters[0].id, 7);
         assert_eq!(
             dhcp.get("v4").unwrap().get_str("gateway_ip"),

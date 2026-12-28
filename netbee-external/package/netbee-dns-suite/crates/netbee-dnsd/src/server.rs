@@ -32,6 +32,7 @@ use crate::dns_wire::{
     build_a_response, build_aaaa_response, build_blocked_response, build_cname_response,
     build_empty_response, build_ptr_response, inspect_response, is_private_ipv4,
     parse_in_addr_arpa, parse_query, prepare_upstream_query, qtype_name, rewrite_cached_response,
+    truncate_udp_response,
     DnsQuery, MAX_TCP_DNS_LEN,
     MAX_UDP_DNS_LEN, RCODE_FORMERR, RCODE_NOERROR, RCODE_NXDOMAIN, RCODE_REFUSED, RCODE_SERVFAIL,
     TYPE_A, TYPE_AAAA, TYPE_CNAME, TYPE_PTR,
@@ -1240,14 +1241,22 @@ fn serve_udp_socket(
             let sock_c = Arc::clone(&sock);
             let inf_c = Arc::clone(&inflight);
             std::thread::spawn(move || {
+                let max_udp = parse_query(&packet)
+                    .map(|q| q.edns_udp_size as usize)
+                    .unwrap_or(512);
                 let res = rt_c.resolve_query(&packet, peer.ip());
-                let _ = sock_c.send_to(&res.wire, peer);
+                let wire = truncate_udp_response(&res.wire, max_udp);
+                let _ = sock_c.send_to(&wire, peer);
                 inf_c.fetch_sub(1, Ordering::AcqRel);
             });
         } else {
             inflight.fetch_sub(1, Ordering::AcqRel);
+            let max_udp = parse_query(&packet)
+                .map(|q| q.edns_udp_size as usize)
+                .unwrap_or(512);
             let res = runtime.resolve_query(&packet, peer.ip());
-            let _ = sock.send_to(&res.wire, peer);
+            let wire = truncate_udp_response(&res.wire, max_udp);
+            let _ = sock.send_to(&wire, peer);
         }
     }
 }

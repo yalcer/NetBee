@@ -722,6 +722,37 @@ pub fn is_private_ipv4(ip: Ipv4Addr) -> bool {
     ip.is_private() || ip.is_link_local() || ip.is_loopback() || (ip.octets()[0] == 100 && (ip.octets()[1] & 0xc0) == 64)
 }
 
+/// Enforces RFC 1035/6891 client UDP payload size (`512` for non-EDNS0 clients,
+/// or the client's advertised EDNS0 UDP buffer size). When `resp` exceeds
+/// `max_udp_len`, returns a cleanly truncated packet containing Header (with
+/// `TC=1` bit set and zeroed answer/authority/additional counts) + Question so
+/// strict UDP stub resolvers retry seamlessly over TCP.
+pub fn truncate_udp_response(resp: &[u8], max_udp_len: usize) -> Vec<u8> {
+    let limit = max_udp_len.max(512);
+    if resp.len() <= limit || resp.len() < DNS_HEADER_LEN {
+        return resp.to_vec();
+    }
+    let qdcount = u16::from_be_bytes([resp[4], resp[5]]) as usize;
+    let mut off = DNS_HEADER_LEN;
+    for _ in 0..qdcount {
+        match read_name(resp, off) {
+            Ok((_, next)) if next + 4 <= resp.len() => off = next + 4,
+            _ => {
+                off = DNS_HEADER_LEN;
+                break;
+            }
+        }
+    }
+    let cut = off.min(limit);
+    let mut out = resp[..cut].to_vec();
+    let flags = u16::from_be_bytes([out[2], out[3]]) | 0x0200; // Set TC (Truncated) bit
+    out[2..4].copy_from_slice(&flags.to_be_bytes());
+    out[6..8].copy_from_slice(&0u16.to_be_bytes()); // ANCOUNT = 0
+    out[8..10].copy_from_slice(&0u16.to_be_bytes()); // NSCOUNT = 0
+    out[10..12].copy_from_slice(&0u16.to_be_bytes()); // ARCOUNT = 0
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -756,6 +787,25 @@ mod tests {
         bad[12] = 0xc0;
         bad[13] = 0x0c;
         assert!(parse_query(&bad).is_err());
+    }
+
+    #[test]
+    fn truncates_oversized_udp_response_for_non_edns_client() {
+        let q = build_query_packet(0x4242, "big.example.org", TYPE_A, false, None);
+        let parsed = parse_query(&q).unwrap();
+        assert_eq!(parsed.edns_udp_size, 512);
+        let mut big = build_a_response(&parsed, Ipv4Addr::new(1, 2, 3, 4), 60);
+        big.resize(700, 0xab);
+        let trunc = truncate_udp_response(&big, 512);
+        assert!(trunc.len() <= 512);
+        let hdr = parse_header(&trunc).unwrap();
+        assert!(hdr.tc(), "TC bit must be set when truncated");
+        assert_eq!(hdr.ancount, 0);
+        assert_eq!(hdr.qdcount, 1);
+        // EDNS0 1232 client receives full 700-byte packet untouched
+        let full = truncate_udp_response(&big, 1232);
+        assert_eq!(full.len(), 700);
+        assert!(!parse_header(&full).unwrap().tc());
     }
 
     #[test]
