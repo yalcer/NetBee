@@ -8,7 +8,7 @@
 #
 ################################################################################
 
-NETBEE_DHCPD_VERSION = 0.4.2
+NETBEE_DHCPD_VERSION = 0.4.3
 NETBEE_DHCPD_SITE = $(NETBEE_DHCPD_PKGDIR)/../netbee-dns-suite
 NETBEE_DHCPD_SITE_METHOD = local
 NETBEE_DHCPD_LICENSE = AGPL-3.0-only
