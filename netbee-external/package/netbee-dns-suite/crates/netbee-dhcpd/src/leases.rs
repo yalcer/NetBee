@@ -28,6 +28,13 @@ use crate::config::DhcpConfig;
 
 /// Quarantines a `DHCPDECLINE`d IPv4 address for 10 minutes to avoid conflict loops.
 const DECLINE_QUARANTINE_SECS: u64 = 600;
+/// Threshold separating battery-less RPi 5 cold-boot epoch (`1970`) from valid NTP wall time.
+const MIN_SANE_UNIX_SECS: u64 = 1_700_000_000;
+
+/// Acquires the runtime mutex without panicking even if a previous holder poisoned it.
+pub fn lock_runtime(state: &Mutex<DhcpRuntime>) -> std::sync::MutexGuard<'_, DhcpRuntime> {
+    state.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Broadcasts live NDJSON `LeaseEvent` lines to connected subscribers (`netbee-dnsd`).
 #[derive(Default)]
@@ -80,7 +87,7 @@ pub fn spawn_events_listener(
             match listener.accept() {
                 Ok((stream, _)) => {
                     let snapshot = {
-                        let guard = state.lock().unwrap();
+                        let guard = lock_runtime(&state);
                         guard.snapshot_event()
                     };
                     hub.add_subscriber(stream, &snapshot);
@@ -107,6 +114,8 @@ pub struct DhcpRuntime {
     statics: HashMap<String, StaticLease>,
     /// Recently `DHCPDECLINE`d IPs keyed by IPv4 -> quarantine expiry unix timestamp.
     declined: HashMap<Ipv4Addr, u64>,
+    /// Last observed `now_unix_secs()` used to rebase 1970-epoch cold-boot leases when NTP steps.
+    last_clock_secs: u64,
     /// True whenever in-memory leases differ from on-disk `leases.json`.
     pub dirty: bool,
     /// Incremented whenever interface/subnet/enabled changes so the UDP server rebinds live.
@@ -123,11 +132,51 @@ impl DhcpRuntime {
             dynamic: HashMap::new(),
             statics: HashMap::new(),
             declined: HashMap::new(),
+            last_clock_secs: now_unix_secs(),
             dirty: false,
             reload_gen: 1,
         };
         rt.load_leases_file(&leases_path);
         rt
+    }
+
+    /// Rebases in-memory pre-NTP (`1970`-epoch) lease expirations forward when `chronyd`
+    /// steps the Raspberry Pi 5 system clock to real wall-clock time, preventing sudden
+    /// mass lease expiration and duplicate IP assignment after cold boot.
+    pub fn sync_clock(&mut self, now: u64) {
+        if self.last_clock_secs < MIN_SANE_UNIX_SECS && now >= MIN_SANE_UNIX_SECS {
+            let delta = now - self.last_clock_secs;
+            for lease in self.dynamic.values_mut() {
+                if lease.expires_unix < MIN_SANE_UNIX_SECS {
+                    lease.expires_unix = lease.expires_unix.saturating_add(delta);
+                    self.dirty = true;
+                }
+            }
+            for exp in self.declined.values_mut() {
+                if *exp < MIN_SANE_UNIX_SECS {
+                    *exp = exp.saturating_add(delta);
+                }
+            }
+        }
+        self.last_clock_secs = now;
+    }
+
+    /// Drops dynamic leases that no longer belong to the active LAN subnet (e.g. after LAN IP change).
+    pub fn prune_out_of_subnet_dynamic(&mut self) -> bool {
+        let gw = self.config.v4.gateway_ip;
+        let mask = self.config.v4.subnet_mask;
+        let net = subnet_network(gw, mask);
+        let bcast = subnet_broadcast(gw, mask);
+        let before = self.dynamic.len();
+        self.dynamic.retain(|_, l| {
+            l.ip.parse::<Ipv4Addr>()
+                .is_ok_and(|ip| ip_in_subnet(ip, gw, mask) && ip != gw && ip != net && ip != bcast)
+        });
+        let changed = self.dynamic.len() != before;
+        if changed {
+            self.dirty = true;
+        }
+        changed
     }
 
     fn load_leases_file(&mut self, path: &Path) {
@@ -221,11 +270,22 @@ impl DhcpRuntime {
 
     pub fn active_dynamic_leases(&self) -> Vec<DynamicLease> {
         let now = now_unix_secs();
+        let clock_jumped = self.last_clock_secs < MIN_SANE_UNIX_SECS && now >= MIN_SANE_UNIX_SECS;
+        let jump_delta = if clock_jumped {
+            now - self.last_clock_secs
+        } else {
+            0
+        };
         let mut list: Vec<DynamicLease> = self
             .dynamic
             .values()
-            .filter(|l| l.expires_unix > now)
-            .cloned()
+            .filter_map(|l| {
+                let mut copy = l.clone();
+                if clock_jumped && copy.expires_unix < MIN_SANE_UNIX_SECS {
+                    copy.expires_unix = copy.expires_unix.saturating_add(jump_delta);
+                }
+                (copy.expires_unix > now).then_some(copy)
+            })
             .collect();
         list.sort_by(|a, b| a.ip.cmp(&b.ip).then_with(|| a.mac.cmp(&b.mac)));
         list
@@ -249,6 +309,7 @@ impl DhcpRuntime {
     /// removal events to broadcast to `netbee-dnsd`.
     pub fn sweep_expired(&mut self) -> Vec<LeaseEvent> {
         let now = now_unix_secs();
+        self.sync_clock(now);
         self.declined.retain(|_, exp| *exp > now);
 
         let expired_keys: Vec<String> = self
@@ -284,6 +345,7 @@ impl DhcpRuntime {
         }
         let mac = format_mac(mac_bytes);
         let now = now_unix_secs();
+        self.sync_clock(now);
         let lease_secs = self.config.v4.lease_duration;
 
         // 1. Static reservation always takes precedence.
@@ -342,6 +404,7 @@ impl DhcpRuntime {
         }
         let mac = format_mac(mac_bytes);
         let now = now_unix_secs();
+        self.sync_clock(now);
         let lease_secs = self.config.v4.lease_duration;
 
         let target_ip = match requested_ip {
@@ -432,7 +495,11 @@ impl DhcpRuntime {
         if !self.is_usable_subnet_ip(ip) {
             return None;
         }
-        let until = now_unix_secs().saturating_add(DECLINE_QUARANTINE_SECS);
+        let until = {
+            let now = now_unix_secs();
+            self.sync_clock(now);
+            now.saturating_add(DECLINE_QUARANTINE_SECS)
+        };
         self.declined.insert(ip, until);
 
         let mac = format_mac(mac_bytes);
@@ -657,12 +724,17 @@ impl DhcpRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicU64;
+
+    static TEST_SEQ: AtomicU64 = AtomicU64::new(0);
 
     fn temp_runtime() -> (DhcpRuntime, PathBuf) {
+        let seq = TEST_SEQ.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
-            "netbee_dhcp_test_{}_{}",
+            "netbee_dhcp_test_{}_{}_{}",
             std::process::id(),
-            now_unix_secs()
+            now_unix_secs(),
+            seq
         ));
         let rt = DhcpRuntime::load(dir.join("dhcp.json"), dir.join("leases.json"));
         (rt, dir)
@@ -731,6 +803,29 @@ mod tests {
         assert!(!disk_after.contains("stale-dev"), "expired lease remained on disk: {disk_after}");
         assert!(disk_after.contains("fresh-dev"));
         assert!(disk_after.contains("nas"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rebases_cold_boot_leases_across_ntp_clock_step() {
+        let (mut rt, dir) = temp_runtime();
+        // Simulate RPi 5 cold boot at 1970-01-01 + 10s
+        rt.last_clock_secs = 10;
+        rt.dynamic.insert(
+            "02:11:22:33:44:55".to_string(),
+            DynamicLease {
+                mac: "02:11:22:33:44:55".to_string(),
+                ip: "192.168.10.120".to_string(),
+                hostname: "coldboot-pc".to_string(),
+                expires_unix: 10 + 43_200,
+            },
+        );
+        // Simulate chronyd stepping system clock to 2026
+        let ntp_now = 1_798_500_000u64;
+        rt.sync_clock(ntp_now);
+        let rebased = rt.dynamic.get("02:11:22:33:44:55").unwrap();
+        assert_eq!(rebased.expires_unix, ntp_now + 43_200);
+        assert!(rt.dirty);
         let _ = fs::remove_dir_all(&dir);
     }
 }

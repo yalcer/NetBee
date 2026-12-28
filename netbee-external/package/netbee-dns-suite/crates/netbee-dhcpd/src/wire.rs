@@ -33,6 +33,7 @@ pub const OPT_DOMAIN_NAME: u8 = 15;
 pub const OPT_BROADCAST: u8 = 28;
 pub const OPT_REQUESTED_IP: u8 = 50;
 pub const OPT_LEASE_TIME: u8 = 51;
+pub const OPT_OVERLOAD: u8 = 52;
 pub const OPT_MESSAGE_TYPE: u8 = 53;
 pub const OPT_SERVER_ID: u8 = 54;
 pub const OPT_PARAM_REQ_LIST: u8 = 55;
@@ -116,49 +117,65 @@ impl DhcpPacket {
         let mut raw_hostname = String::new();
         let mut fqdn_hostname = String::new();
 
-        let mut i = BOOTP_HEADER_LEN + 4;
-        while i < buf.len() {
-            let code = buf[i];
-            i += 1;
-            if code == 0 {
-                // PAD option
-                continue;
-            }
-            if code == OPT_END {
-                break;
-            }
-            if i >= buf.len() {
-                break;
-            }
-            let len = buf[i] as usize;
-            i += 1;
-            if i + len > buf.len() {
-                return Err("truncated DHCP option payload");
-            }
-            let data = &buf[i..i + len];
-            i += len;
+        let mut parse_opts =
+            |slice: &[u8], allow_overload: bool| -> Result<u8, &'static str> {
+                let mut local_overload = 0u8;
+                let mut i = 0;
+                while i < slice.len() {
+                    let code = slice[i];
+                    i += 1;
+                    if code == 0 {
+                        continue;
+                    }
+                    if code == OPT_END {
+                        break;
+                    }
+                    if i >= slice.len() {
+                        return Err("truncated DHCP option header");
+                    }
+                    let len = slice[i] as usize;
+                    i += 1;
+                    if i + len > slice.len() {
+                        return Err("truncated DHCP option payload");
+                    }
+                    let data = &slice[i..i + len];
+                    i += len;
 
-            match code {
-                OPT_MESSAGE_TYPE if len == 1 => {
-                    msg_type = DhcpMessageType::from_u8(data[0]);
-                }
-                OPT_REQUESTED_IP if len == 4 => {
-                    requested_ip = Some(Ipv4Addr::new(data[0], data[1], data[2], data[3]));
-                }
-                OPT_SERVER_ID if len == 4 => {
-                    server_id = Some(Ipv4Addr::new(data[0], data[1], data[2], data[3]));
-                }
-                OPT_HOSTNAME if len > 0 => {
-                    raw_hostname = String::from_utf8_lossy(data).into_owned();
-                }
-                OPT_CLIENT_FQDN if len > 3 => {
-                    // RFC 4702: 3 header bytes (flags, rcode1, rcode2) followed by ASCII or wire domain
-                    if (data[0] & 0x04) == 0 {
-                        fqdn_hostname = String::from_utf8_lossy(&data[3..]).into_owned();
+                    match code {
+                        OPT_OVERLOAD if allow_overload && len == 1 => {
+                            local_overload = data[0] & 0x03;
+                        }
+                        OPT_MESSAGE_TYPE if len == 1 => {
+                            msg_type = DhcpMessageType::from_u8(data[0]);
+                        }
+                        OPT_REQUESTED_IP if len == 4 => {
+                            requested_ip = Some(Ipv4Addr::new(data[0], data[1], data[2], data[3]));
+                        }
+                        OPT_SERVER_ID if len == 4 => {
+                            server_id = Some(Ipv4Addr::new(data[0], data[1], data[2], data[3]));
+                        }
+                        OPT_HOSTNAME if len > 0 => {
+                            raw_hostname = String::from_utf8_lossy(data).into_owned();
+                        }
+                        OPT_CLIENT_FQDN if len > 3 => {
+                            // RFC 4702: 3 header bytes (flags, rcode1, rcode2) followed by ASCII or wire domain
+                            if (data[0] & 0x04) == 0 {
+                                fqdn_hostname = String::from_utf8_lossy(&data[3..]).into_owned();
+                            }
+                        }
+                        _ => {}
                     }
                 }
-                _ => {}
-            }
+                Ok(local_overload)
+            };
+
+        let overload = parse_opts(&buf[BOOTP_HEADER_LEN + 4..], true)?;
+        // RFC 2132 §9.3 Option Overload: bit 0 = `file` (108..236), bit 1 = `sname` (44..108)
+        if (overload & 0x01) != 0 {
+            let _ = parse_opts(&buf[108..236], false)?;
+        }
+        if (overload & 0x02) != 0 {
+            let _ = parse_opts(&buf[44..108], false)?;
         }
 
         let msg_type = msg_type.ok_or("missing DHCP message type option (53)")?;
@@ -228,15 +245,18 @@ pub fn build_reply(
     };
 
     if !is_inform {
+        let eff_lease = lease_secs.max(4);
+        let t1 = (eff_lease / 2).max(1);
+        let t2 = (((eff_lease as u64 * 7) / 8) as u32)
+            .max(t1.saturating_add(1))
+            .min(eff_lease.saturating_sub(1));
         if !is_suppressed_or_overridden(OPT_LEASE_TIME) {
             push_opt(&mut pkt, OPT_LEASE_TIME, &lease_secs.to_be_bytes());
         }
         if !is_suppressed_or_overridden(OPT_RENEWAL_TIME) {
-            let t1 = (lease_secs / 2).max(30);
             push_opt(&mut pkt, OPT_RENEWAL_TIME, &t1.to_be_bytes());
         }
         if !is_suppressed_or_overridden(OPT_REBINDING_TIME) {
-            let t2 = ((lease_secs as u64 * 7) / 8).max(45) as u32;
             push_opt(&mut pkt, OPT_REBINDING_TIME, &t2.to_be_bytes());
         }
     }
@@ -299,8 +319,13 @@ pub fn build_nak(req: &DhcpPacket, server_ip: Ipv4Addr, reason: &str) -> Vec<u8>
     push_opt(&mut pkt, OPT_MESSAGE_TYPE, &[DhcpMessageType::Nak as u8]);
     push_opt(&mut pkt, OPT_SERVER_ID, &server_ip.octets());
     if !reason.is_empty() {
-        let trimmed = &reason.as_bytes()[..reason.len().min(128)];
-        push_opt(&mut pkt, OPT_MESSAGE, trimmed);
+        let mut end = reason.len().min(128);
+        while end > 0 && !reason.is_char_boundary(end) {
+            end -= 1;
+        }
+        if end > 0 {
+            push_opt(&mut pkt, OPT_MESSAGE, &reason.as_bytes()[..end]);
+        }
     }
     pkt.push(OPT_END);
     if pkt.len() < MIN_DHCP_PACKET_LEN {
@@ -394,7 +419,7 @@ mod tests {
                 saw_15 = true;
             }
             if code == 42 && len == 4 {
-                saw_42 = &opts[idx + 2..idx + 6] == &[192, 168, 10, 1];
+                saw_42 = opts[idx + 2..idx + 6] == [192, 168, 10, 1];
             }
             idx += 2 + len;
         }

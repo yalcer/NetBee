@@ -171,15 +171,17 @@ fn check_static_ipv4(
 
     // Check `/etc/network/interfaces` for `iface <name> inet static` on NetBee OS.
     if let Ok(text) = fs::read_to_string("/etc/network/interfaces") {
-        let needle_static = format!("iface {iface_name} inet static");
-        let needle_dhcp = format!("iface {iface_name} inet dhcp");
         for line in text.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with(&needle_static) {
-                return ("yes", ip.to_string(), None);
-            }
-            if trimmed.starts_with(&needle_dhcp) {
-                return ("no", ip.to_string(), None);
+            let mut toks = line.split_whitespace();
+            if toks.next() == Some("iface")
+                && toks.next() == Some(iface_name)
+                && toks.next() == Some("inet")
+            {
+                match toks.next() {
+                    Some("static") => return ("yes", ip.to_string(), None),
+                    Some("dhcp") => return ("no", ip.to_string(), None),
+                    _ => {}
+                }
             }
         }
     }
@@ -247,16 +249,29 @@ fn parse_offer_eth_frame(frame: &[u8], expected_xid: u32) -> Option<Ipv4Addr> {
     if frame.len() < 14 + 20 + 8 + 240 {
         return None;
     }
-    if u16::from_be_bytes([frame[12], frame[13]]) != ETH_P_IP {
+    let mut eth_type = u16::from_be_bytes([frame[12], frame[13]]);
+    let mut l3_off = 14usize;
+    if matches!(eth_type, 0x8100 | 0x88a8) {
+        if frame.len() < 18 + 20 + 8 + 240 {
+            return None;
+        }
+        eth_type = u16::from_be_bytes([frame[16], frame[17]]);
+        l3_off = 18;
+    }
+    if eth_type != ETH_P_IP {
         return None;
     }
-    let ip = &frame[14..];
+    let ip = &frame[l3_off..];
+    if (ip[0] >> 4) != 4 {
+        return None;
+    }
     let ihl = ((ip[0] & 0x0f) as usize) * 4;
-    if ihl < 20 || ip.len() < ihl + 8 || ip[9] != 17 {
+    let ip_tot_len = u16::from_be_bytes([ip[2], ip[3]]) as usize;
+    if ihl < 20 || ip_tot_len < ihl + 8 || ip.len() < ip_tot_len || ip[9] != 17 {
         return None;
     }
     let src_ip = Ipv4Addr::new(ip[12], ip[13], ip[14], ip[15]);
-    let udp = &ip[ihl..];
+    let udp = &ip[ihl..ip_tot_len];
     let sport = u16::from_be_bytes([udp[0], udp[1]]);
     let dport = u16::from_be_bytes([udp[2], udp[3]]);
     let ulen = u16::from_be_bytes([udp[4], udp[5]]) as usize;

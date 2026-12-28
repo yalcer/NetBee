@@ -295,6 +295,9 @@ impl DhcpConfig {
         if self.v4.range_start == net || self.v4.range_end == bcast {
             return Err("DHCP pool cannot include network or broadcast address".to_string());
         }
+        if self.v4.range_start == self.v4.gateway_ip && self.v4.range_end == self.v4.gateway_ip {
+            return Err("DHCP pool contains no usable host IP (overlaps gateway_ip)".to_string());
+        }
         if self.v4.lease_duration < 60 {
             return Err("v4.lease_duration must be at least 60 seconds".to_string());
         }
@@ -421,13 +424,13 @@ pub fn compile_option_line(raw: &str) -> Result<(String, CompiledDhcpOption), St
                 .filter(|c| !matches!(c, ':' | ' '))
                 .collect::<String>()
                 .to_ascii_lowercase();
-            if clean.is_empty() || clean.len() % 2 != 0 || clean.len() > 510 {
+            if clean.is_empty() || !clean.len().is_multiple_of(2) || clean.len() > 510 {
                 return Err(format!(
                     "DHCP option {code} hex payload must have an even number of hex digits"
                 ));
             }
             let mut payload = Vec::with_capacity(clean.len() / 2);
-            for pair in clean.as_bytes().chunks_exact(2) {
+            for pair in clean.as_bytes().as_chunks::<2>().0 {
                 let s = std::str::from_utf8(pair).unwrap_or("");
                 let b = u8::from_str_radix(s, 16)
                     .map_err(|_| format!("DHCP option {code} hex payload is invalid"))?;

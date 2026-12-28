@@ -16,7 +16,7 @@ use netbee_ipc::unix_http::{HttpRequest, HttpResponse};
 use netbee_ipc::SUITE_VERSION;
 
 use crate::config::{validate_option_list, DhcpConfig};
-use crate::leases::{DhcpRuntime, EventHub};
+use crate::leases::{lock_runtime, DhcpRuntime, EventHub};
 use crate::probe::{find_active_dhcp, interfaces_json};
 
 pub fn handle_control_request(
@@ -47,7 +47,7 @@ pub fn handle_control_request(
 }
 
 fn handle_health(state: &Arc<Mutex<DhcpRuntime>>) -> HttpResponse {
-    let guard = state.lock().unwrap();
+    let guard = lock_runtime(state);
     let mut obj = JsonValue::object();
     obj.insert("ok", true.into());
     obj.insert("version", SUITE_VERSION.into());
@@ -60,7 +60,7 @@ fn handle_health(state: &Arc<Mutex<DhcpRuntime>>) -> HttpResponse {
 }
 
 fn handle_status(state: &Arc<Mutex<DhcpRuntime>>) -> HttpResponse {
-    let guard = state.lock().unwrap();
+    let guard = lock_runtime(state);
     let mut root = guard.config.to_json();
     root.insert(
         "leases",
@@ -86,7 +86,7 @@ fn handle_status(state: &Arc<Mutex<DhcpRuntime>>) -> HttpResponse {
 }
 
 fn handle_internal_leases(state: &Arc<Mutex<DhcpRuntime>>) -> HttpResponse {
-    let guard = state.lock().unwrap();
+    let guard = lock_runtime(state);
     let mut root = JsonValue::object();
     root.insert("local_domain", guard.config.local_domain_name.clone().into());
     root.insert(
@@ -123,7 +123,7 @@ fn handle_set_config(
     };
 
     let snapshot = {
-        let mut guard = state.lock().unwrap();
+        let mut guard = lock_runtime(state);
         let next_cfg = match DhcpConfig::from_json_with_base(&body, &guard.config) {
             Ok(c) => c,
             Err(msg) => return HttpResponse::error(400, msg),
@@ -132,6 +132,9 @@ fn handle_set_config(
             return HttpResponse::error(500, format!("failed saving DHCP config: {e}"));
         }
         guard.config = next_cfg;
+        if guard.prune_out_of_subnet_dynamic() {
+            let _ = guard.save_leases();
+        }
         guard.reload_gen = guard.reload_gen.wrapping_add(1);
         guard.snapshot_event()
     };
@@ -141,7 +144,7 @@ fn handle_set_config(
 }
 
 fn handle_options_get(state: &Arc<Mutex<DhcpRuntime>>) -> HttpResponse {
-    let guard = state.lock().unwrap();
+    let guard = lock_runtime(state);
     let mut obj = JsonValue::object();
     obj.insert(
         "options",
@@ -173,9 +176,11 @@ fn handle_options_set(req: &HttpRequest, state: &Arc<Mutex<DhcpRuntime>>) -> Htt
     };
 
     {
-        let mut guard = state.lock().unwrap();
+        let mut guard = lock_runtime(state);
+        let prev = guard.config.v4.options.clone();
         guard.config.v4.options = cleaned.clone();
         if let Err(e) = guard.config.save(&guard.config_path) {
+            guard.config.v4.options = prev;
             return HttpResponse::error(500, format!("failed saving DHCP options: {e}"));
         }
     }
@@ -203,7 +208,7 @@ fn handle_add_static(
     let hostname = body.get_str("hostname").unwrap_or("");
 
     let event = {
-        let mut guard = state.lock().unwrap();
+        let mut guard = lock_runtime(state);
         let ev = match guard.add_static_lease(mac, ip, hostname) {
             Ok(ev) => ev,
             Err(msg) => return HttpResponse::error(400, msg),
@@ -232,7 +237,7 @@ fn handle_update_static(
     let hostname = body.get_str("hostname").unwrap_or("");
 
     let event = {
-        let mut guard = state.lock().unwrap();
+        let mut guard = lock_runtime(state);
         let ev = match guard.update_static_lease(mac, ip, hostname) {
             Ok(ev) => ev,
             Err(msg) => return HttpResponse::error(400, msg),
@@ -260,7 +265,7 @@ fn handle_remove_static(
     let ip = body.get_str("ip").unwrap_or("");
 
     let event = {
-        let mut guard = state.lock().unwrap();
+        let mut guard = lock_runtime(state);
         let ev = match guard.remove_static_lease(mac, ip) {
             Ok(ev) => ev,
             Err(msg) => return HttpResponse::error(400, msg),
@@ -277,7 +282,7 @@ fn handle_remove_static(
 
 fn handle_reset_leases(state: &Arc<Mutex<DhcpRuntime>>, hub: &Arc<EventHub>) -> HttpResponse {
     let snapshot = {
-        let mut guard = state.lock().unwrap();
+        let mut guard = lock_runtime(state);
         let snap = guard.reset_dynamic_leases();
         if let Err(e) = guard.save_leases() {
             return HttpResponse::error(500, format!("failed persisting lease reset: {e}"));
@@ -300,7 +305,7 @@ fn handle_reset_config(
     };
 
     let (cfg, snapshot) = {
-        let mut guard = state.lock().unwrap();
+        let mut guard = lock_runtime(state);
         let iface = opt_body
             .as_ref()
             .and_then(|v| v.get_str("interface_name"))
@@ -319,10 +324,16 @@ fn handle_reset_config(
             .unwrap_or(guard.config.v4.subnet_mask);
 
         let next = DhcpConfig::factory_defaults(&iface, gw, mask);
+        if let Err(msg) = next.validate() {
+            return HttpResponse::error(400, msg);
+        }
         if let Err(e) = next.save(&guard.config_path) {
             return HttpResponse::error(500, format!("failed saving factory DHCP config: {e}"));
         }
         guard.config = next.clone();
+        if guard.prune_out_of_subnet_dynamic() {
+            let _ = guard.save_leases();
+        }
         guard.reload_gen = guard.reload_gen.wrapping_add(1);
         (next, guard.snapshot_event())
     };
@@ -350,7 +361,7 @@ fn handle_find_active(req: &HttpRequest, state: &Arc<Mutex<DhcpRuntime>>) -> Htt
         return HttpResponse::error(400, "missing 'interface' field");
     }
     let own_ip = {
-        let guard = state.lock().unwrap();
+        let guard = lock_runtime(state);
         guard.config.v4.gateway_ip
     };
     let result = find_active_dhcp(&iface, own_ip);

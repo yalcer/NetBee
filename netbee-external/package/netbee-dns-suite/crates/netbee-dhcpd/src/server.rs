@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use netbee_ipc::netutil::interface_index;
 
-use crate::leases::{DhcpRuntime, EventHub};
+use crate::leases::{lock_runtime, DhcpRuntime, EventHub};
 use crate::wire::{
     build_nak, build_reply, DhcpMessageType, DhcpPacket, BOOTP_REQUEST, DHCP_CLIENT_PORT,
     DHCP_SERVER_PORT,
@@ -114,7 +114,7 @@ pub fn run_dhcp_server(
 
     while running.load(Ordering::Relaxed) {
         let (enabled, iface, reload_gen) = {
-            let guard = state.lock().unwrap();
+            let guard = lock_runtime(&state);
             (
                 guard.config.enabled,
                 guard.config.interface_name.clone(),
@@ -126,7 +126,7 @@ pub fn run_dhcp_server(
         if last_sweep.elapsed() >= Duration::from_secs(5) {
             last_sweep = Instant::now();
             let expired_events = {
-                let mut guard = state.lock().unwrap();
+                let mut guard = lock_runtime(&state);
                 guard.sweep_expired()
             };
             for ev in expired_events {
@@ -135,7 +135,7 @@ pub fn run_dhcp_server(
         }
         if last_flush.elapsed() >= Duration::from_secs(5) {
             last_flush = Instant::now();
-            let mut guard = state.lock().unwrap();
+            let mut guard = lock_runtime(&state);
             if guard.dirty {
                 if let Err(e) = guard.save_leases() {
                     eprintln!("netbee-dhcpd: failed persisting leases: {e}");
@@ -208,7 +208,7 @@ pub fn run_dhcp_server(
     }
 
     // Final guaranteed atomic flush on graceful SIGTERM shutdown.
-    let mut guard = state.lock().unwrap();
+    let mut guard = lock_runtime(&state);
     if guard.dirty {
         let _ = guard.save_leases();
     }
@@ -222,7 +222,7 @@ pub fn handle_dhcp_packet(
 ) -> Option<(Vec<u8>, Ipv4Addr, bool)> {
     let mut pending_event = None;
     let reply = {
-        let mut guard = state.lock().unwrap();
+        let mut guard = lock_runtime(state);
         let cfg = guard.config.clone();
         let gw = cfg.v4.gateway_ip;
 
