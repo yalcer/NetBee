@@ -30,12 +30,12 @@ use crate::config::{
 use crate::dhcp_sync::LeaseDirectory;
 use crate::dns_wire::{
     build_a_response, build_aaaa_response, build_blocked_response, build_cname_response,
-    build_empty_response, build_ptr_response, inspect_response, is_private_ipv4,
-    parse_in_addr_arpa, parse_query, prepare_upstream_query, qtype_name, rewrite_cached_response,
-    truncate_udp_response,
-    DnsQuery, MAX_TCP_DNS_LEN,
-    MAX_UDP_DNS_LEN, RCODE_FORMERR, RCODE_NOERROR, RCODE_NXDOMAIN, RCODE_REFUSED, RCODE_SERVFAIL,
-    TYPE_A, TYPE_AAAA, TYPE_CNAME, TYPE_PTR,
+    build_empty_response, build_ptr_response, inspect_response, is_local_only_domain,
+    is_localhost_domain, is_private_ipv4, is_private_reverse_domain, parse_in_addr_arpa,
+    parse_query, prepare_upstream_query, qtype_name, rewrite_cached_response,
+    truncate_udp_response, DnsQuery, MAX_TCP_DNS_LEN, MAX_UDP_DNS_LEN, RCODE_FORMERR,
+    RCODE_NOERROR, RCODE_NXDOMAIN, RCODE_REFUSED, RCODE_SERVFAIL, TYPE_A, TYPE_AAAA, TYPE_CNAME,
+    TYPE_PTR,
 };
 use crate::fetcher::{
     fetch_filter_list, filter_cache_path, save_cached_filter, BUILTIN_PARENTAL_BASELINE,
@@ -44,7 +44,7 @@ use crate::fetcher::{
 use crate::querylog::QueryLog;
 use crate::ratelimit::RateLimiter;
 use crate::stats::DnsStats;
-use crate::upstream::UpstreamPool;
+use crate::upstream::{has_domain_specific_upstream, UpstreamPool};
 
 /// Maximum simultaneous background optimistic-cache refresh tasks.
 const MAX_OPTIMISTIC_INFLIGHT: usize = 32;
@@ -797,43 +797,38 @@ impl DnsRuntime {
             };
         }
 
-        // 6. Private IPv4 PTR queries (RFC 1918)
-        if query.question.qtype == TYPE_PTR {
-            if let Some(ptr_ip) = parse_in_addr_arpa(&query.question.name) {
-                if is_private_ipv4(ptr_ip) {
-                    if cfg.use_private_ptr_resolvers && !cfg.local_ptr_upstreams.is_empty() {
-                        let out_q = prepare_upstream_query(raw_query, &query, false, None);
-                        if let Ok((wire, up)) = self.upstreams.forward(
-                            &query.question.name,
-                            &out_q,
-                            &cfg.local_ptr_upstreams,
-                            &[],
-                            &cfg.bootstrap_dns,
-                            "load_balance",
-                            Duration::from_secs(cfg.upstream_timeout_secs.min(5)),
-                        ) {
-                            return ResolvedDns {
-                                wire,
-                                reason: pass_reason,
-                                filter_id: pass_filter_id,
-                                rule: pass_rule,
-                                service_name: String::new(),
-                                upstream: up,
-                                cached: false,
-                                elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
-                                client_name,
-                                ignore_querylog: ignore_ql,
-                                ignore_statistics: ignore_st,
-                            };
-                        }
-                    }
+        // Check if this client overrides upstreams (skip global cache if client has custom upstreams)
+        let custom_upstreams = profile
+            .filter(|p| !p.upstreams.is_empty())
+            .map(|p| p.upstreams.clone());
+        let active_upstreams = custom_upstreams.as_deref().unwrap_or(&cfg.upstream_dns);
+
+        // 6. Private IPv4 & IPv6 reverse DNS queries (RFC 1918 / RFC 4193 / fe80:: / RFC 6303)
+        // Never leak LAN reverse PTRs or EUI-64 link-local IPv6 IDs to public upstream resolvers.
+        if is_private_reverse_domain(&query.question.name)
+            && !has_domain_specific_upstream(&query.question.name, active_upstreams)
+        {
+            if query.question.qtype == TYPE_PTR
+                && cfg.use_private_ptr_resolvers
+                && !cfg.local_ptr_upstreams.is_empty()
+            {
+                let out_q = prepare_upstream_query(raw_query, &query, false, None);
+                if let Ok((wire, up)) = self.upstreams.forward(
+                    &query.question.name,
+                    &out_q,
+                    &cfg.local_ptr_upstreams,
+                    &[],
+                    &cfg.bootstrap_dns,
+                    "load_balance",
+                    Duration::from_secs(cfg.upstream_timeout_secs.min(5)),
+                ) {
                     return ResolvedDns {
-                        wire: build_empty_response(&query, RCODE_NXDOMAIN),
+                        wire,
                         reason: pass_reason,
                         filter_id: pass_filter_id,
                         rule: pass_rule,
                         service_name: String::new(),
-                        upstream: String::new(),
+                        upstream: up,
                         cached: false,
                         elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
                         client_name,
@@ -842,12 +837,53 @@ impl DnsRuntime {
                     };
                 }
             }
+            return ResolvedDns {
+                wire: build_empty_response(&query, RCODE_NXDOMAIN),
+                reason: pass_reason,
+                filter_id: pass_filter_id,
+                rule: pass_rule,
+                service_name: String::new(),
+                upstream: "local".to_string(),
+                cached: false,
+                elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                client_name,
+                ignore_querylog: ignore_ql,
+                ignore_statistics: ignore_st,
+            };
         }
 
-        // Check if this client overrides upstreams (skip global cache if client has custom upstreams)
-        let custom_upstreams = profile
-            .filter(|p| !p.upstreams.is_empty())
-            .map(|p| p.upstreams.clone());
+        // 6b. Local-only / special-use LAN names (.lan, .local, .home.arpa, .internal,
+        // .localhost, .localdomain, .invalid, single-label hostnames like `wpad`):
+        // answer locally so internal LAN hostnames never leak to public DoH/DoT providers,
+        // unless explicitly routed by a user `[/domain/]upstream` rule.
+        if is_local_only_domain(&query.question.name, query.question.qtype)
+            && !has_domain_specific_upstream(&query.question.name, active_upstreams)
+        {
+            let wire = if is_localhost_domain(&query.question.name) {
+                match query.question.qtype {
+                    TYPE_A => build_a_response(&query, Ipv4Addr::LOCALHOST, 300),
+                    TYPE_AAAA if !cfg.disable_ipv6 => {
+                        build_aaaa_response(&query, Ipv6Addr::LOCALHOST, 300)
+                    }
+                    _ => build_empty_response(&query, RCODE_NOERROR),
+                }
+            } else {
+                build_empty_response(&query, RCODE_NXDOMAIN)
+            };
+            return ResolvedDns {
+                wire,
+                reason: pass_reason,
+                filter_id: pass_filter_id,
+                rule: pass_rule,
+                service_name: String::new(),
+                upstream: "local".to_string(),
+                cached: false,
+                elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                client_name,
+                ignore_querylog: ignore_ql,
+                ignore_statistics: ignore_st,
+            };
+        }
 
         // 7. Optimistic sharded LRU cache lookup (when using global upstreams)
         let cache_key = CacheKey {
@@ -1519,12 +1555,52 @@ mod tests {
         assert_eq!(r_gw_ptr.upstream, "rewrite");
         assert_eq!(inspect_response(&r_gw_ptr.wire).2[0].value, "netbee.lan");
 
-        // 7. Unknown RFC 1918 PTR still returns NXDOMAIN
-        let r_unk_ptr = rt.resolve_query(
-            &build_query_packet(8, "250.10.168.192.in-addr.arpa", TYPE_PTR, false, None),
+        // 7. Unknown RFC 1918 PTR, private IPv6 PTR (fe80::/10, ULA, ::1), and local-only
+        // domains (.lan, .local, .home.arpa, bare wpad, localhost) NEVER leak to public upstream!
+        for (idx, (dom, qt, want_rc)) in [
+            ("250.10.168.192.in-addr.arpa", TYPE_PTR, RCODE_NXDOMAIN),
+            (
+                "1.2.4.f.0.f.e.f.f.f.7.6.f.c.e.2.0.0.0.0.0.0.0.0.0.0.0.0.0.8.e.f.ip6.arpa",
+                TYPE_PTR,
+                RCODE_NXDOMAIN,
+            ),
+            (
+                "1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.d.f.ip6.arpa",
+                TYPE_PTR,
+                RCODE_NXDOMAIN,
+            ),
+            ("unknown-device.lan", TYPE_A, RCODE_NXDOMAIN),
+            ("my-phone.local", TYPE_A, RCODE_NXDOMAIN),
+            ("printer.home.arpa", TYPE_A, RCODE_NXDOMAIN),
+            ("wpad", TYPE_A, RCODE_NXDOMAIN),
+            ("secret-box.internal", TYPE_A, RCODE_NXDOMAIN),
+            ("localhost", TYPE_A, RCODE_NOERROR),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let r_loc = rt.resolve_query(
+                &build_query_packet(10 + idx as u16, dom, *qt, false, None),
+                parent_ip,
+            );
+            assert_eq!(r_loc.upstream, "local", "domain {dom} leaked to upstream {}", r_loc.upstream);
+            assert_eq!(inspect_response(&r_loc.wire).0, *want_rc, "unexpected rcode for {dom}");
+            if *dom == "localhost" {
+                assert_eq!(inspect_response(&r_loc.wire).2[0].value, "127.0.0.1");
+            }
+        }
+
+        // 8. Explicit domain-specific upstream `[/corp.internal/]` is still honored
+        {
+            let mut cfg = rt.config.write().unwrap();
+            cfg.upstream_dns.push(format!("[/corp.internal/]127.0.0.1:{mock_port}"));
+        }
+        let r_corp = rt.resolve_query(
+            &build_query_packet(30, "git.corp.internal", TYPE_A, false, None),
             parent_ip,
         );
-        assert_eq!(inspect_response(&r_unk_ptr.wire).0, RCODE_NXDOMAIN);
+        assert!(r_corp.upstream.contains("corp.internal"), "domain-specific upstream bypassed: {}", r_corp.upstream);
+        assert_eq!(inspect_response(&r_corp.wire).2[0].value, "93.184.216.34");
 
         mock_run.store(false, Ordering::Relaxed);
         let _ = mock_handle.join();

@@ -719,7 +719,150 @@ pub fn parse_in_addr_arpa(qname: &str) -> Option<Ipv4Addr> {
 
 /// Returns true if an IPv4 address is RFC 1918 / link-local / CGNAT private.
 pub fn is_private_ipv4(ip: Ipv4Addr) -> bool {
-    ip.is_private() || ip.is_link_local() || ip.is_loopback() || (ip.octets()[0] == 100 && (ip.octets()[1] & 0xc0) == 64)
+    ip.is_private()
+        || ip.is_link_local()
+        || ip.is_loopback()
+        || ip.is_unspecified()
+        || (ip.octets()[0] == 100 && (ip.octets()[1] & 0xc0) == 64)
+}
+
+/// Parses a full 32-nibble IPv6 reverse lookup domain (`...ip6.arpa`) into an `Ipv6Addr`.
+pub fn parse_ip6_arpa(qname: &str) -> Option<Ipv6Addr> {
+    let stem = qname.strip_suffix(".ip6.arpa")?;
+    let mut nibbles = [0u8; 32];
+    let mut count = 0usize;
+    for part in stem.split('.') {
+        if count >= 32 || part.len() != 1 {
+            return None;
+        }
+        let b = part.as_bytes()[0];
+        let val = match b {
+            b'0'..=b'9' => b - b'0',
+            b'a'..=b'f' => b - b'a' + 10,
+            b'A'..=b'F' => b - b'A' + 10,
+            _ => return None,
+        };
+        nibbles[count] = val;
+        count += 1;
+    }
+    if count != 32 {
+        return None;
+    }
+    let mut octets = [0u8; 16];
+    for i in 0..16 {
+        let hi = nibbles[31 - (i * 2)];
+        let lo = nibbles[30 - (i * 2)];
+        octets[i] = (hi << 4) | lo;
+    }
+    Some(Ipv6Addr::from(octets))
+}
+
+/// Returns true if an IPv6 address is loopback, unspecified, link-local (`fe80::/10`),
+/// ULA (`fc00::/7`), multicast, documentation (`2001:db8::/32`), or a private IPv4-mapped address.
+pub fn is_private_ipv6(ip: Ipv6Addr) -> bool {
+    if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
+        return true;
+    }
+    let segs = ip.segments();
+    if (segs[0] & 0xffc0) == 0xfe80 || (segs[0] & 0xfe00) == 0xfc00 {
+        return true;
+    }
+    if segs[0] == 0x2001 && segs[1] == 0x0db8 {
+        return true;
+    }
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_private_ipv4(v4);
+    }
+    false
+}
+
+/// Returns true if `qname` (lowercase, no trailing dot) is a private IPv4 or IPv6
+/// reverse DNS name or RFC 6303 private reverse zone stem that must never leak upstream.
+pub fn is_private_reverse_domain(qname: &str) -> bool {
+    if let Some(v4) = parse_in_addr_arpa(qname) {
+        return is_private_ipv4(v4);
+    }
+    if let Some(v6) = parse_ip6_arpa(qname) {
+        return is_private_ipv6(v6);
+    }
+    if let Some(stem) = qname.strip_suffix(".in-addr.arpa") {
+        let parts: Vec<&str> = stem.split('.').collect();
+        if let Some(&last) = parts.last() {
+            if matches!(last, "10" | "127" | "0") {
+                return true;
+            }
+            if parts.len() >= 2 {
+                let prev = parts[parts.len() - 2];
+                if (last == "192" && prev == "168") || (last == "169" && prev == "254") {
+                    return true;
+                }
+                if last == "172" {
+                    if let Ok(o2) = prev.parse::<u8>() {
+                        if (16..=31).contains(&o2) {
+                            return true;
+                        }
+                    }
+                }
+                if last == "100" {
+                    if let Ok(o2) = prev.parse::<u8>() {
+                        if (64..=127).contains(&o2) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(stem) = qname.strip_suffix(".ip6.arpa") {
+        // Match ULA (c.f / d.f) and link-local (8.e.f .. b.e.f) partial reverse stems too.
+        if stem == "c.f"
+            || stem == "d.f"
+            || stem.ends_with(".c.f")
+            || stem.ends_with(".d.f")
+            || stem == "8.e.f"
+            || stem == "9.e.f"
+            || stem == "a.e.f"
+            || stem == "b.e.f"
+            || stem.ends_with(".8.e.f")
+            || stem.ends_with(".9.e.f")
+            || stem.ends_with(".a.e.f")
+            || stem.ends_with(".b.e.f")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Returns true if `qname` is `localhost` or a subdomain of `.localhost` (RFC 6761 §6.3).
+pub fn is_localhost_domain(qname: &str) -> bool {
+    qname == "localhost" || qname.ends_with(".localhost")
+}
+
+/// Returns true if `qname` (lowercase, no trailing dot) is a local-only or RFC 6761/6762/8375
+/// special-use LAN name that must never be leaked to public upstream resolvers.
+pub fn is_local_only_domain(qname: &str, qtype: u16) -> bool {
+    if qname.is_empty() || qname == "." {
+        return false;
+    }
+    if is_localhost_domain(qname) {
+        return true;
+    }
+    for suffix in ["lan", "local", "home.arpa", "localdomain", "internal", "invalid"] {
+        if qname == suffix
+            || (qname.len() > suffix.len()
+                && qname.ends_with(suffix)
+                && qname.as_bytes()[qname.len() - suffix.len() - 1] == b'.')
+        {
+            return true;
+        }
+    }
+    // Single-label unqualified hostnames (e.g. `wpad`, `printer`, `my-nas`) must not leak to
+    // public DNS servers; keep NS/SOA/DS/DNSKEY queries for TLD diagnostics unaffected.
+    if !qname.contains('.') && !matches!(qtype, 2 | 6 | 43 | 48) {
+        return true;
+    }
+    false
 }
 
 /// Enforces RFC 1035/6891 client UDP payload size (`512` for non-EDNS0 clients,
@@ -815,5 +958,30 @@ mod tests {
             Some(Ipv4Addr::new(192, 168, 10, 105))
         );
         assert_eq!(parse_in_addr_arpa("example.com"), None);
+
+        let ll6 = parse_ip6_arpa(
+            "1.2.4.f.0.f.e.f.f.f.7.6.f.c.e.2.0.0.0.0.0.0.0.0.0.0.0.0.0.8.e.f.ip6.arpa",
+        )
+        .unwrap();
+        assert!(is_private_ipv6(ll6));
+        assert!(is_private_reverse_domain(
+            "1.2.4.f.0.f.e.f.f.f.7.6.f.c.e.2.0.0.0.0.0.0.0.0.0.0.0.0.0.8.e.f.ip6.arpa"
+        ));
+        assert!(is_private_reverse_domain(
+            "1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa"
+        ));
+        assert!(is_private_reverse_domain("1.0.16.172.in-addr.arpa"));
+        assert!(!is_private_reverse_domain("1.1.1.1.in-addr.arpa"));
+        assert!(!is_private_reverse_domain(
+            "1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6.0.6.2.ip6.arpa"
+        ));
+
+        assert!(is_local_only_domain("unknown.lan", TYPE_A));
+        assert!(is_local_only_domain("macbook.local", TYPE_A));
+        assert!(is_local_only_domain("printer.home.arpa", TYPE_A));
+        assert!(is_local_only_domain("wpad", TYPE_A));
+        assert!(is_local_only_domain("localhost", TYPE_A));
+        assert!(!is_local_only_domain("com", 2)); // NS TLD lookup allowed
+        assert!(!is_local_only_domain("example.com", TYPE_A));
     }
 }

@@ -112,6 +112,16 @@ impl UpstreamSpec {
     }
 }
 
+/// Returns true if any configured `[/domain/]upstream` rule explicitly routes `qname_lower`.
+pub fn has_domain_specific_upstream(qname_lower: &str, upstreams_raw: &[String]) -> bool {
+    upstreams_raw.iter().any(|line| {
+        UpstreamSpec::parse(line)
+            .ok()
+            .flatten()
+            .is_some_and(|spec| !spec.domains.is_empty() && spec.matches_domain(qname_lower))
+    })
+}
+
 fn split_host_port(authority: &str, default_port: u16) -> Result<(String, u16), String> {
     let auth = authority.trim();
     if auth.is_empty() {
