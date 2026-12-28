@@ -101,7 +101,7 @@
     });
   }
 
-  function applyAdGuardSummaryMetrics(st, dnsMetrics) {
+  function applyDNSSummaryMetrics(st, dnsMetrics) {
     if (!st || !st.adblock || !dnsMetrics) return;
     st.adblock.statistics = clone(dnsMetrics);
     var totalQ = Number(dnsMetrics.num_dns_queries || 0);
@@ -190,7 +190,7 @@
     };
   }
 
-  function parseAdGuardUserRules(rulesArr) {
+  function parseDNSUserRules(rulesArr) {
     var blocked = [];
     var allowlist = [];
     var passthrough = [];
@@ -236,7 +236,7 @@
               id: 'alw-' + idx + '-' + parsedA.host.replace(/[^a-zA-Z0-9.-]/g, '_'),
               domain: parsedA.host.toLowerCase(),
               rawRule: line,
-              reason: parsedA.mods ? ('AdGuard exception · ' + parsedA.mods) : 'AdGuard exception rule',
+              reason: parsedA.mods ? ('DNS exception · ' + parsedA.mods) : 'DNS exception rule',
               addedAt: 'Active'
             });
             return;
@@ -255,7 +255,7 @@
               id: 'blk-' + idx + '-' + parsedB.host.replace(/[^a-zA-Z0-9.-]/g, '_'),
               domain: parsedB.host.toLowerCase(),
               rawRule: line,
-              reason: parsedB.mods ? ('AdGuard custom block · ' + parsedB.mods) : 'AdGuard custom block rule',
+              reason: parsedB.mods ? ('Custom block · ' + parsedB.mods) : 'Custom block rule',
               addedAt: 'Active'
             });
             return;
@@ -287,7 +287,7 @@
             id: 'blk-' + idx + '-' + parsedC.host.replace(/[^a-zA-Z0-9.-]/g, '_'),
             domain: parsedC.host.toLowerCase(),
             rawRule: line,
-            reason: parsedC.mods ? ('AdGuard domain block · ' + parsedC.mods) : 'AdGuard domain block',
+            reason: parsedC.mods ? ('Domain block · ' + parsedC.mods) : 'Domain block',
             addedAt: 'Active'
           });
           return;
@@ -299,7 +299,7 @@
     return { blocked: blocked, allowlist: allowlist, passthrough: passthrough };
   }
 
-  function buildAdGuardUserRules(blockedList, allowList, passthroughList) {
+  function buildDNSUserRules(blockedList, allowList, passthroughList) {
     var out = Array.isArray(passthroughList) ? passthroughList.slice() : [];
     (blockedList || []).forEach(function (item) {
       var d = String(item.domain || '').trim();
@@ -604,7 +604,7 @@
     };
   }
 
-  function mapAdGuardClientFromBackend(c, idx) {
+  function mapDNSClientFromBackend(c, idx) {
     var i = idx !== undefined ? idx : 0;
     return {
       id: 'cli-' + i + '-' + String((c && c.name) || '').replace(/[^a-zA-Z0-9_-]/g, '_'),
@@ -628,7 +628,7 @@
     };
   }
 
-  function mapAdGuardClientToBackend(c) {
+  function mapDNSClientToBackend(c) {
     var body = {
       name: String(c.name || '').trim(),
       ids: Array.isArray(c.ids) ? c.ids.map(function (x) { return String(x).trim(); }).filter(Boolean) : [],
@@ -1296,7 +1296,7 @@
           };
         }
 
-        // 11. AdGuardHome DHCP & DNS & AdBlock
+        // 11. NetBee DHCP & DNS & AdBlock
         if (dhcpRes) {
           var v4d = dhcpRes.v4 || {};
           var rStart = v4d.range_start || '192.168.10.100';
@@ -1479,7 +1479,7 @@
               enabled: Boolean(f.enabled)
             };
           }));
-          var parsedRules = parseAdGuardUserRules(dnsFiltRes.user_rules || []);
+          var parsedRules = parseDNSUserRules(dnsFiltRes.user_rules || []);
           st.adblock.customBlocked = parsedRules.blocked;
           st.adblock.allowlist = parsedRules.allowlist;
           st.adblock.passthroughRules = parsedRules.passthrough || [];
@@ -1526,7 +1526,7 @@
         if (dnsClientsRes) {
           if (Array.isArray(dnsClientsRes.clients)) {
             st.adblock.clients = dnsClientsRes.clients.map(function (c, i) {
-              return mapAdGuardClientFromBackend(c, i);
+              return mapDNSClientFromBackend(c, i);
             });
           }
           if (Array.isArray(dnsClientsRes.auto_clients)) {
@@ -1915,7 +1915,7 @@
       });
     }
 
-    // 2. WAN & IPv6 (LAN / Role Swap runs last so AdGuardHome & firewall mutations commit before LAN IP moves!)
+    // 2. WAN & IPv6 (LAN / Role Swap runs last so DHCP/DNS & firewall mutations commit before LAN IP moves!)
     var wanCoreFields = [
       'mode', 'interface', 'vlanEnabled', 'vlanId',
       'staticIp', 'staticNetmask', 'staticGateway',
@@ -2039,7 +2039,7 @@
 
     // 6. DHCP Scope, Custom DHCPv4 Options & Static Reservations
     // Only skip PUT /dhcp/config when LAN IP/netmask/port actually moved (Step 12 PUT /network/lan or /network/swap
-    // rewrites AdGuardHome.yaml gateway/subnet/interface/range). If only LAN MTU or MAC pinning changed, still apply DHCP edits.
+    // rewrites netbee-dhcpd gateway/subnet/interface/range). If only LAN MTU or MAC pinning changed, still apply DHCP edits.
     var lanIpOrPortChanged =
       base.lanConfig.ip !== next.lanConfig.ip ||
       base.lanConfig.netmask !== next.lanConfig.netmask ||
@@ -2312,9 +2312,9 @@
       enqueue(function () {
         return Hive.api.request('/dns/rules', {
           method: 'PUT',
-          body: { rules: buildAdGuardUserRules(next.adblock.customBlocked, next.adblock.allowlist, next.adblock.passthroughRules) }
+          body: { rules: buildDNSUserRules(next.adblock.customBlocked, next.adblock.allowlist, next.adblock.passthroughRules) }
         }).then(function (res) {
-          // AdGuardHome rebuilds its URL filter engine asynchronously after set_rules;
+          // netbee-dnsd rebuilds its URL filter engine asynchronously after set_rules;
           // pause briefly so immediate bootstrap/check_host sees the updated ruleset.
           return new Promise(function (resolve) {
             window.setTimeout(function () { resolve(res); }, 250);
@@ -2386,14 +2386,14 @@
         enqueue(function () {
           return Hive.api.request('/dns/clients', {
             method: 'POST',
-            body: mapAdGuardClientToBackend(c)
+            body: mapDNSClientToBackend(c)
           });
         });
       } else if (JSON.stringify(prevC) !== JSON.stringify(c)) {
         enqueue(function () {
           return Hive.api.request('/dns/clients', {
             method: 'PUT',
-            body: { name: prevC.name, data: mapAdGuardClientToBackend(c) }
+            body: { name: prevC.name, data: mapDNSClientToBackend(c) }
           });
         });
       }
@@ -4053,7 +4053,7 @@
                 st.adblock.queryLogHasMore = rows.length >= 20 && Boolean(st.adblock.queryLogOldest);
               }
               if (dnsMetrics) {
-                applyAdGuardSummaryMetrics(st, dnsMetrics);
+                applyDNSSummaryMetrics(st, dnsMetrics);
               }
               if (dnsStatRes) {
                 st.adblock.running = Boolean(dnsStatRes.running);
@@ -4124,7 +4124,7 @@
               st.adblock.queryLogHasMore = incoming.length >= reqLimit && Boolean(st.adblock.queryLogOldest);
             }
             if (dnsMetrics) {
-              if (safeRecent === 0) applyAdGuardSummaryMetrics(st, dnsMetrics);
+              if (safeRecent === 0) applyDNSSummaryMetrics(st, dnsMetrics);
               else st.adblock.statistics = clone(dnsMetrics);
             }
             if (dnsStatRes) {
@@ -4152,7 +4152,7 @@
               st.adblock.statistics = clone(metrics || {});
               return;
             }
-            applyAdGuardSummaryMetrics(st, metrics);
+            applyDNSSummaryMetrics(st, metrics);
           }, 'stats-refresh');
           return clone(metrics || {});
         });
@@ -4292,12 +4292,12 @@
 
       getCombinedUserRules: function (adblockState) {
         var ab = adblockState || (Hive.store && Hive.store.getState().adblock) || {};
-        return buildAdGuardUserRules(ab.customBlocked || [], ab.allowlist || [], ab.passthroughRules || []);
+        return buildDNSUserRules(ab.customBlocked || [], ab.allowlist || [], ab.passthroughRules || []);
       },
 
       saveCombinedUserRules: function (rules) {
         var lines = Array.isArray(rules) ? rules.map(function (rule) { return String(rule).trim(); }).filter(Boolean) : [];
-        var parsed = parseAdGuardUserRules(lines);
+        var parsed = parseDNSUserRules(lines);
         Hive.store.stageMutation({ module: 'AdBlock' }, function (state) {
           state.adblock.customBlocked = parsed.blocked;
           state.adblock.allowlist = parsed.allowlist;
@@ -4517,7 +4517,7 @@
                   }, 'service-refresh');
                 }
               }));
-            } else if (svc.indexOf('dnsd') !== -1 || svc.indexOf('adguard') !== -1) {
+            } else if (svc.indexOf('dnsd') !== -1) {
               followups.push(safeGet('/dns/status').then(function (dnsRes) {
                 if (dnsRes) {
                   Hive.store.updateRuntimeState(function (st) {
@@ -5112,7 +5112,7 @@
             d.bytesRx += Number(f.reply_bytes || f.bytes_reply || 0);
           });
 
-          // 6. AdGuardHome persistent client profiles (friendly names & parental controls)
+          // 6. Persistent DNS client profiles (friendly names & parental controls)
           var persistentClients = (cliRes && Array.isArray(cliRes.clients)) ? cliRes.clients : [];
           persistentClients.forEach(function (c) {
             var ids = Array.isArray(c.ids) ? c.ids : [];
@@ -5431,14 +5431,14 @@
       },
 
       saveDeviceProfile: function (existingName, clientObj) {
-        var mapped = mapAdGuardClientToBackend(clientObj);
+        var mapped = mapDNSClientToBackend(clientObj);
         var req = existingName
           ? Hive.api.request('/dns/clients', { method: 'PUT', body: { name: existingName, data: mapped } })
           : Hive.api.request('/dns/clients', { method: 'POST', body: mapped });
         return req.then(function (res) {
           Hive.store.updateRuntimeState(function (st) {
             var list = (st.adblock && Array.isArray(st.adblock.clients)) ? st.adblock.clients : [];
-            var nextItem = mapAdGuardClientFromBackend(mapped);
+            var nextItem = mapDNSClientFromBackend(mapped);
             var matchName = existingName || nextItem.name;
             var idx = list.findIndex(function (c) { return c.name === matchName; });
             if (idx !== -1) list[idx] = nextItem;

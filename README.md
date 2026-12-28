@@ -12,7 +12,7 @@
 [![Control Plane](https://img.shields.io/badge/Control%20Plane-netbeed%20(Go%20HTTPS%20%2B%20SSE)-EAAF24?style=flat-square&logo=go&logoColor=111315)](netbee-external/package/netbeed/API.md)
 [![Web UI](https://img.shields.io/badge/Web%20UI-Hive%20SPA%20(Offline)-22262A?style=flat-square&logoColor=EAAF24)](#meet-hive--the-integrated-web-control-plane)
 [![Data Plane](https://img.shields.io/badge/Data%20Plane-nftables%20%2B%20Flowtable%20%2B%20CAKE-22C55E?style=flat-square)](#system-architecture)
-[![DNS & DHCP](https://img.shields.io/badge/DNS%20%26%20DHCP-AdGuardHome%20%2B%20DNSSEC-3B82F6?style=flat-square)](#core-capabilities)
+[![DNS & DHCP](https://img.shields.io/badge/DNS%20%26%20DHCP-netbee--dnsd%20%2B%20netbee--dhcpd%20(Rust)-3B82F6?style=flat-square)](#core-capabilities)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-EAAF24?style=flat-square)](LICENSE)
 
 [**Overview**](#overview) · [**Architecture**](#system-architecture) · [**Hive Web UI**](#meet-hive--the-integrated-web-control-plane) · [**Step-by-Step Guide**](#step-by-step-guide-from-source-to-live-router) · [**QEMU Lab**](#virtual-router-lab-testing-in-qemu-arm64) · [**CLI & API**](#cli-utilities--restsse-api) · [**Repository**](#repository-architecture) · [**License**](#license--trademarks)
@@ -37,7 +37,7 @@
 - **Dynamic Home-Router Flexibility**: Reassign physical Ethernet ports, perform atomic **LAN ↔ WAN swaps**, stack **802.1Q Fiber ONT VLAN tags** (e.g., `VLAN 35`) orthogonally over `DHCP`, `Static IPv4`, or `PPPoE`, pin MAC addresses via `udev`, and tune `ethtool` offloads or Jumbo/Baby-Jumbo MTUs directly from **Hive**.
 - **60-Second Anti-Lockout Safety**: Every potentially disruptive change to LAN addressing, WAN topology, NIC link speed, or firewall rulesets is guarded by an automatic **60-second rollback timer** — if browser connectivity is lost and not confirmed, `netbeed` atomically restores the last working state.
 - **100% Offline, Self-Contained Control Plane**: Zero cloud dependencies, zero external CDN/font requests, and zero bloated scripting runtimes on target. **Hive** (HTML/CSS/JS + local fonts & icons) is embedded into `/usr/share/netbee/web` and served over HTTPS (`:443`) with CSRF protection, 2-second Server-Sent Events (SSE) telemetry, and a dedicated mobile bottom-navigation drawer layout.
-- **Appliance Hardening, Display & Flash Longevity**: Default-drop IPv4/IPv6 `input`/`forward` firewall policy (with opt-in IPv6 lockdown when disabled), server-only `dropbear` SSH disabled by default on fresh boot (opt-in from Hive, bound strictly to the LAN IP), per-device randomized AdGuardHome loopback credentials, compile-time removal of weak/legacy OpenSSL ciphers, 55 °C Active Cooler PWM fan profile, live read-only micro-HDMI `dmesg` console, hardware watchdog (`/dev/watchdog`), `noatime` ext4 rootfs, and RAM-backed `/var/log` (`tmpfs`, including AdGuardHome 24h stats DB).
+- **Appliance Hardening, Display & Flash Longevity**: Default-drop IPv4/IPv6 `input`/`forward` firewall policy (with opt-in IPv6 lockdown when disabled), server-only `dropbear` SSH disabled by default on fresh boot (opt-in from Hive, bound strictly to the LAN IP), root-only (`0600`) Unix Domain Socket IPC for `netbee-dnsd` & `netbee-dhcpd` with zero TCP admin ports, compile-time removal of weak/legacy OpenSSL ciphers, 55 °C Active Cooler PWM fan profile, live read-only micro-HDMI `dmesg` console, hardware watchdog (`/dev/watchdog`), `noatime` ext4 rootfs, and RAM-backed `/var/log` (`tmpfs`, including live DNS query log & stats).
 
 ---
 
@@ -62,9 +62,9 @@ flowchart TB
 
         subgraph SERVICES["System Daemons & Network Services"]
             WAN_DAEMONS["dhcpcd (DHCPv4 + IPv6-PD) / pppd (PPPoE) / radvd (SLAAC)"]
-            AGH["AdGuardHome v1.0.0 (:53 DoH + DNSSEC / :67 LAN DHCP)"]
+            DNSDHCP["netbee-dnsd (:53 DoH/DoT + AdBlock) & netbee-dhcpd (:67 LAN DHCP) — Rust"]
             NETBEED["netbeed Go Control Plane (:443 HTTPS REST + SSE + 60s Rollback)"]
-            OPS["dropbear (:22) · chronyd (:123) · vnstatd · watchdog · crond"]
+            OPS["netbee-flowd (eBPF) · dropbear (:22) · chronyd (:123) · vnstatd · watchdog · crond"]
         end
 
         subgraph WEBUI["Embedded Web Interface"]
@@ -87,10 +87,10 @@ flowchart TB
 
     WAN_DAEMONS --> WAN_IF
     WAN_DAEMONS --> LAN_IF
-    AGH <-->|"DNS :53 & DHCP :67"| LAN_IF
+    DNSDHCP <-->|"DNS :53 & DHCP :67"| LAN_IF
     HIVE <-->|"HTTPS + CSRF + 2s SSE"| NETBEED
     NETBEED -->|"Config, Reload & Telemetry"| NFT
-    NETBEED -->|"REST Proxy & Sync"| AGH
+    NETBEED -->|"Unix Socket IPC (0600)"| DNSDHCP
     NETBEED -->|"Lifecycle & State"| WAN_DAEMONS
     NETBEED -->|"wg / tc / sysctl / ethtool"| DATAPLANE
     NETBEED -->|"Service & Access Control"| OPS
@@ -113,13 +113,13 @@ flowchart TB
 | **Overview** | **Statistics** | `#/overview/statistics` | Multi-chart `vnStat` bandwidth accounting (24h / 7-day / 30-day / 12-month), all-time & session peak download/upload speed gauges, DNS analytics, and live hardware counters. |
 | **Network** | **Interfaces** | `#/network/interfaces` | Card & table views, dynamic LAN/WAN port selection, atomic **Swap LAN ↔ WAN**, orthogonal **802.1Q VLAN** + `DHCP` / `Static IPv4` / `PPPoE`, opt-in IPv6 PD/SLAAC controls, custom WAN DNS (`peerdns`), MAC cloning & `udev` pinning, LAN Jumbo MTU (`9000`) / Baby Jumbo (`1508`), per-port `UP`/`DOWN`, custom labels, and `ethtool` speed/WoL/offloads. |
 | **Network** | **Routing & Gateways** | `#/network/routing` | Active IPv4/IPv6 kernel routing tables, persisted static routes, Longest-Prefix-Match (LPM) route lookup tester, and live ARP / IPv6 NDP neighbor cache. |
-| **Network** | **DHCP & DNS** | `#/network/services` | `AdGuardHome` LAN DHCP pool & lease time, active leases, static `MAC → IP` reservations, upstream DoH/DoT resolvers (`parallel` / load-balance / fastest), and local DNS rewrites. |
+| **Network** | **DHCP & DNS** | `#/network/services` | `netbee-dhcpd` LAN DHCP pool & lease time, active leases, static `MAC → IP` reservations, `netbee-dnsd` upstream DoH/DoT resolvers (`parallel` / load-balance / fastest), and local DNS rewrites. |
 | **Network** | **Smart Queue (QoS)** | `#/network/sqm` | **CAKE** anti-bufferbloat queue management (`netbee-sqm`), automatic `ethX` / `ethX.<vid>` / `ppp0` resolution, `split-gso`, ingress DSCP `wash`, and Fiber/PPPoE/Ethernet overhead presets. |
 | **Network** | **Diagnostics** | `#/network/diagnostics` | Live `ping`, JSON `mtr` traceroute, `nslookup` DNS probe, bounded `tcpdump` packet capture, `iperf3` client tests, and a temporary TTL-guarded local `iperf3 -s` server. |
 | **Security** | **Firewall Rules** | `#/security/firewall` | Stateful `nftables` `input`/`forward`/`output`/`outbound` rules with **live packet/byte hit counters**, Stealth WAN ping drop, opt-in IPv6 shield, software `flowtable` offload toggle, transparent LAN DNS `:53` redirect, dry-run validated (`nft -c`) raw `.nft` snippet editor, and live JSON ruleset viewer. |
 | **Security** | **NAT & Port Forward** | `#/security/nat` | Inbound WAN port & `1:1` port-range forwarding (`DNAT`) with TCP/UDP/Both matching, optional source CIDR allowlists, NAT loopback, and WAN masquerade status. |
 | **Security** | **WireGuard VPN** | `#/security/vpn` | Kernel `wg0` remote-access VPN server (Curve25519/PSK + instant mobile QR code) AND outbound **WireGuard VPN Client (`wg1`)** with `.conf` import (Mullvad/ProtonVPN/Surfshark), per-device **Split Tunneling**, and **Kill Switch**. |
-| **Security** | **Ad/Tracker Block** | `#/security/adblock` | `AdGuardHome` blocklist subscriptions, 2-way synced custom allow/block rules, one-click service blocking (YouTube, TikTok, Discord, etc.), DNSSEC toggle, 64 MB optimistic cache control, and live RAM query log. |
+| **Security** | **Ad/Tracker Block** | `#/security/adblock` | `netbee-dnsd` blocklist subscriptions, 2-way synced custom allow/block rules, one-click blocking across 142 services (YouTube, TikTok, Discord, etc.), DNSSEC toggle, optimistic cache control, and live RAM query log. |
 | **System** | **General & Services** | `#/system/settings` | Appliance hostname, global timezones (`tzdata`), `chronyd` NTP client & LAN time server, lifecycle control for all system daemons, visual `crond` task scheduler with **custom shell scripts**, connectivity watchdog, native **Dynamic DNS (DuckDNS / Cloudflare / No-IP / Custom)**, `sysctl` kernel tuning, reboot & clean shutdown. |
 | **System** | **Users & Access** | `#/system/access` | Web (`admin`) and OS (`root`) SHA-512/bcrypt password rotation, Dropbear SSH policy (`password_auth`, `allow_root_login`, idle timeout), `authorized_keys`, and local CA / custom X.509 PEM TLS certificate management. |
 | **System** | **System & Backup** | `#/system/firmware` | NetBee OS build & kernel metadata, **RAUC A/B OTA firmware updates** (automatic fallback on failed boot), plaintext `.tar.gz` or **AES-256-GCM encrypted `.nbak`** configuration backup & restore, and factory reset. |
@@ -131,9 +131,9 @@ flowchart TB
 
 | Subsystem | Implementation Highlights |
 | :--- | :--- |
-| **Firewall & Fastpath (`nftables`)** | Default-drop `input` & `forward` chains, invalid-state drop, **Stealth WAN** (optional WAN ping drop), SSH brute-force rate limiting, kernel socket-UID isolation for AdGuardHome loopback API, bidirectional TCP MSS clamping (`oifname` & `iifname`), WireGuard (`wg0`) zone, and dual-stack `fastpath` software `flowtable` evaluated after custom rules. |
+| **Firewall & Fastpath (`nftables`)** | Default-drop `input` & `forward` chains, invalid-state drop, **Stealth WAN** (optional WAN ping drop), SSH brute-force rate limiting, bidirectional TCP MSS clamping (`oifname` & `iifname`), WireGuard (`wg0`) zone, and dual-stack `fastpath` software `flowtable` evaluated after custom rules. |
 | **Multi-Core Packet Steering** | `S18packet-steering` (`netbee-packet-steering`) distributes NIC RX/TX queues across Cortex-A76 cores (`RPS` mask `0xe` + `RFS` `32768` entries + `XPS`), automatically re-applied on hotplug, physical carrier recovery, and PPPoE `ip-up`. |
-| **DNS & DHCP (`AdGuardHome`)** | Single unified daemon handling encrypted upstream DNS (`parallel` DoH + `64 MB` cache + `DNSSEC` + bootstrap IP fallback to prevent 1970 RTC cold-boot deadlocks), automatic WireGuard `wg0` DNS binding, and LAN DHCP (`192.168.10.100–200`); `dnsmasq` is intentionally omitted. |
+| **DNS & DHCP (`netbee-dnsd` + `netbee-dhcpd`)** | Pure zero-crate Rust daemons handling encrypted upstream DNS (`parallel`/pooled DoH & DoT + optimistic cache + `DNSSEC` + private-domain leak prevention + bootstrap IP fallback for cold boots), automatic WireGuard `wg0` DNS binding, and LAN DHCPv4 (`192.168.10.100–200`); `dnsmasq` is intentionally omitted. |
 | **WAN Resilience & Opt-in IPv6** | Fast-LCP PPPoE (`lcp-echo-interval 5`, `lcp-echo-failure 3`, `lcp-echo-adaptive`), orthogonal 802.1Q VLAN subinterfaces, opt-in `dhcpcd` DHCPv6 Prefix Delegation (`IPv6-PD`) + `radvd` SLAAC (locked down at kernel/nftables level while disabled), native **Dynamic DNS (DDNS)**, and `netbeed` physical link-carrier (`0 → 1`) auto-recovery. |
 | **Hardware, OTA & Hardening** | Headless `config_5.txt` (`arm_boost=1`, `pciex1`, `usb_max_current_enable=1`, live micro-HDMI `dmesg` console with audio/Wi-Fi/BT stripped, 55 °C Active Cooler PWM fan curve), **RAUC A/B dual-slot OTA** with persistent `/data` partition and local boot/OTA telemetry (`netbee-telemetry`), `udev` rule pinning RP1 `macb` to `eth0`, `bcm2835_wdt` hardware watchdog, server-only `dropbear`, `lanOnlyGuard` HTTP defense-in-depth, and lean single-admin `root` rootfs (plus locked `iperf` UID `110`). |
 
@@ -145,9 +145,9 @@ flowchart TB
 | :--- | :--- | :--- |
 | **LAN Interface (`eth0`)** | `192.168.10.1/24` | Built-in Raspberry Pi 5 RP1 Gigabit Ethernet (`udev`-pinned) |
 | **WAN Interface (`eth1`)** | `DHCP` (`dhcpcd`) | USB 3.0 or PCIe Ethernet NIC (`Static`, `PPPoE`, `802.1Q VLAN`, and opt-in `IPv6-PD` ready) |
-| **LAN DHCP Pool** | `192.168.10.100` – `192.168.10.200` | Served by `AdGuardHome` (`denyinterfaces eth0` enforced in `dhcpcd`) |
+| **LAN DHCP Pool** | `192.168.10.100` – `192.168.10.200` | Served by `netbee-dhcpd` (`denyinterfaces eth0` enforced in `dhcpcd`) |
 | **Hive Web UI & `netbeed` API** | `https://192.168.10.1` | Unified LAN-only control plane (DNS, DHCP, AdBlock, Firewall, VPN, QoS, DDNS, OTA); login: **`admin`** / **`netbee`** |
-| **AdGuardHome Engine** | `127.0.0.1:3000` (Loopback-only) | Isolated internal control API (`skuid == 0` enforced); managed exclusively via **Hive** |
+| **DNS & DHCP Control IPC** | `/run/netbee-{dnsd,dhcpd}.sock` | Root-only (`0600`) Unix Domain Sockets with zero TCP admin ports; managed exclusively via **Hive** |
 | **Dropbear SSH** | `ssh root@192.168.10.1` | **Disabled by default** on fresh boot (enable in **System → Users & Access**); bound strictly to `192.168.10.1:22` |
 
 > [!IMPORTANT]
@@ -169,7 +169,7 @@ If you want to run NetBee OS on your Raspberry Pi 5 without compiling Linux from
 5. Power on, open **`https://192.168.10.1`**, sign in with **`admin` / `netbee`**, and complete the 4-step **First-Boot Setup Wizard**.
 
 > [!IMPORTANT]
-> **Boot Storage & Wi-Fi AP Scope (`v0.3.x`)**:
+> **Boot Storage & Wi-Fi AP Scope (`v0.4.x`)**:
 > - **microSD Boot Only**: Current A/B GPT partition layouts target `/dev/mmcblk0` (microSD). NVMe HAT and USB SSD boot are not yet supported.
 > - **Dedicated Wired Router (No Onboard Wi-Fi AP)**: Raspberry Pi 5 onboard Wi-Fi & Bluetooth are intentionally disabled (`dtoverlay=disable-wifi`). To provide home Wi-Fi, connect any dedicated Access Point or switch your existing consumer Wi-Fi router / mesh system to **Access Point (AP) / Bridge Mode** (disabling its built-in DHCP server) and plug it into `eth0`.
 
@@ -180,7 +180,7 @@ If you want to run NetBee OS on your Raspberry Pi 5 without compiling Linux from
 | **Boards** | Supported | Raspberry Pi 5 (2 GB / 4 GB / 8 GB / 16 GB) with **Official 27W 5V/5A USB-C PSU** (underpowered PSUs can cause USB 2.5GbE brownouts) |
 | **USB 3.0 & PCIe WAN NICs** | Supported | Realtek `RTL8156B` / `RTL8153` / `RTL8125` / `RTL8168`, Intel `I225`/`I226`/`I210`/`e1000e`, ASIX `AX88179`, Aquantia `AQC111`/`AQtion`, `ixgbe`, USB CDC/NCM |
 | **ISP WAN Modes** | Supported | `DHCPv4`, `Static IPv4`, `PPPoE`, orthogonal `802.1Q VLAN` (e.g. VLAN 7 / 35 / 101 / 201), opt-in `IPv6-PD` + `SLAAC` |
-| **Core Home Features** | Supported | `AdGuardHome` DNS/DHCP/AdBlock, `CAKE` SQM QoS, `WireGuard` VPN Server (`wg0`) + Client (`wg1`) with Split Tunnel & Kill Switch, `DDNS`, `RAUC` A/B OTA, AES-256-GCM `.nbak` Backups |
+| **Core Home Features** | Supported | Native Rust `netbee-dnsd`/`netbee-dhcpd` DNS/DHCP/AdBlock, `CAKE` SQM QoS + eBPF flow classifier (`netbee-flowd`), `WireGuard` VPN Server (`wg0`) + Client (`wg1`) with Split Tunnel & Kill Switch, `DDNS`, `RAUC` A/B OTA, AES-256-GCM `.nbak` Backups |
 | **Not Currently Included** | Out of Scope | `UPnP / NAT-PMP` (use manual Port Forwarding for gaming consoles), `IGMP` IPTV multicast proxy, `DS-Lite / MAP-E`, Multi-WAN failover, Multi-LAN / IoT VLAN bridge |
 
 ---
@@ -269,7 +269,7 @@ Insert the microSD card into the Raspberry Pi 5, connect **LAN (`eth0`)** and **
 1. **Full Storage Expansion (`S00netbee-data`)**: Expands the persistent `/data` partition (`mmcblk0p6`) offline before mounting so logs, backups, WireGuard keys, and config state safely utilize 100% of your microSD card while keeping A/B root slots clean for RAUC OTA updates.
 2. **Hardware Watchdog & Multi-Core Steering (`S15watchdog`, `S18packet-steering`)**: Arms `/dev/watchdog` and spreads network interrupt/packet processing across CPU cores.
 3. **Deterministic NIC Naming (`udev`)**: Pins the built-in RP1 Ethernet controller (`macb`) to `eth0` (`192.168.10.1/24`) so USB/PCIe adapters never steal the LAN role across reboots.
-4. **Cold-Boot Resilient DNS & DHCP (`S85adguardhome`)**: Assigns `192.168.10.100–200` to LAN devices and resolves DNS immediately (using IP bootstrap fallbacks until `chronyd` completes NTP clock sync).
+4. **Cold-Boot Resilient DNS & DHCP (`S84netbee-dhcpd`, `S85netbee-dnsd`)**: Assigns `192.168.10.100–200` to LAN devices and resolves encrypted DNS immediately (using IP bootstrap fallbacks until `chronyd` completes NTP clock sync).
 5. **TLS Provisioning (`S90netbeed`)**: Generates a unique ECDSA P-256 self-signed HTTPS certificate in `/etc/netbee/tls/` and brings up **Hive** on `https://192.168.10.1`.
 
 ---
@@ -308,16 +308,16 @@ Navigate to **Network → Interfaces** (`#/network/interfaces`) to match your IS
    - Enable curated DNS blocklists, toggle one-click service blocks, or add custom domain rules. Optionally enable **Transparent DNS Redirect** in **Security → Firewall Rules** so hardcoded client DNS queries (`8.8.8.8`) are intercepted on LAN `:53`.
 3. **Remote Access VPN & Dynamic DNS (`Security → WireGuard VPN` & `System → General & Services → Dynamic DNS`)**:
    - Configure **Dynamic DNS** (`DuckDNS`, `Cloudflare`, `No-IP`, or a custom HTTPS webhook) so your dynamic ISP IP stays mapped to a stable hostname.
-   - Enable `wg0` (default `10.66.66.1/24` on UDP `:51820` — `AdGuardHome` automatically binds DNS to the WireGuard gateway IP), click **Add Peer** to generate a PresharedKey-protected client config, and scan the **QR code** directly in the mobile WireGuard app or download `.conf`.
+   - Enable `wg0` (default `10.66.66.1/24` on UDP `:51820` — `netbee-dnsd` automatically binds DNS to the WireGuard gateway IP), click **Add Peer** to generate a PresharedKey-protected client config, and scan the **QR code** directly in the mobile WireGuard app or download `.conf`.
 4. **Encrypted Backup & RAUC A/B OTA Updates (`System → System & Backup`)**:
-   - Click **Download Backup** (optionally protected with an **AES-256-GCM** passphrase as `.nbak`) to archive `/etc/netbee/`, firewall rules, `AdGuardHome.yaml`, WireGuard keys, timezone, custom `udev` rules, and SSH keys.
+   - Click **Download Backup** (optionally protected with an **AES-256-GCM** passphrase as `.nbak`) to archive `/etc/netbee/` (including `dns.json`, `dhcp.json`, `dhcp-leases.json`), firewall rules, WireGuard keys, timezone, custom `udev` rules, and SSH keys.
    - Upload signed `.raucb` firmware bundles directly in **Hive** to flash the inactive A/B root slot with automatic rollback if a boot fails.
 
 ---
 
 ## Virtual Router Lab: Testing in QEMU (ARM64)
 
-You can boot and test the full NetBee OS stack — including **Hive**, **`netbeed`**, **`AdGuardHome`**, **`nftables`**, and **Dropbear SSH** — on your PC without Raspberry Pi hardware (`qemu-system-aarch64` and `qemu-img` required):
+You can boot and test the full NetBee OS stack — including **Hive**, **`netbeed`**, **`netbee-dnsd`**, **`netbee-dhcpd`**, **`nftables`**, and **Dropbear SSH** — on your PC without Raspberry Pi hardware (`qemu-system-aarch64` and `qemu-img` required):
 
 ```bash
 make qemu
@@ -385,7 +385,7 @@ NetBee OS uses deterministic SysV init scripts (`/etc/init.d/S*`) for sub-10-sec
 | `S45` | `S45sqm` | Applies CAKE ingress/egress queue disciplines if enabled in `/etc/netbee/sqm.conf` |
 | `S49` | `S49chronyd` | Synchronizes system clock via NTP and serves time to LAN clients |
 | `S50` | `K50dropbear` + `S50radvd` | LAN-bound SSH server (`:22`, disabled by default — opt-in via Hive) and IPv6 Router Advertisements |
-| `S85` | `S85adguardhome` | Starts encrypted DNS resolver (`:53`), ad-blocking engine, and LAN DHCP server (`:67`) |
+| `S84` / `S85` | `S84netbee-dhcpd` + `S85netbee-dnsd` | Starts pure-Rust LAN DHCPv4 server (`:67`) and encrypted DNS resolver / ad-blocking engine (`:53`) over root-only Unix sockets |
 | `S86` | `S86vnstatd` | Records persistent low-overhead bandwidth history in SQLite |
 | `S90` | `S90netbeed` | Restores persisted runtime state (WireGuard, static routes, `ethtool`, custom `udev` rules), starts physical carrier monitor, and serves **Hive** + `/api/v1/*` on `:443` |
 
@@ -417,7 +417,9 @@ NetBee/
     ├── configs/
     │   └── netbee_rpi5_defconfig         # Hardened Raspberry Pi 5 router Buildroot defconfig
     ├── package/
-    │   ├── adguardhome/                  # AdGuardHome v1.0.0 package, SHA256 verification & S85 init
+    │   ├── netbee-dns-suite/             # Zero-crate Rust workspace (netbee-dnsd, netbee-dhcpd, netbee-filter, netbee-ipc)
+    │   ├── netbee-dnsd/ & netbee-dhcpd/  # Buildroot recipes, default configs & S84/S85 init scripts
+    │   ├── netbee-flowd/                 # eBPF Smart QoS flow classifier & S44 init script
     │   └── netbeed/                      # Go HTTPS/SSE backend daemon, unit tests & API.md reference
     └── board/netbee/rpi5/
         ├── config_5.txt                  # Headless RPi 5 boot firmware config (arm_boost=1, pciex1)
@@ -463,5 +465,5 @@ NetBee/
 
 - **NetBee OS**, **`netbeed`**, **Hive**, and all custom recipes/scripts in this repository are licensed under the **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** — see [`LICENSE`](LICENSE) for the full text.
 - **Network Copyleft (AGPL-3.0 Section 13)**: Any modified version of NetBee OS, `netbeed`, or Hive exposed to users over a network (including pre-flashed router appliances) must prominently provide access to its complete Corresponding Source under `AGPL-3.0-only`.
-- **Third-Party Components**: Upstream OS packages and vendored libraries (such as AdGuardHome `GPL-3.0-only`, Linux Kernel `GPL-2.0-only`, Buildroot `GPL-2.0-or-later`, RAUC `LGPL-2.1-only`, Fomantic-UI / jQuery `MIT`, Lucide `ISC`) remain under their respective licenses — see [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). Run `make legal-info` when publishing prebuilt `.img` or `.raucb` binary releases.
+- **Third-Party Components**: Upstream OS packages and vendored libraries (such as Linux Kernel `GPL-2.0-only`, Buildroot `GPL-2.0-or-later`, RAUC `LGPL-2.1-only`, Fomantic-UI / jQuery `MIT`, Lucide `ISC`) remain under their respective licenses — see [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). Run `make legal-info` when publishing prebuilt `.img` or `.raucb` binary releases.
 - **Trademarks**: Pursuant to AGPL-3.0 Section 7(e), the license does not grant trademark rights to the **"NetBee"**, **"NetBee OS"**, or **"Hive"** names or logos — see [`NOTICE`](NOTICE).

@@ -4,7 +4,7 @@
    Project: NetBee OS (https://github.com/yalcer/NetBee)
 
    Hive — DHCP & DNS Services (#/network/services)
-   AdGuardHome Single-LAN DHCP Pool, Static Leases, Upstreams, Cache & Rewrites.
+   Single-LAN DHCP Pool, Static Leases, Upstreams, Cache & Rewrites.
    ========================================================================== */
 (function (window, $) {
   'use strict';
@@ -46,7 +46,7 @@
     var s = String(val || '').trim();
     if (!s) return false;
     if (s.charAt(0) === '#') return true;
-    // Support AdGuardHome domain-scoped upstreams like [/lan/]192.168.10.2
+    // Support domain-scoped upstreams like [/lan/]192.168.10.2
     if (s.charAt(0) === '[' && s.indexOf('/]') !== -1) {
       var closeIdx = s.indexOf('/]');
       var domSpec = s.slice(1, closeIdx + 1);
@@ -909,7 +909,7 @@
         '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="cloudflare"><i data-lucide="lock" class="q-icon q-icon-sm"></i><span>Cloudflare DoH</span></button>' +
         '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="quad9"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i><span>Quad9 (Malware Block)</span></button>' +
         '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="google"><i data-lucide="globe" class="q-icon q-icon-sm"></i><span>Google DoH</span></button>' +
-        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="adguard"><i data-lucide="shield" class="q-icon q-icon-sm"></i><span>AdGuard DNS</span></button>' +
+        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="mullvad"><i data-lucide="shield" class="q-icon q-icon-sm"></i><span>Mullvad DNS</span></button>' +
         '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="cloudflare-family"><i data-lucide="users" class="q-icon q-icon-sm"></i><span>Cloudflare Family</span></button>' +
         '            </div>' +
         '          </div>' +
@@ -1165,7 +1165,7 @@
         '            <div class="field">' +
         '              <label for="q-dns-access-blocked">Disallowed Domains / Hosts</label>' +
         '              <textarea id="q-dns-access-blocked" rows="5" class="q-mono" placeholder="example.com"></textarea>' +
-        '              <div class="q-field-hint">Domains or AdGuard rules dropped before upstream lookup.</div>' +
+        '              <div class="q-field-hint">Domains or DNS filter rules dropped before upstream lookup.</div>' +
         '            </div>' +
         '          </div>' +
         '        </div>' +
@@ -1266,7 +1266,7 @@
       if (Hive.ui) Hive.ui.init($container);
       renderActiveTab();
 
-      // Populate DHCP interface dropdown immediately with fallback, then hydrate live from AdGuardHome
+      // Populate DHCP interface dropdown immediately with fallback, then hydrate live from netbee-dhcpd
       populateDhcpInterfaceDropdown(fallbackDhcpInterfaces(), false);
       Hive.services.dhcpDns.getDhcpInterfaces().then(function (list) {
         if (!state.$root || token !== state.mountToken) return;
@@ -1608,10 +1608,10 @@
         upstreams: ['https://dns.google/dns-query', 'tls://dns.google'],
         bootstrap: '8.8.8.8, 8.8.4.4'
       },
-      adguard: {
-        label: 'AdGuard DNS (DoH/DoT)',
-        upstreams: ['https://dns.adguard-dns.com/dns-query', 'tls://dns.adguard-dns.com'],
-        bootstrap: '94.140.14.14, 94.140.15.15'
+      mullvad: {
+        label: 'Mullvad DNS (DoH/DoT)',
+        upstreams: ['https://dns.mullvad.net/dns-query', 'tls://dns.mullvad.net'],
+        bootstrap: '194.242.2.2, 1.1.1.1'
       },
       'cloudflare-family': {
         label: 'Cloudflare for Families (Malware + Adult Filter)',

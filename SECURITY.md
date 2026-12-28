@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | :--- | :--- |
-| `0.3.x` | Yes (active maintenance) |
-| `< 0.3.0` | No — please upgrade to the latest `0.3.x` release |
+| `0.4.x` | Yes (active maintenance) |
+| `< 0.4.0` | No — please upgrade to the latest `0.4.x` release |
 
 ## Reporting a Vulnerability
 
@@ -28,7 +28,7 @@ NetBee OS is engineered as a dedicated, single-administrator home firewall/route
    - `netbeed` (`:443` / `:80`) enforces an application-layer `lanOnlyGuard` in addition to `nftables` WAN drops, CSRF token + `Origin`/`Sec-Fetch-Site` verification, `Cache-Control: no-store`, and a server-side `MustChangePassword` mutation gate until initial setup completes.
 2. **SSH & Internal Services**:
    - Dropbear SSH (`:22`) is **disabled by default** on fresh boots and factory resets; when enabled from Hive, it binds strictly to the LAN IPv4 address (never WAN) and runs server-only (`dropbear` client omitted).
-   - `AdGuardHome`'s control API (`127.0.0.1:3000`) is isolated to loopback with kernel `skuid == 0` enforcement and a per-device randomized bcrypt password generated on first boot.
+   - `netbee-dnsd` and `netbee-dhcpd` expose their internal control APIs exclusively over root-only (`0600`) Unix Domain Sockets (`/run/netbee-dnsd.sock`, `/run/netbee-dhcpd.sock`) with zero TCP management ports.
 3. **TLS Trust Model**:
    - Because public CAs cannot issue certificates for private LAN IPs (`192.168.10.1`), NetBee OS generates a unique per-device ECDSA P-256 Local Root CA on first boot (`ca.key` remains `0600` on the device; only the public `ca.crt` can be downloaded and trusted by LAN clients).
 4. **Physical Access Assumption**:

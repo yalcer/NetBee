@@ -862,7 +862,7 @@
       label: 'Flush DNS Cache',
       sub: 'NetBee DNS Resolver',
       icon: 'eraser',
-      keywords: 'flush clear dns cache resolver adguard refresh',
+      keywords: 'flush clear dns cache resolver adblock refresh',
       run: function () {
         if (!Hive.services || !Hive.services.dns || !Hive.services.dns.clearCache) return;
         Hive.services.dns.clearCache().then(function () {

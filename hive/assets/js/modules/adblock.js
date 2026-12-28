@@ -4,7 +4,7 @@
    Project: NetBee OS (https://github.com/yalcer/NetBee)
 
    Hive — Security Module: Ad/Tracker Block (#/security/adblock)
-   AdGuardHome DNSBL Feeds, Custom Rules, Blocked Apps, Family Safety &
+   NetBee DNSBL Feeds, Custom Rules, Blocked Apps, Family Safety &
    Per-Client Profiles, and Live Query Log
    ========================================================================== */
 (function (window, $) {
@@ -113,7 +113,7 @@
   var cachedCatalogLen = -1;
 
   function getIconCatalogMap() {
-    var list = Hive.adguardServiceCatalog;
+    var list = Hive.serviceCatalog;
     if (!Array.isArray(list) || !list.length) return {};
     if (cachedIconMap && cachedCatalogLen === list.length) return cachedIconMap;
     var map = {};
@@ -194,11 +194,10 @@
     }
     var map = getIconCatalogMap();
     var entry = svc && map[svc.id];
-    if (entry && entry.svg) {
-      var clean = sanitizeInlineSvg(entry.svg);
-      if (clean) return clean;
-    }
-    return '<i data-lucide="app-window" class="q-icon q-icon-sm"></i>';
+    var grp = (svc && svc.group) || (entry && entry.group) || '';
+    var groupIcons = Hive.serviceGroupIcons || {};
+    var iconName = groupIcons[grp] || 'app-window';
+    return '<i data-lucide="' + Hive.format.escapeHtml(iconName) + '" class="q-icon q-icon-sm"></i>';
   }
 
   function cleanupDetachedModals() {
@@ -222,8 +221,8 @@
         };
       });
     }
-    if (Array.isArray(Hive.adguardServiceCatalog) && Hive.adguardServiceCatalog.length) {
-      return Hive.adguardServiceCatalog.map(function (s) {
+    if (Array.isArray(Hive.serviceCatalog) && Hive.serviceCatalog.length) {
+      return Hive.serviceCatalog.map(function (s) {
         return { id: s.id, name: s.name, group: s.group || 'other', iconSvg: '' };
       });
     }
@@ -293,7 +292,7 @@
       '  <div class="content">' +
       '    <form class="ui form" id="q-ab-feed-form" novalidate>' +
       '      <div class="field required" id="q-ab-fname-field"><label for="q-ab-fname">Filter Name</label><input id="q-ab-fname" type="text" placeholder="OISD Big / HaGeZi Pro"><span class="q-field-error" id="q-ab-fname-err" hidden>Enter a filter list name.</span></div>' +
-      '      <div class="field required" id="q-ab-furl-field"><label for="q-ab-furl">Filter URL (HTTP / HTTPS)</label><input id="q-ab-furl" type="url" class="q-mono" placeholder="https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"><span class="q-field-error" id="q-ab-furl-err" hidden>Enter a valid http:// or https:// URL.</span></div>' +
+      '      <div class="field required" id="q-ab-furl-field"><label for="q-ab-furl">Filter URL (HTTP / HTTPS)</label><input id="q-ab-furl" type="url" class="q-mono" placeholder="https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/light.txt"><span class="q-field-error" id="q-ab-furl-err" hidden>Enter a valid http:// or https:// URL.</span></div>' +
       '      <div class="field" style="margin-bottom:0;"><div class="ui toggle checkbox" id="q-ab-fwhitelist-chk"><input type="checkbox" id="q-ab-fwhitelist"><label for="q-ab-fwhitelist">Whitelist feed (allow rules)</label></div></div>' +
       '    </form>' +
       '  </div>' +
@@ -993,6 +992,7 @@
       .join('');
     var $svcDd = $('#q-ab-csvcs-dd');
     $svcDd.find('.menu').html(svcMenu);
+    if (Hive.icons) Hive.icons.render($svcDd[0]);
     if (!$svcDd.data('moduleDropdown')) $svcDd.dropdown();
     $svcDd.dropdown('refresh').dropdown('clear');
     if (c && Array.isArray(c.blockedServices) && c.blockedServices.length) {
@@ -1335,8 +1335,8 @@
     state.clientSearchResults = [];
     cleanupDetachedModals();
 
-    if (Hive.lazy && typeof Hive.lazy.loadScript === 'function' && !Hive.adguardServiceCatalog) {
-      Hive.lazy.loadScript('assets/js/data/adguard-icons.js').then(function () {
+    if (Hive.lazy && typeof Hive.lazy.loadScript === 'function' && !Hive.serviceCatalog) {
+      Hive.lazy.loadScript('assets/js/data/service-catalog.js').then(function () {
         if (state.$root && token === state.mountToken && state.adblock) {
           renderBlockedServicesGrid();
         }
@@ -1437,12 +1437,12 @@
         '    </div>' +
         '    <div class="q-card" style="margin-top:var(--q-space-4);">' +
         '      <div class="q-collapsible-toggle-bar">' +
-        '        <div><h2 class="q-card-title"><i data-lucide="code-2" class="q-icon q-text-accent"></i><span>Advanced &amp; Combined AdGuard Rules</span></h2><p class="q-card-subtitle">Edit raw AdGuard filter syntax (<code>||domain^</code>, <code>@@||domain^</code>, modifiers). Automatically synced with the tables above.</p></div>' +
+        '        <div><h2 class="q-card-title"><i data-lucide="code-2" class="q-icon q-text-accent"></i><span>Advanced &amp; Combined Filter Rules</span></h2><p class="q-card-subtitle">Edit raw DNS filter syntax (<code>||domain^</code>, <code>@@||domain^</code>, modifiers). Automatically synced with the tables above.</p></div>' +
         '        <button type="button" class="ui secondary small button q-ab-adv-toggle" id="q-ab-rawrules-toggle" data-target="#q-ab-rawrules-body" data-show-label="Show Advanced Rules" data-hide-label="Hide Advanced Rules" aria-expanded="false"><i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>Show Advanced Rules</span></button>' +
         '      </div>' +
         '      <div class="q-collapsible-body" id="q-ab-rawrules-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
         '        <form class="ui form" id="q-ab-advanced-rules-form">' +
-        '          <div class="field"><label for="q-ab-advanced-rules">One AdGuard rule per line</label><textarea id="q-ab-advanced-rules" rows="6" class="q-mono" placeholder="||ads.example.com^&#10;@@||safe.example.com^&#10;||example.org^$important"></textarea><div class="q-text-muted" style="font-size:11px;">Edits here automatically sync with the tables above. Click Apply in the pending changes bar to push to NetBee DNS.</div></div>' +
+        '          <div class="field"><label for="q-ab-advanced-rules">One filter rule per line</label><textarea id="q-ab-advanced-rules" rows="6" class="q-mono" placeholder="||ads.example.com^&#10;@@||safe.example.com^&#10;||example.org^$important"></textarea><div class="q-text-muted" style="font-size:11px;">Edits here automatically sync with the tables above. Click Apply in the pending changes bar to push to NetBee DNS.</div></div>' +
         '          <div style="display:flex;justify-content:flex-end;"><button type="submit" class="ui mini primary button">Save Rules</button></div>' +
         '        </form>' +
         '      </div>' +
@@ -1651,9 +1651,9 @@
         return;
       }
       Hive.services.adblock.saveCombinedUserRules(rules).then(function () {
-        Hive.ui.notify({ title: 'AdGuard Rules Saved', message: 'Custom rules synced — click Apply Changes to activate.', type: 'success' });
+        Hive.ui.notify({ title: 'Filter Rules Saved', message: 'Custom rules synced — click Apply Changes to activate.', type: 'success' });
       }).catch(function (err) {
-        Hive.ui.notify({ title: 'AdGuard Rules Failed', message: err.message || 'Could not stage rules.', type: 'error' });
+        Hive.ui.notify({ title: 'Filter Rules Failed', message: err.message || 'Could not stage rules.', type: 'error' });
       });
     });
 
@@ -1837,7 +1837,7 @@
         if (Array.isArray(rawList)) {
           rawList.forEach(function (item) {
             if (!item || typeof item !== 'object') return;
-            // AdGuardHome POST /control/clients/search returns [{"192.168.10.20": {name, ids, ...}}]
+            // netbee-dnsd POST /control/clients/search returns [{"192.168.10.20": {name, ids, ...}}]
             var keys = Object.keys(item);
             if (keys.length === 1 && item[keys[0]] && typeof item[keys[0]] === 'object' && !Array.isArray(item[keys[0]]) && item.name === undefined && item.ids === undefined) {
               var k = keys[0];

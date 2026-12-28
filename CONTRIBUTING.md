@@ -7,8 +7,8 @@ Thank you for your interest in improving **NetBee OS** and **Hive**!
 1. **Never edit upstream `buildroot-2026.11/`**: All OS customizations, kernel fragments, packages, overlays, and scripts must live inside `netbee-external/` (`BR2_EXTERNAL`) or `scripts/`.
 2. **Preserve the lean home-firewall design**:
    - Single-LAN (`eth0` `192.168.10.1/24`) + WAN (`eth1`).
-   - `AdGuardHome` handles both DNS (`:53`) and LAN DHCP (`:67`) — do not re-introduce `dnsmasq`.
-   - Keep `netbeed` zero-dependency (Go standard library only in `go.mod`).
+   - Native Rust `netbee-dnsd` handles DNS (`:53`) and `netbee-dhcpd` handles LAN DHCP (`:67`) — do not re-introduce `dnsmasq`.
+   - Keep `netbeed` and `netbee-dns-suite` zero-dependency (`go.mod` standard library only; Rust `Cargo.toml` zero external crates).
    - Keep **Hive** 100% offline with zero external CDN requests.
    - Keep QEMU ARM64 `virt` kernel drivers enabled in `linux-netbee.fragment` so `make qemu` stays functional.
 3. **Never commit secrets or build artifacts**: Never commit `rauc-keys/`, `*.key.pem`, `keyring.pem`, `output/`, `buildroot-*/`, or disk images (`*.img`, `*.qcow2`, `*.raucb`). Use RFC 5737 (`198.51.100.x`, `203.0.113.x`) and RFC 7042 (`02:00:5E:...`) values in all tests and examples.

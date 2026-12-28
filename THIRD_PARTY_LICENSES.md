@@ -10,7 +10,6 @@ NetBee OS also bundles vendored frontend assets and builds a complete embedded L
 
 | Component | Version | Location | License | Upstream / Copyright |
 | :--- | :--- | :--- | :--- | :--- |
-| **AdGuardHome Blocked Services Icons** | v1.0.0 catalog | `hive/assets/js/data/adguard-icons.js` | **[GPL-3.0-only](LICENSES/GPL-3.0-only.txt)** *(compatible with AGPL-3.0-only per Section 13)* | AdGuard Software Ltd. — [AdguardTeam/AdGuardHome](https://github.com/AdguardTeam/AdGuardHome). Third-party service logos remain trademarks of their respective owners. |
 | **jQuery** | 3.7.1 | `hive/assets/vendor/jquery.min.js` | **[MIT](LICENSES/MIT-Fomantic-jQuery.txt)** | OpenJS Foundation and other contributors — [jquery.org](https://jquery.org/license/) |
 | **Fomantic-UI** | 2.9.4 | `hive/assets/vendor/fomantic/` | **[MIT](LICENSES/MIT-Fomantic-jQuery.txt)** *(bundled [FontAwesome Free](LICENSES/FontAwesome-Free.txt) icon font: **[SIL OFL 1.1](LICENSES/OFL-1.1.txt)** / CC BY 4.0 / MIT)* | Fomantic-UI Contributors — [fomantic-ui.com](https://fomantic-ui.com/) |
 | **Lucide Icons** | 0.460.0 | `hive/assets/vendor/lucide.min.js` | **[ISC](LICENSES/ISC-Lucide.txt)** *(portions from Feather Icons under MIT)* | Lucide Contributors — [lucide.dev](https://lucide.dev/) |

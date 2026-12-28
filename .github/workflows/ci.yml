@@ -43,7 +43,9 @@ jobs:
       - name: Check POSIX sh & bash script syntax
         run: |
           sh -n netbee-external/board/netbee/rpi5/post-build.sh
-          sh -n netbee-external/package/adguardhome/S85adguardhome
+          sh -n netbee-external/package/netbee-flowd/S44netbee-flowd
+          sh -n netbee-external/package/netbee-dhcpd/S84netbee-dhcpd
+          sh -n netbee-external/package/netbee-dnsd/S85netbee-dnsd
           sh -n netbee-external/package/netbeed/S90netbeed
           for f in \
             netbee-external/board/netbee/rpi5/rootfs-overlay/etc/init.d/* \

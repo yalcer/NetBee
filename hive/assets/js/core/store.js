@@ -398,11 +398,11 @@
         onAddSummary: function (r) { return 'Blocked domain ' + r.domain; },
         onEditSummary: function (r) { return 'Updated blocked domain ' + r.domain; },
         onDelSummary: function (r) { return 'Removed custom block ' + r.domain; },
-        onDetail: function () { return 'AdGuard custom rule'; }
+        onDetail: function () { return 'Custom DNS rule'; }
       });
 
       if (!sameJson(base.adblock.passthroughRules || [], next.adblock.passthroughRules || [])) {
-        push('adblock:advanced-rules', 'AdBlock', 'EDIT', 'Updated advanced AdGuard filtering rules', (next.adblock.passthroughRules || []).length + ' advanced rule(s)');
+        push('adblock:advanced-rules', 'AdBlock', 'EDIT', 'Updated advanced DNS filtering rules', (next.adblock.passthroughRules || []).length + ' advanced rule(s)');
       }
 
       diffCollection({
@@ -414,7 +414,7 @@
         onAddSummary: function (r) { return 'Allowlisted domain ' + r.domain; },
         onEditSummary: function (r) { return 'Updated allowlist ' + r.domain; },
         onDelSummary: function (r) { return 'Removed allowlist entry ' + r.domain; },
-        onDetail: function () { return 'AdGuard exception rule'; }
+        onDetail: function () { return 'DNS exception rule'; }
       });
     }
 

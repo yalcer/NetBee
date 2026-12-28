@@ -431,7 +431,7 @@
       }
     }
 
-    // 2. Friendly name & per-device AdGuardHome protection profile (only save when changed; preserve all extra fields)
+    // 2. Friendly name & per-device DNS protection profile (only save when changed; preserve all extra fields)
     var existing = d.profile;
     var stAbCur = (Hive.store && Hive.store.getState().adblock) || {};
     var globalAdblock = stAbCur.enabled !== false;
