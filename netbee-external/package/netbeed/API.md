@@ -32,7 +32,7 @@ Default credentials on first boot: **`admin` / `netbee`** (`must_change_password
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/system/overview` | OS release, board model, hostname, uptime, load, CPU cores/MHz/governor/temp, PWM fan RPM, cooling state, undervoltage alarm, RAM, conntrack count/max, `rootfs_expanded`, disks (`/`, `/var/log`, `/boot`), services, pending commit |
 | `GET` | `/api/v1/system/stream` | **SSE stream** (2s interval): live `cpu_pct`, `cpu_freq_mhz`, RAM, temp, `fan_rpm`, `undervoltage`, `conntrack_count`, per-interface `rx_bps` / `tx_bps` |
-| `GET` | `/api/v1/system/services` | Status, PID, boot autostart, description & supported `actions` of all 19 OS services (`netbeed`, `adguardhome`, `nftables`, `nft-offload`, `sqm`, `packet-steering`, `dropbear`, `chronyd`, `dhcpcd`, `pppd`, `radvd`, `vnstatd`, `watchdog`, `triggerhappy`, `crond`, `syslogd`, `klogd`, `udevd`, `local`) |
+| `GET` | `/api/v1/system/services` | Status, PID, boot autostart, description & supported `actions` of all OS services (`netbeed`, `netbee-dnsd`, `netbee-dhcpd`, `netbee-flowd`, `nftables`, `nft-offload`, `sqm`, `packet-steering`, `dropbear`, `chronyd`, `dhcpcd`, `pppd`, `radvd`, `vnstatd`, `watchdog`, `triggerhappy`, `crond`, `syslogd`, `klogd`, `udevd`, `local`) |
 | `POST` | `/api/v1/system/services/{name}/{action}` | `action`: `start`, `stop`, `restart`, `reload`, `enable`, `disable` (`netbeed` `stop`/`disable` is blocked to prevent lockout) |
 | `GET` / `PUT` | `/api/v1/system/rclocal` | Read or syntax-validated (`sh -n`) update of `/etc/rc.local` startup script (with optional `run_now`) |
 | `GET` / `PUT` | `/api/v1/system/watchdog` | Read/configure background WAN connectivity watchdog (`targets`, `interval_sec`, `fail_threshold`, `action`) |
@@ -153,7 +153,6 @@ DNS filtering/resolution and LAN DHCPv4 are provided by NetBee's two headless, z
 | `POST` / `PUT` / `DELETE` | `/api/v1/dhcp/leases/static` | Add, update, or remove static MAC → IP reservation |
 | `POST` | `/api/v1/dhcp/reset` | Safely reset `netbee-dhcpd` to current LAN subnet defaults |
 | `POST` | `/api/v1/dhcp/leases/reset` | Clear dynamic DHCP lease state |
-| `ANY` | `/api/v1/adguard/{path...}` | Authenticated allowlisted compatibility proxy routing `/dhcp/*` to `netbee-dhcpd` and all DNS endpoints to `netbee-dnsd`. |
 
 Upstream Unix-socket requests use per-endpoint timeouts: `20s` by default and `120s` for long-running operations (`filtering/refresh`, `filtering/add_url`, `filtering/set_url`, `test_upstream_dns`, `tls/configure`, `tls/validate`, `dhcp/find_active_dhcp`). Proxy failures map to `504` on timeout, `503` when the daemon Unix socket is unavailable, and `502` for other transport errors.
 

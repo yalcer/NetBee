@@ -574,7 +574,7 @@ func TestSubsystemIntegrationsWireGuardTLSAndServices(t *testing.T) {
 	}
 }
 
-func TestFirewallDropbearAndAdGuardExtendedEndpoints(t *testing.T) {
+func TestFirewallDropbearAndDNSExtendedEndpoints(t *testing.T) {
 	if err := validateFirewallRule(&config.FirewallRule{
 		ID: "badport", Chain: "forward", Action: "drop", Protocol: "any", DstPort: "443",
 	}); err == nil {
@@ -640,12 +640,12 @@ func TestFirewallDropbearAndAdGuardExtendedEndpoints(t *testing.T) {
 		"POST /control/cache_clear",
 	} {
 		if !seen[wantUpstream] {
-			t.Fatalf("missing upstream AdGuard call %q (seen=%v)", wantUpstream, seen)
+			t.Fatalf("missing upstream DNS/DHCP call %q (seen=%v)", wantUpstream, seen)
 		}
 	}
 }
 
-func TestAdGuardParityRoutesAndSafeProxyAllowlist(t *testing.T) {
+func TestDNSDHCPParityRoutesAndAuth(t *testing.T) {
 	type upstreamCall struct {
 		method string
 		path   string
@@ -743,22 +743,17 @@ func TestAdGuardParityRoutesAndSafeProxyAllowlist(t *testing.T) {
 		t.Fatalf("unexpected mobile configuration body: %s", mobileConfig.Body.String())
 	}
 
+	// Legacy /api/v1/adguard/* proxy route is completely removed
 	lastCount := len(calls)
-	for _, blockedPath := range []string{
-		"/api/v1/adguard/install/configure",
-		"/api/v1/adguard/profile/update",
-		"/api/v1/adguard/update",
-	} {
-		req := httptest.NewRequest(http.MethodPost, blockedPath, strings.NewReader(`{}`))
-		req.Header.Set("Authorization", "Bearer "+loginBody.Token)
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusNotFound {
-			t.Fatalf("expected %s to be blocked by proxy allowlist, got %d: %s", blockedPath, rec.Code, rec.Body.String())
-		}
+	reqLegacy := httptest.NewRequest(http.MethodGet, "/api/v1/adguard/status", nil)
+	reqLegacy.Header.Set("Authorization", "Bearer "+loginBody.Token)
+	recLegacy := httptest.NewRecorder()
+	h.ServeHTTP(recLegacy, reqLegacy)
+	if recLegacy.Code != http.StatusNotFound {
+		t.Fatalf("expected legacy /api/v1/adguard/status to return 404, got %d", recLegacy.Code)
 	}
 	if len(calls) != lastCount {
-		t.Fatalf("blocked AdGuard endpoints reached upstream: before=%d after=%d", lastCount, len(calls))
+		t.Fatalf("removed legacy route reached upstream: before=%d after=%d", lastCount, len(calls))
 	}
 
 	unauth := httptest.NewRecorder()
@@ -1254,7 +1249,7 @@ func TestFirewallMultiMemberSetsAndCSPHeader(t *testing.T) {
 	}
 }
 
-func TestAdGuardV1BlockedServicesAndTLSReset(t *testing.T) {
+func TestDNSBlockedServicesAndTLSReset(t *testing.T) {
 	var lastMethod, lastPath string
 	var lastBody map[string]any
 	mockSock := newTestUnixBackend(t, func(w http.ResponseWriter, r *http.Request) {
@@ -1404,7 +1399,7 @@ func TestPhase1All13BackendFeatures(t *testing.T) {
 		t.Fatalf("PUT /api/v1/dhcp/options failed: %d %s", r.Code, r.Body.String())
 	}
 
-	// #37 & #38: AdGuard SafeSearch, SafeBrowsing, Parental Control & Per-Client Profiles
+	// #37 & #38: DNS SafeSearch, SafeBrowsing, Parental Control & Per-Client Profiles
 	for _, c := range []struct{ m, p, b string }{
 		{http.MethodGet, "/api/v1/dns/safesearch", ""},
 		{http.MethodPut, "/api/v1/dns/safesearch", `{"enabled":true,"google":true,"youtube":true,"bing":true,"duckduckgo":true,"yandex":true,"pixabay":true,"ecosia":true}`},
@@ -1432,7 +1427,7 @@ func TestPhase1All13BackendFeatures(t *testing.T) {
 		"POST /control/clients/delete",
 	} {
 		if !seenAGH[want] {
-			t.Fatalf("missing expected AdGuard upstream request %q (seen=%v)", want, seenAGH)
+			t.Fatalf("missing expected DNS upstream request %q (seen=%v)", want, seenAGH)
 		}
 	}
 
@@ -1536,12 +1531,12 @@ func TestPhase1All13BackendFeatures(t *testing.T) {
 	}
 }
 
-func TestAdGuardPerEndpointTimeoutsAndErrors(t *testing.T) {
-	// 1. Table test for adguardTimeout classification
-	origDefault, origLong := adguardDefaultTimeout, adguardLongTimeout
+func TestControlPerEndpointTimeoutsAndErrors(t *testing.T) {
+	// 1. Table test for controlTimeout classification
+	origDefault, origLong := controlDefaultTimeout, controlLongTimeout
 	defer func() {
-		adguardDefaultTimeout = origDefault
-		adguardLongTimeout = origLong
+		controlDefaultTimeout = origDefault
+		controlLongTimeout = origLong
 	}()
 
 	for _, tc := range []struct {
@@ -1559,24 +1554,24 @@ func TestAdGuardPerEndpointTimeoutsAndErrors(t *testing.T) {
 		{"blocked_services/update", origDefault},
 		{"dns_info", origDefault},
 	} {
-		if got := adguardTimeout(tc.subPath); got != tc.want {
-			t.Fatalf("adguardTimeout(%q) = %v, want %v", tc.subPath, got, tc.want)
+		if got := controlTimeout(tc.subPath); got != tc.want {
+			t.Fatalf("controlTimeout(%q) = %v, want %v", tc.subPath, got, tc.want)
 		}
 	}
 
 	// Shrink package timeout vars for fast deterministic integration testing
-	adguardDefaultTimeout = 120 * time.Millisecond
-	adguardLongTimeout = 500 * time.Millisecond
+	controlDefaultTimeout = 120 * time.Millisecond
+	controlLongTimeout = 500 * time.Millisecond
 
 	slowSock := newTestUnixBackend(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/control/filtering/refresh":
-			// Exceeds adguardDefaultTimeout (120ms) but finishes within adguardLongTimeout (500ms)
+			// Exceeds controlDefaultTimeout (120ms) but finishes within controlLongTimeout (500ms)
 			time.Sleep(220 * time.Millisecond)
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"updated":1}`))
 		case "/control/status":
-			// Exceeds adguardDefaultTimeout (120ms) -> 504 Gateway Timeout
+			// Exceeds controlDefaultTimeout (120ms) -> 504 Gateway Timeout
 			time.Sleep(260 * time.Millisecond)
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"running":true}`))
@@ -1613,7 +1608,7 @@ func TestAdGuardPerEndpointTimeoutsAndErrors(t *testing.T) {
 		t.Fatalf("expected 200 for slow filtering/refresh, got %d: %s", recRefresh.Code, recRefresh.Body.String())
 	}
 
-	// 3. Default endpoint exceeding adguardDefaultTimeout maps to 504 with helpful message
+	// 3. Default endpoint exceeding controlDefaultTimeout maps to 504 with helpful message
 	reqTimeout := httptest.NewRequest(http.MethodGet, "/api/v1/dns/status", nil)
 	reqTimeout.Header.Set("Authorization", "Bearer "+token)
 	recTimeout := httptest.NewRecorder()
@@ -1732,8 +1727,8 @@ func TestRAUCOTAHelpersAndEndpoints(t *testing.T) {
 	}
 }
 
-func TestAdGuardYAMLHardeningAndNullSafety(t *testing.T) {
-	// 1. ValidateDHCPOptionLine accepts extended AGH v1.0.0 types (u16, del, bool, dur)
+func TestDHCPOptionValidationAndNullSafety(t *testing.T) {
+	// 1. ValidateDHCPOptionLine accepts all RFC 2132 typed formats (u16, del, bool, dur)
 	for _, good := range []string{"26 u16 1500", "6 del", "42   ip   192.168.10.1", "51 dur 12h"} {
 		if _, err := ValidateDHCPOptionLine(good); err != nil {
 			t.Fatalf("expected valid DHCP option %q, got err=%v", good, err)
@@ -2443,12 +2438,9 @@ func TestPhase3And4HardeningRegressions(t *testing.T) {
 		t.Fatalf("sqm_stop cron cmd must not resurrect K42nft-offload: %q err=%v", sqmStopCmd, err)
 	}
 
-	// 7. Hive sysctl save keeps HDMI live dmesg printk level; raw AGH dhcp/reset never proxied
+	// 7. Hive sysctl save keeps HDMI live dmesg printk level
 	if conf := RenderRouterSysctlConf(RouterSysctlConfig{ConntrackMax: 131072}); !strings.Contains(conf, "kernel.printk = 7 4 1 7") {
 		t.Fatalf("RenderRouterSysctlConf dropped kernel.printk:\n%s", conf)
-	}
-	if _, ok := safeAdGuardProxyMethods["dhcp/reset"]; ok {
-		t.Fatal("raw AdGuardHome dhcp/reset must not be exposed via /api/v1/adguard proxy")
 	}
 }
 

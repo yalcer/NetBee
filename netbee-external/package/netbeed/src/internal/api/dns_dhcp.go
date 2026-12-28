@@ -27,8 +27,8 @@ import (
 )
 
 var (
-	adguardDefaultTimeout = 20 * time.Second
-	adguardLongTimeout    = 120 * time.Second
+	controlDefaultTimeout = 20 * time.Second
+	controlLongTimeout    = 120 * time.Second
 )
 
 // newUnixHTTPClient constructs an HTTP/1.1 client dialing a root-only (0600)
@@ -48,10 +48,10 @@ func newUnixHTTPClient(socketPath string) *http.Client {
 	}
 }
 
-// adguardTimeout grants extended deadlines to DNS/DHCP control operations that
+// controlTimeout grants extended deadlines to DNS/DHCP control operations that
 // perform upstream network fetches (filter downloads, DNS upstream probes, TLS
 // checks, or LAN DHCP scans) while keeping standard control queries fast-failing.
-func adguardTimeout(subPath string) time.Duration {
+func controlTimeout(subPath string) time.Duration {
 	clean := strings.TrimPrefix(path.Clean("/"+strings.TrimLeft(subPath, "/")), "/")
 	switch clean {
 	case "filtering/refresh",
@@ -61,13 +61,13 @@ func adguardTimeout(subPath string) time.Duration {
 		"tls/configure",
 		"tls/validate",
 		"dhcp/find_active_dhcp":
-		return adguardLongTimeout
+		return controlLongTimeout
 	default:
-		return adguardDefaultTimeout
+		return controlDefaultTimeout
 	}
 }
 
-func adguardBodyLimit(subPath string) int64 {
+func controlBodyLimit(subPath string) int64 {
 	clean := strings.TrimPrefix(path.Clean("/"+strings.TrimLeft(subPath, "/")), "/")
 	switch clean {
 	case "filtering/set_rules", "access/set":
@@ -115,8 +115,8 @@ func (s *Server) proxyControl(w http.ResponseWriter, r *http.Request, method, su
 		RawQuery: rawQuery,
 	}
 
-	timeout := adguardTimeout(cleanSub)
-	if timeout > adguardDefaultTimeout {
+	timeout := controlTimeout(cleanSub)
+	if timeout > controlDefaultTimeout {
 		rc := http.NewResponseController(w)
 		_ = rc.SetWriteDeadline(time.Now().Add(timeout + 10*time.Second))
 	}
@@ -179,7 +179,7 @@ func (s *Server) proxyControl(w http.ResponseWriter, r *http.Request, method, su
 		return
 	}
 	if strings.HasPrefix(cleanSub, "/tls/") {
-		respBody = redactAdGuardPrivateKey(respBody)
+		respBody = redactTLSPrivateKey(respBody)
 	}
 	ct := resp.Header.Get("Content-Type")
 	if ct == "" && len(respBody) > 0 {
@@ -197,9 +197,9 @@ func (s *Server) proxyControl(w http.ResponseWriter, r *http.Request, method, su
 	}
 }
 
-// redactAdGuardPrivateKey strips PEM private keys from /tls/* responses so keys
+// redactTLSPrivateKey strips PEM private keys from /tls/* responses so keys
 // stored on disk are never exposed back to the browser.
-func redactAdGuardPrivateKey(body []byte) []byte {
+func redactTLSPrivateKey(body []byte) []byte {
 	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return body
@@ -222,7 +222,7 @@ func redactAdGuardPrivateKey(body []byte) []byte {
 }
 
 func (s *Server) proxyControlJSON(w http.ResponseWriter, r *http.Request, method, subPath string) {
-	b, err := readBoundedBody(r, adguardBodyLimit(subPath))
+	b, err := readBoundedBody(r, controlBodyLimit(subPath))
 	if err != nil {
 		if errors.Is(err, errPayloadTooLarge) {
 			writeErr(w, http.StatusRequestEntityTooLarge, err.Error())
@@ -234,7 +234,7 @@ func (s *Server) proxyControlJSON(w http.ResponseWriter, r *http.Request, method
 	s.proxyControl(w, r, method, subPath, r.URL.RawQuery, "application/json", bytes.NewReader(b))
 }
 
-func (s *Server) adguardEndpoint(method, subPath string, withBody bool) http.HandlerFunc {
+func (s *Server) controlEndpoint(method, subPath string, withBody bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if withBody {
 			s.proxyControlJSON(w, r, method, subPath)
@@ -244,7 +244,7 @@ func (s *Server) adguardEndpoint(method, subPath string, withBody bool) http.Han
 	}
 }
 
-func (s *Server) adguardToggleEndpoint(prefix string) http.HandlerFunc {
+func (s *Server) controlToggleEndpoint(prefix string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Enabled bool `json:"enabled"`
@@ -364,98 +364,6 @@ func (s *Server) syncDHCPLANConfig(lan config.LANState) error {
 	return nil
 }
 
-var safeAdGuardProxyMethods = map[string]map[string]bool{
-	"status":                   {http.MethodGet: true},
-	"dns_info":                 {http.MethodGet: true},
-	"dns_config":               {http.MethodPost: true},
-	"protection":               {http.MethodPost: true},
-	"cache_clear":              {http.MethodPost: true},
-	"test_upstream_dns":        {http.MethodPost: true},
-	"querylog":                 {http.MethodGet: true},
-	"querylog_clear":           {http.MethodPost: true},
-	"querylog/config":          {http.MethodGet: true},
-	"querylog/config/update":   {http.MethodPut: true},
-	"stats":                    {http.MethodGet: true},
-	"stats_reset":              {http.MethodPost: true},
-	"stats/config":             {http.MethodGet: true},
-	"stats/config/update":      {http.MethodPut: true},
-	"tls/status":               {http.MethodGet: true},
-	"tls/configure":            {http.MethodPost: true},
-	"tls/validate":             {http.MethodPost: true},
-	"dhcp/status":              {http.MethodGet: true},
-	"dhcp/interfaces":          {http.MethodGet: true},
-	"dhcp/set_config":          {http.MethodPost: true},
-	"dhcp/find_active_dhcp":    {http.MethodPost: true},
-	"dhcp/add_static_lease":    {http.MethodPost: true},
-	"dhcp/remove_static_lease": {http.MethodPost: true},
-	"dhcp/update_static_lease": {http.MethodPost: true},
-	"dhcp/reset_leases":        {http.MethodPost: true},
-	"filtering/status":         {http.MethodGet: true},
-	"filtering/config":         {http.MethodPost: true},
-	"filtering/add_url":        {http.MethodPost: true},
-	"filtering/remove_url":     {http.MethodPost: true},
-	"filtering/set_url":        {http.MethodPost: true},
-	"filtering/refresh":        {http.MethodPost: true},
-	"filtering/set_rules":      {http.MethodPost: true},
-	"filtering/check_host":     {http.MethodGet: true},
-	"safebrowsing/status":      {http.MethodGet: true},
-	"safebrowsing/enable":      {http.MethodPost: true},
-	"safebrowsing/disable":     {http.MethodPost: true},
-	"parental/status":          {http.MethodGet: true},
-	"parental/enable":          {http.MethodPost: true},
-	"parental/disable":         {http.MethodPost: true},
-	"safesearch/status":        {http.MethodGet: true},
-	"safesearch/settings":      {http.MethodPut: true},
-	"clients":                  {http.MethodGet: true},
-	"clients/add":              {http.MethodPost: true},
-	"clients/update":           {http.MethodPost: true},
-	"clients/delete":           {http.MethodPost: true},
-	"clients/search":           {http.MethodPost: true},
-	"access/list":              {http.MethodGet: true},
-	"access/set":               {http.MethodPost: true},
-	"blocked_services/all":     {http.MethodGet: true},
-	"blocked_services/get":     {http.MethodGet: true},
-	"blocked_services/update":  {http.MethodPut: true},
-	"rewrite/list":             {http.MethodGet: true},
-	"rewrite/add":              {http.MethodPost: true},
-	"rewrite/delete":           {http.MethodPost: true},
-	"rewrite/settings":         {http.MethodGet: true},
-	"rewrite/settings/update":  {http.MethodPut: true},
-	"rewrite/update":           {http.MethodPut: true},
-	"apple/doh.mobileconfig":   {http.MethodGet: true},
-	"apple/dot.mobileconfig":   {http.MethodGet: true},
-}
-
-// handleAdGuardProxy preserves backwards-compatible /api/v1/adguard/* allowlisted
-// paths while dispatching cleanly to the headless Rust Unix-socket daemons.
-func (s *Server) handleAdGuardProxy(w http.ResponseWriter, r *http.Request) {
-	sub := strings.TrimPrefix(r.URL.Path, "/api/v1/adguard/")
-	cleanSub := strings.TrimPrefix(path.Clean("/"+sub), "/")
-	allowedMethods, ok := safeAdGuardProxyMethods[cleanSub]
-	if !ok {
-		writeErr(w, http.StatusNotFound, "control endpoint is not exposed by NetBee OS")
-		return
-	}
-	if !allowedMethods[r.Method] {
-		writeErr(w, http.StatusMethodNotAllowed, "method not allowed for control endpoint")
-		return
-	}
-	var body io.Reader
-	if r.Body != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
-		b, err := readBoundedBody(r, adguardBodyLimit(cleanSub))
-		if err != nil {
-			if errors.Is(err, errPayloadTooLarge) {
-				writeErr(w, http.StatusRequestEntityTooLarge, err.Error())
-				return
-			}
-			writeErr(w, http.StatusBadRequest, "failed to read request body")
-			return
-		}
-		body = bytes.NewReader(b)
-	}
-	s.proxyControl(w, r, r.Method, cleanSub, r.URL.RawQuery, r.Header.Get("Content-Type"), body)
-}
-
 func (s *Server) handleDNSFiltersRefresh(w http.ResponseWriter, r *http.Request) {
 	b, err := readBoundedBody(r, 4096)
 	if err != nil {
@@ -538,7 +446,7 @@ func (s *Server) handleDHCPReset(w http.ResponseWriter, r *http.Request) {
 		"gateway_ip":     lan.IP,
 		"subnet_mask":    lan.Netmask,
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), adguardDefaultTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), controlDefaultTimeout)
 	defer cancel()
 	code, respBody, err := s.doBackendJSON(ctx, s.DHCPCli, "netbee-dhcpd", http.MethodPost, "/control/dhcp/reset", payload)
 	if err != nil {

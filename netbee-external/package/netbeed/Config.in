@@ -8,6 +8,6 @@ config BR2_PACKAGE_NETBEED
 	help
 	  NetBee OS lightweight router & firewall management API daemon.
 	  Exposes a secure HTTPS REST/SSE API for all router subsystems
-	  (network, WAN/PPPoE/ONT, nftables, AdGuardHome, WireGuard, SQM,
+	  (network, WAN/PPPoE/ONT, nftables, netbee-dnsd/netbee-dhcpd, WireGuard, SQM,
 	  vnStat, NTP, IPv6, SSH, diagnostics, logs, and backup/restore)
 	  and serves a user-supplied static web frontend from /usr/share/netbee/web.

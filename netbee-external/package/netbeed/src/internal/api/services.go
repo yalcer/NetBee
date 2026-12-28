@@ -806,7 +806,6 @@ var SupportedCronActions = []CronActionSpec{
 var cronControllableServices = map[string]string{
 	"netbee-dnsd":  "/etc/init.d/S85netbee-dnsd",
 	"netbee-dhcpd": "/etc/init.d/S84netbee-dhcpd",
-	"adguardhome":  "/etc/init.d/S85netbee-dnsd",
 	"chronyd":     "/etc/init.d/S49chronyd",
 	"dhcpcd":      "/etc/init.d/S41dhcpcd",
 	"dropbear":    "/etc/init.d/S50dropbear",
