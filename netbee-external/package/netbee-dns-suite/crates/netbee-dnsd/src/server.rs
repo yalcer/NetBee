@@ -780,6 +780,23 @@ impl DnsRuntime {
             };
         }
 
+        // 5b. Local reverse PTR for enabled exact IPv4 rewrites (e.g., 192.168.10.1 -> netbee.lan)
+        if let Some(wire) = try_resolve_rewrite_ptr(&query, &cfg) {
+            return ResolvedDns {
+                wire,
+                reason: pass_reason,
+                filter_id: pass_filter_id,
+                rule: pass_rule,
+                service_name: String::new(),
+                upstream: "rewrite".to_string(),
+                cached: false,
+                elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                client_name,
+                ignore_querylog: ignore_ql,
+                ignore_statistics: ignore_st,
+            };
+        }
+
         // 6. Private IPv4 PTR queries (RFC 1918)
         if query.question.qtype == TYPE_PTR {
             if let Some(ptr_ip) = parse_in_addr_arpa(&query.question.name) {
@@ -1145,6 +1162,32 @@ fn try_resolve_dhcp_local(query: &DnsQuery, leases: &LeaseDirectory) -> Option<V
     }
 }
 
+fn try_resolve_rewrite_ptr(query: &DnsQuery, cfg: &DnsConfig) -> Option<Vec<u8>> {
+    if query.question.qtype != TYPE_PTR || !cfg.rewrites_enabled {
+        return None;
+    }
+    let ptr_ip = parse_in_addr_arpa(&query.question.name)?;
+    let mut fallback_bare: Option<String> = None;
+    for rw in &cfg.rewrites {
+        if !rw.enabled {
+            continue;
+        }
+        let dom = rw.domain.trim().trim_end_matches('.');
+        if dom.is_empty() || dom.contains('*') {
+            continue;
+        }
+        if rw.answer.trim().parse::<Ipv4Addr>().ok() == Some(ptr_ip) {
+            if dom.contains('.') {
+                return Some(build_ptr_response(query, dom, 60));
+            }
+            if fallback_bare.is_none() {
+                fallback_bare = Some(dom.to_string());
+            }
+        }
+    }
+    fallback_bare.map(|dom| build_ptr_response(query, &dom, 60))
+}
+
 /// Supervises bound UDP & TCP `:53` listeners across all configured `bind_hosts`,
 /// restarting listeners seamlessly whenever `listener_gen` increments.
 pub fn run_dns_listeners(runtime: Arc<DnsRuntime>, running: Arc<AtomicBool>) {
@@ -1467,6 +1510,21 @@ mod tests {
             parent_ip,
         );
         assert_eq!(inspect_response(&r_ptr.wire).2[0].value, "kids-ipad.lan");
+
+        // 6. Router LAN IP PTR resolves from enabled exact rewrite (netbee.lan)
+        let r_gw_ptr = rt.resolve_query(
+            &build_query_packet(7, "1.10.168.192.in-addr.arpa", TYPE_PTR, false, None),
+            parent_ip,
+        );
+        assert_eq!(r_gw_ptr.upstream, "rewrite");
+        assert_eq!(inspect_response(&r_gw_ptr.wire).2[0].value, "netbee.lan");
+
+        // 7. Unknown RFC 1918 PTR still returns NXDOMAIN
+        let r_unk_ptr = rt.resolve_query(
+            &build_query_packet(8, "250.10.168.192.in-addr.arpa", TYPE_PTR, false, None),
+            parent_ip,
+        );
+        assert_eq!(inspect_response(&r_unk_ptr.wire).0, RCODE_NXDOMAIN);
 
         mock_run.store(false, Ordering::Relaxed);
         let _ = mock_handle.join();

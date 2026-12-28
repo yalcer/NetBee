@@ -67,12 +67,47 @@ case "$sub" in
 		/usr/sbin/conntrack -L 2>/dev/null | head -n 100
 		;;
 	leases)
-		if [ -r /var/lib/netbee-dhcp/leases.json ]; then
+		if [ ! -r /var/lib/netbee-dhcp/leases.json ]; then
+			echo "No DHCP lease database found."
+			exit 0
+		fi
+		if [ "${1:-}" = "--json" ]; then
 			cat /var/lib/netbee-dhcp/leases.json
 			echo ""
-		else
-			echo "No DHCP lease database found."
+			exit 0
 		fi
+		awk -v RS='}' '
+			function jstr(rec, key,   s) {
+				if (!match(rec, "\"" key "\"[[:space:]]*:[[:space:]]*\"[^\"]*\"")) return ""
+				s = substr(rec, RSTART, RLENGTH)
+				sub(/^"[^"]*"[[:space:]]*:[[:space:]]*"/, "", s)
+				sub(/"$/, "", s)
+				return s
+			}
+			BEGIN {
+				printf "%-16s %-18s %-22s %-8s %s\n", "IP", "MAC", "HOSTNAME", "TYPE", "EXPIRES"
+				printf "%-16s %-18s %-22s %-8s %s\n", "---------------", "-----------------", "---------------------", "-------", "-------------------------"
+				count = 0
+			}
+			/"mac"[[:space:]]*:/ && /"ip"[[:space:]]*:/ {
+				ip = jstr($0, "ip")
+				mac = jstr($0, "mac")
+				host = jstr($0, "hostname")
+				expires = jstr($0, "expires")
+				if (host == "") host = "-"
+				if ($0 ~ /"static"[[:space:]]*:[[:space:]]*true/ || expires == "" || expires ~ /^1970-01-01/) {
+					ltype = "static"
+					expires = "never"
+				} else {
+					ltype = "dynamic"
+				}
+				printf "%-16s %-18s %-22s %-8s %s\n", ip, mac, host, ltype, expires
+				count++
+			}
+			END {
+				if (count == 0) print "(no active DHCP leases)"
+			}
+		' /var/lib/netbee-dhcp/leases.json
 		;;
 	services)
 		for s in /etc/init.d/S*; do

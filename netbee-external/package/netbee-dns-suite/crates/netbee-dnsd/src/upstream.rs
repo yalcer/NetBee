@@ -156,37 +156,54 @@ pub struct UpstreamPool {
     tls_pool: TlsConnPool,
 }
 
-struct PooledTls {
-    stream: TlsClientStream,
+struct PooledSlot<T> {
+    item: T,
     last_used: Instant,
 }
 
-type TlsConnPool = Arc<Mutex<HashMap<String, Vec<PooledTls>>>>;
+type TlsConnPool = Arc<Mutex<HashMap<String, Vec<PooledSlot<TlsClientStream>>>>>;
 
 const MAX_IDLE_TLS_PER_UPSTREAM: usize = 4;
 const TLS_POOL_IDLE_TTL: Duration = Duration::from_secs(45);
 
+/// Evicts expired idle connections across all upstream keys so sockets for
+/// rotated secondary IPs or replaced upstreams never linger past `ttl`.
+fn prune_expired_pool_entries<T>(
+    map: &mut HashMap<String, Vec<PooledSlot<T>>>,
+    now: Instant,
+    ttl: Duration,
+) {
+    map.retain(|_, list| {
+        list.retain(|e| now.saturating_duration_since(e.last_used) <= ttl);
+        !list.is_empty()
+    });
+}
+
 fn checkout_tls(pool: &TlsConnPool, key: &str, timeout: Duration) -> Option<TlsClientStream> {
     let mut map = pool.lock().ok()?;
-    let list = map.get_mut(key)?;
     let now = Instant::now();
-    while let Some(entry) = list.pop() {
-        if now.saturating_duration_since(entry.last_used) <= TLS_POOL_IDLE_TTL {
-            entry.stream.set_timeouts(timeout);
-            return Some(entry.stream);
+    let mut found = None;
+    if let Some(list) = map.get_mut(key) {
+        while let Some(entry) = list.pop() {
+            if now.saturating_duration_since(entry.last_used) <= TLS_POOL_IDLE_TTL {
+                entry.item.set_timeouts(timeout);
+                found = Some(entry.item);
+                break;
+            }
         }
     }
-    None
+    prune_expired_pool_entries(&mut map, now, TLS_POOL_IDLE_TTL);
+    found
 }
 
 fn checkin_tls(pool: &TlsConnPool, key: String, stream: TlsClientStream) {
     if let Ok(mut map) = pool.lock() {
         let now = Instant::now();
+        prune_expired_pool_entries(&mut map, now, TLS_POOL_IDLE_TTL);
         let list = map.entry(key).or_default();
-        list.retain(|e| now.saturating_duration_since(e.last_used) <= TLS_POOL_IDLE_TTL);
         if list.len() < MAX_IDLE_TLS_PER_UPSTREAM {
-            list.push(PooledTls {
-                stream,
+            list.push(PooledSlot {
+                item: stream,
                 last_used: now,
             });
         }
@@ -899,5 +916,35 @@ mod tests {
             try_decode_http_chunked(b"4\r\nabcd\r\n2\r\nef\r\n0\r\n\r\n").unwrap(),
             Some(b"abcdef".to_vec())
         );
+    }
+
+    #[test]
+    fn tls_pool_prunes_expired_entries_across_all_keys() {
+        let now = Instant::now();
+        let stale_ts = now - Duration::from_secs(60);
+        let fresh_ts = now - Duration::from_secs(5);
+        let mut map: HashMap<String, Vec<PooledSlot<u32>>> = HashMap::new();
+        map.insert(
+            "doh|1.0.0.2:443|security.cloudflare-dns.com".to_string(),
+            vec![
+                PooledSlot { item: 1, last_used: stale_ts },
+                PooledSlot { item: 2, last_used: stale_ts },
+            ],
+        );
+        map.insert(
+            "doh|1.1.1.2:443|security.cloudflare-dns.com".to_string(),
+            vec![
+                PooledSlot { item: 3, last_used: stale_ts },
+                PooledSlot { item: 4, last_used: fresh_ts },
+            ],
+        );
+
+        prune_expired_pool_entries(&mut map, now, TLS_POOL_IDLE_TTL);
+        assert!(!map.contains_key("doh|1.0.0.2:443|security.cloudflare-dns.com"));
+        let active = map
+            .get("doh|1.1.1.2:443|security.cloudflare-dns.com")
+            .expect("fresh key must remain");
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].item, 4);
     }
 }

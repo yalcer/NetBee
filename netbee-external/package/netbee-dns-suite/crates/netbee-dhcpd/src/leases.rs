@@ -138,6 +138,7 @@ impl DhcpRuntime {
             return;
         };
         let now = now_unix_secs();
+        let mut pruned_expired = false;
 
         // Supports both NetBee's split format (`leases` + `static_leases`) and
         // AdGuardHome's legacy `leases.json` format (`leases` with `"static": true`).
@@ -171,6 +172,8 @@ impl DhcpRuntime {
                                 },
                             );
                         }
+                    } else {
+                        pruned_expired = true;
                     }
                 }
             }
@@ -191,6 +194,11 @@ impl DhcpRuntime {
                     }
                 }
             }
+        }
+
+        if pruned_expired {
+            self.dirty = true;
+            let _ = self.save_leases();
         }
     }
 
@@ -695,6 +703,34 @@ mod tests {
         let reloaded = DhcpRuntime::load(dir.join("dhcp.json"), dir.join("leases.json"));
         assert_eq!(reloaded.sorted_static_leases().len(), 1);
         assert_eq!(reloaded.active_dynamic_leases().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prunes_expired_dynamic_leases_from_disk_on_load() {
+        let dir = std::env::temp_dir().join(format!(
+            "netbee_dhcp_prune_{}_{}",
+            std::process::id(),
+            now_unix_secs()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let leases_path = dir.join("leases.json");
+        let future_exp = netbee_ipc::netutil::format_rfc3339_utc(now_unix_secs() + 3600);
+        let stale_exp = netbee_ipc::netutil::format_rfc3339_utc(now_unix_secs().saturating_sub(86400));
+        let seed = format!(
+            r#"{{"version":1,"leases":[{{"mac":"02:aa:bb:cc:dd:01","ip":"192.168.10.105","hostname":"stale-dev","expires":"{stale_exp}"}},{{"mac":"02:aa:bb:cc:dd:02","ip":"192.168.10.106","hostname":"fresh-dev","expires":"{future_exp}"}}],"static_leases":[{{"mac":"02:aa:bb:cc:dd:03","ip":"192.168.10.50","hostname":"nas"}}]}}"#
+        );
+        fs::write(&leases_path, seed).unwrap();
+
+        let rt = DhcpRuntime::load(dir.join("dhcp.json"), leases_path.clone());
+        assert_eq!(rt.active_dynamic_leases().len(), 1);
+        assert_eq!(rt.active_dynamic_leases()[0].hostname, "fresh-dev");
+        assert_eq!(rt.sorted_static_leases().len(), 1);
+
+        let disk_after = fs::read_to_string(&leases_path).unwrap();
+        assert!(!disk_after.contains("stale-dev"), "expired lease remained on disk: {disk_after}");
+        assert!(disk_after.contains("fresh-dev"));
+        assert!(disk_after.contains("nas"));
         let _ = fs::remove_dir_all(&dir);
     }
 }
