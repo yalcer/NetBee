@@ -992,7 +992,7 @@
 }
 
 .q-fw-posture-item:hover {
-  border-color: var(--q-border-strong);
+  border-color: var(--q-primary-border);
 }
 
 .q-fw-posture-item.is-enabled {
@@ -1610,7 +1610,7 @@
 }
 
 .q-setup-mode-card:hover {
-  border-color: var(--q-border-strong);
+  border-color: var(--q-primary-border);
   background-color: var(--q-surface-hover);
 }
 

@@ -16,7 +16,6 @@
     mountToken: 0,
     rendered: false,
     range: '15m',
-    chartPaused: false,
     chartHovering: false,
     devicesSummary: null,
     adblockStats: null,
@@ -167,21 +166,10 @@
       if (d && d.name) byName[String(d.name).toLowerCase()] = d;
     });
 
-    var wanMode = String((wanCfg && wanCfg.mode) || 'dhcp').toLowerCase();
-    var wanClientSpec;
-    if (wanMode === 'static') {
-      wanClientSpec = { staticMode: true, label: 'WAN Client', activeText: 'Static IP', offText: 'Static IP', optional: false, route: '#/network/interfaces' };
-    } else if (wanMode === 'pppoe' || wanMode === 'ont_vlan') {
-      wanClientSpec = { keys: ['pppd'], label: 'WAN PPPoE', activeText: 'Connected', offText: 'Disconnected', optional: false, route: '#/network/interfaces' };
-    } else {
-      wanClientSpec = { keys: ['dhcpcd'], label: 'WAN Client', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/network/interfaces' };
-    }
-
     var specs = [
       { keys: ['nftables'], label: 'Firewall', activeText: 'Active', offText: 'Stopped', optional: false, route: '#/security/firewall' },
-      { keys: ['netbee-dnsd', 'adguardhome'], label: 'DNS Resolver', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/network/services' },
+      { keys: ['netbee-dnsd'], label: 'DNS Resolver', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/network/services' },
       { keys: ['netbee-dhcpd'], label: 'LAN DHCP', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/network/services' },
-      wanClientSpec,
       { keys: ['chronyd', 'chrony'], label: 'NTP Sync', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/system/settings?tab=general' },
       { keys: ['dropbear'], label: 'SSH Server', activeText: 'Enabled', offText: 'Disabled', optional: true, route: '#/system/access?tab=ssh' },
       { customUp: Boolean(watchdogCfg && watchdogCfg.config && watchdogCfg.config.enabled), label: 'Watchdog', activeText: 'Armed', offText: 'Disabled', optional: true, route: '#/system/settings?tab=watchdog' }
@@ -285,10 +273,10 @@
       };
     }
     var daemons = (snapshot && snapshot.daemons) || (Hive.store ? Hive.store.getState().daemons : []) || [];
-    var aghDaemon = daemons.find(function (d) { var n = String((d && d.name) || '').toLowerCase(); return n === 'netbee-dnsd' || n === 'adguardhome'; });
-    var aghUp = aghDaemon ? Boolean(aghDaemon.running) : true;
+    var dnsDaemon = daemons.find(function (d) { return String((d && d.name) || '').toLowerCase() === 'netbee-dnsd'; });
+    var dnsUp = dnsDaemon ? Boolean(dnsDaemon.running) : true;
     var $abBar = state.$root.find('#q-ov-ab-bar');
-    if (!aghUp) {
+    if (!dnsUp) {
       state.$root.find('#q-ov-ab-val').html('<span class="q-text-danger">Stopped</span>');
       state.$root.find('#q-ov-ab-sub').text('DNS filtering engine offline');
       state.$root.find('#q-ov-ab-right').text('Manage →');
@@ -371,10 +359,6 @@
       '          <p class="q-card-subtitle">Live 60-second rolling stream (2s resolution) and historical bandwidth (1h / 24h).</p>' +
       '        </div>' +
       '        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">' +
-      '          <button type="button" class="ui small secondary button" id="q-ov-live-toggle" aria-pressed="false" title="Pause or resume chart updates">' +
-      '            <span id="q-ov-live-icon"><i data-lucide="pause" class="q-icon q-icon-sm"></i></span>' +
-      '            <span id="q-ov-live-label">Pause</span>' +
-      '          </button>' +
       '          <div class="ui small buttons" id="q-ov-range-group" role="group" aria-label="Throughput timeframe">' +
       '            <button type="button" class="ui button' + (state.range === '15m' ? ' active' : '') + '" data-range="15m">Live</button>' +
       '            <button type="button" class="ui button' + (state.range === '1h' ? ' active' : '') + '" data-range="1h">1h</button>' +
@@ -534,22 +518,9 @@
         : '<span class="ui mini label">Off</span>'
     );
 
-    var $liveToggle = state.$root.find('#q-ov-live-toggle');
-    $liveToggle
-      .prop('hidden', state.range !== '15m')
-      .attr('aria-pressed', String(state.chartPaused))
-      .toggleClass('active', state.chartPaused);
-    var desiredIcon = state.chartPaused ? 'play' : 'pause';
-    if ($liveToggle.attr('data-icon-state') !== desiredIcon) {
-      $liveToggle.attr('data-icon-state', desiredIcon);
-      state.$root.find('#q-ov-live-label').text(state.chartPaused ? 'Resume Chart' : 'Pause Chart');
-      state.$root.find('#q-ov-live-icon').html('<i data-lucide="' + desiredIcon + '" class="q-icon q-icon-sm"></i>');
-      if (Hive.icons) Hive.icons.render($liveToggle[0]);
-    }
-
     var series = (sys.throughput && sys.throughput[state.range]) || [{ label: 'Now', rx: 0, tx: 0 }];
     if (!series.length) series = [{ label: 'Now', rx: 0, tx: 0 }];
-    if (forceChart || (!state.chartPaused && !state.chartHovering)) {
+    if (forceChart || !state.chartHovering) {
       var latestPt = series[series.length - 1] || { rx: 0, tx: 0 };
       var peakRx = series.reduce(function (m, p) { return Math.max(m, Number(p.rx || 0)); }, 0);
       var peakTx = series.reduce(function (m, p) { return Math.max(m, Number(p.tx || 0)); }, 0);
@@ -727,18 +698,13 @@
       }
     });
 
-    $container.on('click.qOverview', '#q-ov-live-toggle', function () {
-      state.chartPaused = !state.chartPaused;
-      patchTelemetry(snapshotFromStore(), !state.chartPaused);
-    });
-
     state.stateListener = function (e) {
       var reason = e && e.detail ? e.detail.reason : '';
       if (state.rendered) {
         if (reason === 'apply' || reason === 'bootstrap' || reason === 'service-refresh') {
           hydrateAuxiliaryKpis(token);
         }
-        patchTelemetry(snapshotFromStore(), reason !== 'telemetry' && !state.chartPaused);
+        patchTelemetry(snapshotFromStore(), reason !== 'telemetry');
       }
     };
     window.addEventListener('hive:statechange', state.stateListener);
