@@ -35,7 +35,7 @@ etc/default/dropbear
 root/.ssh/authorized_keys
 "
 
-# Legacy AdGuardHome paths remain accepted during restore so pre-0.3.7 backups
+# Legacy AdGuardHome paths remain accepted during restore so pre-0.4.0 backups
 # auto-migrate cleanly to /etc/netbee/{dns,dhcp}.json.
 LEGACY_RESTORE_PATHS="
 etc/adguardhome/AdGuardHome.yaml

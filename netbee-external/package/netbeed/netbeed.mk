@@ -8,7 +8,7 @@
 #
 ################################################################################
 
-NETBEED_VERSION = 0.3.6
+NETBEED_VERSION = 0.4.0
 NETBEED_SITE = $(NETBEED_PKGDIR)/src
 NETBEED_SITE_METHOD = local
 NETBEED_LICENSE = AGPL-3.0-only

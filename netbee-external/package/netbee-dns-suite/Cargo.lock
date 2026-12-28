@@ -4,14 +4,14 @@ version = 4
 
 [[package]]
 name = "netbee-dhcpd"
-version = "0.3.6"
+version = "0.4.0"
 dependencies = [
  "netbee-ipc",
 ]
 
 [[package]]
 name = "netbee-dnsd"
-version = "0.3.6"
+version = "0.4.0"
 dependencies = [
  "netbee-filter",
  "netbee-ipc",
@@ -19,11 +19,11 @@ dependencies = [
 
 [[package]]
 name = "netbee-filter"
-version = "0.3.6"
+version = "0.4.0"
 dependencies = [
  "netbee-ipc",
 ]
 
 [[package]]
 name = "netbee-ipc"
-version = "0.3.6"
+version = "0.4.0"

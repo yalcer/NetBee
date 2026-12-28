@@ -8,7 +8,7 @@
 //! `/var/lib/netbee-dhcp/leases.json`.
 //!
 //! Invoked automatically by `S00netbee-data` on first boot after an OTA upgrade
-//! or `.nbak` backup restore from pre-0.3.7 releases so user blocklists, custom
+//! or `.nbak` backup restore from pre-0.4.0 releases so user blocklists, custom
 //! rules, rewrites, blocked services, DHCP ranges, custom options, and static
 //! leases survive untouched.
 
