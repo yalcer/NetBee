@@ -552,6 +552,30 @@ func syncInitScriptAutostarts(disabled []string) {
 	}
 }
 
+func isServiceDisabled(disabled []string, name string) bool {
+	for _, item := range disabled {
+		if item == name {
+			return true
+		}
+	}
+	return false
+}
+
+// reconcileDropbearOnBoot ensures Dropbear SSH is running when enabled in state.json,
+// covering the first boot after an OTA upgrade from an older slot whose post-install
+// hook did not rename K50dropbear -> S50dropbear.
+func reconcileDropbearOnBoot(disabled []string) {
+	if isServiceDisabled(disabled, "dropbear") {
+		return
+	}
+	if _, err := os.Stat("/etc/init.d/S50dropbear"); err != nil {
+		return
+	}
+	if !sys.ServiceRunning("dropbear") {
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S50dropbear", "start")
+	}
+}
+
 func (s *Server) handleListServices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"services": sys.ListServicesWithDisabled(s.Store.Get().DisabledServices),

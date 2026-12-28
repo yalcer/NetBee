@@ -198,6 +198,39 @@ func (lt *localTelemetry) ReadEvents(limit int, category, level string) ([]Telem
 	return matched, byLevel, byCategory
 }
 
+var raucLastFailLogPath = "/data/rauc-last-fail.log"
+
+func (lt *localTelemetry) hasRecordedEvent(category, code, metaKey, metaVal string) bool {
+	if lt == nil {
+		return false
+	}
+	events, _, _ := lt.ReadEvents(200, category, "")
+	for _, ev := range events {
+		if ev.Code == code && ev.Meta[metaKey] == metaVal {
+			return true
+		}
+	}
+	return false
+}
+
+func (lt *localTelemetry) recordLastFailLogIfNew(failPath string) {
+	if lt == nil || failPath == "" {
+		return
+	}
+	rawFail, err := os.ReadFile(failPath)
+	if err != nil || len(rawFail) == 0 {
+		return
+	}
+	firstLine := strings.TrimSpace(strings.SplitN(string(rawFail), "\n", 2)[0])
+	if lt.hasRecordedEvent("ota", "last_fail_log_present", "header", firstLine) {
+		return
+	}
+	lt.RecordThrottled("rauc_last_fail:"+firstLine, 24*time.Hour, "warn", "ota", "last_fail_log_present", "Previous RAUC boot health failure diagnostic exists on /data", map[string]string{
+		"header": firstLine,
+		"path":   failPath,
+	})
+}
+
 func (lt *localTelemetry) Clear() error {
 	if lt == nil || lt.path == "" {
 		return nil
@@ -225,13 +258,7 @@ func (s *Server) StartTelemetryMonitor(ctx context.Context) {
 			"uptime": strconv.FormatInt(ov.UptimeSec, 10) + "s",
 		})
 
-		if rawFail, err := os.ReadFile("/data/rauc-last-fail.log"); err == nil && len(rawFail) > 0 {
-			firstLine := strings.TrimSpace(strings.SplitN(string(rawFail), "\n", 2)[0])
-			s.telemetry.RecordThrottled("rauc_last_fail:"+firstLine, 24*time.Hour, "warn", "ota", "last_fail_log_present", "Previous RAUC boot health failure diagnostic exists on /data", map[string]string{
-				"header": firstLine,
-				"path":   "/data/rauc-last-fail.log",
-			})
-		}
+		s.telemetry.recordLastFailLogIfNew(raucLastFailLogPath)
 
 		// Seed in-memory neighbor presence tracker at boot and sample every 60s (RAM only)
 		s.sampleNeighborPresence()
@@ -284,7 +311,7 @@ func (s *Server) handleGetTelemetryEvents(w http.ResponseWriter, r *http.Request
 
 	events, byLevel, byCategory := s.telemetry.ReadEvents(limit, category, level)
 	lastFailPreview := ""
-	if rawFail, err := os.ReadFile("/data/rauc-last-fail.log"); err == nil && len(rawFail) > 0 {
+	if rawFail, err := os.ReadFile(raucLastFailLogPath); err == nil && len(rawFail) > 0 {
 		if len(rawFail) > 4096 {
 			lastFailPreview = string(rawFail[:4096]) + "\n... (truncated)"
 		} else {
@@ -307,6 +334,7 @@ func (s *Server) handleClearTelemetryEvents(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	_ = os.Remove(raucLastFailLogPath)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

@@ -169,13 +169,22 @@ case "$EVENT" in
 			# 2. Merge root password hash cleanly without clobbering new system accounts
 			merge_shadow_hashes
 
-			# 3. Preserve user-disabled SysV init services (K??* state)
+			# 3. Preserve user-disabled (K??*) and user-enabled (S??*) SysV init service states
+			# (e.g., Dropbear SSH ships disabled as K50dropbear and must remain enabled if the user turned it on)
 			for kscript in /etc/init.d/K[0-9][0-9]*; do
 				[ -f "$kscript" ] || continue
 				name="$(basename "$kscript")"
 				base="${name#K}"
 				if [ -f "${SLOT_MNT}/etc/init.d/S${base}" ]; then
 					mv -f "${SLOT_MNT}/etc/init.d/S${base}" "${SLOT_MNT}/etc/init.d/K${base}"
+				fi
+			done
+			for sscript in /etc/init.d/S[0-9][0-9]*; do
+				[ -f "$sscript" ] || continue
+				name="$(basename "$sscript")"
+				base="${name#S}"
+				if [ -f "${SLOT_MNT}/etc/init.d/K${base}" ]; then
+					mv -f "${SLOT_MNT}/etc/init.d/K${base}" "${SLOT_MNT}/etc/init.d/S${base}"
 				fi
 			done
 

@@ -268,7 +268,7 @@ type State struct {
 	WAN              WANState                 `json:"wan"`
 	LAN              LANState                 `json:"lan"`
 	InterfaceLabels  map[string]string        `json:"interface_labels,omitempty"`
-	DisabledServices []string                 `json:"disabled_services,omitempty"`
+	DisabledServices []string                 `json:"disabled_services"`
 	DHCPOptions      []string                 `json:"dhcp_options,omitempty"`
 	Watchdog         WatchdogState            `json:"watchdog"`
 	DDNS             DDNSState                `json:"ddns"`
@@ -499,12 +499,41 @@ type Store struct {
 	state State
 }
 
+var dropbearEnabledInitPath = "/etc/init.d/S50dropbear"
+
+func loadStateFromJSON(data []byte) (State, error) {
+	st := DefaultState()
+	if err := json.Unmarshal(data, &st); err != nil {
+		return st, err
+	}
+	// Legacy state.json files written before DisabledServices dropped omitempty omitted the
+	// key whenever Dropbear SSH was enabled; preserve enabled state if S50dropbear is on disk.
+	var rawFields map[string]json.RawMessage
+	if json.Unmarshal(data, &rawFields) == nil {
+		if _, explicit := rawFields["disabled_services"]; !explicit {
+			if _, err := os.Stat(dropbearEnabledInitPath); err == nil {
+				filtered := make([]string, 0, len(st.DisabledServices))
+				for _, svc := range st.DisabledServices {
+					if svc != "dropbear" {
+						filtered = append(filtered, svc)
+					}
+				}
+				st.DisabledServices = filtered
+			}
+		}
+	}
+	normalizeState(&st)
+	return st, nil
+}
+
 func NewStore(path string) (*Store, error) {
 	s := &Store{path: path, state: DefaultState()}
 	if data, err := os.ReadFile(path); err == nil {
-		if err := json.Unmarshal(data, &s.state); err != nil {
-			return nil, err
+		loaded, uErr := loadStateFromJSON(data)
+		if uErr != nil {
+			return nil, uErr
 		}
+		s.state = loaded
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -628,9 +657,11 @@ func (s *Store) Reload() error {
 	defer s.mu.Unlock()
 	next := DefaultState()
 	if data, err := os.ReadFile(s.path); err == nil {
-		if err := json.Unmarshal(data, &next); err != nil {
-			return err
+		loaded, uErr := loadStateFromJSON(data)
+		if uErr != nil {
+			return uErr
 		}
+		next = loaded
 	} else if !os.IsNotExist(err) {
 		return err
 	}

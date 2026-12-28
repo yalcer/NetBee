@@ -134,3 +134,68 @@ func TestStoreCRUDDeepCopyIsolationAndReload(t *testing.T) {
 		t.Fatalf("Reload did not pick up on-disk state")
 	}
 }
+
+func TestDisabledServicesPersistsEmptyAcrossReloadAndLegacyMigration(t *testing.T) {
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "state.json")
+
+	// 1. Fresh store defaults to dropbear disabled
+	st, err := NewStore(statePath)
+	if err != nil {
+		t.Fatalf("NewStore failed: %v", err)
+	}
+	if got := st.Get().DisabledServices; len(got) != 1 || got[0] != "dropbear" {
+		t.Fatalf("expected default DisabledServices=[dropbear], got %v", got)
+	}
+
+	// 2. Enabling dropbear clears DisabledServices to [] and MUST persist as explicit empty array
+	if err := st.Update(func(s *State) error {
+		s.DisabledServices = []string{}
+		return nil
+	}); err != nil {
+		t.Fatalf("Update failed: %v", err)
+	}
+	reloaded, err := NewStore(statePath)
+	if err != nil {
+		t.Fatalf("reloaded NewStore failed: %v", err)
+	}
+	if got := reloaded.Get().DisabledServices; len(got) != 0 {
+		t.Fatalf("enabled dropbear reverted after reload: DisabledServices=%v", got)
+	}
+
+	// 3. Re-disabling dropbear persists ["dropbear"] cleanly
+	if err := reloaded.Update(func(s *State) error {
+		s.DisabledServices = []string{"dropbear"}
+		return nil
+	}); err != nil {
+		t.Fatalf("Update disable failed: %v", err)
+	}
+	reloaded2, err := NewStore(statePath)
+	if err != nil {
+		t.Fatalf("reloaded2 NewStore failed: %v", err)
+	}
+	if got := reloaded2.Get().DisabledServices; len(got) != 1 || got[0] != "dropbear" {
+		t.Fatalf("expected DisabledServices=[dropbear], got %v", got)
+	}
+
+	// 4. Legacy state.json omitting disabled_services preserves enabled dropbear if S50dropbear exists
+	legacyPath := filepath.Join(dir, "legacy-state.json")
+	if err := os.WriteFile(legacyPath, []byte(`{"lan":{"ip":"192.168.10.1"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fakeInit := filepath.Join(dir, "S50dropbear")
+	if err := os.WriteFile(fakeInit, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	origInit := dropbearEnabledInitPath
+	dropbearEnabledInitPath = fakeInit
+	defer func() { dropbearEnabledInitPath = origInit }()
+
+	legacyStore, err := NewStore(legacyPath)
+	if err != nil {
+		t.Fatalf("legacy NewStore failed: %v", err)
+	}
+	if got := legacyStore.Get().DisabledServices; len(got) != 0 {
+		t.Fatalf("expected legacy migration with S50dropbear to keep dropbear enabled, got %v", got)
+	}
+}

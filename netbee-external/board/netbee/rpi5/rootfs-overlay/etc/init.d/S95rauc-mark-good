@@ -113,11 +113,19 @@ check_and_mark_good() {
 	[ -r /etc/netbee/netif.env ] && . /etc/netbee/netif.env
 
 	# Wait up to 45 seconds for netbeed HTTPS health endpoint and LAN IPv4 address
+	was_pending_tryboot=0
+	if is_unconfirmed_tryboot_slot "$slot"; then
+		was_pending_tryboot=1
+	fi
 	i=0
 	while [ "$i" -lt 45 ]; do
 		if netbeed_healthy && [ -d "/sys/class/net/${LAN_IF}" ]; then
 			if ip addr show dev "$LAN_IF" 2>/dev/null | grep -q "inet "; then
 				if rauc status mark-good >/dev/null 2>&1; then
+					# Clear any older rollback failure diagnostic once a new tryboot OTA confirms healthy
+					if [ "$was_pending_tryboot" -eq 1 ] && [ -f /data/rauc-last-fail.log ]; then
+						rm -f /data/rauc-last-fail.log 2>/dev/null || true
+					fi
 					logger -t rauc-health "Confirmed active RAUC slot ${slot} as good (netbeed /api/v1/health & ${LAN_IF} healthy)"
 					[ -x /usr/sbin/netbee-telemetry ] && /usr/sbin/netbee-telemetry record info ota slot_marked_good "Confirmed active RAUC slot ${slot} as good" "lan_if=${LAN_IF}" || true
 				else

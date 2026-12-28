@@ -3251,3 +3251,35 @@ func TestSmartQoSFlowdEndpoints(t *testing.T) {
 	_ = ln.Close()
 	<-done
 }
+
+func TestTelemetryLastFailLogDedupAcrossReboots(t *testing.T) {
+	dir := t.TempDir()
+	storePath := filepath.Join(dir, "events.jsonl")
+	failPath := filepath.Join(dir, "rauc-last-fail.log")
+	if err := os.WriteFile(failPath, []byte("=== DIAG Sat Dec 19 20:06:51 +03 2026 ===\nboot failed\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate boot #1: records warning once
+	lt1 := &localTelemetry{path: storePath, slot: "A", version: "0.4.0", cooldown: map[string]time.Time{}}
+	lt1.recordLastFailLogIfNew(failPath)
+
+	// Simulate boot #2 with fresh in-memory lastSent map: must NOT duplicate same header
+	lt2 := &localTelemetry{path: storePath, slot: "B", version: "0.4.0", cooldown: map[string]time.Time{}}
+	lt2.recordLastFailLogIfNew(failPath)
+
+	events, _, _ := lt2.ReadEvents(50, "ota", "warn")
+	if len(events) != 1 || events[0].Code != "last_fail_log_present" {
+		t.Fatalf("expected exactly 1 deduplicated last_fail_log_present warn across reboots, got %d: %+v", len(events), events)
+	}
+
+	// New failure header must be recorded cleanly
+	if err := os.WriteFile(failPath, []byte("=== DIAG Mon Dec 28 14:00:00 +03 2026 ===\nnew failure\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lt2.recordLastFailLogIfNew(failPath)
+	events2, _, _ := lt2.ReadEvents(50, "ota", "warn")
+	if len(events2) != 2 {
+		t.Fatalf("expected 2 warn events after new failure header, got %d", len(events2))
+	}
+}

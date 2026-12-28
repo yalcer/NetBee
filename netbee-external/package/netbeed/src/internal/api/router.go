@@ -486,6 +486,7 @@ func (s *Server) RestoreRuntimeOnBoot() {
 	}
 	st := s.Store.Get()
 	syncInitScriptAutostarts(st.DisabledServices)
+	reconcileDropbearOnBoot(st.DisabledServices)
 	if _, err := os.Stat(nftVarsPath); err == nil {
 		_ = syncNetIfConfigs(st)
 		ipv6Enabled := st.WAN.IPv6PD || radvdConfExists()
