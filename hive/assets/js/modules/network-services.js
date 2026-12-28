@@ -66,7 +66,7 @@
     if (v6Port) {
       return Hive.validators.isIPv6(v6Port[1]) && Hive.validators.isPortNumber(Number(v6Port[2]));
     }
-    return /^(udp|tcp|tls|https|h3|quic|sdns):\/\/\S+$/i.test(s);
+    return /^(udp|tcp|tls|https):\/\/\S+$/i.test(s);
   }
 
   function validBootstrapResolver(val) {
@@ -540,11 +540,8 @@
       state.$root.find('#q-dns-en-server').val(encryption.server_name || encryption.serverName || '');
       state.$root.find('#q-dns-en-https-port').val(encryption.port_https !== undefined ? encryption.port_https : (encryption.portHttps !== undefined ? encryption.portHttps : 0));
       state.$root.find('#q-dns-en-dot-port').val(encryption.port_dns_over_tls !== undefined ? encryption.port_dns_over_tls : (encryption.portDnsOverTls !== undefined ? encryption.portDnsOverTls : 853));
-      state.$root.find('#q-dns-en-doq-port').val(encryption.port_dns_over_quic !== undefined ? encryption.port_dns_over_quic : (encryption.portDnsOverQuic !== undefined ? encryption.portDnsOverQuic : 853));
-      state.$root.find('#q-dns-en-dnscrypt-port').val(encryption.port_dnscrypt || 0);
       state.$root.find('#q-dns-en-cert-path').val(encryption.certificate_path || encryption.certificatePath || '');
       state.$root.find('#q-dns-en-key-path').val(encryption.private_key_path || encryption.privateKeyPath || '');
-      state.$root.find('#q-dns-en-dnscrypt-file').val(encryption.dnscrypt_config_file || '');
       state.$root.find('#q-dns-en-cert-chain').val(decodeCertificateChain(encryption.certificate_chain));
       state.$root.find('#q-dns-en-private-key').val('');
       state.$root.find('#q-dns-mobile-host').val(encryption.server_name || encryption.serverName || '');
@@ -920,7 +917,7 @@
         '            <div class="field">' +
         '              <label for="q-dns-upstreams">Upstream DNS Servers</label>' +
         '              <textarea id="q-dns-upstreams" rows="5" class="q-mono" placeholder="tls://1.1.1.1&#10;https://dns.quad9.net/dns-query"></textarea>' +
-        '              <div class="q-field-hint">One per line. Supports IP, <code>tls://</code>, <code>https://</code>, <code>quic://</code>, and domain-scoped <code>[/lan/]192.168.10.2</code>.</div>' +
+        '              <div class="q-field-hint">One per line. Supports IP, <code>tls://</code>, <code>https://</code>, and domain-scoped <code>[/lan/]192.168.10.2</code>.</div>' +
         '            </div>' +
         '            <div class="field">' +
         '              <label>Upstream Query Mode</label>' +
@@ -1131,8 +1128,8 @@
         '    <div class="q-card" style="margin-top:var(--q-space-4);">' +
         '      <div class="q-collapsible-toggle-bar">' +
         '        <div>' +
-        '          <h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Advanced DNS Access Control &amp; Encrypted Listeners (DoH / DoT / DoQ)</span></h2>' +
-        '          <p class="q-card-subtitle">Configure per-client allow/deny DNS ACLs, router-hosted DoH/DoT/DoQ TLS certificates, and Apple mobileconfig profiles.</p>' +
+        '          <h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Advanced DNS Access Control &amp; Encrypted Listeners (DoH / DoT)</span></h2>' +
+        '          <p class="q-card-subtitle">Configure per-client allow/deny DNS ACLs, router-hosted DoH/DoT TLS certificates, and Apple mobileconfig profiles.</p>' +
         '        </div>' +
         '        <button type="button" class="ui secondary small button q-adv-toggle-btn" id="q-dns-adv-sec-toggle" data-target="#q-dns-adv-sec-body" data-show-label="Show Access &amp; Encryption" data-hide-label="Hide Access &amp; Encryption" aria-expanded="false">' +
         '          <i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>Show Access &amp; Encryption</span>' +
@@ -1180,12 +1177,12 @@
         '        <span class="q-dns-section-icon" aria-hidden="true"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i></span>' +
         '        <div>' +
         '          <h2 class="q-dns-section-title">Encrypted DNS &amp; Client Profiles</h2>' +
-        '          <p class="q-dns-section-desc">Serve DoH, DoT, DoQ, and DNSCrypt endpoints with TLS certificates and generate Apple device profiles.</p>' +
+        '          <p class="q-dns-section-desc">Serve DNS-over-HTTPS (DoH) and DNS-over-TLS (DoT) endpoints with TLS certificates and generate Apple device profiles.</p>' +
         '        </div>' +
         '      </div>' +
         '      <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '        <div class="q-card-header">' +
-        '          <div><h2 class="q-card-title">Encrypted DNS Listeners</h2><p class="q-card-subtitle">Configure DoH, DoT, DoQ, and DNSCrypt listeners with TLS certificates. Saved immediately.</p></div>' +
+        '          <div><h2 class="q-card-title">Encrypted DNS Listeners</h2><p class="q-card-subtitle">Configure DoH and DoT listeners with TLS certificates. Saved immediately.</p></div>' +
         '          <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
         '            <button type="button" class="ui mini secondary button" id="q-dns-encryption-validate">Validate</button>' +
         '            <button type="button" class="ui mini primary button" id="q-dns-encryption-save">Save Encryption</button>' +
@@ -1195,7 +1192,7 @@
         '          <div class="two fields">' +
         '            <div class="field">' +
         '              <div class="ui toggle checkbox" id="q-dns-en-enabled-chk" style="margin-top:6px;"><input type="checkbox" id="q-dns-en-enabled"><label for="q-dns-en-enabled">Enable Encrypted DNS</label></div>' +
-        '              <div class="q-field-hint">Serve DNS-over-HTTPS, DNS-over-TLS, and DNS-over-QUIC listeners.</div>' +
+        '              <div class="q-field-hint">Serve DNS-over-HTTPS (DoH) and DNS-over-TLS (DoT) listeners.</div>' +
         '            </div>' +
         '            <div class="field">' +
         '              <label for="q-dns-en-server">Server Name</label>' +
@@ -1203,21 +1200,18 @@
         '              <div class="q-field-hint">FQDN matching the TLS certificate SAN/CN.</div>' +
         '            </div>' +
         '          </div>' +
-        '          <div class="four fields">' +
+        '          <div class="two fields">' +
         '            <div class="field"><label for="q-dns-en-https-port">HTTPS (DoH) Port</label><input id="q-dns-en-https-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">0 disables; avoid 443 (used by Hive).</div></div>' +
         '            <div class="field"><label for="q-dns-en-dot-port">DoT Port</label><input id="q-dns-en-dot-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">Default 853.</div></div>' +
-        '            <div class="field"><label for="q-dns-en-doq-port">DoQ Port</label><input id="q-dns-en-doq-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">Default 853.</div></div>' +
-        '            <div class="field"><label for="q-dns-en-dnscrypt-port">DNSCrypt Port</label><input id="q-dns-en-dnscrypt-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">0 disables.</div></div>' +
         '          </div>' +
         '          <div class="field">' +
         '            <div class="ui toggle checkbox" id="q-dns-en-plain-chk"><input type="checkbox" id="q-dns-en-plain"><label for="q-dns-en-plain">Allow Plain DNS (Port 53)</label></div>' +
         '          </div>' +
         '          <div id="q-dns-en-disabled-note" class="q-field-hint" style="margin-top:4px;">Enable Encrypted DNS above to configure TLS certificate paths, PEM chains, and private keys.</div>' +
         '          <div id="q-dns-en-cert-fields" hidden>' +
-        '            <div class="three fields">' +
+        '            <div class="two fields">' +
         '              <div class="field"><label for="q-dns-en-cert-path">Certificate Path</label><input id="q-dns-en-cert-path" type="text" class="q-mono" autocomplete="off"><div class="q-field-hint">Path on router filesystem.</div></div>' +
         '              <div class="field"><label for="q-dns-en-key-path">Private Key Path</label><input id="q-dns-en-key-path" type="text" class="q-mono" autocomplete="off"><div class="q-field-hint">Path on router filesystem.</div></div>' +
-        '              <div class="field"><label for="q-dns-en-dnscrypt-file">DNSCrypt Config File</label><input id="q-dns-en-dnscrypt-file" type="text" class="q-mono" autocomplete="off"><div class="q-field-hint">Optional YAML config path.</div></div>' +
         '            </div>' +
         '            <div class="two fields" style="margin-bottom:0;">' +
         '              <div class="field">' +
@@ -1439,9 +1433,7 @@
         server_name: $.trim(state.$root.find('#q-dns-en-server').val()),
         port_https: Number(state.$root.find('#q-dns-en-https-port').val()) || 0,
         port_dns_over_tls: Number(state.$root.find('#q-dns-en-dot-port').val()) || 0,
-        port_dns_over_quic: Number(state.$root.find('#q-dns-en-doq-port').val()) || 0,
-        port_dnscrypt: Number(state.$root.find('#q-dns-en-dnscrypt-port').val()) || 0,
-        dnscrypt_config_file: $.trim(state.$root.find('#q-dns-en-dnscrypt-file').val()),
+        port_dns_over_quic: 0,
         certificate_path: $.trim(state.$root.find('#q-dns-en-cert-path').val()),
         private_key_path: privateKeyPath,
         private_key_saved: Boolean(!privateKeyPem && !privateKeyPath && state.dns.encryption && state.dns.encryption.private_key_saved),
@@ -1666,7 +1658,7 @@
       }
       var fallbackServers = String($('#q-dns-fallback').val() || '').split('\n').map(function (s) { return $.trim(s); }).filter(Boolean);
       if (!fallbackServers.every(validUpstreamResolver)) {
-        Hive.ui.notify({ title: 'Invalid Fallback DNS', message: 'Provide valid resolver addresses or tls://, https://, or quic:// endpoints.', type: 'error' });
+        Hive.ui.notify({ title: 'Invalid Fallback DNS', message: 'Provide valid resolver addresses or tls:// or https:// endpoints.', type: 'error' });
         return;
       }
       var blockingMode = $('#q-dns-blocking-mode').val() || 'default';

@@ -39,7 +39,9 @@ use crate::fetcher::{
     fetch_filter_list, filter_cache_path, save_cached_filter, BUILTIN_PARENTAL_BASELINE,
     BUILTIN_SAFEBROWSING_BASELINE, DEFAULT_PARENTAL_FEED_URL, DEFAULT_SAFEBROWSING_FEED_URL,
 };
+use crate::querylog::QueryLog;
 use crate::ratelimit::RateLimiter;
+use crate::stats::DnsStats;
 use crate::upstream::UpstreamPool;
 
 /// Maximum simultaneous background optimistic-cache refresh tasks.
@@ -100,10 +102,14 @@ pub struct DnsRuntime {
     pub leases: Arc<LeaseDirectory>,
     pub filter_snapshot: RwLock<Arc<FilterSnapshot>>,
     pub services: Arc<ServiceCatalog>,
+    pub querylog: Arc<QueryLog>,
+    pub stats: Arc<DnsStats>,
     /// Optional deadline when a temporary protection pause automatically expires.
     pub protection_resume_at: Mutex<Option<Instant>>,
     /// Incremented whenever `bind_hosts` or `port` changes to trigger listener hot-rebind.
     pub listener_gen: AtomicU64,
+    /// Incremented whenever TLS encryption settings change to hot-reload DoT/DoH listeners.
+    pub tls_gen: AtomicU64,
     optimistic_inflight: AtomicUsize,
 }
 
@@ -119,6 +125,7 @@ impl DnsRuntime {
             cfg.port = p;
         }
         let services = Arc::new(ServiceCatalog::load(Path::new(DEFAULT_SERVICES_CATALOG)));
+        let stats_path = data_dir.join("stats.json");
         let rt = Self {
             config: RwLock::new(cfg),
             config_path,
@@ -129,8 +136,11 @@ impl DnsRuntime {
             leases,
             filter_snapshot: RwLock::new(Arc::new(FilterSnapshot::default())),
             services,
+            querylog: Arc::new(QueryLog::new()),
+            stats: Arc::new(DnsStats::load(stats_path)),
             protection_resume_at: Mutex::new(None),
             listener_gen: AtomicU64::new(1),
+            tls_gen: AtomicU64::new(1),
             optimistic_inflight: AtomicUsize::new(0),
         };
         rt.rebuild_filter_snapshot();
@@ -528,7 +538,51 @@ impl DnsRuntime {
     }
 
     /// Core DNS query resolution pipeline invoked by UDP, TCP, DoT, and DoH listeners.
+    /// Records every completed query into the RAM QueryLog and hourly Statistics buckets.
     pub fn resolve_query(self: &Arc<Self>, raw_query: &[u8], client_ip: IpAddr) -> ResolvedDns {
+        let parsed_q = parse_query(raw_query).ok();
+        let res = self.resolve_query_inner(raw_query, client_ip);
+        if let Some(q) = parsed_q {
+            let cfg = self.config.read().unwrap();
+            let (rcode, _, answers) = inspect_response(&res.wire);
+            if !res.ignore_querylog {
+                self.querylog.record(
+                    cfg.querylog_enabled,
+                    cfg.querylog_size_memory,
+                    cfg.querylog_anonymize_client_ip,
+                    &cfg.querylog_ignored,
+                    client_ip,
+                    &res.client_name,
+                    &q.question.name,
+                    q.question.qtype,
+                    rcode,
+                    answers,
+                    res.reason,
+                    res.filter_id,
+                    &res.rule,
+                    &res.service_name,
+                    &res.upstream,
+                    res.cached,
+                    res.elapsed_ms,
+                );
+            }
+            if !res.ignore_statistics {
+                let client_stat_key = client_ip.to_string();
+                self.stats.record(
+                    cfg.stats_enabled,
+                    &cfg.stats_ignored,
+                    &client_stat_key,
+                    &q.question.name,
+                    res.reason,
+                    &res.upstream,
+                    res.elapsed_ms,
+                );
+            }
+        }
+        res
+    }
+
+    fn resolve_query_inner(self: &Arc<Self>, raw_query: &[u8], client_ip: IpAddr) -> ResolvedDns {
         let started = Instant::now();
         let query = match parse_query(raw_query) {
             Ok(q) => q,

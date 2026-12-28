@@ -1,0 +1,119 @@
+{
+  "bind_hosts": [
+    "127.0.0.1",
+    "192.168.10.1"
+  ],
+  "port": 53,
+  "protection_enabled": true,
+  "filtering_enabled": true,
+  "filters_update_interval": 24,
+  "upstream_dns": [
+    "https://dns.cloudflare.com/dns-query",
+    "https://dns.quad9.net/dns-query"
+  ],
+  "fallback_dns": [
+    "1.1.1.1",
+    "9.9.9.9"
+  ],
+  "bootstrap_dns": [
+    "1.1.1.1",
+    "9.9.9.9"
+  ],
+  "upstream_mode": "parallel",
+  "fastest_timeout": "1000ms",
+  "upstream_timeout": 10,
+  "cache_enabled": true,
+  "cache_size": 33554432,
+  "cache_ttl_min": 0,
+  "cache_ttl_max": 0,
+  "cache_optimistic": true,
+  "blocking_mode": "default",
+  "blocking_ipv4": "",
+  "blocking_ipv6": "",
+  "blocked_response_ttl": 10,
+  "dnssec_enabled": true,
+  "disable_ipv6": false,
+  "edns_cs_enabled": false,
+  "edns_cs_use_custom": false,
+  "edns_cs_custom_ip": "",
+  "ratelimit": 0,
+  "ratelimit_subnet_len_ipv4": 24,
+  "ratelimit_subnet_len_ipv6": 56,
+  "ratelimit_whitelist": [],
+  "use_private_ptr_resolvers": true,
+  "local_ptr_upstreams": [],
+  "resolve_clients": true,
+  "rewrites_enabled": true,
+  "rewrites": [
+    {
+      "domain": "netbee.lan",
+      "answer": "192.168.10.1",
+      "enabled": true
+    },
+    {
+      "domain": "netbee",
+      "answer": "192.168.10.1",
+      "enabled": true
+    },
+    {
+      "domain": "hive.lan",
+      "answer": "192.168.10.1",
+      "enabled": true
+    }
+  ],
+  "filters": [
+    {
+      "id": 1,
+      "enabled": true,
+      "url": "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt",
+      "name": "AdGuard DNS filter",
+      "rules_count": 0,
+      "last_updated": ""
+    }
+  ],
+  "whitelist_filters": [],
+  "user_rules": [],
+  "blocked_services": [],
+  "blocked_services_schedule": {
+    "time_zone": "UTC"
+  },
+  "safe_search": {
+    "enabled": false,
+    "bing": true,
+    "duckduckgo": true,
+    "ecosia": true,
+    "google": true,
+    "pixabay": true,
+    "yandex": true,
+    "youtube": true
+  },
+  "safebrowsing_enabled": false,
+  "parental_enabled": false,
+  "clients": [],
+  "allowed_clients": [],
+  "disallowed_clients": [],
+  "blocked_hosts": [
+    "version.bind",
+    "id.server",
+    "hostname.bind"
+  ],
+  "querylog_enabled": true,
+  "querylog_anonymize_client_ip": false,
+  "querylog_interval_ms": 86400000,
+  "querylog_size_memory": 5000,
+  "querylog_ignored": [],
+  "stats_enabled": true,
+  "stats_interval_ms": 86400000,
+  "stats_ignored": [],
+  "tls": {
+    "enabled": false,
+    "server_name": "",
+    "force_https": false,
+    "port_https": 0,
+    "port_dns_over_tls": 853,
+    "certificate_chain": "",
+    "private_key": "",
+    "certificate_path": "",
+    "private_key_path": ""
+  }
+}

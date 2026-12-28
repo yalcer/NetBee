@@ -20,7 +20,12 @@ use crate::config::{
 };
 use crate::dns_wire::{parse_qtype_name, qtype_name};
 use crate::fetcher::{fetch_filter_list, filter_cache_path, save_cached_filter};
+use crate::querylog::QueryLogParams;
 use crate::server::DnsRuntime;
+use crate::tls::validate_pem_pair;
+use crate::tls_server::{
+    build_apple_mobileconfig, decode_maybe_base64_pem, resolve_pem_material, tls_status_json,
+};
 
 const SUPPORTED_CLIENT_TAGS: &[&str] = &[
     "device_audio",
@@ -131,6 +136,31 @@ pub fn handle_control_request(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpRe
         // Access Control
         ("GET", "/control/access/list") => handle_access_list(rt),
         ("POST" | "PUT", "/control/access/set") => handle_access_set(req, rt),
+
+        // Query Log (RAM ring buffer — zero SD-card wear)
+        ("GET", "/control/querylog") => handle_querylog(req, rt),
+        ("POST", "/control/querylog_clear") => {
+            rt.querylog.clear();
+            HttpResponse::ok_empty()
+        }
+        ("GET", "/control/querylog/config") => handle_querylog_config_get(rt),
+        ("PUT" | "POST", "/control/querylog/config/update") => handle_querylog_config_update(req, rt),
+
+        // Statistics (hourly/daily buckets)
+        ("GET", "/control/stats") => handle_stats(req, rt),
+        ("POST", "/control/stats_reset") => {
+            rt.stats.reset();
+            HttpResponse::ok_empty()
+        }
+        ("GET", "/control/stats/config") => handle_stats_config_get(rt),
+        ("PUT" | "POST", "/control/stats/config/update") => handle_stats_config_update(req, rt),
+
+        // TLS Encryption (DoT / DoH only — DoQ permanently disabled) & Apple profiles
+        ("GET", "/control/tls/status") => handle_tls_status(rt),
+        ("POST" | "PUT", "/control/tls/configure") => handle_tls_configure(req, rt),
+        ("POST", "/control/tls/validate") => handle_tls_validate(req, rt),
+        ("GET", "/control/apple/doh.mobileconfig") => handle_mobileconfig(req, rt, "doh"),
+        ("GET", "/control/apple/dot.mobileconfig") => handle_mobileconfig(req, rt, "dot"),
 
         // NetBee OS internal runtime RPC replacing fragile YAML bind_hosts rewriting
         ("PUT" | "POST", "/control/runtime/bind_hosts") => handle_bind_hosts(req, rt),
@@ -890,6 +920,252 @@ fn handle_access_set(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
         }
     }
     HttpResponse::ok_empty()
+}
+
+// ---------------------------------------------------------------------------
+// Query Log, Statistics & DoT/DoH TLS Encryption
+// ---------------------------------------------------------------------------
+
+fn handle_querylog(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let limit = req
+        .query_param("limit")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(20);
+    let offset = req
+        .query_param("offset")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(0);
+    let search = req.query_param("search").unwrap_or("");
+    let response_status = req.query_param("response_status").unwrap_or("all");
+    let reasons = req.query_params("reason");
+    let older_than = req.query_param("older_than").filter(|s| !s.trim().is_empty());
+
+    let payload = rt.querylog.query_json(&QueryLogParams {
+        limit,
+        offset,
+        search,
+        response_status,
+        reasons: &reasons,
+        older_than,
+    });
+    HttpResponse::json(200, &payload)
+}
+
+fn handle_querylog_config_get(rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let cfg = rt.config.read().unwrap();
+    let mut o = JsonValue::object();
+    o.insert("enabled", cfg.querylog_enabled.into());
+    o.insert(
+        "anonymize_client_ip",
+        cfg.querylog_anonymize_client_ip.into(),
+    );
+    o.insert("interval", cfg.querylog_interval_ms.into());
+    o.insert("size_memory", cfg.querylog_size_memory.into());
+    o.insert("ignored", str_array(&cfg.querylog_ignored));
+    HttpResponse::json(200, &o)
+}
+
+fn handle_querylog_config_update(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    {
+        let mut cfg = rt.config.write().unwrap();
+        if let Some(b) = body.get_bool("enabled") {
+            cfg.querylog_enabled = b;
+        }
+        if let Some(b) = body.get_bool("anonymize_client_ip") {
+            cfg.querylog_anonymize_client_ip = b;
+        }
+        if let Some(iv) = body.get_u64("interval") {
+            cfg.querylog_interval_ms = iv;
+        }
+        if let Some(sz) = body.get_u64("size_memory") {
+            cfg.querylog_size_memory = (sz as usize).clamp(100, 50_000);
+        }
+        if let Some(ign) = body.get_string_vec("ignored") {
+            cfg.querylog_ignored = ign;
+        }
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving querylog config: {e}"));
+        }
+    }
+    handle_querylog_config_get(rt)
+}
+
+fn handle_stats(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let recent_ms = req
+        .query_param("recent")
+        .and_then(|s| s.parse::<u64>().ok());
+    let interval_ms = rt.config.read().unwrap().stats_interval_ms;
+    let payload = rt.stats.to_api_json(interval_ms, recent_ms);
+    HttpResponse::json(200, &payload)
+}
+
+fn handle_stats_config_get(rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let cfg = rt.config.read().unwrap();
+    let mut o = JsonValue::object();
+    o.insert("enabled", cfg.stats_enabled.into());
+    o.insert("interval", cfg.stats_interval_ms.into());
+    o.insert("ignored", str_array(&cfg.stats_ignored));
+    HttpResponse::json(200, &o)
+}
+
+fn handle_stats_config_update(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    {
+        let mut cfg = rt.config.write().unwrap();
+        if let Some(b) = body.get_bool("enabled") {
+            cfg.stats_enabled = b;
+        }
+        if let Some(iv) = body.get_u64("interval") {
+            cfg.stats_interval_ms = iv.max(3_600_000);
+        }
+        if let Some(ign) = body.get_string_vec("ignored") {
+            cfg.stats_ignored = ign;
+        }
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving stats config: {e}"));
+        }
+    }
+    handle_stats_config_get(rt)
+}
+
+fn handle_tls_status(rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let tls = rt.config.read().unwrap().tls.clone();
+    let (cert_pem, key_pem) = resolve_pem_material(&tls, "");
+    let info = if cert_pem.is_empty() && key_pem.is_empty() {
+        Default::default()
+    } else {
+        validate_pem_pair(&cert_pem, &key_pem)
+    };
+    HttpResponse::json(200, &tls_status_json(&tls, &info))
+}
+
+fn parse_tls_patch(body: &JsonValue, base: &crate::config::TlsConfig) -> crate::config::TlsConfig {
+    let mut next = base.clone();
+    if let Some(b) = body.get_bool("enabled") {
+        next.enabled = b;
+    }
+    if let Some(s) = body.get_str("server_name") {
+        next.server_name = s.trim().to_string();
+    }
+    if let Some(b) = body.get_bool("force_https") {
+        next.force_https = b;
+    }
+    if let Some(p) = body.get_u64("port_https") {
+        next.port_https = p.min(65535) as u16;
+    }
+    if let Some(p) = body.get_u64("port_dns_over_tls") {
+        next.port_dns_over_tls = p.min(65535) as u16;
+    }
+    if let Some(s) = body.get_str("certificate_path") {
+        next.certificate_path = s.trim().to_string();
+    }
+    if let Some(s) = body.get_str("private_key_path") {
+        next.private_key_path = s.trim().to_string();
+    }
+    if let Some(s) = body.get_str("certificate_chain") {
+        let dec = decode_maybe_base64_pem(s);
+        if !dec.is_empty() {
+            next.certificate_chain = dec;
+        }
+    }
+    if let Some(s) = body.get_str("private_key") {
+        let dec = decode_maybe_base64_pem(s);
+        if !dec.is_empty() {
+            next.private_key = dec;
+        }
+    }
+    next
+}
+
+fn handle_tls_validate(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let base = rt.config.read().unwrap().tls.clone();
+    let cand = parse_tls_patch(&body, &base);
+    let (cert_pem, key_pem) = resolve_pem_material(&cand, &base.private_key);
+    let info = validate_pem_pair(&cert_pem, &key_pem);
+    HttpResponse::json(200, &tls_status_json(&cand, &info))
+}
+
+fn handle_tls_configure(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
+    let body = match parse_json_body(req) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let saved_tls = {
+        let mut cfg = rt.config.write().unwrap();
+        let next = parse_tls_patch(&body, &cfg.tls);
+        if next.enabled {
+            let (cert_pem, key_pem) = resolve_pem_material(&next, &cfg.tls.private_key);
+            let info = validate_pem_pair(&cert_pem, &key_pem);
+            if !info.valid_pair {
+                return HttpResponse::error(
+                    400,
+                    if info.warning_validation.is_empty() {
+                        "invalid TLS certificate / private key pair".to_string()
+                    } else {
+                        info.warning_validation
+                    },
+                );
+            }
+        }
+        cfg.tls = next.clone();
+        if let Err(e) = cfg.save(&rt.config_path) {
+            return HttpResponse::error(500, format!("failed saving TLS config: {e}"));
+        }
+        next
+    };
+    rt.tls_gen
+        .fetch_add(1, std::sync::atomic::Ordering::Release);
+    let (cert_pem, key_pem) = resolve_pem_material(&saved_tls, "");
+    let info = if cert_pem.is_empty() && key_pem.is_empty() {
+        Default::default()
+    } else {
+        validate_pem_pair(&cert_pem, &key_pem)
+    };
+    HttpResponse::json(200, &tls_status_json(&saved_tls, &info))
+}
+
+fn handle_mobileconfig(req: &HttpRequest, rt: &Arc<DnsRuntime>, protocol: &str) -> HttpResponse {
+    let cfg = rt.config.read().unwrap();
+    let host = req
+        .query_param("host")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            if cfg.tls.server_name.is_empty() {
+                "netbee.lan"
+            } else {
+                cfg.tls.server_name.as_str()
+            }
+        });
+    let client_id = req.query_param("client_id").unwrap_or("");
+    let xml = build_apple_mobileconfig(
+        protocol,
+        host,
+        client_id,
+        cfg.tls.port_https,
+        cfg.tls.port_dns_over_tls,
+    );
+    let filename = format!("netbee-{protocol}.mobileconfig");
+    HttpResponse {
+        status: 200,
+        content_type: "application/x-apple-aspen-config".to_string(),
+        body: xml.into_bytes(),
+        extra_headers: vec![(
+            "Content-Disposition".to_string(),
+            format!("attachment; filename=\"{filename}\""),
+        )],
+    }
 }
 
 /// Live-updates `bind_hosts` (and optional `netbee.lan`/`netbee`/`hive.lan` LAN

@@ -25,7 +25,6 @@ use netbee_ipc::netutil::normalize_mac;
 
 #[derive(Debug, Clone)]
 pub struct ClientIdentity {
-    pub ip: IpAddr,
     pub mac: String,
     pub hostname: String,
 }
@@ -194,7 +193,6 @@ impl LeaseDirectory {
         };
 
         ClientIdentity {
-            ip,
             mac: final_mac,
             hostname,
         }

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Y.A.C. (yalcer)
+# Project: NetBee OS (https://github.com/yalcer/NetBee)
+
+config BR2_PACKAGE_NETBEE_DNSD
+	bool "netbee-dnsd"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	depends on BR2_TOOLCHAIN_HAS_SYNC_4
+	select BR2_PACKAGE_OPENSSL
+	select BR2_PACKAGE_CA_CERTIFICATES
+	help
+	  NetBee OS headless DNS resolver, AdBlock filtering engine, and
+	  DoT/DoH server written in zero-crate Rust linked against system
+	  hardened OpenSSL 3. Exposes its control plane exclusively over
+	  /run/netbee-dnsd.sock (0600 root) and syncs LAN leases live from
+	  netbee-dhcpd.

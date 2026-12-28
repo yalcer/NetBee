@@ -54,17 +54,11 @@ pub struct DnsHeader {
 }
 
 impl DnsHeader {
-    pub fn is_response(&self) -> bool {
-        (self.flags & 0x8000) != 0
-    }
     pub fn rcode(&self) -> u8 {
         (self.flags & 0x000f) as u8
     }
     pub fn rd(&self) -> bool {
         (self.flags & 0x0100) != 0
-    }
-    pub fn cd(&self) -> bool {
-        (self.flags & 0x0010) != 0
     }
     pub fn tc(&self) -> bool {
         (self.flags & 0x0200) != 0

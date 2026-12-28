@@ -11,9 +11,12 @@ mod control;
 mod dhcp_sync;
 mod dns_wire;
 mod fetcher;
+mod querylog;
 mod ratelimit;
 mod server;
+mod stats;
 mod tls;
+mod tls_server;
 mod upstream;
 
 use std::ffi::c_int;
@@ -32,6 +35,7 @@ use crate::config::{
 use crate::control::handle_control_request;
 use crate::dhcp_sync::{spawn_dhcp_sync_thread, LeaseDirectory};
 use crate::server::{run_dns_listeners, spawn_filter_refresh_thread, DnsRuntime};
+use crate::tls_server::run_tls_listeners;
 
 const SIGINT: c_int = 2;
 const SIGTERM: c_int = 15;
@@ -143,6 +147,28 @@ fn main() {
 
     let dhcp_handle = spawn_dhcp_sync_thread(dhcp_events_sock, Arc::clone(&running), leases);
     let refresh_handle = spawn_filter_refresh_thread(Arc::clone(&runtime), Arc::clone(&running));
+    let tls_handle = {
+        let rt_c = Arc::clone(&runtime);
+        let run_c = Arc::clone(&running);
+        std::thread::spawn(move || run_tls_listeners(rt_c, run_c))
+    };
+
+    // Periodic 15-minute atomic stats flush (minimizing SD-card flash wear)
+    let stats_flush_handle = {
+        let rt_c = Arc::clone(&runtime);
+        let run_c = Arc::clone(&running);
+        std::thread::spawn(move || {
+            let mut ticks = 0u32;
+            while run_c.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_secs(1));
+                ticks += 1;
+                if ticks >= 900 {
+                    ticks = 0;
+                    rt_c.stats.flush_if_dirty();
+                }
+            }
+        })
+    };
 
     let ctl_rt = Arc::clone(&runtime);
     let ctl_run = Arc::clone(&running);
@@ -159,6 +185,10 @@ fn main() {
     running.store(false, Ordering::Relaxed);
     let _ = dhcp_handle.join();
     let _ = refresh_handle.join();
+    let _ = tls_handle.join();
+    let _ = stats_flush_handle.join();
     let _ = ctl_handle.join();
+    // Guaranteed final flush on SIGTERM (e.g. before OTA reboot).
+    runtime.stats.flush_if_dirty();
     let _ = fs::remove_file(&control_sock);
 }

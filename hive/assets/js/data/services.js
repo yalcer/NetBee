@@ -1386,7 +1386,7 @@
           st.dns.ednsCsUseCustom = Boolean(dnsCfgRes.edns_cs_use_custom);
           st.dns.ednsCsCustomIp = dnsCfgRes.edns_cs_custom_ip || '';
           st.dns.disableIpv6 = Boolean(dnsCfgRes.disable_ipv6);
-          st.dns.dotEnabled = upstreams.some(function (u) { return /^tls:\/\/|^https:\/\/|^quic:\/\//i.test(u); });
+          st.dns.dotEnabled = upstreams.some(function (u) { return /^tls:\/\/|^https:\/\//i.test(u); });
           st.dns.dnssecEnabled = Boolean(dnsCfgRes.dnssec_enabled);
           st.dns.cacheSize = Number(dnsCfgRes.cache_size !== undefined ? dnsCfgRes.cache_size : 4194304);
           st.dns.usePrivatePtrResolvers = Boolean(dnsCfgRes.use_private_ptr_resolvers);
@@ -3021,7 +3021,7 @@
       updateDnsSettings: function (patch) {
         Hive.store.stageMutation({ module: 'DNS' }, function (state) {
           state.dns.resolvers = patch.resolvers;
-          state.dns.dotEnabled = patch.resolvers.some(function (u) { return /^tls:\/\/|^https:\/\/|^quic:\/\//i.test(u); });
+          state.dns.dotEnabled = patch.resolvers.some(function (u) { return /^tls:\/\/|^https:\/\//i.test(u); });
           if (Array.isArray(patch.fallbackDns)) state.dns.fallbackDns = patch.fallbackDns.slice();
           if (patch.upstreamMode) state.dns.upstreamMode = patch.upstreamMode;
           if (Array.isArray(patch.bootstrapDns)) state.dns.bootstrapDns = patch.bootstrapDns.slice();
