@@ -27,6 +27,10 @@ pub fn match_safesearch(
     if !flags.enabled {
         return None;
     }
+    let qname_lower = qname_lower.trim_end_matches('.');
+    if qname_lower.is_empty() {
+        return None;
+    }
 
     if flags.google && is_google_search_host(qname_lower) {
         return Some(("forcesafesearch.google.com", "SafeSearch: Google"));

@@ -14,7 +14,7 @@ use std::fs;
 use std::path::Path;
 
 use netbee_ipc::json::{self, JsonValue};
-use netbee_ipc::netutil::now_unix_secs;
+use netbee_ipc::netutil::{local_weekday_and_ms, now_unix_secs};
 
 #[derive(Debug, Clone)]
 pub struct ServiceEntry {
@@ -49,26 +49,38 @@ pub struct WeeklyPauseSchedule {
 
 impl WeeklyPauseSchedule {
     /// Returns true if blocking is currently paused according to the configured
-    /// weekly schedule (schedule defines when
-    /// service blocking is *paused*).
+    /// weekly schedule in the appliance's local timezone.
     pub fn is_paused_now(&self) -> bool {
-        let now = now_unix_secs();
-        // 1970-01-01 was a Thursday (weekday index 4 where Sunday = 0).
-        let day_num = now / 86_400;
-        let weekday = ((day_num + 4) % 7) as usize;
-        let Some(win) = self.days[weekday] else {
-            return false;
-        };
-        if win.start_ms == 0 && win.end_ms == 0 {
+        let (weekday, ms_of_day) = local_weekday_and_ms(now_unix_secs());
+        self.is_paused_at(weekday, ms_of_day)
+    }
+
+    /// Evaluates whether `(weekday, ms_of_day)` (`0 = Sunday .. 6 = Saturday`)
+    /// falls inside today's pause window or an overnight spillover window from yesterday.
+    pub fn is_paused_at(&self, weekday: usize, ms_of_day: u64) -> bool {
+        if weekday >= 7 {
             return false;
         }
-        let ms_of_day = (now % 86_400) * 1000;
-        if win.start_ms <= win.end_ms {
-            ms_of_day >= win.start_ms && ms_of_day < win.end_ms
-        } else {
-            // Wrap-around window (e.g. 22:00..06:00)
-            ms_of_day >= win.start_ms || ms_of_day < win.end_ms
+        if let Some(win) = self.days[weekday] {
+            if !(win.start_ms == 0 && win.end_ms == 0) {
+                if win.start_ms <= win.end_ms {
+                    if ms_of_day >= win.start_ms && ms_of_day < win.end_ms {
+                        return true;
+                    }
+                } else if ms_of_day >= win.start_ms {
+                    // Evening portion of an overnight window (e.g. 22:00..24:00)
+                    return true;
+                }
+            }
         }
+        // Check yesterday's overnight spillover into this morning (e.g. 00:00..06:00)
+        let yesterday = (weekday + 6) % 7;
+        if let Some(ywin) = self.days[yesterday] {
+            if ywin.start_ms > ywin.end_ms && ms_of_day < ywin.end_ms {
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -138,7 +150,10 @@ impl ServiceCatalog {
         if active_ids.is_empty() {
             return None;
         }
-        let mut candidate = qname_lower;
+        let mut candidate = qname_lower.trim_end_matches('.');
+        if candidate.is_empty() {
+            return None;
+        }
         loop {
             if let Some(svc_list) = self.domain_to_services.get(candidate) {
                 for sid in svc_list {
@@ -199,4 +214,27 @@ fn extract_plain_domain(rule: &str) -> Option<String> {
         return None;
     }
     Some(body.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overnight_pause_schedule_spills_into_next_morning_only() {
+        let mut sched = WeeklyPauseSchedule::default();
+        // Friday (5) 22:00 -> 06:00 Saturday (6)
+        sched.days[5] = Some(PauseWindow {
+            start_ms: 22 * 3_600_000,
+            end_ms: 6 * 3_600_000,
+        });
+        // Friday 02:00 must NOT be paused (Thursday had no overnight window)
+        assert!(!sched.is_paused_at(5, 2 * 3_600_000));
+        // Friday 23:00 MUST be paused
+        assert!(sched.is_paused_at(5, 23 * 3_600_000));
+        // Saturday 03:00 MUST be paused (spillover from Friday night)
+        assert!(sched.is_paused_at(6, 3 * 3_600_000));
+        // Saturday 07:00 must NOT be paused
+        assert!(!sched.is_paused_at(6, 7 * 3_600_000));
+    }
 }

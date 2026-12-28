@@ -96,7 +96,7 @@ impl DomainTable {
     }
 
     #[inline]
-    fn slice_of<'a>(arena: &'a [u8], s: DomainSlot) -> &'a [u8] {
+    fn slice_of(arena: &[u8], s: DomainSlot) -> &[u8] {
         let start = s.offset as usize;
         &arena[start..start + s.len as usize]
     }
@@ -317,10 +317,11 @@ impl AdblockGlob {
                 return true;
             }
             for (idx, b) in qname_lower.bytes().enumerate() {
-                if b == b'.' && idx + 1 < qname_lower.len() {
-                    if self.matches_slice(&qname_lower[idx + 1..], true) {
-                        return true;
-                    }
+                if b == b'.'
+                    && idx + 1 < qname_lower.len()
+                    && self.matches_slice(&qname_lower[idx + 1..], true)
+                {
+                    return true;
                 }
             }
             return false;
@@ -372,6 +373,8 @@ struct ComplexRule {
     dnstype_exclude: Vec<String>,
     client_include: Vec<String>,
     client_exclude: Vec<String>,
+    ctag_include: Vec<String>,
+    ctag_exclude: Vec<String>,
     denyallow: Vec<String>,
     dnsrewrite: Option<(Option<String>, Option<String>, Option<String>)>,
 }
@@ -401,6 +404,21 @@ impl ComplexRule {
             .client_exclude
             .iter()
             .any(|c| client_matches_token(client_keys, c))
+        {
+            return false;
+        }
+        if !self.ctag_include.is_empty()
+            && !self
+                .ctag_include
+                .iter()
+                .any(|tag| client_matches_ctag(client_keys, tag))
+        {
+            return false;
+        }
+        if self
+            .ctag_exclude
+            .iter()
+            .any(|tag| client_matches_ctag(client_keys, tag))
         {
             return false;
         }
@@ -436,14 +454,24 @@ pub struct FilterSnapshot {
 
 pub struct FilterBuilder {
     snap: FilterSnapshot,
-    badfilters: HashSet<String>,
+    bad_block_patterns: HashSet<String>,
+    bad_allow_patterns: HashSet<String>,
+    bad_canon_rules: HashSet<String>,
+}
+
+impl Default for FilterBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl FilterBuilder {
     pub fn new() -> Self {
         Self {
             snap: FilterSnapshot::default(),
-            badfilters: HashSet::new(),
+            bad_block_patterns: HashSet::new(),
+            bad_allow_patterns: HashSet::new(),
+            bad_canon_rules: HashSet::new(),
         }
     }
 
@@ -516,20 +544,22 @@ impl FilterBuilder {
             pattern_part
         };
 
-        // Parse modifiers
+        // Parse modifiers (strictly rejecting browser-only content modifiers like `$script`, `$third-party`, `$csp`)
         let mut important = false;
         let mut is_badfilter = false;
         let mut dnstype_include = Vec::new();
         let mut dnstype_exclude = Vec::new();
         let mut client_include = Vec::new();
         let mut client_exclude = Vec::new();
+        let mut ctag_include = Vec::new();
+        let mut ctag_exclude = Vec::new();
         let mut denyallow = Vec::new();
         let mut dnsrewrite: Option<(Option<String>, Option<String>, Option<String>)> = None;
 
         if let Some(mods) = modifiers_part {
             for m in mods.split(',') {
                 let m = m.trim();
-                if m.is_empty() {
+                if m.is_empty() || m.eq_ignore_ascii_case("all") {
                     continue;
                 }
                 if m.eq_ignore_ascii_case("important") {
@@ -555,6 +585,18 @@ impl FilterBuilder {
                             client_include.push(t.to_ascii_lowercase());
                         }
                     }
+                } else if let Some(val) = strip_prefix_ci(m, "ctag=") {
+                    let unquoted = val.trim_matches('\'').trim_matches('"');
+                    for tok in unquoted.split('|') {
+                        let t = tok.trim().trim_matches('\'').trim_matches('"');
+                        if let Some(neg) = t.strip_prefix('~') {
+                            if !neg.is_empty() {
+                                ctag_exclude.push(neg.to_ascii_lowercase());
+                            }
+                        } else if !t.is_empty() {
+                            ctag_include.push(t.to_ascii_lowercase());
+                        }
+                    }
                 } else if let Some(val) = strip_prefix_ci(m, "denyallow=") {
                     for tok in val.split('|') {
                         let t = tok.trim().trim_matches('.').to_ascii_lowercase();
@@ -564,21 +606,34 @@ impl FilterBuilder {
                     }
                 } else if let Some(val) = strip_prefix_ci(m, "dnsrewrite=") {
                     dnsrewrite = Some(parse_dnsrewrite_spec(val));
+                } else {
+                    // Unsupported/browser-only modifier: skip rule so we never over-block entire domains
+                    return false;
                 }
             }
-        }
-
-        if is_badfilter {
-            self.badfilters.insert(pattern_part.to_ascii_lowercase());
-            return true;
         }
 
         let has_complex_modifiers = !dnstype_include.is_empty()
             || !dnstype_exclude.is_empty()
             || !client_include.is_empty()
             || !client_exclude.is_empty()
+            || !ctag_include.is_empty()
+            || !ctag_exclude.is_empty()
             || !denyallow.is_empty()
             || dnsrewrite.is_some();
+
+        if is_badfilter {
+            self.bad_canon_rules
+                .insert(canonical_rule_without_badfilter(trimmed));
+            if !has_complex_modifiers {
+                if is_exception {
+                    self.bad_allow_patterns.insert(pat_body.to_ascii_lowercase());
+                } else {
+                    self.bad_block_patterns.insert(pat_body.to_ascii_lowercase());
+                }
+            }
+            return true;
+        }
 
         // Fast-path: pure domain or `||*.domain^` subdomain rule -> compact O(labels) arena table
         if !has_complex_modifiers {
@@ -633,6 +688,8 @@ impl FilterBuilder {
             dnstype_exclude,
             client_include,
             client_exclude,
+            ctag_include,
+            ctag_exclude,
             denyallow,
             dnsrewrite,
         };
@@ -652,26 +709,36 @@ impl FilterBuilder {
     }
 
     pub fn build(mut self) -> FilterSnapshot {
-        let mut bad_domains: HashSet<String> = HashSet::new();
-        for bf in &self.badfilters {
-            let clean = bf.strip_prefix("@@").unwrap_or(bf);
-            if let Some((dom, _, _)) = try_parse_simple_domain_pattern(clean) {
-                bad_domains.insert(dom);
+        let mut bad_block_domains: HashSet<String> = HashSet::new();
+        for bf in &self.bad_block_patterns {
+            if let Some((dom, _, _)) = try_parse_simple_domain_pattern(bf) {
+                bad_block_domains.insert(dom);
             }
+        }
+        let mut bad_allow_domains: HashSet<String> = HashSet::new();
+        for bf in &self.bad_allow_patterns {
+            if let Some((dom, _, _)) = try_parse_simple_domain_pattern(bf) {
+                bad_allow_domains.insert(dom);
+            }
+        }
+
+        if !self.bad_canon_rules.is_empty() {
+            let bad_canon = &self.bad_canon_rules;
             for bucket in [
                 &mut self.snap.complex_block,
                 &mut self.snap.complex_allow,
                 &mut self.snap.complex_important_block,
                 &mut self.snap.complex_important_allow,
+                &mut self.snap.complex_rewrite,
             ] {
-                bucket.retain(|r| !r.raw.to_ascii_lowercase().starts_with(bf.as_str()));
+                bucket.retain(|r| !bad_canon.contains(&canonical_rule_without_badfilter(&r.raw)));
             }
         }
 
-        self.snap.domain_block.finalize(&bad_domains);
-        self.snap.domain_allow.finalize(&bad_domains);
-        self.snap.domain_important_block.finalize(&bad_domains);
-        self.snap.domain_important_allow.finalize(&bad_domains);
+        self.snap.domain_block.finalize(&bad_block_domains);
+        self.snap.domain_important_block.finalize(&bad_block_domains);
+        self.snap.domain_allow.finalize(&bad_allow_domains);
+        self.snap.domain_important_allow.finalize(&bad_allow_domains);
         let empty_bad = HashSet::new();
         self.snap.safebrowsing_domains.finalize(&empty_bad);
         self.snap.parental_domains.finalize(&empty_bad);
@@ -688,6 +755,10 @@ impl FilterSnapshot {
         qtype_upper: &str,
         client_keys: &[String],
     ) -> FilterDecision {
+        let qname_lower = qname_lower.trim_end_matches('.');
+        if qname_lower.is_empty() {
+            return FilterDecision::Allow;
+        }
         // 1. `$important` allowlist beats everything.
         if let Some(hit) = self.domain_important_allow.lookup(qname_lower, true) {
             return FilterDecision::Whitelist(hit);
@@ -771,11 +842,13 @@ impl FilterSnapshot {
     }
 
     pub fn matches_safebrowsing(&self, qname_lower: &str) -> Option<String> {
-        self.safebrowsing_domains.contains_suffix(qname_lower)
+        self.safebrowsing_domains
+            .contains_suffix(qname_lower.trim_end_matches('.'))
     }
 
     pub fn matches_parental(&self, qname_lower: &str) -> Option<String> {
-        self.parental_domains.contains_suffix(qname_lower)
+        self.parental_domains
+            .contains_suffix(qname_lower.trim_end_matches('.'))
     }
 }
 
@@ -788,6 +861,7 @@ pub fn is_access_denied(
     disallowed_clients: &[String],
     blocked_hosts: &[String],
 ) -> bool {
+    let qname_lower = qname_lower.trim_end_matches('.');
     let allowed: Vec<&str> = allowed_clients
         .iter()
         .map(|s| s.trim())
@@ -902,9 +976,37 @@ fn split_adblock_modifiers(line: &str) -> (&str, Option<&str>) {
     }
 }
 
+fn client_matches_ctag(client_keys: &[String], tag: &str) -> bool {
+    client_keys.iter().any(|k| {
+        strip_prefix_ci(k, "ctag:")
+            .is_some_and(|val| val.eq_ignore_ascii_case(tag))
+    })
+}
+
+fn canonical_rule_without_badfilter(raw: &str) -> String {
+    let (pat, mods_opt) = split_adblock_modifiers(raw.trim());
+    let pat_low = pat.trim().to_ascii_lowercase();
+    let Some(mods) = mods_opt else {
+        return pat_low;
+    };
+    let mut kept: Vec<String> = mods
+        .split(',')
+        .map(str::trim)
+        .filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("badfilter"))
+        .map(str::to_ascii_lowercase)
+        .collect();
+    kept.sort();
+    if kept.is_empty() {
+        pat_low
+    } else {
+        format!("{pat_low}${}", kept.join(","))
+    }
+}
+
 fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-    if s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
-        Some(&s[prefix.len()..])
+    let head = s.get(..prefix.len())?;
+    if head.eq_ignore_ascii_case(prefix) {
+        s.get(prefix.len()..)
     } else {
         None
     }
@@ -1141,6 +1243,54 @@ mod tests {
         assert!(matches!(
             snap.evaluate("bad-cancelled.com", "A", &client_other),
             FilterDecision::Allow
+        ));
+    }
+
+    #[test]
+    fn non_ascii_modifiers_browser_rules_and_directional_badfilter() {
+        let mut b = FilterBuilder::new();
+        // Non-ASCII UTF-8 inside modifier must never panic and must be skipped safely
+        assert!(!b.add_line(1, false, "||utf8.example.com^$ğüzel=1"));
+        // Browser-only modifiers must NOT become global DNS domain blocks
+        assert!(!b.add_line(1, false, "||cdn.jsdelivr.net^$script,third-party"));
+        assert!(!b.add_line(1, false, "||cloudflare.com^$csp=default-src 'self'"));
+
+        // Directional `$badfilter` must not wipe user `@@` exceptions or unrelated prefix domains
+        b.add_text(
+            1,
+            false,
+            "\
+||ads.prefix.org^$dnstype=AAAA
+||ad^$badfilter
+||keep-allow.org^
+@@||keep-allow.org^
+||keep-allow.org^$badfilter
+||tagged.example.com^$ctag=device_tv
+",
+        );
+        let snap = b.build();
+        let plain = vec!["192.168.10.10".to_string()];
+        let tv = vec!["192.168.10.20".to_string(), "ctag:device_tv".to_string()];
+
+        assert!(matches!(
+            snap.evaluate("cdn.jsdelivr.net", "A", &plain),
+            FilterDecision::Allow
+        ));
+        assert!(matches!(
+            snap.evaluate("ads.prefix.org", "AAAA", &plain),
+            FilterDecision::Block(_)
+        ));
+        assert!(matches!(
+            snap.evaluate("keep-allow.org", "A", &plain),
+            FilterDecision::Whitelist(_)
+        ));
+        assert!(matches!(
+            snap.evaluate("tagged.example.com", "A", &plain),
+            FilterDecision::Allow
+        ));
+        assert!(matches!(
+            snap.evaluate("tagged.example.com", "A", &tv),
+            FilterDecision::Block(_)
         ));
     }
 }

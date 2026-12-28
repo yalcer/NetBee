@@ -11,6 +11,7 @@
 //! `\s`, escaped literals (`\.`, `\-`, `\/`), and bounded `{m,n}` quantifiers.
 
 const MAX_STATES: usize = 512;
+const MAX_REGEX_DEPTH: usize = 32;
 
 #[derive(Debug, Clone)]
 enum CharMatcher {
@@ -66,12 +67,11 @@ enum Ast {
 impl NfaRegex {
     /// Compiles a case-insensitive ASCII DNS regex pattern into a Thompson NFA.
     pub fn compile(pattern: &str) -> Result<Self, &'static str> {
-        let lower = pattern.to_ascii_lowercase();
         let mut p = RegexParser {
-            bytes: lower.as_bytes(),
+            bytes: pattern.as_bytes(),
             pos: 0,
         };
-        let ast = p.parse_alt()?;
+        let ast = p.parse_alt(0)?;
         if p.pos != p.bytes.len() {
             return Err("unexpected trailing regex token");
         }
@@ -165,10 +165,13 @@ impl NfaRegex {
         let n = self.states.len();
         let mut cur = Vec::with_capacity(16);
         let mut next = Vec::with_capacity(16);
-        let mut seen = vec![0u32; n];
-        let mut gen: u32 = 1;
+        let mut scratch = StepScratch {
+            seen: vec![0u32; n],
+            stack: Vec::with_capacity(16),
+            gen: 1,
+        };
 
-        self.add_state(self.start, bytes, start_idx, &mut cur, &mut seen, gen);
+        self.add_state(self.start, bytes, start_idx, &mut cur, &mut scratch);
 
         for pos in start_idx..=bytes.len() {
             if cur.iter().any(|&s| matches!(self.states[s], State::Match)) {
@@ -177,13 +180,17 @@ impl NfaRegex {
             if pos == bytes.len() || cur.is_empty() {
                 break;
             }
-            let b = bytes[pos];
-            gen = gen.wrapping_add(1);
+            let b = bytes[pos].to_ascii_lowercase();
+            scratch.gen = scratch.gen.wrapping_add(1);
             next.clear();
             for &s in &cur {
-                if let State::Step { ref matcher, next: target } = self.states[s] {
+                if let State::Step {
+                    ref matcher,
+                    next: target,
+                } = self.states[s]
+                {
                     if matcher.matches(b) {
-                        self.add_state(target, bytes, pos + 1, &mut next, &mut seen, gen);
+                        self.add_state(target, bytes, pos + 1, &mut next, &mut scratch);
                     }
                 }
             }
@@ -198,28 +205,28 @@ impl NfaRegex {
         bytes: &[u8],
         pos: usize,
         out: &mut Vec<usize>,
-        seen: &mut [u32],
-        gen: u32,
+        scratch: &mut StepScratch,
     ) {
-        let mut stack = vec![sid];
-        while let Some(s) = stack.pop() {
-            if s >= self.states.len() || seen[s] == gen {
+        scratch.stack.clear();
+        scratch.stack.push(sid);
+        while let Some(s) = scratch.stack.pop() {
+            if s >= self.states.len() || scratch.seen[s] == scratch.gen {
                 continue;
             }
-            seen[s] = gen;
+            scratch.seen[s] = scratch.gen;
             match self.states[s] {
                 State::Split(a, b) => {
-                    stack.push(b);
-                    stack.push(a);
+                    scratch.stack.push(b);
+                    scratch.stack.push(a);
                 }
                 State::AnchorStart(next) => {
                     if pos == 0 {
-                        stack.push(next);
+                        scratch.stack.push(next);
                     }
                 }
                 State::AnchorEnd(next) => {
                     if pos == bytes.len() {
-                        stack.push(next);
+                        scratch.stack.push(next);
                     }
                 }
                 State::Match | State::Step { .. } => {
@@ -228,6 +235,12 @@ impl NfaRegex {
             }
         }
     }
+}
+
+struct StepScratch {
+    seen: Vec<u32>,
+    stack: Vec<usize>,
+    gen: u32,
 }
 
 struct RegexParser<'a> {
@@ -240,36 +253,39 @@ impl<'a> RegexParser<'a> {
         self.bytes.get(self.pos).copied()
     }
 
-    fn parse_alt(&mut self) -> Result<Ast, &'static str> {
-        let mut branches = vec![self.parse_concat()?];
+    fn parse_alt(&mut self, depth: usize) -> Result<Ast, &'static str> {
+        if depth > MAX_REGEX_DEPTH {
+            return Err("regex nesting depth exceeded");
+        }
+        let mut branches = vec![self.parse_concat(depth)?];
         while self.peek() == Some(b'|') {
             self.pos += 1;
-            branches.push(self.parse_concat()?);
+            branches.push(self.parse_concat(depth)?);
         }
         if branches.len() == 1 {
-            Ok(branches.pop().unwrap())
+            branches.pop().ok_or("empty alternation")
         } else {
             Ok(Ast::Alt(branches))
         }
     }
 
-    fn parse_concat(&mut self) -> Result<Ast, &'static str> {
+    fn parse_concat(&mut self, depth: usize) -> Result<Ast, &'static str> {
         let mut items = Vec::new();
         while let Some(b) = self.peek() {
             if b == b')' || b == b'|' {
                 break;
             }
-            items.push(self.parse_quantified()?);
+            items.push(self.parse_quantified(depth)?);
         }
         match items.len() {
             0 => Ok(Ast::Empty),
-            1 => Ok(items.pop().unwrap()),
+            1 => items.pop().ok_or("empty concatenation"),
             _ => Ok(Ast::Concat(items)),
         }
     }
 
-    fn parse_quantified(&mut self) -> Result<Ast, &'static str> {
-        let mut atom = self.parse_atom()?;
+    fn parse_quantified(&mut self, depth: usize) -> Result<Ast, &'static str> {
+        let mut atom = self.parse_atom(depth)?;
         while let Some(b) = self.peek() {
             match b {
                 b'*' => {
@@ -373,9 +389,11 @@ impl<'a> RegexParser<'a> {
             .ok_or("invalid integer")
     }
 
-    fn parse_atom(&mut self) -> Result<Ast, &'static str> {
+    fn parse_atom(&mut self, depth: usize) -> Result<Ast, &'static str> {
         let b = self.peek().ok_or("unexpected end of regex")?;
         match b {
+            b'*' | b'+' | b'?' => Err("quantifier without preceding atom"),
+            b')' => Err("unmatched ')' in regex"),
             b'^' => {
                 self.pos += 1;
                 Ok(Ast::AnchorStart)
@@ -394,7 +412,7 @@ impl<'a> RegexParser<'a> {
                 if self.bytes[self.pos..].starts_with(b"?:") {
                     self.pos += 2;
                 }
-                let inner = self.parse_alt()?;
+                let inner = self.parse_alt(depth + 1)?;
                 if self.peek() != Some(b')') {
                     return Err("unclosed '(' in regex");
                 }
@@ -410,7 +428,7 @@ impl<'a> RegexParser<'a> {
             }
             c => {
                 self.pos += 1;
-                Ok(Ast::Atom(CharMatcher::Literal(c)))
+                Ok(Ast::Atom(CharMatcher::Literal(c.to_ascii_lowercase())))
             }
         }
     }
@@ -437,16 +455,24 @@ impl<'a> RegexParser<'a> {
                     ranges.extend_from_slice(shorthand);
                     continue;
                 }
-                e
+                e.to_ascii_lowercase()
             } else {
                 self.pos += 1;
-                b
+                b.to_ascii_lowercase()
             };
             if self.peek() == Some(b'-') && self.bytes.get(self.pos + 1).is_some_and(|&n| n != b']')
             {
                 self.pos += 1; // '-'
-                let end = self.peek().ok_or("unterminated range")?;
-                self.pos += 1;
+                let end = if self.peek() == Some(b'\\') {
+                    self.pos += 1;
+                    let e = self.peek().ok_or("unterminated escape in class range")?;
+                    self.pos += 1;
+                    e.to_ascii_lowercase()
+                } else {
+                    let e = self.peek().ok_or("unterminated range")?;
+                    self.pos += 1;
+                    e.to_ascii_lowercase()
+                };
                 ranges.push((first.min(end), first.max(end)));
             } else {
                 ranges.push((first, first));
@@ -459,8 +485,16 @@ impl<'a> RegexParser<'a> {
 fn shorthand_ranges(esc: u8) -> Option<&'static [(u8, u8)]> {
     match esc {
         b'd' => Some(&[(b'0', b'9')]),
+        b'D' => Some(&[(0, b'0' - 1), (b'9' + 1, u8::MAX)]),
         b'w' => Some(&[(b'a', b'z'), (b'0', b'9'), (b'_', b'_')]),
+        b'W' => Some(&[
+            (0, b'0' - 1),
+            (b'9' + 1, b'_' - 1),
+            (b'_' + 1, b'a' - 1),
+            (b'z' + 1, u8::MAX),
+        ]),
         b's' => Some(&[(b' ', b' '), (b'\t', b'\t')]),
+        b'S' => Some(&[(0, b'\t' - 1), (b'\t' + 1, b' ' - 1), (b' ' + 1, u8::MAX)]),
         _ => None,
     }
 }
@@ -487,9 +521,16 @@ fn escape_to_matcher(esc: u8) -> CharMatcher {
             ranges: vec![(b' ', b' '), (b'\t', b'\t')],
             negated: false,
         },
-        c => CharMatcher::Literal(c),
+        b'S' => CharMatcher::Class {
+            ranges: vec![(b' ', b' '), (b'\t', b'\t')],
+            negated: true,
+        },
+        c => CharMatcher::Literal(c.to_ascii_lowercase()),
     }
 }
+
+type PatchList = Vec<(usize, bool)>;
+type EmitResult = Result<(usize, PatchList), &'static str>;
 
 struct Compiler {
     states: Vec<State>,
@@ -523,7 +564,7 @@ impl Compiler {
         }
     }
 
-    fn emit(&mut self, ast: &Ast) -> Result<(usize, Vec<(usize, bool)>), &'static str> {
+    fn emit(&mut self, ast: &Ast) -> EmitResult {
         match ast {
             Ast::Empty => {
                 let s = self.push(State::Split(usize::MAX, usize::MAX))?;
@@ -642,5 +683,19 @@ mod tests {
         let rx = NfaRegex::compile("(a+)+b").unwrap();
         let evil = "a".repeat(60);
         assert!(!rx.is_match(&evil));
+    }
+
+    #[test]
+    fn preserves_uppercase_negated_escapes_and_rejects_malformed() {
+        let rx = NfaRegex::compile(r"^ad\D+\d+\Wexample\.com$").unwrap();
+        assert!(rx.is_match("adXYZ42.example.com"));
+        assert!(!rx.is_match("ad12342.example.com"));
+        assert!(!rx.is_match("adXYZ42_example.com"));
+
+        assert!(NfaRegex::compile("*invalid").is_err());
+        assert!(NfaRegex::compile("abc)").is_err());
+        assert!(NfaRegex::compile("[unclosed").is_err());
+        let deep = "(".repeat(64) + "a" + &")".repeat(64);
+        assert!(NfaRegex::compile(&deep).is_err());
     }
 }
