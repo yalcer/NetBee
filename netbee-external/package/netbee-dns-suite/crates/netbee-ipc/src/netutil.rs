@@ -47,9 +47,9 @@ pub fn normalize_mac(raw: &str) -> Option<String> {
     parse_mac(raw).map(|b| format_mac(&b))
 }
 
-/// Rejects zero or broadcast MACs that must not be reserved or leased.
+/// Rejects zero, broadcast, or multicast (IEEE 802.3 I/G bit) MACs that must not be leased.
 pub fn is_valid_client_mac(mac: &[u8; 6]) -> bool {
-    *mac != [0, 0, 0, 0, 0, 0] && *mac != [0xff, 0xff, 0xff, 0xff, 0xff, 0xff]
+    *mac != [0, 0, 0, 0, 0, 0] && (mac[0] & 0x01) == 0
 }
 
 /// Returns true if `mask` is a contiguous IPv4 subnet mask (e.g. `255.255.255.0`).
@@ -175,10 +175,29 @@ pub fn format_rfc3339_utc(unix_secs: u64) -> String {
     format!("{year:04}-{m:02}-{d:02}T{hour:02}:{min:02}:{sec:02}Z")
 }
 
+fn is_leap_year(year: i64) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+}
+
+fn days_in_month(year: i64, month: u64) -> u64 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if is_leap_year(year) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
+}
+
 /// Parses an RFC 3339 UTC timestamp (`YYYY-MM-DDTHH:MM:SS[.fff]Z` or `±HH:MM`) to UNIX seconds.
 pub fn parse_rfc3339_utc(s: &str) -> Option<u64> {
     let s = s.trim();
-    if s.len() < 20 {
+    if s.len() < 20 || !s.is_ascii() {
         return None;
     }
     let bytes = s.as_bytes();
@@ -195,7 +214,8 @@ pub fn parse_rfc3339_utc(s: &str) -> Option<u64> {
     let min: u64 = s[14..16].parse().ok()?;
     let sec: u64 = s[17..19].parse().ok()?;
     if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
+        || day < 1
+        || day > days_in_month(year, month)
         || hour > 23
         || min > 59
         || sec > 60
@@ -207,8 +227,12 @@ pub fn parse_rfc3339_utc(s: &str) -> Option<u64> {
     let mut tz_idx = 19;
     if bytes.get(tz_idx) == Some(&b'.') {
         tz_idx += 1;
+        let frac_start = tz_idx;
         while bytes.get(tz_idx).is_some_and(u8::is_ascii_digit) {
             tz_idx += 1;
+        }
+        if tz_idx == frac_start {
+            return None;
         }
     }
     let tz_str = &s[tz_idx..];
@@ -221,6 +245,9 @@ pub fn parse_rfc3339_utc(s: &str) -> Option<u64> {
         let sign = if tz_str.as_bytes()[0] == b'+' { 1 } else { -1 };
         let th: i64 = tz_str[1..3].parse().ok()?;
         let tm: i64 = tz_str[4..6].parse().ok()?;
+        if !(0..=23).contains(&th) || !(0..=59).contains(&tm) {
+            return None;
+        }
         sign * (th * 3600 + tm * 60)
     } else {
         return None;
@@ -232,15 +259,18 @@ pub fn parse_rfc3339_utc(s: &str) -> Option<u64> {
     let yoe = (y - era * 400) as u64;
     let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe as i64 - 719_468;
-    let total = days * 86_400 + (hour * 3600 + min * 60 + sec) as i64 - tz_offset_secs;
+    let days = era.checked_mul(146_097)?.checked_add(doe as i64)?.checked_sub(719_468)?;
+    let total = days
+        .checked_mul(86_400)?
+        .checked_add((hour * 3600 + min * 60 + sec) as i64)?
+        .checked_sub(tz_offset_secs)?;
     u64::try_from(total).ok()
 }
 
 /// Parses a Go-style duration string (e.g. `12h`, `30m`, `1h30m15s`, `43200s`) into whole seconds.
 pub fn parse_go_duration_secs(raw: &str) -> Option<u32> {
     let s = raw.trim();
-    if s.is_empty() || s.starts_with('-') {
+    if s.is_empty() || !s.is_ascii() || s.starts_with('-') {
         return None;
     }
     if s == "0" {
@@ -338,10 +368,63 @@ const IFF_POINTOPOINT: u32 = 0x10;
 const IFF_RUNNING: u32 = 0x40;
 const IFF_MULTICAST: u32 = 0x1000;
 
+#[repr(C)]
+struct LibcTm {
+    tm_sec: i32,
+    tm_min: i32,
+    tm_hour: i32,
+    tm_mday: i32,
+    tm_mon: i32,
+    tm_year: i32,
+    tm_wday: i32,
+    tm_yday: i32,
+    tm_isdst: i32,
+    tm_gmtoff: isize,
+    tm_zone: *const c_char,
+}
+
 extern "C" {
     fn getifaddrs(ifap: *mut *mut IfAddrs) -> i32;
     fn freeifaddrs(ifa: *mut IfAddrs);
     fn if_nametoindex(ifname: *const c_char) -> u32;
+    fn localtime_r(timep: *const i64, result: *mut LibcTm) -> *mut LibcTm;
+}
+
+/// Converts `unix_secs` into `(weekday_0_sun, ms_since_midnight)` in the
+/// appliance's configured local timezone (`/etc/localtime`), falling back to UTC.
+pub fn local_weekday_and_ms(unix_secs: u64) -> (usize, u64) {
+    if let Ok(ts) = i64::try_from(unix_secs) {
+        let mut tm = LibcTm {
+            tm_sec: 0,
+            tm_min: 0,
+            tm_hour: 0,
+            tm_mday: 0,
+            tm_mon: 0,
+            tm_year: 0,
+            tm_wday: 0,
+            tm_yday: 0,
+            tm_isdst: 0,
+            tm_gmtoff: 0,
+            tm_zone: std::ptr::null(),
+        };
+        let ptr = unsafe { localtime_r(&ts, &mut tm) };
+        if !ptr.is_null()
+            && (0..=6).contains(&tm.tm_wday)
+            && (0..=23).contains(&tm.tm_hour)
+            && (0..=59).contains(&tm.tm_min)
+            && (0..=60).contains(&tm.tm_sec)
+        {
+            let ms = ((tm.tm_hour as u64) * 3600
+                + (tm.tm_min as u64) * 60
+                + (tm.tm_sec as u64).min(59))
+                * 1000;
+            return (tm.tm_wday as usize, ms);
+        }
+    }
+    let day_num = unix_secs / 86_400;
+    let weekday = ((day_num + 4) % 7) as usize;
+    let ms_of_day = (unix_secs % 86_400) * 1000;
+    (weekday, ms_of_day)
 }
 
 /// Resolves a Linux network interface name to its kernel `ifindex`.
@@ -355,12 +438,23 @@ pub fn interface_index(name: &str) -> Option<u32> {
     }
 }
 
+struct IfAddrsGuard(*mut IfAddrs);
+
+impl Drop for IfAddrsGuard {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { freeifaddrs(self.0) };
+        }
+    }
+}
+
 /// Enumerates non-loopback network interfaces via `getifaddrs` + sysfs metadata.
 pub fn list_network_interfaces() -> Vec<NetInterfaceInfo> {
     let mut head: *mut IfAddrs = std::ptr::null_mut();
     if unsafe { getifaddrs(&mut head) } != 0 || head.is_null() {
         return Vec::new();
     }
+    let _guard = IfAddrsGuard(head);
 
     let gateways = read_default_gateways();
     let mut map: Vec<NetInterfaceInfo> = Vec::new();
@@ -408,15 +502,17 @@ pub fn list_network_interfaces() -> Vec<NetInterfaceInfo> {
         };
 
         if !entry.ifa_addr.is_null() {
-            let family = unsafe { (*entry.ifa_addr).sa_family };
+            // Use `read_unaligned` because `sockaddr` only guarantees 2-byte alignment,
+            // whereas `sockaddr_in` / `sockaddr_in6` require 4-byte alignment on ARM64.
+            let family = unsafe { std::ptr::addr_of!((*entry.ifa_addr).sa_family).read_unaligned() };
             if family == AF_INET {
-                let sa = unsafe { &*(entry.ifa_addr as *const SockAddrIn) };
+                let sa = unsafe { entry.ifa_addr.cast::<SockAddrIn>().read_unaligned() };
                 let ip = Ipv4Addr::from(u32::from_be(sa.sin_addr));
                 if !map[idx].ipv4_addresses.contains(&ip) {
                     map[idx].ipv4_addresses.push(ip);
                 }
             } else if family == AF_INET6 {
-                let sa6 = unsafe { &*(entry.ifa_addr as *const SockAddrIn6) };
+                let sa6 = unsafe { entry.ifa_addr.cast::<SockAddrIn6>().read_unaligned() };
                 let ip6 = Ipv6Addr::from(sa6.sin6_addr);
                 if !map[idx].ipv6_addresses.contains(&ip6) {
                     map[idx].ipv6_addresses.push(ip6);
@@ -425,7 +521,6 @@ pub fn list_network_interfaces() -> Vec<NetInterfaceInfo> {
         }
     }
 
-    unsafe { freeifaddrs(head) };
     map.sort_by(|a, b| a.name.cmp(&b.name));
     map
 }
@@ -512,6 +607,13 @@ mod tests {
         assert_eq!(s, "2026-12-28T08:14:55Z");
         assert_eq!(parse_rfc3339_utc(&s), Some(ts));
         assert_eq!(parse_rfc3339_utc("2026-12-28T11:14:55+03:00"), Some(ts));
+        // Non-ASCII multi-byte UTF-8 and invalid calendar dates must never panic or succeed
+        assert_eq!(parse_rfc3339_utc("éééé-12-28T08:14:55Z"), None);
+        assert_eq!(parse_rfc3339_utc("2026-12-28T08:14:55🔥"), None);
+        assert_eq!(parse_rfc3339_utc("2026-02-29T00:00:00Z"), None);
+        assert!(parse_rfc3339_utc("2024-02-29T00:00:00Z").is_some());
+        assert_eq!(parse_rfc3339_utc("2026-12-28T08:14:55+99:99"), None);
+        assert_eq!(parse_go_duration_secs("10🔥m"), None);
     }
 
     #[test]

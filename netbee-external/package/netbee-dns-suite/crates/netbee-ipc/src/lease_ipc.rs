@@ -32,8 +32,11 @@ impl DynamicLease {
     }
 
     pub fn from_json(v: &JsonValue) -> Option<Self> {
-        let mac = v.get_str("mac")?.to_ascii_lowercase();
-        let ip = v.get_str("ip")?.to_string();
+        let mac = crate::netutil::normalize_mac(v.get_str("mac")?)?;
+        let ip = v.get_str("ip")?.trim().to_string();
+        if ip.is_empty() {
+            return None;
+        }
         let hostname = v.get_str("hostname").unwrap_or("").to_string();
         let expires_unix = if let Some(u) = v.get_u64("expires_unix") {
             u
@@ -69,8 +72,11 @@ impl StaticLease {
     }
 
     pub fn from_json(v: &JsonValue) -> Option<Self> {
-        let mac = v.get_str("mac")?.to_ascii_lowercase();
-        let ip = v.get_str("ip")?.to_string();
+        let mac = crate::netutil::normalize_mac(v.get_str("mac")?)?;
+        let ip = v.get_str("ip")?.trim().to_string();
+        if ip.is_empty() {
+            return None;
+        }
         let hostname = v.get_str("hostname").unwrap_or("").to_string();
         Some(Self { mac, ip, hostname })
     }
@@ -166,16 +172,23 @@ impl LeaseEvent {
                     static_leases,
                 })
             }
-            "upsert" => Some(LeaseEvent::Upsert {
-                mac: v.get_str("mac")?.to_ascii_lowercase(),
-                ip: v.get_str("ip")?.to_string(),
-                hostname: v.get_str("hostname").unwrap_or("").to_string(),
-                is_static: v.get_bool("is_static").unwrap_or(false),
-                expires_unix: v.get_u64("expires_unix").unwrap_or(0),
-            }),
+            "upsert" => {
+                let mac = crate::netutil::normalize_mac(v.get_str("mac")?)?;
+                let ip = v.get_str("ip")?.trim().to_string();
+                if ip.is_empty() {
+                    return None;
+                }
+                Some(LeaseEvent::Upsert {
+                    mac,
+                    ip,
+                    hostname: v.get_str("hostname").unwrap_or("").to_string(),
+                    is_static: v.get_bool("is_static").unwrap_or(false),
+                    expires_unix: v.get_u64("expires_unix").unwrap_or(0),
+                })
+            }
             "remove" => Some(LeaseEvent::Remove {
-                mac: v.get_str("mac")?.to_ascii_lowercase(),
-                ip: v.get_str("ip").unwrap_or("").to_string(),
+                mac: crate::netutil::normalize_mac(v.get_str("mac")?)?,
+                ip: v.get_str("ip").unwrap_or("").trim().to_string(),
                 is_static: v.get_bool("is_static").unwrap_or(false),
             }),
             _ => None,

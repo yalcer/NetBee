@@ -18,6 +18,7 @@ pub enum JsonValue {
     Null,
     Bool(bool),
     Int(i64),
+    UInt(u64),
     Float(f64),
     Str(String),
     Array(Vec<JsonValue>),
@@ -83,15 +84,29 @@ impl JsonValue {
     pub fn as_i64(&self) -> Option<i64> {
         match self {
             JsonValue::Int(n) => Some(*n),
-            JsonValue::Float(f) if f.is_finite() && f.fract() == 0.0 => Some(*f as i64),
+            JsonValue::UInt(u) => i64::try_from(*u).ok(),
+            JsonValue::Float(f)
+                if f.is_finite()
+                    && f.fract() == 0.0
+                    && *f >= (i64::MIN as f64)
+                    && *f < 9_223_372_036_854_775_808.0 =>
+            {
+                Some(*f as i64)
+            }
             _ => None,
         }
     }
 
     pub fn as_u64(&self) -> Option<u64> {
         match self {
+            JsonValue::UInt(u) => Some(*u),
             JsonValue::Int(n) if *n >= 0 => Some(*n as u64),
-            JsonValue::Float(f) if f.is_finite() && *f >= 0.0 && f.fract() == 0.0 => {
+            JsonValue::Float(f)
+                if f.is_finite()
+                    && *f >= 0.0
+                    && f.fract() == 0.0
+                    && *f < 18_446_744_073_709_551_616.0 =>
+            {
                 Some(*f as u64)
             }
             _ => None,
@@ -101,6 +116,7 @@ impl JsonValue {
     pub fn as_f64(&self) -> Option<f64> {
         match self {
             JsonValue::Int(n) => Some(*n as f64),
+            JsonValue::UInt(u) => Some(*u as f64),
             JsonValue::Float(f) => Some(*f),
             _ => None,
         }
@@ -144,11 +160,7 @@ impl JsonValue {
         let arr = self.get_array(key)?;
         let mut out = Vec::with_capacity(arr.len());
         for item in arr {
-            if let Some(s) = item.as_str() {
-                out.push(s.to_string());
-            } else {
-                return None;
-            }
+            out.push(item.as_str()?.to_string());
         }
         Some(out)
     }
@@ -175,6 +187,10 @@ impl JsonValue {
             JsonValue::Int(n) => {
                 use std::fmt::Write as _;
                 let _ = write!(out, "{n}");
+            }
+            JsonValue::UInt(u) => {
+                use std::fmt::Write as _;
+                let _ = write!(out, "{u}");
             }
             JsonValue::Float(f) => {
                 if f.is_finite() {
@@ -251,10 +267,10 @@ impl From<i64> for JsonValue {
 }
 impl From<u64> for JsonValue {
     fn from(v: u64) -> Self {
-        if v <= i64::MAX as u64 {
-            JsonValue::Int(v as i64)
+        if let Ok(n) = i64::try_from(v) {
+            JsonValue::Int(n)
         } else {
-            JsonValue::Float(v as f64)
+            JsonValue::UInt(v)
         }
     }
 }
@@ -366,7 +382,7 @@ impl<'a> Parser<'a> {
             b'[' => self.parse_array(depth + 1),
             b'{' => self.parse_object(depth + 1),
             b'-' | b'0'..=b'9' => self.parse_number(),
-            _ => Err(self.err(format!("unexpected byte '{}'", b as char))),
+            _ => Err(self.err(format!("unexpected byte 0x{:02x}", b))),
         }
     }
 
@@ -483,6 +499,8 @@ impl<'a> Parser<'a> {
                                 let ch = char::from_u32(cp)
                                     .ok_or_else(|| self.err("invalid unicode scalar"))?;
                                 out.push(ch);
+                            } else if (0xDC00..=0xDFFF).contains(&code) {
+                                return Err(self.err("unpaired low UTF-16 surrogate"));
                             } else {
                                 let ch = char::from_u32(code as u32)
                                     .ok_or_else(|| self.err("invalid unicode scalar"))?;
@@ -569,6 +587,11 @@ impl<'a> Parser<'a> {
             if let Ok(n) = raw.parse::<i64>() {
                 return Ok(JsonValue::Int(n));
             }
+            if !raw.starts_with('-') {
+                if let Ok(u) = raw.parse::<u64>() {
+                    return Ok(JsonValue::UInt(u));
+                }
+            }
         }
         let f = raw
             .parse::<f64>()
@@ -600,5 +623,23 @@ mod tests {
     fn rejects_excessive_nesting() {
         let deep = "[".repeat(100) + &"]".repeat(100);
         assert!(parse(&deep).is_err());
+    }
+
+    #[test]
+    fn lossless_u64_extremes_and_strict_number_bounds() {
+        let mut obj = JsonValue::object();
+        obj.insert("max_u64", u64::MAX.into());
+        obj.insert("min_i64", i64::MIN.into());
+        obj.insert("huge_float", 1e100_f64.into());
+        let wire = obj.to_compact_string();
+        let parsed = parse(&wire).unwrap();
+        assert_eq!(parsed.get_u64("max_u64"), Some(u64::MAX));
+        assert_eq!(parsed.get_i64("max_u64"), None);
+        assert_eq!(parsed.get_i64("min_i64"), Some(i64::MIN));
+        assert_eq!(parsed.get_u64("min_i64"), None);
+        assert_eq!(parsed.get_u64("huge_float"), None);
+        assert_eq!(parsed.get_i64("huge_float"), None);
+        assert!(parse("\"\\uDC00\"").is_err());
+        assert!(parse("123 trailing").is_err());
     }
 }

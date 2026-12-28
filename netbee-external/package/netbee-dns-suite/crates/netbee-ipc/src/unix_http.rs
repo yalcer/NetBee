@@ -4,15 +4,15 @@
 
 //! Minimal HTTP/1.1 server & client over root-only (`0600`) Unix Domain Sockets.
 //!
-//! Root-only Unix Domain Socket control API transport (no TCP loopback port
-//! completely. `netbeed` talks directly to `/run/netbee-dhcpd.sock` and
+//! Provides a root-only Unix Domain Socket control API transport with zero TCP
+//! management ports. `netbeed` talks directly to `/run/netbee-dhcpd.sock` and
 //! `/run/netbee-dnsd.sock` with standard `net/http` over `unix` transport.
 
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,6 +23,7 @@ use crate::json::JsonValue;
 /// AdBlock rule / access lists, matching `netbeed`'s `controlBodyLimit`).
 pub const MAX_CONTROL_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 32 * 1024;
+const MAX_CONCURRENT_CONTROL_CONNS: usize = 32;
 
 #[derive(Debug, Clone)]
 pub struct HttpRequest {
@@ -124,18 +125,39 @@ pub fn bind_control_socket(path: &Path) -> io::Result<UnixListener> {
     Ok(listener)
 }
 
-/// Runs a blocking HTTP/1.1 accept loop over `listener`, spawning a short-lived
-/// worker thread per connection (bounded naturally by root-only `netbeed` traffic).
+struct ConnPermit(Arc<AtomicUsize>);
+
+impl Drop for ConnPermit {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Runs a blocking HTTP/1.1 accept loop over `listener`, spawning a bounded
+/// short-lived worker thread per connection.
 pub fn serve_unix_http<F>(listener: UnixListener, running: Arc<AtomicBool>, handler: Arc<F>)
 where
     F: Fn(&HttpRequest) -> HttpResponse + Send + Sync + 'static,
 {
+    let active_conns = Arc::new(AtomicUsize::new(0));
     while running.load(Ordering::Relaxed) {
         match listener.accept() {
-            Ok((stream, _)) => {
+            Ok((mut stream, _)) => {
+                let prev = active_conns.fetch_add(1, Ordering::AcqRel);
+                if prev >= MAX_CONCURRENT_CONTROL_CONNS {
+                    active_conns.fetch_sub(1, Ordering::AcqRel);
+                    let _ = stream.set_nonblocking(false);
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                    let busy = HttpResponse::error(503, "control socket busy");
+                    let _ = write_http_response(&mut stream, &busy, true);
+                    continue;
+                }
+                let permit = ConnPermit(Arc::clone(&active_conns));
                 let h = Arc::clone(&handler);
+                let run_conn = Arc::clone(&running);
                 std::thread::spawn(move || {
-                    let _ = handle_connection(stream, &*h);
+                    let _permit = permit;
+                    let _ = handle_connection(stream, &run_conn, &*h);
                 });
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -148,7 +170,11 @@ where
     }
 }
 
-fn handle_connection<F>(stream: UnixStream, handler: &F) -> io::Result<()>
+fn handle_connection<F>(
+    stream: UnixStream,
+    running: &AtomicBool,
+    handler: &F,
+) -> io::Result<()>
 where
     F: Fn(&HttpRequest) -> HttpResponse,
 {
@@ -160,7 +186,7 @@ where
     let mut writer = stream;
 
     // Serve keep-alive requests so Go's http.Transport connection pool reuses sockets cleanly.
-    loop {
+    while running.load(Ordering::Relaxed) {
         let req = match read_http_request(&mut reader) {
             Ok(Some(r)) => r,
             Ok(None) => return Ok(()),
@@ -171,15 +197,17 @@ where
             }
         };
 
-        let close_after = req
-            .header("connection")
-            .is_some_and(|v| v.eq_ignore_ascii_case("close"));
+        let close_after = !running.load(Ordering::Relaxed)
+            || req
+                .header("connection")
+                .is_some_and(|v| v.eq_ignore_ascii_case("close"));
         let resp = handler(&req);
         write_http_response(&mut writer, &resp, close_after)?;
         if close_after {
             return Ok(());
         }
     }
+    Ok(())
 }
 
 fn read_http_request<R: BufRead>(reader: &mut R) -> Result<Option<HttpRequest>, (u16, String)> {
@@ -215,7 +243,7 @@ fn read_http_request<R: BufRead>(reader: &mut R) -> Result<Option<HttpRequest>, 
 
     let mut headers = Vec::new();
     let mut header_bytes = req_line.len();
-    let mut content_length: usize = 0;
+    let mut content_length: Option<usize> = None;
     let mut is_chunked = false;
 
     loop {
@@ -238,12 +266,18 @@ fn read_http_request<R: BufRead>(reader: &mut R) -> Result<Option<HttpRequest>, 
             let key = k.trim().to_string();
             let val = v.trim().to_string();
             if key.eq_ignore_ascii_case("content-length") {
-                content_length = val
+                let parsed_len = val
                     .parse::<usize>()
                     .map_err(|_| (400, "invalid Content-Length header".to_string()))?;
-                if content_length > MAX_CONTROL_BODY_BYTES {
+                if parsed_len > MAX_CONTROL_BODY_BYTES {
                     return Err((413, "request body exceeds 4 MiB limit".to_string()));
                 }
+                if let Some(prev) = content_length {
+                    if prev != parsed_len {
+                        return Err((400, "conflicting Content-Length headers".to_string()));
+                    }
+                }
+                content_length = Some(parsed_len);
             } else if key.eq_ignore_ascii_case("transfer-encoding")
                 && val.to_ascii_lowercase().contains("chunked")
             {
@@ -253,10 +287,17 @@ fn read_http_request<R: BufRead>(reader: &mut R) -> Result<Option<HttpRequest>, 
         }
     }
 
+    if is_chunked && content_length.is_some() {
+        return Err((
+            400,
+            "ambiguous Content-Length with chunked Transfer-Encoding".to_string(),
+        ));
+    }
+
     let body = if is_chunked {
         read_chunked_body(reader)?
-    } else if content_length > 0 {
-        let mut buf = vec![0u8; content_length];
+    } else if let Some(len) = content_length.filter(|&l| l > 0) {
+        let mut buf = vec![0u8; len];
         reader
             .read_exact(&mut buf)
             .map_err(|_| (400, "truncated HTTP request body".to_string()))?;
@@ -293,12 +334,21 @@ fn read_chunked_body<R: BufRead>(reader: &mut R) -> Result<Vec<u8>, (u16, String
         let chunk_len = usize::from_str_radix(hex_part, 16)
             .map_err(|_| (400, "invalid chunk size".to_string()))?;
         if chunk_len == 0 {
-            // Consume trailing CRLF/trailers until empty line
+            // Consume bounded trailing CRLF/trailers until empty line
+            let mut trailer_bytes = 0usize;
             loop {
                 let mut trailer = String::new();
-                if reader.read_line(&mut trailer).unwrap_or(0) == 0
-                    || trailer.trim_end_matches(&['\r', '\n'][..]).is_empty()
-                {
+                let tn = reader
+                    .read_line(&mut trailer)
+                    .map_err(|_| (400, "malformed chunked trailer".to_string()))?;
+                if tn == 0 {
+                    break;
+                }
+                trailer_bytes = trailer_bytes.saturating_add(tn);
+                if trailer_bytes > MAX_HEADER_BYTES {
+                    return Err((431, "chunked trailer fields too large".to_string()));
+                }
+                if trailer.trim_end_matches(&['\r', '\n'][..]).is_empty() {
                     break;
                 }
             }
@@ -313,9 +363,18 @@ fn read_chunked_body<R: BufRead>(reader: &mut R) -> Result<Vec<u8>, (u16, String
             .read_exact(&mut body[start..])
             .map_err(|_| (400, "truncated chunk payload".to_string()))?;
         let mut crlf = [0u8; 2];
-        let _ = reader.read_exact(&mut crlf);
+        reader
+            .read_exact(&mut crlf)
+            .map_err(|_| (400, "missing CRLF after chunk".to_string()))?;
+        if crlf != *b"\r\n" {
+            return Err((400, "invalid chunk terminator".to_string()));
+        }
     }
     Ok(body)
+}
+
+fn sanitize_header_field(s: &str) -> String {
+    s.chars().filter(|&c| c != '\r' && c != '\n').collect()
 }
 
 fn write_http_response<W: Write>(
@@ -325,19 +384,24 @@ fn write_http_response<W: Write>(
 ) -> io::Result<()> {
     let reason = status_reason(resp.status);
     let conn = if close { "close" } else { "keep-alive" };
+    let ct = sanitize_header_field(&resp.content_type);
     let mut head = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: {}\r\n",
         resp.status,
         reason,
-        resp.content_type,
+        ct,
         resp.body.len(),
         conn
     );
     for (k, v) in &resp.extra_headers {
-        head.push_str(k);
-        head.push_str(": ");
-        head.push_str(v);
-        head.push_str("\r\n");
+        let sk = sanitize_header_field(k);
+        let sv = sanitize_header_field(v);
+        if !sk.is_empty() {
+            head.push_str(&sk);
+            head.push_str(": ");
+            head.push_str(&sv);
+            head.push_str("\r\n");
+        }
     }
     head.push_str("\r\n");
     writer.write_all(head.as_bytes())?;
@@ -390,8 +454,9 @@ pub fn unix_http_request(
     }
     stream.flush()?;
 
+    let max_resp = (MAX_CONTROL_BODY_BYTES + MAX_HEADER_BYTES + 1024) as u64;
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw)?;
+    stream.take(max_resp).read_to_end(&mut raw)?;
     let split = raw
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
@@ -485,5 +550,19 @@ mod tests {
         running.store(false, Ordering::Relaxed);
         let _ = handle.join();
         let _ = fs::remove_file(&sock);
+    }
+
+    #[test]
+    fn rejects_smuggling_headers_and_strips_crlf() {
+        let ambiguous = b"POST /x HTTP/1.1\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n";
+        let mut cursor = io::Cursor::new(&ambiguous[..]);
+        assert!(read_http_request(&mut cursor).is_err());
+
+        let resp = HttpResponse::ok_empty().with_header("X-Test", "ok\r\nInjected: bad");
+        let mut buf = Vec::new();
+        write_http_response(&mut buf, &resp, true).unwrap();
+        let text = String::from_utf8(buf).unwrap();
+        assert!(!text.contains("\r\nInjected:"));
+        assert!(text.contains("X-Test: okInjected: bad\r\n"));
     }
 }
