@@ -608,11 +608,17 @@ a.q-kpi-card:hover {
 }
 
 .ui.table tbody tr.q-fw-draggable {
-  transition: background-color var(--q-transition-fast), opacity var(--q-transition-fast), box-shadow var(--q-transition-fast);
+  transition: opacity var(--q-transition-fast), box-shadow var(--q-transition-fast);
 }
 
 .ui.table tbody tr.q-fw-draggable.is-dragging {
   opacity: 0.38;
+}
+
+.ui.ui.selectable.table tbody tr.q-fw-draggable.is-dragging > td,
+.ui.ui.selectable.table tbody tr.q-fw-draggable.is-dragging:hover > td,
+.ui.table tbody tr.q-fw-draggable.is-dragging > td {
+  background: var(--q-primary-soft) !important;
   background-color: var(--q-primary-soft) !important;
 }
 
@@ -677,13 +683,16 @@ a.q-kpi-card:hover {
   opacity: 0.52;
 }
 
-.ui.table tbody tr.q-rule-matched {
+.ui.ui.selectable.table tbody tr.q-rule-matched > td,
+.ui.ui.selectable.table tbody tr.q-rule-matched:hover > td,
+.ui.table tbody tr.q-rule-matched > td {
+  background: var(--q-primary-soft) !important;
   background-color: var(--q-primary-soft) !important;
-  animation: qRuleFlash 260ms var(--q-ease-out) both;
 }
 
-.ui.table tbody tr.q-rule-matched td:first-child {
+.ui.table tbody tr.q-rule-matched > td:first-child {
   box-shadow: inset 3px 0 0 var(--q-primary);
+  animation: qRuleFlash 260ms var(--q-ease-out) both;
 }
 
 .q-console-running::after {

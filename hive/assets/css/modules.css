@@ -210,7 +210,7 @@
   text-decoration: none;
   color: inherit;
   cursor: pointer;
-  transition: border-color var(--q-ease-fast), background-color var(--q-ease-fast), transform var(--q-ease-fast);
+  transition: border-color var(--q-transition-fast), background-color var(--q-transition-fast), transform var(--q-transition-fast);
 }
 
 .q-svc-mini-link:hover,
@@ -236,7 +236,7 @@
   color: var(--q-text-muted);
   font-size: 13px;
   line-height: 1;
-  transition: transform var(--q-ease-fast), color var(--q-ease-fast);
+  transition: transform var(--q-transition-fast), color var(--q-transition-fast);
 }
 
 .q-svc-mini-link:hover .q-svc-mini-arrow {

@@ -740,7 +740,9 @@ body.q-drawer-scroll-lock {
     width: 100% !important;
   }
 
-  table.ui.table.q-table-cards > tbody > tr {
+  table.ui.table.q-table-cards > tbody > tr,
+  table.ui.ui.selectable.table.q-table-cards > tbody > tr,
+  table.ui.ui.selectable.table.q-table-cards > tbody > tr:hover {
     display: flex !important;
     flex-direction: column !important;
     width: 100% !important;
@@ -754,10 +756,18 @@ body.q-drawer-scroll-lock {
     gap: 0 !important;
   }
 
-  /* Override striped alternating row color so every mobile card looks clean & consistent */
-  table.ui.striped.table.q-table-cards > tbody > tr:nth-child(2n) {
+  /* Override striped/hover cell colors so every mobile card looks clean & consistent */
+  table.ui.striped.table.q-table-cards > tbody > tr:nth-child(2n),
+  table.ui.ui.striped.table.q-table-cards > tbody > tr:nth-child(2n) {
     background: var(--q-surface) !important;
     background-color: var(--q-surface) !important;
+  }
+
+  table.ui.striped.table.q-table-cards > tbody > tr:nth-child(2n) > td,
+  table.ui.ui.selectable.table.q-table-cards > tbody > tr:hover > td,
+  table.ui.selectable.table.q-table-cards > tbody > tr:hover > td {
+    background: transparent !important;
+    background-color: transparent !important;
   }
 
   table.ui.table.q-table-cards > tbody > tr.q-rule-disabled {
