@@ -46,6 +46,7 @@ type Server struct {
 	watchdog   *connectivityWatchdog
 	rdnsCache  *reverseDNSCache
 	ota        *otaManager
+	i18n       *i18nManager
 	ddns       *ddnsManager
 	peaks      *trafficPeakTracker
 	hub        *telemetryHub
@@ -82,6 +83,7 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		watchdog:  newConnectivityWatchdog(),
 		rdnsCache: newReverseDNSCache(),
 		ota:       newOTAManager(),
+		i18n:      newI18nManager(),
 		ddns:      newDDNSManager(),
 		peaks:     peaks,
 		hub:       newTelemetryHub(peaks),
@@ -330,6 +332,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/diag/capture", s.requireAuth(s.handleDiagCapture))
 	mux.HandleFunc("POST /api/v1/diag/wol", s.requireAuth(s.handleDiagWoL))
 	mux.HandleFunc("POST /api/v1/diag/rdns", s.requireAuth(s.handleDiagRDNS))
+
+	mux.HandleFunc("GET /api/v1/i18n/active", s.handleI18nActive)
+	mux.HandleFunc("GET /api/v1/i18n/installed", s.requireAuth(s.handleI18nInstalled))
+	mux.HandleFunc("GET /api/v1/i18n/catalog", s.requireAuth(s.handleI18nCatalog))
+	mux.HandleFunc("POST /api/v1/i18n/install", s.requireAuth(s.handleI18nInstall))
+	mux.HandleFunc("PUT /api/v1/i18n/active", s.requireAuth(s.handleI18nSetActive))
+	mux.HandleFunc("DELETE /api/v1/i18n/pack/{code}", s.requireAuth(s.handleI18nDeletePack))
 
 	// Static User Frontend Hosting (SPA fallback from web_dir)
 	mux.HandleFunc("/", s.handleStaticFrontend)
@@ -746,7 +755,9 @@ func allowSetupMutationWhileDefault(path string) bool {
 		"/api/v1/system/confirm",
 		"/api/v1/system/rollback",
 		"/api/v1/network/wan",
-		"/api/v1/firewall/toggles":
+		"/api/v1/firewall/toggles",
+		"/api/v1/i18n/install",
+		"/api/v1/i18n/active":
 		return true
 	default:
 		return false

@@ -307,6 +307,10 @@ type SmartQoSState struct {
 	DevicePolicies  map[string]string `json:"device_policies,omitempty"`
 }
 
+type UIState struct {
+	Language string `json:"language,omitempty"`
+}
+
 type State struct {
 	WAN              WANState                 `json:"wan"`
 	LAN              LANState                 `json:"lan"`
@@ -322,6 +326,7 @@ type State struct {
 	WireGuard        WireGuardState           `json:"wireguard"`
 	WireGuardClient  WireGuardClientState     `json:"wireguard_client"`
 	SmartQoS         SmartQoSState            `json:"smart_qos"`
+	UI               UIState                  `json:"ui,omitempty"`
 }
 
 func DefaultState() State {
@@ -391,6 +396,9 @@ func DefaultState() State {
 			RouteMode:           "all_lan",
 			RoutedDevices:       []string{},
 			KillSwitch:          false,
+		},
+		UI: UIState{
+			Language: "en",
 		},
 	}
 }
@@ -521,6 +529,9 @@ func normalizeState(st *State) {
 	}
 	if st.WireGuard.Peers == nil {
 		st.WireGuard.Peers = []WireGuardPeer{}
+	}
+	if st.UI.Language == "" {
+		st.UI.Language = "en"
 	}
 }
 

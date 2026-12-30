@@ -95,7 +95,7 @@ rm -f \
 	/etc/ppp/pap-secrets \
 	/etc/ppp/chap-secrets \
 	/root/.ssh/authorized_keys
-rm -rf /etc/wireguard/* /etc/netbee/scripts /etc/netbee/.rollback /var/lib/netbee-dns/* /var/lib/netbee-dhcp/* /var/lib/vnstat/* /var/lib/vnstat/.[!.]* /data/telemetry /var/lib/netbee/telemetry 2>/dev/null || true
+rm -rf /etc/wireguard/* /etc/netbee/scripts /etc/netbee/.rollback /var/lib/netbee-dns/* /var/lib/netbee-dhcp/* /var/lib/vnstat/* /var/lib/vnstat/.[!.]* /data/telemetry /var/lib/netbee/telemetry /data/i18n /var/lib/netbee/i18n 2>/dev/null || true
 rm -f /data/ota/*.raucb 2>/dev/null || true
 
 echo "Restoring hardened NetBee OS factory defaults..."

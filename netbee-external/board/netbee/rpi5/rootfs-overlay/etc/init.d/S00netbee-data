@@ -182,8 +182,9 @@ start() {
 	fi
 
 	printf "Binding persistent /data config directories: "
-	mkdir -p "$PERSIST_ROOT" "${DATA_MNT}/ota"
+	mkdir -p "$PERSIST_ROOT" "${DATA_MNT}/ota" "${DATA_MNT}/i18n"
 	chmod 0700 "${DATA_MNT}/ota"
+	chmod 0755 "${DATA_MNT}/i18n"
 
 	for dir in $PERSIST_DIRS; do
 		target="${PERSIST_ROOT}${dir}"

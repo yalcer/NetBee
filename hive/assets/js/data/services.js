@@ -5580,6 +5580,37 @@
       }
     },
 
+    i18n: {
+      getActive: function () {
+        return Hive.api.request('/i18n/active', { method: 'GET', skipAuthRedirect: true });
+      },
+      getInstalled: function () {
+        return Hive.api.request('/i18n/installed', { method: 'GET' });
+      },
+      getCatalog: function (forceRefresh) {
+        var qs = forceRefresh ? '?refresh=1' : '';
+        return Hive.api.request('/i18n/catalog' + qs, { method: 'GET', timeoutMs: 20000 });
+      },
+      install: function (code, activate) {
+        return Hive.api.request('/i18n/install', {
+          method: 'POST',
+          timeoutMs: 30000,
+          body: { code: code, activate: activate !== false }
+        });
+      },
+      setActive: function (code) {
+        return Hive.api.request('/i18n/active', {
+          method: 'PUT',
+          body: { code: code }
+        });
+      },
+      deletePack: function (code) {
+        return Hive.api.request('/i18n/pack/' + encodeURIComponent(code), {
+          method: 'DELETE'
+        });
+      }
+    },
+
     staging: {
       list: function () {
         return Hive.store.getStagedChanges();
