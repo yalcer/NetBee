@@ -8,7 +8,7 @@
 #
 ################################################################################
 
-NETBEE_DNSD_VERSION = 0.4.6
+NETBEE_DNSD_VERSION = 0.4.7
 NETBEE_DNSD_SITE = $(NETBEE_DNSD_PKGDIR)/../netbee-dns-suite
 NETBEE_DNSD_SITE_METHOD = local
 NETBEE_DNSD_LICENSE = AGPL-3.0-only
