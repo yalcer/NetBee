@@ -857,6 +857,107 @@ impl FilterSnapshot {
     }
 }
 
+/// Precompiled access-control index built once on config mutation so the DNS
+/// query hot path performs zero glob/regex compilation per packet.
+#[derive(Default)]
+pub struct CompiledAccessControl {
+    allowed_clients: Vec<String>,
+    disallowed_clients: Vec<String>,
+    exact_hosts: HashSet<String>,
+    suffix_hosts: Vec<String>,
+    subdomains_only_hosts: Vec<String>,
+    glob_hosts: Vec<AdblockGlob>,
+    regex_hosts: Vec<NfaRegex>,
+}
+
+impl CompiledAccessControl {
+    pub fn compile(
+        allowed_clients: &[String],
+        disallowed_clients: &[String],
+        blocked_hosts: &[String],
+    ) -> Self {
+        let mut out = Self {
+            allowed_clients: allowed_clients
+                .iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty() && !s.starts_with('#'))
+                .collect(),
+            disallowed_clients: disallowed_clients
+                .iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty() && !s.starts_with('#'))
+                .collect(),
+            ..Self::default()
+        };
+        for pat in blocked_hosts {
+            let p = pat.trim().to_ascii_lowercase();
+            if p.is_empty() || p.starts_with('#') {
+                continue;
+            }
+            if let Some((dom, exact, subdomains_only)) = try_parse_simple_domain_pattern(&p) {
+                if exact {
+                    out.exact_hosts.insert(dom);
+                } else if subdomains_only {
+                    out.subdomains_only_hosts.push(dom);
+                } else {
+                    out.suffix_hosts.push(dom);
+                }
+            } else if let Some(glob) = AdblockGlob::compile(&p) {
+                out.glob_hosts.push(glob);
+            } else if let Ok(rx) = NfaRegex::compile_adblock_wildcard(&p) {
+                out.regex_hosts.push(rx);
+            }
+        }
+        out
+    }
+
+    pub fn is_denied(&self, client_keys: &[String], qname_lower: &str) -> bool {
+        let qname_lower = qname_lower.trim_end_matches('.');
+        if !self.allowed_clients.is_empty()
+            && !self
+                .allowed_clients
+                .iter()
+                .any(|tok| client_matches_token(client_keys, tok))
+        {
+            return true;
+        }
+        if self
+            .disallowed_clients
+            .iter()
+            .any(|tok| client_matches_token(client_keys, tok))
+        {
+            return true;
+        }
+        if self.exact_hosts.contains(qname_lower) {
+            return true;
+        }
+        for dom in &self.subdomains_only_hosts {
+            if qname_lower.len() > dom.len()
+                && qname_lower.ends_with(dom.as_str())
+                && qname_lower.as_bytes()[qname_lower.len() - dom.len() - 1] == b'.'
+            {
+                return true;
+            }
+        }
+        for dom in &self.suffix_hosts {
+            if qname_lower == dom
+                || (qname_lower.len() > dom.len()
+                    && qname_lower.ends_with(dom.as_str())
+                    && qname_lower.as_bytes()[qname_lower.len() - dom.len() - 1] == b'.')
+            {
+                return true;
+            }
+        }
+        if self.glob_hosts.iter().any(|g| g.matches(qname_lower)) {
+            return true;
+        }
+        if self.regex_hosts.iter().any(|rx| rx.is_match(qname_lower)) {
+            return true;
+        }
+        false
+    }
+}
+
 /// Checks access control lists (`allowed_clients`, `disallowed_clients`, `blocked_hosts`).
 /// Returns `true` if the query must be REFUSED.
 pub fn is_access_denied(
@@ -866,64 +967,8 @@ pub fn is_access_denied(
     disallowed_clients: &[String],
     blocked_hosts: &[String],
 ) -> bool {
-    let qname_lower = qname_lower.trim_end_matches('.');
-    let allowed: Vec<&str> = allowed_clients
-        .iter()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty() && !s.starts_with('#'))
-        .collect();
-    if !allowed.is_empty()
-        && !allowed
-            .iter()
-            .any(|tok| client_matches_token(client_keys, tok))
-    {
-        return true;
-    }
-
-    if disallowed_clients
-        .iter()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty() && !s.starts_with('#'))
-        .any(|tok| client_matches_token(client_keys, tok))
-    {
-        return true;
-    }
-
-    for pat in blocked_hosts {
-        let p = pat.trim().to_ascii_lowercase();
-        if p.is_empty() || p.starts_with('#') {
-            continue;
-        }
-        if let Some((dom, exact, subdomains_only)) = try_parse_simple_domain_pattern(&p) {
-            if exact {
-                if qname_lower == dom {
-                    return true;
-                }
-            } else if subdomains_only {
-                if qname_lower.len() > dom.len()
-                    && qname_lower.ends_with(&dom)
-                    && qname_lower.as_bytes()[qname_lower.len() - dom.len() - 1] == b'.'
-                {
-                    return true;
-                }
-            } else if qname_lower == dom
-                || (qname_lower.len() > dom.len()
-                    && qname_lower.ends_with(&dom)
-                    && qname_lower.as_bytes()[qname_lower.len() - dom.len() - 1] == b'.')
-            {
-                return true;
-            }
-        } else if let Some(glob) = AdblockGlob::compile(&p) {
-            if glob.matches(qname_lower) {
-                return true;
-            }
-        } else if let Ok(rx) = NfaRegex::compile_adblock_wildcard(&p) {
-            if rx.is_match(qname_lower) {
-                return true;
-            }
-        }
-    }
-    false
+    CompiledAccessControl::compile(allowed_clients, disallowed_clients, blocked_hosts)
+        .is_denied(client_keys, qname_lower)
 }
 
 pub fn client_matches_token(client_keys: &[String], token: &str) -> bool {

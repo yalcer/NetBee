@@ -506,6 +506,82 @@ pub fn build_cname_response(query: &DnsQuery, target: &str, ttl: u32) -> Vec<u8>
     build_single_answer_response(query, TYPE_CNAME, ttl, &rdata)
 }
 
+/// Synthesizes an RFC 1034 §3.6.2 recursive answer containing one or more CNAME
+/// hops followed by the resolved target `A`/`AAAA` records so stub resolvers
+/// (glibc/musl/Android/iOS/Windows) immediately resolve SafeSearch and CNAME rewrites.
+pub fn build_cname_chain_response(
+    query: &DnsQuery,
+    cnames: &[(String, String)],
+    a_records: &[Ipv4Addr],
+    aaaa_records: &[Ipv6Addr],
+    ttl: u32,
+) -> Vec<u8> {
+    let ancount = (cnames.len() + a_records.len() + aaaa_records.len()).min(u16::MAX as usize) as u16;
+    let mut pkt = Vec::with_capacity(128 + ancount as usize * 32);
+    pkt.extend_from_slice(&query.header.id.to_be_bytes());
+    let flags: u16 = 0x8480 | (if query.header.rd() { 0x0100 } else { 0 });
+    pkt.extend_from_slice(&flags.to_be_bytes());
+    pkt.extend_from_slice(&1u16.to_be_bytes()); // QDCOUNT=1
+    pkt.extend_from_slice(&ancount.to_be_bytes());
+    pkt.extend_from_slice(&0u16.to_be_bytes());
+    pkt.extend_from_slice(&(if query.has_edns { 1u16 } else { 0u16 }).to_be_bytes());
+
+    write_name(&mut pkt, &query.question.name);
+    pkt.extend_from_slice(&query.question.qtype.to_be_bytes());
+    pkt.extend_from_slice(&query.question.qclass.to_be_bytes());
+
+    let mut written = 0u16;
+    for (owner, target) in cnames {
+        if written >= ancount {
+            break;
+        }
+        write_name(&mut pkt, owner);
+        pkt.extend_from_slice(&TYPE_CNAME.to_be_bytes());
+        pkt.extend_from_slice(&CLASS_IN.to_be_bytes());
+        pkt.extend_from_slice(&ttl.to_be_bytes());
+        let mut rdata = Vec::new();
+        write_name(&mut rdata, target);
+        pkt.extend_from_slice(&(rdata.len() as u16).to_be_bytes());
+        pkt.extend_from_slice(&rdata);
+        written += 1;
+    }
+
+    let final_owner = cnames
+        .last()
+        .map(|(_, t)| t.as_str())
+        .unwrap_or(query.question.name.as_str());
+
+    for ip in a_records {
+        if written >= ancount {
+            break;
+        }
+        write_name(&mut pkt, final_owner);
+        pkt.extend_from_slice(&TYPE_A.to_be_bytes());
+        pkt.extend_from_slice(&CLASS_IN.to_be_bytes());
+        pkt.extend_from_slice(&ttl.to_be_bytes());
+        pkt.extend_from_slice(&4u16.to_be_bytes());
+        pkt.extend_from_slice(&ip.octets());
+        written += 1;
+    }
+    for ip in aaaa_records {
+        if written >= ancount {
+            break;
+        }
+        write_name(&mut pkt, final_owner);
+        pkt.extend_from_slice(&TYPE_AAAA.to_be_bytes());
+        pkt.extend_from_slice(&CLASS_IN.to_be_bytes());
+        pkt.extend_from_slice(&ttl.to_be_bytes());
+        pkt.extend_from_slice(&16u16.to_be_bytes());
+        pkt.extend_from_slice(&ip.octets());
+        written += 1;
+    }
+
+    if query.has_edns {
+        append_edns_opt(&mut pkt, 1232, query.dnssec_ok, None);
+    }
+    pkt
+}
+
 pub fn build_ptr_response(query: &DnsQuery, target: &str, ttl: u32) -> Vec<u8> {
     let mut rdata = Vec::new();
     write_name(&mut rdata, target);

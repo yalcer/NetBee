@@ -17,8 +17,10 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
+
+const ARP_CACHE_TTL: Duration = Duration::from_secs(5);
 
 use netbee_ipc::lease_ipc::{DynamicLease, LeaseEvent, StaticLease};
 use netbee_ipc::netutil::normalize_mac;
@@ -83,8 +85,14 @@ impl LeaseTable {
     }
 }
 
+struct ArpCache {
+    fetched_at: Option<Instant>,
+    entries: HashMap<Ipv4Addr, String>,
+}
+
 pub struct LeaseDirectory {
     inner: RwLock<LeaseTable>,
+    arp_cache: Mutex<ArpCache>,
 }
 
 impl LeaseDirectory {
@@ -95,6 +103,10 @@ impl LeaseDirectory {
         };
         Self {
             inner: RwLock::new(t),
+            arp_cache: Mutex::new(ArpCache {
+                fetched_at: None,
+                entries: HashMap::new(),
+            }),
         }
     }
 
@@ -197,9 +209,9 @@ impl LeaseDirectory {
             (mac, hostname)
         };
 
-        let final_mac = if mac.is_empty() {
+        let final_mac = if mac.is_empty() && !ip.is_loopback() {
             match ip {
-                IpAddr::V4(v4) => lookup_arp_mac(v4).unwrap_or_default(),
+                IpAddr::V4(v4) => self.lookup_arp_mac_cached(v4).unwrap_or_default(),
                 IpAddr::V6(_) => String::new(),
             }
         } else {
@@ -233,6 +245,33 @@ impl LeaseDirectory {
         }
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out
+    }
+
+    fn lookup_arp_mac_cached(&self, ip: Ipv4Addr) -> Option<String> {
+        let mut cache = self
+            .arp_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let expired = cache
+            .fetched_at
+            .is_none_or(|t| t.elapsed() >= ARP_CACHE_TTL);
+        if expired {
+            cache.entries.clear();
+            if let Ok(content) = fs::read_to_string("/proc/net/arp") {
+                for line in content.lines().skip(1) {
+                    let cols: Vec<&str> = line.split_whitespace().collect();
+                    if cols.len() >= 4 && cols[3] != "00:00:00:00:00:00" {
+                        if let (Ok(v4), Some(mac)) =
+                            (cols[0].parse::<Ipv4Addr>(), normalize_mac(cols[3]))
+                        {
+                            cache.entries.insert(v4, mac);
+                        }
+                    }
+                }
+            }
+            cache.fetched_at = Some(Instant::now());
+        }
+        cache.entries.get(&ip).cloned()
     }
 }
 
@@ -284,18 +323,6 @@ pub fn spawn_dhcp_sync_thread(
             }
         }
     })
-}
-
-fn lookup_arp_mac(ip: Ipv4Addr) -> Option<String> {
-    let target = ip.to_string();
-    let content = fs::read_to_string("/proc/net/arp").ok()?;
-    for line in content.lines().skip(1) {
-        let cols: Vec<&str> = line.split_whitespace().collect();
-        if cols.len() >= 4 && cols[0] == target && cols[3] != "00:00:00:00:00:00" {
-            return normalize_mac(cols[3]);
-        }
-    }
-    None
 }
 
 #[cfg(test)]
