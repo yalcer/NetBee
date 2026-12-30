@@ -311,8 +311,9 @@ func parseRAUCStatusJSON(raw []byte) (compatible, variant, booted, primary strin
 	return parsed.Compatible, parsed.Variant, parsed.Booted, parsed.BootPrimary, slots, nil
 }
 
-// ValidateOTAURL strictly permits only HTTP/HTTPS URLs without whitespace,
-// control characters, or leading dashes that could be interpreted as CLI flags.
+// ValidateOTAURL strictly permits only HTTPS URLs targeting public hosts without
+// whitespace, control characters, embedded credentials, or leading dashes.
+// Runtime DNS resolution and IP-pinning are enforced fail-closed by downloadOTABundleToTemp.
 func ValidateOTAURL(raw string) (string, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" || len(s) > 1024 || strings.HasPrefix(s, "-") {
@@ -324,8 +325,11 @@ func ValidateOTAURL(raw string) (string, error) {
 		}
 	}
 	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return "", fmt.Errorf("OTA bundle URL must start with http:// or https://")
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", fmt.Errorf("OTA bundle URL must use https://")
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("OTA bundle URL cannot contain embedded credentials")
 	}
 	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
 	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
@@ -334,8 +338,8 @@ func ValidateOTAURL(raw string) (string, error) {
 	// Reject single-token or dotted octal/hex/short-form numeric IPv4 obfuscations
 	// (e.g. 2130706433, 0x7f000001, 0177.0.0.1, 0x7f.0.0.1, 127.1) when not a canonical IP literal.
 	if ip := net.ParseIP(host); ip != nil {
-		if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() {
-			return "", fmt.Errorf("OTA bundle URL cannot target loopback or link-local addresses")
+		if isForbiddenDDNSIP(ip) || ip.Equal(net.IPv4bcast) {
+			return "", fmt.Errorf("OTA bundle URL cannot target private, loopback, CGNAT, or link-local addresses")
 		}
 	} else {
 		if !strings.Contains(host, ":") {
@@ -363,18 +367,123 @@ func ValidateOTAURL(raw string) (string, error) {
 		if !sys.ValidHost(host) {
 			return "", fmt.Errorf("OTA bundle URL contains invalid host")
 		}
-		// Resolve DNS with short timeout to block hostnames pointing to loopback/link-local
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		if addrs, rErr := net.DefaultResolver.LookupIPAddr(ctx, host); rErr == nil {
-			for _, addr := range addrs {
-				if addr.IP.IsLoopback() || addr.IP.IsLinkLocalUnicast() || addr.IP.IsUnspecified() || addr.IP.IsMulticast() {
-					return "", fmt.Errorf("OTA bundle URL resolved to forbidden loopback or link-local address")
-				}
-			}
-		}
 	}
 	return u.String(), nil
+}
+
+const maxOTARedirects = 5
+
+// newOTADownloadClient returns an HTTPS client with fail-closed DNS resolution,
+// direct IP-pinned dialing (preventing DNS rebinding / TOCTOU), and strict HTTPS
+// redirect validation so RAUC never invokes libcurl over the network.
+func newOTADownloadClient() *http.Client {
+	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	tr := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if err != nil || len(ips) == 0 {
+				return nil, fmt.Errorf("ota download: failed to resolve %s", host)
+			}
+			var v4s, v6s []net.IP
+			for _, ipAddr := range ips {
+				ip := ipAddr.IP
+				if isForbiddenDDNSIP(ip) || ip.Equal(net.IPv4bcast) {
+					return nil, fmt.Errorf("ota download: refused connection to non-public IP %s", ip.String())
+				}
+				if ip.To4() != nil {
+					v4s = append(v4s, ip)
+				} else {
+					v6s = append(v6s, ip)
+				}
+			}
+			ordered := append(v4s, v6s...)
+			var lastErr error
+			for _, ip := range ordered {
+				conn, dErr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+				if dErr == nil {
+					return conn, nil
+				}
+				lastErr = dErr
+			}
+			return nil, lastErr
+		},
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+	}
+	return &http.Client{
+		Transport: tr,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= maxOTARedirects {
+				return fmt.Errorf("ota download: exceeded maximum redirects (%d)", maxOTARedirects)
+			}
+			if _, err := ValidateOTAURL(req.URL.String()); err != nil {
+				return fmt.Errorf("ota download: blocked redirect target: %w", err)
+			}
+			return nil
+		},
+	}
+}
+
+// downloadOTABundleToTemp fetches an HTTPS OTA bundle safely inside Go with IP
+// pinning and strict size enforcement, returning a 0600 local file for RAUC.
+func downloadOTABundleToTemp(ctx context.Context, rawURL string) (string, int64, error) {
+	validURL, err := ValidateOTAURL(rawURL)
+	if err != nil {
+		return "", 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, validURL, nil)
+	if err != nil {
+		return "", 0, fmt.Errorf("ota download request failed: %w", err)
+	}
+	req.Header.Set("User-Agent", "NetBee-OTA/1.0")
+
+	resp, err := newOTADownloadClient().Do(req)
+	if err != nil {
+		return "", 0, fmt.Errorf("ota download failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", 0, fmt.Errorf("ota download returned HTTP %d", resp.StatusCode)
+	}
+	if resp.ContentLength > maxOTABundleBytes {
+		return "", 0, fmt.Errorf("OTA bundle exceeds %d MB limit", maxOTABundleBytes>>20)
+	}
+
+	dir, err := otaTempDir(maxOTABundleBytes)
+	if err != nil {
+		return "", 0, err
+	}
+	f, err := os.CreateTemp(dir, "install-url-*.raucb")
+	if err != nil {
+		return "", 0, fmt.Errorf("create OTA temp file failed: %w", err)
+	}
+	tmpPath := f.Name()
+	_ = f.Chmod(0600)
+
+	written, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxOTABundleBytes+1))
+	closeErr := f.Close()
+	if copyErr != nil {
+		_ = os.Remove(tmpPath)
+		return "", 0, fmt.Errorf("ota bundle download interrupted: %w", copyErr)
+	}
+	if closeErr != nil {
+		_ = os.Remove(tmpPath)
+		return "", 0, fmt.Errorf("ota bundle flush failed: %w", closeErr)
+	}
+	if written == 0 {
+		_ = os.Remove(tmpPath)
+		return "", 0, fmt.Errorf("downloaded OTA bundle is empty")
+	}
+	if written > maxOTABundleBytes {
+		_ = os.Remove(tmpPath)
+		return "", 0, fmt.Errorf("OTA bundle exceeds %d MB limit", maxOTABundleBytes>>20)
+	}
+	return tmpPath, written, nil
 }
 
 func availableDiskBytes(dir string) uint64 {
@@ -766,9 +875,24 @@ func (s *Server) runRAUCInstall(sourceArg, cleanupPath string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 
+	// Download remote HTTPS OTA bundles inside Go using IP-pinned, fail-closed DNS
+	// validation so RAUC only ever installs a verified local file.
+	installPath := sourceArg
+	if strings.HasPrefix(sourceArg, "https://") {
+		s.ota.appendLog("Downloading OTA bundle over verified HTTPS...")
+		localPath, nBytes, err := downloadOTABundleToTemp(ctx, sourceArg)
+		if err != nil {
+			s.ota.finish(err, "")
+			return
+		}
+		defer os.Remove(localPath)
+		s.ota.appendLog(fmt.Sprintf("Downloaded %.1f MB bundle, starting RAUC verification & install...", float64(nBytes)/(1024*1024)))
+		installPath = localPath
+	}
+
 	// Standalone (non-D-Bus) RAUC does not support --progress; stream stdout/stderr directly.
-	// Use a dedicated process group so timeout cancellation kills child helpers (curl/tar/hooks) cleanly.
-	cmd := exec.CommandContext(ctx, "rauc", "install", sourceArg)
+	// Use a dedicated process group so timeout cancellation kills child helpers cleanly.
+	cmd := exec.CommandContext(ctx, "rauc", "install", installPath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if cmd.Process != nil {

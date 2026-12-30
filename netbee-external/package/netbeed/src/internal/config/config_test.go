@@ -42,6 +42,18 @@ func TestLoadRuntimeConfigDefaultsAndOverrides(t *testing.T) {
 	if _, err := LoadRuntimeConfig(badPath); err == nil {
 		t.Fatalf("expected error on invalid JSON")
 	}
+
+	// Sensitive web_dir overrides must be rejected to prevent exposing /etc/netbee or /data
+	for _, badDir := range []string{"/", "/etc", "/etc/netbee", "/data/etc/netbee", "/root", "/var/lib", "relative/web"} {
+		evilPath := filepath.Join(dir, "evil-webdir.json")
+		_ = os.WriteFile(evilPath, []byte(`{"web_dir":"`+badDir+`"}`), 0600)
+		if _, err := LoadRuntimeConfig(evilPath); err == nil {
+			t.Fatalf("expected LoadRuntimeConfig to reject dangerous web_dir %q", badDir)
+		}
+	}
+	if err := ValidateWebDir("/usr/share/netbee/web"); err != nil {
+		t.Fatalf("expected /usr/share/netbee/web to be valid: %v", err)
+	}
 }
 
 func TestStoreCRUDDeepCopyIsolationAndReload(t *testing.T) {

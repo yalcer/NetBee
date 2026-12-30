@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -51,53 +52,67 @@ const (
 )
 
 var allowedBackupExactFiles = map[string]bool{
-	"etc/hostname":                              true,
-	"etc/hosts":                                 true,
-	"etc/timezone":                              true,
-	"etc/rc.local":                              true,
-	"etc/network/interfaces":                    true,
-	"etc/nftables.conf":                         true,
-	"etc/nftables.vars":                         true,
-	"etc/sysctl.d/99-netbee-router.conf":        true,
-	"etc/udev/rules.d/11-netbee-custom-net.rules": true,
-	"etc/dhcpcd.conf":                           true,
-	"etc/chrony.conf":                           true,
-	"etc/radvd.conf":                            true,
-	"etc/ppp/pap-secrets":                       true,
-	"etc/ppp/chap-secrets":                      true,
-	"etc/netbee/dns.json":                       true,
-	"etc/netbee/dhcp.json":                      true,
-	"var/lib/netbee-dhcp/leases.json":           true,
-	"etc/default/dropbear":                      true,
-	"root/.ssh/authorized_keys":                 true,
-	"home/netbee/.ssh/authorized_keys":          true,
+	"etc/hostname":                       true,
+	"etc/hosts":                          true,
+	"etc/timezone":                       true,
+	"etc/nftables.conf":                  true,
+	"etc/nftables.vars":                  true,
+	"etc/sysctl.d/99-netbee-router.conf": true,
+	"etc/dhcpcd.conf":                    true,
+	"etc/chrony.conf":                    true,
+	"etc/radvd.conf":                     true,
+	"etc/ppp/pap-secrets":                true,
+	"etc/ppp/chap-secrets":               true,
+	"etc/netbee/state.json":              true,
+	"etc/netbee/auth.json":               true,
+	"etc/netbee/dns.json":                true,
+	"etc/netbee/dhcp.json":               true,
+	"etc/netbee/sqm.conf":                true,
+	"etc/netbee/packet-steering.conf":    true,
+	"etc/netbee/traffic-peaks.json":      true,
+	"var/lib/netbee-dhcp/leases.json":    true,
+	"root/.ssh/authorized_keys":          true,
+	"home/netbee/.ssh/authorized_keys":   true,
 }
 
 var allowedBackupDirs = map[string]bool{
-	"etc":                      true,
-	"etc/network":              true,
-	"etc/sysctl.d":             true,
-	"etc/udev":                 true,
-	"etc/udev/rules.d":         true,
-	"etc/ppp":                  true,
-	"etc/default":              true,
-	"var":                      true,
-	"var/lib":                  true,
-	"var/lib/netbee-dhcp":      true,
-	"var/lib/netbee-dns":       true,
-	"root":                   true,
-	"root/.ssh":              true,
-	"home":                   true,
-	"home/netbee":            true,
-	"home/netbee/.ssh":       true,
+	"etc":                 true,
+	"etc/sysctl.d":        true,
+	"etc/ppp":             true,
+	"etc/netbee":          true,
+	"var":                 true,
+	"var/lib":             true,
+	"var/lib/netbee-dhcp": true,
+	"var/lib/netbee-dns":  true,
+	"root":                true,
+	"root/.ssh":           true,
+	"home":                true,
+	"home/netbee":         true,
+	"home/netbee/.ssh":    true,
 }
 
 var allowedBackupTreePrefixes = []string{
 	"etc/nftables.d",
-	"etc/ppp/peers",
-	"etc/netbee",
+	"etc/netbee/tls",
 	"etc/wireguard",
 	"etc/dropbear",
+}
+
+var safeShellKVLineRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]*=("?[A-Za-z0-9_.:/-]*"?)?$`)
+
+// validateShellKVContent ensures sourced key=value config files (sqm.conf,
+// packet-steering.conf) cannot inject arbitrary shell syntax on restore.
+func validateShellKVContent(name string, data []byte) error {
+	for i, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if !safeShellKVLineRe.MatchString(line) {
+			return fmt.Errorf("unsafe shell config line %d in %s", i+1, name)
+		}
+	}
+	return nil
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -1944,6 +1959,24 @@ func ValidateBackupTarGz(data []byte) error {
 			if hdr.Size < 0 || hdr.Size > 8<<20 {
 				return fmt.Errorf("archive file too large: %s", hdr.Name)
 			}
+			cleanName := filepath.Clean(strings.TrimPrefix(hdr.Name, "./"))
+			if cleanName == "etc/netbee/sqm.conf" || cleanName == "etc/netbee/packet-steering.conf" {
+				if hdr.Size > 64<<10 {
+					return fmt.Errorf("shell config file too large: %s", hdr.Name)
+				}
+				buf, readErr := io.ReadAll(io.LimitReader(tr, (maxBackupUncompressedBytes-totalBytes)+1))
+				if readErr != nil {
+					return fmt.Errorf("corrupt archive stream in %s: %w", hdr.Name, readErr)
+				}
+				totalBytes += int64(len(buf))
+				if totalBytes > maxBackupUncompressedBytes {
+					return errors.New("backup archive exceeds maximum uncompressed size (32 MB)")
+				}
+				if err := validateShellKVContent(cleanName, buf); err != nil {
+					return err
+				}
+				continue
+			}
 			n, copyErr := io.Copy(io.Discard, io.LimitReader(tr, (maxBackupUncompressedBytes-totalBytes)+1))
 			if copyErr != nil {
 				return fmt.Errorf("corrupt archive stream in %s: %w", hdr.Name, copyErr)
@@ -2030,8 +2063,24 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "restored auth.json is invalid: "+err.Error())
 		return
 	}
-	syncInitScriptAutostarts(s.Store.Get().DisabledServices)
-	_ = s.syncRootCrontab(s.Store.Get().CronJobs)
+	st := s.Store.Get()
+	syncInitScriptAutostarts(st.DisabledServices)
+	_ = s.syncRootCrontab(st.CronJobs)
+	// Regenerate derived OS configuration files from validated state.json instead
+	// of extracting raw root-executed files (interfaces, ppp peers, udev rules, netif.env).
+	if os.Geteuid() == 0 {
+		_ = syncNetIfConfigs(st)
+		_ = config.AtomicWriteFile("/etc/network/interfaces", []byte(RenderInterfacesFile(st.LAN, st.WAN)), 0644)
+		_ = config.AtomicWriteFile("/etc/dhcpcd.conf", []byte(RenderDHCPCDConf(st.LAN, st.WAN)), 0644)
+		if wanUsesPPPoE(st.WAN) {
+			_ = os.MkdirAll("/etc/ppp/peers", 0755)
+			_ = config.AtomicWriteFile("/etc/ppp/peers/wan-pppoe", []byte(RenderPPPoEPeer(st.WAN)), 0600)
+		}
+		if rawDropbear, err := os.ReadFile("/etc/default/dropbear"); err == nil {
+			pwAuth, allowRoot, idle := ParseDropbearConfEx(string(rawDropbear))
+			_ = config.AtomicWriteFile("/etc/default/dropbear", []byte(RenderDropbearConfEx(st.LAN.IP, pwAuth, allowRoot, idle)), 0644)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                 true,
 		"reauth_required":    true,

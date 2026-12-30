@@ -6,8 +6,10 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
@@ -64,6 +66,13 @@ func LoadRuntimeConfig(path string) (RuntimeConfig, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return cfg, err
 	}
+	if cfg.WebDir == "" {
+		cfg.WebDir = "/usr/share/netbee/web"
+	}
+	if err := ValidateWebDir(cfg.WebDir); err != nil {
+		return cfg, err
+	}
+	cfg.WebDir = filepath.Clean(cfg.WebDir)
 	if cfg.RollbackSeconds <= 0 {
 		cfg.RollbackSeconds = 60
 	}
@@ -83,6 +92,28 @@ func LoadRuntimeConfig(path string) (RuntimeConfig, error) {
 		cfg.DHCPSocketPath = "/run/netbee-dhcpd.sock"
 	}
 	return cfg, nil
+}
+
+// ValidateWebDir prevents netbeed from serving sensitive OS or configuration
+// directories (such as /etc/netbee, /data, /root, or /) as unauthenticated static web assets.
+func ValidateWebDir(dir string) error {
+	if strings.TrimSpace(dir) == "" || strings.ContainsRune(dir, '\x00') {
+		return fmt.Errorf("invalid web_dir: empty or contains NUL")
+	}
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("invalid web_dir %q: must be an absolute path", dir)
+	}
+	clean := filepath.Clean(dir)
+	if clean == "/" {
+		return fmt.Errorf("invalid web_dir %q: root directory is forbidden", dir)
+	}
+	forbidden := []string{"/etc", "/root", "/var", "/data", "/proc", "/sys", "/run", "/dev", "/boot", "/home"}
+	for _, prefix := range forbidden {
+		if clean == prefix || strings.HasPrefix(clean, prefix+"/") {
+			return fmt.Errorf("invalid web_dir %q: path inside %s is forbidden", dir, prefix)
+		}
+	}
+	return nil
 }
 
 // --- Persistent Router State (/etc/netbee/state.json) ---

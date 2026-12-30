@@ -353,18 +353,25 @@ func TestValidatorsBackupTarGzAndSymlinkProtection(t *testing.T) {
 		t.Fatal("ValidIPList check failed")
 	}
 
-	// Valid NetBee backup tar.gz (including nftables.vars and 99-netbee-router.conf) passes
+	// Valid NetBee backup tar.gz (including safe sqm.conf, nftables.vars and 99-netbee-router.conf) passes
 	goodTar := buildTarGz(t, []tar.Header{
 		{Name: "etc/netbee", Typeflag: tar.TypeDir, Mode: 0755},
 		{Name: "etc/netbee/state.json", Typeflag: tar.TypeReg},
-		{Name: "etc/netbee/netif.env", Typeflag: tar.TypeReg},
+		{Name: "etc/netbee/sqm.conf", Typeflag: tar.TypeReg},
 		{Name: "etc/nftables.vars", Typeflag: tar.TypeReg},
 		{Name: "etc/sysctl.d/99-netbee-router.conf", Typeflag: tar.TypeReg},
 		{Name: "etc/ppp/chap-secrets", Typeflag: tar.TypeReg},
 		{Name: "root/.ssh/authorized_keys", Typeflag: tar.TypeReg},
-	}, []string{"", `{"lan":{"ip":"192.168.10.1"}}`, `WAN_IF="eth1"`, `define LAN_IF = "eth0"`, `net.ipv4.ip_forward = 1`, `"u" * "p" *`, "ssh-ed25519 AAAA..."})
+	}, []string{"", `{"lan":{"ip":"192.168.10.1"}}`, "ENABLED=1\nWAN_IF=\"eth1\"\n", `define LAN_IF = "eth0"`, `net.ipv4.ip_forward = 1`, `"u" * "p" *`, "ssh-ed25519 AAAA..."})
 	if err := ValidateBackupTarGz(goodTar); err != nil {
 		t.Fatalf("expected valid backup tar.gz to pass, got: %v", err)
+	}
+
+	evilSQMTar := buildTarGz(t, []tar.Header{
+		{Name: "etc/netbee/sqm.conf", Typeflag: tar.TypeReg},
+	}, []string{"ENABLED=1\n$(reboot)\n"})
+	if err := ValidateBackupTarGz(evilSQMTar); err == nil {
+		t.Fatal("shell injection inside sqm.conf backup archive was NOT rejected")
 	}
 
 	symlinkTar := buildTarGz(t, []tar.Header{
@@ -374,7 +381,7 @@ func TestValidatorsBackupTarGzAndSymlinkProtection(t *testing.T) {
 		t.Fatal("symlink inside backup archive was NOT rejected")
 	}
 
-	for _, forbidden := range []string{"etc/shadow", "etc/passwd", "etc/init.d/S90netbeed", "etc/ppp/ip-up", "etc/cron/crontabs/root", "../etc/hostname"} {
+	for _, forbidden := range []string{"etc/shadow", "etc/passwd", "etc/init.d/S90netbeed", "etc/ppp/ip-up", "etc/ppp/peers/wan-pppoe", "etc/cron/crontabs/root", "etc/netbee/netbeed.json", "etc/netbee/netif.env", "etc/rc.local", "etc/network/interfaces", "../etc/hostname"} {
 		badTar := buildTarGz(t, []tar.Header{{Name: forbidden, Typeflag: tar.TypeReg}}, []string{"pwn"})
 		if err := ValidateBackupTarGz(badTar); err == nil {
 			t.Fatalf("forbidden backup path %q was NOT rejected", forbidden)
@@ -1632,10 +1639,10 @@ func TestControlPerEndpointTimeoutsAndErrors(t *testing.T) {
 }
 
 func TestRAUCOTAHelpersAndEndpoints(t *testing.T) {
-	// 1. ValidateOTAURL allows http/https and rejects file://, flags, and whitespace
+	// 1. ValidateOTAURL allows HTTPS public URLs and rejects plaintext HTTP, private/CGNAT/loopback IPs, file://, flags, and whitespace
 	for _, good := range []string{
 		"https://releases.example.com/netbee-os-0.2.0-rpi5.raucb",
-		"http://192.168.10.50:8080/update.raucb",
+		"https://1.1.1.1/netbee-os-0.4.5-rpi5.raucb",
 	} {
 		if _, err := ValidateOTAURL(good); err != nil {
 			t.Fatalf("expected valid OTA URL %q, got err=%v", good, err)
@@ -1643,6 +1650,12 @@ func TestRAUCOTAHelpersAndEndpoints(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"",
+		"http://releases.example.com/netbee.raucb",
+		"http://192.168.10.50:8080/update.raucb",
+		"https://192.168.10.50:8443/update.raucb",
+		"https://10.0.0.5/update.raucb",
+		"https://100.64.0.1/update.raucb",
+		"https://user:pass@releases.example.com/update.raucb",
 		"file:///etc/passwd",
 		"--no-verify",
 		"https://example.com/a b.raucb",
@@ -1651,6 +1664,14 @@ func TestRAUCOTAHelpersAndEndpoints(t *testing.T) {
 		if _, err := ValidateOTAURL(bad); err == nil {
 			t.Fatalf("expected invalid OTA URL %q to be rejected", bad)
 		}
+	}
+	// Fail-closed DialContext must refuse loopback/private targets even if invoked directly
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("fake-raucb"))
+	}))
+	defer ts.Close()
+	if _, _, err := downloadOTABundleToTemp(context.Background(), ts.URL); err == nil {
+		t.Fatal("expected downloadOTABundleToTemp to reject loopback TLS server")
 	}
 
 	// 2. Parse RAUC status JSON cleanly
@@ -1990,12 +2011,32 @@ func TestEncryptedBackupArchiveAndAllowlist(t *testing.T) {
 		t.Fatalf("expected plaintext archive passthrough, got err=%v", err)
 	}
 
-	// Backup allowlist accepts etc/timezone and custom udev rules, while rejecting raw root crontabs (cron jobs restore via state.json)
-	if err := ValidateBackupArchiveEntries("etc/timezone\netc/udev/rules.d/11-netbee-custom-net.rules\n"); err != nil {
-		t.Fatalf("expected timezone and udev rules in backup allowlist: %v", err)
+	// Backup allowlist accepts safe data files (timezone, state/auth/dns/dhcp, TLS),
+	// while rejecting root-executed configs and daemon startup configs (netbeed.json, rc.local, udev, ppp/peers, interfaces, scripts).
+	if err := ValidateBackupArchiveEntries("etc/timezone\netc/netbee/\netc/netbee/state.json\netc/netbee/tls/server.crt\n"); err != nil {
+		t.Fatalf("expected safe data paths in backup allowlist: %v", err)
 	}
-	if err := ValidateBackupArchiveEntries("etc/cron/crontabs/root\n"); err == nil {
-		t.Fatal("expected etc/cron/crontabs/root to be rejected by backup allowlist")
+	for _, blocked := range []string{
+		"etc/cron/crontabs/root",
+		"etc/netbee/netbeed.json",
+		"etc/netbee/cmdline-extra",
+		"etc/netbee/netif.env",
+		"etc/netbee/scripts/evil.sh",
+		"etc/rc.local",
+		"etc/default/dropbear",
+		"etc/network/interfaces",
+		"etc/ppp/peers/wan-pppoe",
+		"etc/udev/rules.d/11-netbee-custom-net.rules",
+	} {
+		if err := ValidateBackupArchiveEntries(blocked + "\n"); err == nil {
+			t.Fatalf("expected %s to be rejected by hardened backup allowlist", blocked)
+		}
+	}
+	if err := validateShellKVContent("etc/netbee/sqm.conf", []byte("# ok\nENABLED=1\nWAN_IF=\"eth1\"\n")); err != nil {
+		t.Fatalf("expected valid sqm.conf content to pass: %v", err)
+	}
+	if err := validateShellKVContent("etc/netbee/sqm.conf", []byte("ENABLED=1\n$(id)\n")); err == nil {
+		t.Fatal("expected shell command injection in sqm.conf to be rejected")
 	}
 }
 

@@ -8,32 +8,40 @@
 set -eu
 umask 077
 
-# Allowlisted mutable configuration paths preserved across backup/restore.
-# Raw /etc/cron/crontabs/root is intentionally excluded to prevent crontab command
-# injection from untrusted archives; netbeed regenerates crontabs from state.json.
+# Allowlisted mutable data configuration paths preserved across backup/restore.
+# Root-executed OS/hook files (crontabs, rc.local, netbeed.json, interfaces,
+# ppp/peers, udev rules, default/dropbear, /etc/netbee/scripts, cmdline-extra)
+# are intentionally excluded and regenerated from validated state.json.
 PATHS="
 etc/hostname
 etc/hosts
 etc/timezone
-etc/rc.local
-etc/network/interfaces
 etc/nftables.vars
 etc/nftables.d
 etc/sysctl.d/99-netbee-router.conf
-etc/udev/rules.d/11-netbee-custom-net.rules
 etc/dhcpcd.conf
 etc/chrony.conf
 etc/radvd.conf
-etc/ppp/peers
 etc/ppp/pap-secrets
 etc/ppp/chap-secrets
-etc/netbee
+etc/netbee/state.json
+etc/netbee/auth.json
+etc/netbee/dns.json
+etc/netbee/dhcp.json
+etc/netbee/sqm.conf
+etc/netbee/packet-steering.conf
+etc/netbee/traffic-peaks.json
+etc/netbee/tls
 etc/wireguard
 var/lib/netbee-dhcp/leases.json
 etc/dropbear
-etc/default/dropbear
 root/.ssh/authorized_keys
+home/netbee/.ssh/authorized_keys
 "
+
+MAX_COMPRESSED_BYTES=16777216
+MAX_UNCOMPRESSED_BYTES=33554432
+MAX_ARCHIVE_ENTRIES=256
 
 usage() {
 	echo "Usage:"
@@ -81,6 +89,21 @@ case "$cmd" in
 			echo "Error: Backup archive not found: ${IN:-<missing>}" >&2
 			exit 1
 		fi
+		# Enforce compressed & uncompressed size bounds before inspecting tar stream (gzip-bomb guard)
+		COMP_BYTES="$(wc -c < "$IN" | tr -d '[:space:]')"
+		if [ -z "$COMP_BYTES" ] || [ "$COMP_BYTES" -gt "$MAX_COMPRESSED_BYTES" ]; then
+			echo "Error: Backup archive exceeds 16 MB compressed size limit." >&2
+			exit 1
+		fi
+		UNCOMP_BYTES="$(gzip -dc "$IN" 2>/dev/null | head -c $((MAX_UNCOMPRESSED_BYTES + 1)) | wc -c | tr -d '[:space:]')"
+		if [ -z "$UNCOMP_BYTES" ] || [ "$UNCOMP_BYTES" -eq 0 ]; then
+			echo "Error: Backup archive is not a valid gzip stream." >&2
+			exit 1
+		fi
+		if [ "$UNCOMP_BYTES" -gt "$MAX_UNCOMPRESSED_BYTES" ]; then
+			echo "Error: Backup archive exceeds 32 MB uncompressed size limit." >&2
+			exit 1
+		fi
 		# Validate archive entries before extraction (block corrupt tarballs, path traversal, symlinks, hardlinks, devices, FIFOs, and disallowed paths)
 		LIST_VERBOSE="$(tar -tvzf "$IN")" || {
 			echo "Error: Backup archive is corrupt or unreadable: $IN" >&2
@@ -96,8 +119,14 @@ case "$cmd" in
 			echo "Error: Backup archive is corrupt or unreadable: $IN" >&2
 			exit 1
 		}
+		ENTRY_COUNT=0
 		while IFS= read -r entry; do
 			[ -n "$entry" ] || continue
+			ENTRY_COUNT=$((ENTRY_COUNT + 1))
+			if [ "$ENTRY_COUNT" -gt "$MAX_ARCHIVE_ENTRIES" ]; then
+				echo "Error: Backup archive exceeds maximum entry count ($MAX_ARCHIVE_ENTRIES)." >&2
+				exit 1
+			fi
 			clean="${entry#./}"
 			clean="${clean%/}"
 			case "$clean" in
@@ -108,15 +137,35 @@ case "$cmd" in
 			esac
 			allowed=0
 			for p in $PATHS; do
-				# Allow exact path, children of path, or parent directory prefix of an allowed path (for directory entries)
-				if [ "$clean" = "$p" ] || [ "${clean#"$p/"}" != "$clean" ] || [ "${p#"$clean/"}" != "$p" ]; then
+				# Allow exact path, children of an allowed directory path, or parent directory prefixes for directory entries only
+				if [ "$clean" = "$p" ] || [ "${clean#"$p/"}" != "$clean" ]; then
 					allowed=1
 					break
 				fi
+				case "$entry" in
+					*/)
+						if [ "${p#"$clean/"}" != "$p" ]; then
+							allowed=1
+							break
+						fi
+						;;
+				esac
 			done
 			if [ "$allowed" -ne 1 ]; then
 				echo "Error: Backup entry outside allowed config paths: $entry" >&2
 				exit 1
+			fi
+			# Validate sourced shell key=value config files before extraction
+			if [ "$clean" = "etc/netbee/sqm.conf" ] || [ "$clean" = "etc/netbee/packet-steering.conf" ]; then
+				if ! tar -xOzf "$IN" "$entry" | awk '
+					{ sub(/\r$/, "") }
+					/^[[:space:]]*$/ || /^[[:space:]]*#/ { next }
+					/^[A-Z][A-Z0-9_]*=("?[A-Za-z0-9_.\/:-]*"?)?$/ { next }
+					{ exit 1 }
+				'; then
+					echo "Error: Unsafe shell configuration syntax in $entry" >&2
+					exit 1
+				fi
 			fi
 		done <<EOF
 $LIST_NAMES
