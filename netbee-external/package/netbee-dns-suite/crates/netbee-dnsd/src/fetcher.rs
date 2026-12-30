@@ -77,7 +77,7 @@ pub fn fetch_filter_list(
     }
 
     let mut current_url = trimmed.to_string();
-    for hop in 0..=MAX_REDIRECTS {
+    for _hop in 0..=MAX_REDIRECTS {
         let (is_https, host, port, path) = parse_http_url(&current_url)?;
         if host.contains(['\r', '\n', ' ']) || path.contains(['\r', '\n', ' ']) {
             return Err("filter URL contains forbidden control characters".to_string());
@@ -98,9 +98,9 @@ pub fn fetch_filter_list(
         .ok_or_else(|| format!("invalid filter host '{host}'"))?;
 
         let ip = resolve_host_ip(&spec, upstreams, bootstrap_dns, timeout)?;
-        // Block HTTP redirects onto loopback or link-local endpoints (SSRF protection).
-        if hop > 0 && is_disallowed_redirect_ip(ip) {
-            return Err(format!("refusing redirect to local address {ip}"));
+        // Enforce SSRF protection on the initial request AND every redirect hop.
+        if is_disallowed_fetch_ip(ip) {
+            return Err(format!("refusing filter fetch to non-public address {ip}"));
         }
         let addr = SocketAddr::new(ip, port);
 
@@ -137,19 +137,7 @@ pub fn fetch_filter_list(
                     }
                 })
                 .ok_or_else(|| format!("HTTP {status} redirect without Location header"))?;
-            current_url = if loc.starts_with("http://") || loc.starts_with("https://") {
-                loc
-            } else if loc.starts_with('/') {
-                format!(
-                    "{}://{}:{}{}",
-                    if is_https { "https" } else { "http" },
-                    host,
-                    port,
-                    loc
-                )
-            } else {
-                return Err(format!("unsupported redirect target '{loc}'"));
-            };
+            current_url = resolve_redirect_url(is_https, &spec_host, port, &loc)?;
             continue;
         }
 
@@ -239,13 +227,55 @@ fn parse_http_url(url: &str) -> Result<(bool, String, u16, String), String> {
     Ok((is_https, host, port, path))
 }
 
-fn is_disallowed_redirect_ip(ip: IpAddr) -> bool {
+fn resolve_redirect_url(
+    current_is_https: bool,
+    spec_host: &str,
+    port: u16,
+    loc: &str,
+) -> Result<String, String> {
+    if loc.starts_with("https://") {
+        Ok(loc.to_string())
+    } else if loc.starts_with("http://") {
+        if current_is_https {
+            return Err("refusing HTTPS to HTTP redirect downgrade".to_string());
+        }
+        Ok(loc.to_string())
+    } else if loc.starts_with('/') && !loc.starts_with("//") {
+        Ok(format!(
+            "{}://{}:{}{}",
+            if current_is_https { "https" } else { "http" },
+            spec_host,
+            port,
+            loc
+        ))
+    } else {
+        Err(format!("unsupported redirect target '{loc}'"))
+    }
+}
+
+fn is_disallowed_fetch_ip(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(v4) => v4.is_loopback() || v4.is_link_local() || v4.is_unspecified(),
+        IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || octets[0] == 0
+                || (octets[0] == 100 && (octets[1] & 0xc0) == 64) // CGNAT 100.64.0.0/10
+        }
         IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_disallowed_fetch_ip(IpAddr::V4(v4));
+            }
+            let seg0 = v6.segments()[0];
             v6.is_loopback()
                 || v6.is_unspecified()
-                || (v6.segments()[0] & 0xffc0) == 0xfe80
+                || v6.is_multicast()
+                || (seg0 & 0xffc0) == 0xfe80 // link-local fe80::/10
+                || (seg0 & 0xfe00) == 0xfc00 // ULA fc00::/7
         }
     }
 }
@@ -341,4 +371,58 @@ fn read_bounded<R: Read>(reader: &mut R) -> io::Result<Vec<u8>> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_private_loopback_cgnat_ula_and_ipv4_mapped_v6() {
+        for bad in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.5.1",
+            "192.168.10.1",
+            "100.64.0.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "255.255.255.255",
+            "224.0.0.1",
+            "::1",
+            "::",
+            "fe80::1",
+            "fc00::1",
+            "fd12:3456::1",
+            "::ffff:127.0.0.1",
+            "::ffff:192.168.10.1",
+            "::ffff:100.64.0.1",
+        ] {
+            let ip: IpAddr = bad.parse().unwrap();
+            assert!(is_disallowed_fetch_ip(ip), "expected {bad} to be blocked");
+        }
+        for good in ["1.1.1.1", "9.9.9.9", "2606:4700:4700::1111"] {
+            let ip: IpAddr = good.parse().unwrap();
+            assert!(!is_disallowed_fetch_ip(ip), "expected {good} to be allowed");
+        }
+    }
+
+    #[test]
+    fn blocks_https_to_http_redirect_downgrade_and_brackets_ipv6() {
+        assert!(resolve_redirect_url(true, "lists.example.com", 443, "http://evil.example.com/list.txt").is_err());
+        assert!(resolve_redirect_url(true, "lists.example.com", 443, "//evil.example.com/list.txt").is_err());
+        assert_eq!(
+            resolve_redirect_url(true, "[2606:4700:4700::1111]", 443, "/rules.txt").unwrap(),
+            "https://[2606:4700:4700::1111]:443/rules.txt"
+        );
+    }
+
+    #[test]
+    fn rejects_initial_hop_loopback_and_private_urls() {
+        let pool = UpstreamPool::new();
+        for url in ["http://127.0.0.1/list.txt", "https://192.168.10.1/list.txt", "https://[::ffff:127.0.0.1]/list.txt"] {
+            let err = fetch_filter_list(url, &pool, &[], Duration::from_secs(1)).unwrap_err();
+            assert!(err.contains("non-public"), "unexpected error for {url}: {err}");
+        }
+    }
 }

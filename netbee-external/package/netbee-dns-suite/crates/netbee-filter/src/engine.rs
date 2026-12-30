@@ -605,6 +605,11 @@ impl FilterBuilder {
                         }
                     }
                 } else if let Some(val) = strip_prefix_ci(m, "dnsrewrite=") {
+                    // Only local user custom rules may synthesize arbitrary DNS answers;
+                    // untrusted remote filter subscriptions cannot hijack LAN domains via $dnsrewrite.
+                    if filter_id != USER_RULES_FILTER_ID {
+                        return false;
+                    }
                     dnsrewrite = Some(parse_dnsrewrite_spec(val));
                 } else {
                     // Unsupported/browser-only modifier: skip rule so we never over-block entire domains
@@ -1162,7 +1167,7 @@ mod tests {
 ||override.me^$important
 ||only-aaaa.example.com^$dnstype=AAAA
 ||kid-only.example.com^$client='192.168.10.50'
-||rw.example.com^$dnsrewrite=NOERROR;A;10.10.10.10
+||hijack.example.com^$dnsrewrite=NOERROR;A;203.0.113.99
 ||bad-cancelled.com^
 ",
         );
@@ -1172,6 +1177,7 @@ mod tests {
             "\
 @@||allowed.ads.example.org^
 @@||override.me^
+||rw.example.com^$dnsrewrite=NOERROR;A;10.10.10.10
 ||bad-cancelled.com^$badfilter
 ",
         );
@@ -1234,10 +1240,14 @@ mod tests {
             snap.evaluate("kid-only.example.com", "A", &client_kid),
             FilterDecision::Block(_)
         ));
-        // `$dnsrewrite`
+        // `$dnsrewrite` works in user rules (filter_id=0) and is ignored in remote subscriptions (filter_id!=0)
         assert!(matches!(
             snap.evaluate("rw.example.com", "A", &client_other),
             FilterDecision::DnsRewrite { value: Some(ref v), .. } if v == "10.10.10.10"
+        ));
+        assert!(matches!(
+            snap.evaluate("hijack.example.com", "A", &client_other),
+            FilterDecision::Allow
         ));
         // `$badfilter` disabled the rule
         assert!(matches!(
