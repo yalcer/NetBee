@@ -1260,8 +1260,8 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 		uiNftDropInPath,
 		s.Cfg.StatePath,
 	}
-	origDNSBytes, _ := os.ReadFile(dnsConfigPath)
-	origDHCPBytes, _ := os.ReadFile(dhcpConfigPath)
+	// dnsConfigPath and dhcpConfigPath are included in `files` so RollbackManager
+	// restores their pre-Edit-1 snapshots atomically (even across chained edits).
 	s.Rollback.Begin("LAN configuration update", time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
 		s.netApplyMu.Lock()
 		defer s.netApplyMu.Unlock()
@@ -1270,12 +1270,6 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 		s.dnsMu.Lock()
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85netbee-dnsd", "stop")
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S84netbee-dhcpd", "stop")
-		if len(origDNSBytes) > 0 {
-			_ = config.AtomicWriteFile(dnsConfigPath, origDNSBytes, 0600)
-		}
-		if len(origDHCPBytes) > 0 {
-			_ = config.AtomicWriteFile(dhcpConfigPath, origDHCPBytes, 0600)
-		}
 		_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", req.Interface)
 		_, _ = sys.Run(3*time.Second, "ip", "addr", "flush", "dev", reverted.LAN.Interface)
 		_, _ = sys.Run(10*time.Second, "ifup", "-f", reverted.LAN.Interface)
@@ -1452,8 +1446,7 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		s.Cfg.StatePath,
 	}
 
-	origDNSBytes, _ := os.ReadFile(dnsConfigPath)
-	origDHCPBytes, _ := os.ReadFile(dhcpConfigPath)
+	// dnsConfigPath and dhcpConfigPath are already snapshotted in `files` by RollbackManager.
 	s.Rollback.Begin("LAN/WAN interface role swap", time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
 		s.netApplyMu.Lock()
 		defer s.netApplyMu.Unlock()
@@ -1462,12 +1455,6 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		s.dnsMu.Lock()
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85netbee-dnsd", "stop")
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S84netbee-dhcpd", "stop")
-		if len(origDNSBytes) > 0 {
-			_ = config.AtomicWriteFile(dnsConfigPath, origDNSBytes, 0600)
-		}
-		if len(origDHCPBytes) > 0 {
-			_ = config.AtomicWriteFile(dhcpConfigPath, origDHCPBytes, 0600)
-		}
 		stopPPPDAndWait()
 		if wanUsesVLAN(nextWAN) {
 			_, _ = sys.Run(3*time.Second, "ip", "link", "del", wanLogicalDev(nextWAN))

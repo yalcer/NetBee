@@ -58,15 +58,18 @@ type Server struct {
 
 func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Manager, version string) *Server {
 	peaksPath := ""
+	rollbackJournalPath := ""
 	if cfg.StatePath != "" {
-		peaksPath = filepath.Join(filepath.Dir(cfg.StatePath), "traffic-peaks.json")
+		stateDir := filepath.Dir(cfg.StatePath)
+		peaksPath = filepath.Join(stateDir, "traffic-peaks.json")
+		rollbackJournalPath = filepath.Join(stateDir, ".rollback", "pending.json")
 	}
 	peaks := newTrafficPeakTracker(peaksPath)
 	srv := &Server{
 		Cfg:      cfg,
 		Store:    store,
 		Auth:     authMgr,
-		Rollback: sys.NewRollbackManager(),
+		Rollback: sys.NewRollbackManagerWithJournal(rollbackJournalPath),
 		Version:  version,
 		DNSCli:   newUnixHTTPClient(cfg.DNSSocketPath),
 		DHCPCli:  newUnixHTTPClient(cfg.DHCPSocketPath),
@@ -86,6 +89,12 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 }
 
 func (s *Server) Close() {
+	// Revert any unconfirmed 60-second anti-lockout mutation before shutdown
+	// so a restart or SIGTERM never permanently commits broken network/firewall state.
+	if s.Rollback != nil && s.Rollback.Status().Active {
+		log.Printf("shutdown with unconfirmed rollback transaction — reverting pending changes")
+		s.Rollback.RevertNow()
+	}
 	if s.hub != nil {
 		s.hub.Stop()
 	}
@@ -476,6 +485,21 @@ func isSameOrigin(r *http.Request, origin string) bool {
 }
 
 func (s *Server) RestoreRuntimeOnBoot() {
+	// Recover any unconfirmed anti-lockout rollback journal left behind by a
+	// power cut or crash before reading state.json or restoring runtime services.
+	if s.Rollback != nil {
+		if recovered, reason, err := s.Rollback.RecoverPendingFromDisk(); err != nil {
+			log.Printf("boot rollback journal recovery error: %v", err)
+		} else if recovered {
+			log.Printf("boot recovered unconfirmed rollback journal (%s) — reloading confirmed state", reason)
+			_ = s.Store.Reload()
+			if os.Geteuid() == 0 {
+				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
+				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S84netbee-dhcpd", "restart")
+				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85netbee-dnsd", "restart")
+			}
+		}
+	}
 	CleanupStaleOTAFiles()
 	if _, err := os.Stat(sysctlRouterConfPath); err == nil {
 		_, _ = sys.Run(5*time.Second, "/sbin/sysctl", "-p", sysctlRouterConfPath)

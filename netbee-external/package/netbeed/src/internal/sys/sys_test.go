@@ -190,6 +190,109 @@ func TestRollbackManagerConfirmManualRevertAndAutoExpiry(t *testing.T) {
 	}
 }
 
+func TestRollbackPersistentJournalAndActiveRevertSerialization(t *testing.T) {
+	dir := t.TempDir()
+	journal := filepath.Join(dir, ".rollback", "pending.json")
+	cfgFile := filepath.Join(dir, "state.json")
+	extraFile := filepath.Join(dir, "new-dropin.nft")
+	if err := os.WriteFile(cfgFile, []byte("confirmed-good"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1) Simulate power loss / crash before Confirm() by creating a fresh RollbackManager
+	// pointed at the same journal path and invoking RecoverPendingFromDisk().
+	rm1 := NewRollbackManagerWithJournal(journal)
+	rm1.Begin("power-cut-test", 30*time.Second, []string{cfgFile, extraFile}, nil)
+	if err := os.WriteFile(cfgFile, []byte("broken-unconfirmed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(extraFile, []byte("bad-rule"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	// Verify journal file exists on disk with restrictive 0600 mode
+	ji, err := os.Stat(journal)
+	if err != nil {
+		t.Fatalf("expected rollback journal at %s: %v", journal, err)
+	}
+	if ji.Mode().Perm() != 0600 {
+		t.Fatalf("expected 0600 journal perms, got %o", ji.Mode().Perm())
+	}
+
+	rmBoot := NewRollbackManagerWithJournal(journal)
+	recovered, reason, err := rmBoot.RecoverPendingFromDisk()
+	if err != nil || !recovered || reason != "power-cut-test" {
+		t.Fatalf("RecoverPendingFromDisk failed: recovered=%v reason=%q err=%v", recovered, reason, err)
+	}
+	got, _ := os.ReadFile(cfgFile)
+	if string(got) != "confirmed-good" {
+		t.Fatalf("expected confirmed-good after crash recovery, got %q", string(got))
+	}
+	if _, err := os.Stat(extraFile); !os.IsNotExist(err) {
+		t.Fatalf("expected newly created unconfirmed file to be removed on crash recovery")
+	}
+	if _, err := os.Stat(journal); !os.IsNotExist(err) {
+		t.Fatalf("expected journal to be deleted after recovery")
+	}
+	// Clean up timer from rm1 without mutating recovered file
+	rm1.Confirm()
+
+	// 2) Verify Begin() blocks until an active RevertNow() finishes its onRevert hook
+	// so a concurrent edit can never snapshot half-reverted files.
+	rm2 := NewRollbackManagerWithJournal(journal)
+	hookEntered := make(chan struct{})
+	releaseHook := make(chan struct{})
+	beginDone := make(chan struct{})
+	rm2.Begin("slow-revert", 30*time.Second, []string{cfgFile}, func() {
+		close(hookEntered)
+		<-releaseHook
+		_ = os.WriteFile(cfgFile, []byte("hook-finished-good"), 0600)
+	})
+	_ = os.WriteFile(cfgFile, []byte("mutated"), 0600)
+
+	go func() {
+		rm2.RevertNow()
+	}()
+	<-hookEntered
+
+	go func() {
+		rm2.Begin("chained-after-revert", 30*time.Second, []string{cfgFile}, nil)
+		close(beginDone)
+	}()
+	select {
+	case <-beginDone:
+		t.Fatalf("Begin() returned while RevertNow() hook was still running")
+	case <-time.After(60 * time.Millisecond):
+	}
+	close(releaseHook)
+	select {
+	case <-beginDone:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("Begin() did not complete after RevertNow() hook finished")
+	}
+	// The second Begin must have snapshotted "hook-finished-good", NOT "mutated".
+	_ = os.WriteFile(cfgFile, []byte("edit-2"), 0600)
+	rm2.RevertNow()
+	got, _ = os.ReadFile(cfgFile)
+	if string(got) != "hook-finished-good" {
+		t.Fatalf("expected Begin() to snapshot post-revert state, got %q", string(got))
+	}
+}
+
+func TestStartDetached(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "detached-ran")
+	if err := StartDetached("/bin/sh", "-c", "printf ok > '"+marker+"'"); err != nil {
+		t.Fatalf("StartDetached failed: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(marker); err == nil && string(b) == "ok" {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("detached command did not produce marker file")
+}
+
 func TestRunCommandAndTimeout(t *testing.T) {
 	res, err := RunWithInput(2*time.Second, "hello-netbee", "cat")
 	if err != nil || res.Stdout != "hello-netbee" || res.ExitCode != 0 {
