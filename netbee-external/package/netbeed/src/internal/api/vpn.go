@@ -5,12 +5,15 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yalcer/netbee/netbeed/internal/config"
@@ -554,8 +557,10 @@ var (
 	// Dedicated policy routing table and fwmark isolate outbound wg1 client traffic
 	// from the main routing table so WireGuard's own encrypted UDP packets and local
 	// LAN/wg0 management traffic never route back into the tunnel.
+	// Use 0x00010000 (low 8 bits zero) so wg1's FwMark never collides with Smart QoS
+	// DSCP conntrack/skb marks (0x00..0x7f).
 	wgClientTableID   = "51821"
-	wgClientFwMarkHex = "51821"
+	wgClientFwMarkHex = "0x00010000"
 )
 
 func redactWGClientState(wgc config.WireGuardClientState) config.WireGuardClientState {
@@ -830,8 +835,69 @@ func wgClientDNSAddresses(rawDNS string) (v4 []string, v6 []string) {
 	return v4, v6
 }
 
+// resolveRoutedDeviceMACs maps selected IPv4 addresses to canonical lowercase MACs
+// using /proc/net/arp and DHCP leases so selected_devices IPv6 Kill Switch rules
+// can block ISP-assigned IPv6 WAN leaks at Layer 2.
+func resolveRoutedDeviceMACs(ips []string) []string {
+	if len(ips) == 0 {
+		return nil
+	}
+	want := make(map[string]bool, len(ips))
+	for _, ip := range ips {
+		ip = strings.TrimSpace(ip)
+		if ip != "" {
+			want[ip] = true
+		}
+	}
+	seen := make(map[string]bool, len(want))
+	addMAC := func(raw string) {
+		m := strings.ToLower(strings.TrimSpace(raw))
+		if len(m) == 17 && m != "00:00:00:00:00:00" && sys.ValidMAC(m) {
+			seen[m] = true
+		}
+	}
+	if raw, err := os.ReadFile("/proc/net/arp"); err == nil {
+		for i, line := range strings.Split(string(raw), "\n") {
+			if i == 0 {
+				continue
+			}
+			fields := strings.Fields(line)
+			if len(fields) >= 4 && want[fields[0]] {
+				addMAC(fields[3])
+			}
+		}
+	}
+	if raw, err := os.ReadFile("/var/lib/netbee-dhcp/leases.json"); err == nil {
+		var doc struct {
+			Leases       []struct{ IP, MAC string } `json:"leases"`
+			StaticLeases []struct{ IP, MAC string } `json:"static_leases"`
+		}
+		if json.Unmarshal(raw, &doc) == nil {
+			for _, l := range doc.Leases {
+				if want[strings.TrimSpace(l.IP)] {
+					addMAC(l.MAC)
+				}
+			}
+			for _, l := range doc.StaticLeases {
+				if want[strings.TrimSpace(l.IP)] {
+					addMAC(l.MAC)
+				}
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(seen))
+	for m := range seen {
+		out = append(out, m)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // RenderWireGuardClientNFT generates /etc/nftables.d/15-wg-client.nft for wg1 NAT (IPv4/IPv6), DNS leak prevention, forwarding, MSS clamping, and Kill Switch.
-func RenderWireGuardClientNFT(wgc config.WireGuardClientState) string {
+func RenderWireGuardClientNFT(wgc config.WireGuardClientState, selectedMACs ...[]string) string {
 	var b strings.Builder
 	b.WriteString("# Managed by NetBee OS (netbeed) - WireGuard Client (wg1) NAT, DNS & Kill Switch\n")
 	if !wgc.Enabled {
@@ -859,8 +925,16 @@ func RenderWireGuardClientNFT(wgc config.WireGuardClientState) string {
 			b.WriteString("add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 meta l4proto { tcp, udp } th dport 53 drop comment \"nb-wg-client-dns6\"\n")
 		}
 	}
+	// Bidirectional TCP MSS clamping MUST precede the terminating wg1 accept rule so
+	// SYN/SYN-ACK packets entering or leaving the tunnel are clamped to tunnel MTU.
+	fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward oifname %q tcp flags & (fin | syn | rst) == syn tcp option maxseg size set rt mtu comment \"nb-wg-client-mss\"\n", iface)
+	fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname %q tcp flags & (fin | syn | rst) == syn tcp option maxseg size set rt mtu comment \"nb-wg-client-mss-in\"\n", iface)
 	fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname %q accept comment \"nb-wg-client-fwd\"\n", iface)
-	fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward oifname %q tcp flags syn tcp option maxseg size set rt mtu comment \"nb-wg-client-mss\"\n", iface)
+
+	var devMACs []string
+	if len(selectedMACs) > 0 {
+		devMACs = selectedMACs[0]
+	}
 
 	if wgc.RouteMode != "selected_devices" && !hasV6 {
 		b.WriteString("add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 counter drop comment \"nb-wg-client-v6leak\"\n")
@@ -871,10 +945,17 @@ func RenderWireGuardClientNFT(wgc config.WireGuardClientState) string {
 			if len(wgc.RoutedDevices) > 0 {
 				fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS ip saddr %s counter drop comment \"nb-wg-killswitch\"\n",
 					formatNftSetOrSingle(wgc.RoutedDevices))
+				if len(devMACs) > 0 {
+					fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 ether saddr %s counter drop comment \"nb-wg-killswitch-v6\"\n",
+						formatNftSetOrSingle(devMACs))
+				}
 			}
 		} else {
 			b.WriteString("add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS counter drop comment \"nb-wg-killswitch\"\n")
 		}
+	} else if wgc.RouteMode == "selected_devices" && !hasV6 && len(devMACs) > 0 {
+		fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 ether saddr %s counter drop comment \"nb-wg-client-v6leak\"\n",
+			formatNftSetOrSingle(devMACs))
 	}
 	return b.String()
 }
@@ -906,14 +987,23 @@ func clearWireGuardClientRoutingRules(iface string) {
 	_, _ = sys.Run(2*time.Second, "ip", "-6", "route", "flush", "dev", iface, "proto", "151")
 }
 
+var wgClientApplyMu sync.Mutex
+
 func applyWireGuardClient(wgc config.WireGuardClientState, lan config.LANState, extra ...config.State) error {
+	wgClientApplyMu.Lock()
+	defer wgClientApplyMu.Unlock()
+
 	iface := wgc.Interface
 	if iface == "" {
 		iface = "wg1"
 	}
 
 	clearWireGuardClientRoutingRules(iface)
-	if err := config.AtomicWriteFile(wgClientNftPath, []byte(RenderWireGuardClientNFT(wgc)), 0644); err != nil {
+	var selectedMACs []string
+	if wgc.Enabled && wgc.RouteMode == "selected_devices" {
+		selectedMACs = resolveRoutedDeviceMACs(wgc.RoutedDevices)
+	}
+	if err := config.AtomicWriteFile(wgClientNftPath, []byte(RenderWireGuardClientNFT(wgc, selectedMACs)), 0644); err != nil {
 		return err
 	}
 

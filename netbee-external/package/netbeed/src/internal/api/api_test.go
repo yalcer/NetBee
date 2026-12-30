@@ -2167,29 +2167,35 @@ func TestWireGuardClientConfParseRenderAndKillSwitch(t *testing.T) {
 	}
 
 	wgConf := RenderWireGuardClientConf(parsed)
-	for _, want := range []string{"FwMark = 51821", "PrivateKey = AAAA", "PublicKey = BBBB", "PresharedKey = CCCC", "Endpoint = 198.51.100.10:51820"} {
+	for _, want := range []string{"FwMark = 0x00010000", "PrivateKey = AAAA", "PublicKey = BBBB", "PresharedKey = CCCC", "Endpoint = 198.51.100.10:51820"} {
 		if !strings.Contains(wgConf, want) {
 			t.Fatalf("RenderWireGuardClientConf missing %q:\n%s", want, wgConf)
 		}
 	}
 
-	// Render NFT with Split Tunneling + Kill Switch
+	// Render NFT with Split Tunneling + Kill Switch (IPv4 + MAC-scoped IPv6 leak drop + bidirectional MSS clamping before accept)
 	parsed.Enabled = true
 	parsed.RouteMode = "selected_devices"
 	parsed.RoutedDevices = []string{"192.168.10.120", "192.168.10.135"}
 	parsed.KillSwitch = true
-	nft := RenderWireGuardClientNFT(parsed)
+	nft := RenderWireGuardClientNFT(parsed, []string{"aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:02"})
 	for _, want := range []string{
 		`oifname "wg1" masquerade`,
 		`table ip6 netbee_wg_nat`,
 		`oifname "wg1" masquerade comment "nb-wg-client-nat6"`,
 		`dnat to 10.64.0.1:53 comment "nb-wg-client-dns"`,
+		`oifname "wg1" tcp flags & (fin | syn | rst) == syn tcp option maxseg size set rt mtu comment "nb-wg-client-mss"`,
+		`iifname "wg1" tcp flags & (fin | syn | rst) == syn tcp option maxseg size set rt mtu comment "nb-wg-client-mss-in"`,
 		`iifname $LAN_IF oifname "wg1" accept`,
 		`iifname $LAN_IF oifname $WAN_IFS ip saddr { 192.168.10.120, 192.168.10.135 } counter drop comment "nb-wg-killswitch"`,
+		`iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 ether saddr { aa:bb:cc:dd:ee:01, aa:bb:cc:dd:ee:02 } counter drop comment "nb-wg-killswitch-v6"`,
 	} {
 		if !strings.Contains(nft, want) {
 			t.Fatalf("RenderWireGuardClientNFT missing %q:\n%s", want, nft)
 		}
+	}
+	if strings.Index(nft, `comment "nb-wg-client-mss"`) > strings.Index(nft, `comment "nb-wg-client-fwd"`) {
+		t.Fatalf("nb-wg-client-mss must precede terminating nb-wg-client-fwd rule:\n%s", nft)
 	}
 
 	// HTTP /api/v1/vpn/wireguard-client/import & GET redaction

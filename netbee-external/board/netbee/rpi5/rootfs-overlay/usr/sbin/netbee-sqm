@@ -172,15 +172,23 @@ start_sqm() {
 		bandwidth "${UPLOAD_KBIT}kbit" "$DIFFSERV" "$EGRESS_ISO" nat nowash "$EGRESS_ACK" "$EGRESS_GSO" $EGRESS_MEM overhead "$OVERHEAD" $EXTRA_CAKE || fail_sqm "egress cake"
 
 	# Ingress (Download) shaping via IFB + CAKE (COBALT ECN is built into sch_cake).
-	# Restore eBPF Smart QoS DSCP from conntrack mark (0x3f mask, 0x40 valid bit) before ifb0 CAKE;
-	# fall back cleanly to plain u32 mirred if act_ctinfo is unavailable.
+	# Restore eBPF Smart QoS DSCP from conntrack mark (bits 0..5) before ifb0 CAKE.
+	# When WASH_DSCP=1, pass dscpstatemask=0 so act_ctinfo unconditionally overwrites
+	# untrusted ISP/external DSCP with our ct-mark DSCP (or CS0=0 for unmarked flows),
+	# neutralizing remote DSCP EF spoofing while preserving Smart QoS classifications.
+	# When WASH_DSCP=0, pass dscpstatemask=0x40 to preserve ISP DSCP on unmarked flows.
 	ip link add name "$IFB" type ifb 2>/dev/null || true
 	ip link set dev "$IFB" up || fail_sqm "ifb up"
 	tc qdisc add dev "$EFF_WAN_IF" handle ffff: ingress || fail_sqm "ingress qdisc"
+	CTINFO_STATEMASK="0x00000000"
+	if [ "$WASH_DSCP" = "0" ] || [ "$WASH_DSCP" = "false" ]; then
+		CTINFO_STATEMASK="0x00000040"
+	fi
 	if tc filter add dev "$EFF_WAN_IF" parent ffff: protocol all matchall \
-		action ctinfo dscp 0x0000003f 0x00000040 \
+		action ctinfo dscp 0x0000003f "$CTINFO_STATEMASK" \
 		action mirred egress redirect dev "$IFB" 2>/dev/null; then
-		# ctinfo overwrites untrusted ISP DSCP with our ct-mark DSCP (or CS0), so preserve it in ifb0 CAKE
+		# ctinfo already enforces DSCP washing (statemask=0 -> CS0) or preservation (statemask=0x40),
+		# so keep nowash on ifb0 CAKE to preserve Smart QoS restored DSCP values.
 		IN_WASH_OPT="nowash"
 	else
 		tc filter add dev "$EFF_WAN_IF" parent ffff: protocol all u32 match u32 0 0 \
