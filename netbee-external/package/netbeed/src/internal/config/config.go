@@ -706,9 +706,11 @@ func (s *Store) Reload() error {
 // so the symlink itself is preserved.
 func AtomicWriteFile(path string, data []byte, perm os.FileMode) error {
 	if fi, err := os.Lstat(path); err == nil && (fi.Mode()&os.ModeSymlink) != 0 {
-		if resolved, rErr := filepath.EvalSymlinks(path); rErr == nil && resolved != "" {
-			path = resolved
+		resolved, rErr := filepath.EvalSymlinks(path)
+		if rErr != nil || resolved == "" {
+			return fmt.Errorf("refusing atomic write through broken symlink %s", path)
 		}
+		path = resolved
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {

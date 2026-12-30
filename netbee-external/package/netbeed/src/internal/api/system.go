@@ -1655,9 +1655,16 @@ func (s *Server) handleRollbackNow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"reverted": ok})
 }
 
-var encryptedBackupMagic = []byte{'N', 'B', 'B', 'A', 'K', '1', 0, 0}
+var (
+	encryptedBackupMagicV1 = []byte{'N', 'B', 'B', 'A', 'K', '1', 0, 0}
+	encryptedBackupMagic   = []byte{'N', 'B', 'B', 'A', 'K', '2', 0, 0}
+)
 
-func deriveBackupKey(passphrase string, salt []byte) []byte {
+func isEncryptedBackupArchive(data []byte) bool {
+	return bytes.HasPrefix(data, encryptedBackupMagic) || bytes.HasPrefix(data, encryptedBackupMagicV1)
+}
+
+func deriveBackupKey(passphrase string, salt []byte, iterations int) []byte {
 	prf := hmac.New(sha256.New, []byte(passphrase))
 	buf := make([]byte, len(salt)+4)
 	copy(buf, salt)
@@ -1666,7 +1673,7 @@ func deriveBackupKey(passphrase string, salt []byte) []byte {
 	u := prf.Sum(make([]byte, 0, sha256.Size))
 	dk := make([]byte, len(u))
 	copy(dk, u)
-	for i := 1; i < 100000; i++ {
+	for i := 1; i < iterations; i++ {
 		prf.Reset()
 		prf.Write(u)
 		u = prf.Sum(u[:0])
@@ -1677,7 +1684,7 @@ func deriveBackupKey(passphrase string, salt []byte) []byte {
 	return dk
 }
 
-// EncryptBackupArchive encrypts a backup tar.gz payload using PBKDF2-HMAC-SHA256 + AES-256-GCM.
+// EncryptBackupArchive encrypts a backup tar.gz payload using PBKDF2-HMAC-SHA256 (600k iters) + AES-256-GCM.
 func EncryptBackupArchive(plain []byte, passphrase string) ([]byte, error) {
 	if len(passphrase) < 8 || len(passphrase) > 128 {
 		return nil, errors.New("backup passphrase must be between 8 and 128 characters")
@@ -1686,7 +1693,7 @@ func EncryptBackupArchive(plain []byte, passphrase string) ([]byte, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return nil, err
 	}
-	key := deriveBackupKey(passphrase, salt)
+	key := deriveBackupKey(passphrase, salt, 600000)
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -1708,9 +1715,18 @@ func EncryptBackupArchive(plain []byte, passphrase string) ([]byte, error) {
 	return out, nil
 }
 
-// DecryptBackupArchive decrypts an AES-256-GCM encrypted .nbak archive.
+// DecryptBackupArchive decrypts an AES-256-GCM encrypted .nbak archive (supporting both NBBAK2 600k and legacy NBBAK1 100k).
 func DecryptBackupArchive(enc []byte, passphrase string) ([]byte, error) {
-	if !bytes.HasPrefix(enc, encryptedBackupMagic) {
+	var magic []byte
+	var iters int
+	switch {
+	case bytes.HasPrefix(enc, encryptedBackupMagic):
+		magic = encryptedBackupMagic
+		iters = 600000
+	case bytes.HasPrefix(enc, encryptedBackupMagicV1):
+		magic = encryptedBackupMagicV1
+		iters = 100000
+	default:
 		return enc, nil
 	}
 	if strings.TrimSpace(passphrase) == "" {
@@ -1719,14 +1735,14 @@ func DecryptBackupArchive(enc []byte, passphrase string) ([]byte, error) {
 	if len(passphrase) > 128 {
 		return nil, errors.New("backup passphrase exceeds maximum length")
 	}
-	headerLen := len(encryptedBackupMagic) + 16 + 12
+	headerLen := len(magic) + 16 + 12
 	if len(enc) <= headerLen+16 {
 		return nil, errors.New("corrupted encrypted backup archive")
 	}
-	salt := enc[len(encryptedBackupMagic) : len(encryptedBackupMagic)+16]
-	nonce := enc[len(encryptedBackupMagic)+16 : headerLen]
+	salt := enc[len(magic) : len(magic)+16]
+	nonce := enc[len(magic)+16 : headerLen]
 	ct := enc[headerLen:]
-	key := deriveBackupKey(passphrase, salt)
+	key := deriveBackupKey(passphrase, salt, iters)
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -1735,7 +1751,7 @@ func DecryptBackupArchive(enc []byte, passphrase string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	plain, err := gcm.Open(nil, nonce, ct, encryptedBackupMagic)
+	plain, err := gcm.Open(nil, nonce, ct, magic)
 	if err != nil {
 		return nil, errors.New("incorrect backup passphrase or corrupted archive")
 	}
@@ -2052,7 +2068,7 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "empty backup archive")
 		return
 	}
-	if bytes.HasPrefix(data, encryptedBackupMagic) {
+	if isEncryptedBackupArchive(data) {
 		passphrase := r.Header.Get("X-Backup-Passphrase")
 		if b64 := strings.TrimSpace(r.Header.Get("X-Backup-Passphrase-B64")); b64 != "" {
 			rawPass, err := base64.StdEncoding.DecodeString(b64)

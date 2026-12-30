@@ -399,6 +399,9 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")
+		if r.TLS != nil {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Cache-Control", "no-store")
@@ -716,6 +719,7 @@ func allowSetupMutationWhileDefault(path string) bool {
 		"/api/v1/system/hostname",
 		"/api/v1/system/timezone",
 		"/api/v1/system/confirm",
+		"/api/v1/system/rollback",
 		"/api/v1/network/wan",
 		"/api/v1/firewall/toggles":
 		return true

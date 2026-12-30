@@ -845,6 +845,9 @@ func (s *Server) handleSetFirewallConfig(w http.ResponseWriter, r *http.Request)
 	}
 
 	if err := s.mutateAndApplyFirewall("Firewall configuration update", func(fw *config.FirewallState) error {
+		if req.Aliases == nil {
+			req.Aliases = fw.Aliases
+		}
 		*fw = req
 		return nil
 	}); err != nil {
@@ -1253,6 +1256,15 @@ func parseConntrackOutput(raw, family string) []map[string]string {
 }
 
 func (s *Server) handleGetConntrack(w http.ResponseWriter, r *http.Request) {
+	if s.diagSem != nil {
+		select {
+		case s.diagSem <- struct{}{}:
+			defer func() { <-s.diagSem }()
+		default:
+			writeErr(w, http.StatusTooManyRequests, "another diagnostic operation is already running")
+			return
+		}
+	}
 	res4, err4 := sys.Run(5*time.Second, "conntrack", "-L", "-f", "ipv4")
 	res6, err6 := sys.Run(5*time.Second, "conntrack", "-L", "-f", "ipv6")
 	if err4 != nil && err6 != nil && res4.Stdout == "" && res6.Stdout == "" {
@@ -1260,6 +1272,9 @@ func (s *Server) handleGetConntrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	flows := append(parseConntrackOutput(res4.Stdout, "ipv4"), parseConntrackOutput(res6.Stdout, "ipv6")...)
+	if len(flows) > 2000 {
+		flows = flows[:2000]
+	}
 	ipv6Flows := 0
 	for _, f := range flows {
 		if f["family"] == "ipv6" {
