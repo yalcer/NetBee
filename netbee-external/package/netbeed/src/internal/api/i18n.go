@@ -480,9 +480,11 @@ func (s *Server) handleI18nActive(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleI18nInstalled(w http.ResponseWriter, r *http.Request) {
 	active := s.activeLanguageCode()
 	dir := resolveI18nDir()
+	installed := listInstalledI18nPacks(dir, active, s.Version)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"active":    active,
-		"languages": listInstalledI18nPacks(dir, active, s.Version),
+		"installed": installed,
+		"languages": installed,
 	})
 }
 

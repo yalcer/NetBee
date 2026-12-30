@@ -329,13 +329,17 @@
     var meta = Hive.i18n && Hive.i18n.getMeta ? Hive.i18n.getMeta() : { code: 'en', name: 'English', nativeName: 'English', installed: [] };
     var instData = state.i18nInstalled || {};
     var activeCode = instData.active || meta.code || 'en';
-    var installed = Array.isArray(instData.installed) && instData.installed.length
+    var rawInstalled = Array.isArray(instData.installed)
       ? instData.installed
-      : [{ code: 'en', name: 'English', native_name: 'English', builtin: true, active: activeCode === 'en' }];
+      : (Array.isArray(instData.languages) ? instData.languages : []);
+    var installed = rawInstalled.length
+      ? rawInstalled
+      : [{ code: 'en', name: 'English', native_name: 'English', built_in: true, active: activeCode === 'en' }];
 
     var activeObj = installed.find(function (l) { return l.code === activeCode; }) || installed[0];
+    var activeIsBuiltIn = Boolean(activeObj && (activeObj.built_in || activeObj.builtin || activeObj.code === 'en'));
     var activeLabel = (activeObj ? (activeObj.native_name || activeObj.name || activeCode) : activeCode) +
-      (activeObj && activeObj.builtin ? (' · ' + tr('i18n.builtin', 'Built-in')) : (activeObj && activeObj.version ? (' · v' + activeObj.version) : ''));
+      (activeIsBuiltIn ? (' · ' + tr('i18n.builtin', 'Built-in')) : (activeObj && activeObj.version ? (' · v' + activeObj.version) : ''));
     state.$root.find('#q-lang-active-badge').text(activeLabel);
 
     // Missing pack recovery banner (e.g. after restoring .nbak backup)
@@ -355,7 +359,7 @@
     // Installed languages rows
     var instHtml = installed.map(function (lang) {
       var isAct = lang.code === activeCode;
-      var isBuiltin = Boolean(lang.builtin || lang.code === 'en');
+      var isBuiltin = Boolean(lang.built_in || lang.builtin || lang.code === 'en');
       var subMeta = isBuiltin
         ? tr('i18n.default_offline_sub', 'Default · Built-in · Always available offline')
         : (esc(lang.name || lang.code) + (lang.version ? (' · v' + esc(lang.version)) : '') + (lang.bytes ? (' · ' + formatPackSize(lang.bytes)) : ''));
@@ -395,7 +399,8 @@
       );
     } else {
       var filterQ = String(state.i18nFilter || '').toLowerCase().trim();
-      var langs = (state.i18nCatalog.languages || []).filter(function (l) {
+      var catalogList = Array.isArray(state.i18nCatalog.available) ? state.i18nCatalog.available : (Array.isArray(state.i18nCatalog.languages) ? state.i18nCatalog.languages : []);
+      var langs = catalogList.filter(function (l) {
         if (!filterQ) return true;
         return (String(l.code || '') + ' ' + String(l.name || '') + ' ' + String(l.native_name || '')).toLowerCase().indexOf(filterQ) !== -1;
       });

@@ -642,8 +642,11 @@
       html += '<div class="item' + (active ? ' active selected' : '') + '" data-wiz-lang-use="' + esc(l.code) + '">' + esc(l.native_name || l.name || l.code) + (active ? ' ✓' : '') + '</div>';
     });
     html += '<div class="divider"></div>';
-    if (catalog && !catalog.offline && Array.isArray(catalog.languages)) {
-      var downloadable = catalog.languages.filter(function (l) { return !installedMap[l.code]; });
+    var catEntries = catalog && !catalog.offline
+      ? (Array.isArray(catalog.available) ? catalog.available : (Array.isArray(catalog.languages) ? catalog.languages : null))
+      : null;
+    if (catEntries) {
+      var downloadable = catEntries.filter(function (l) { return !installedMap[l.code]; });
       if (downloadable.length) {
         html += '<div class="header">' + esc(tr('setup.lang_download_hdr', 'Download from GitHub')) + '</div>';
         downloadable.forEach(function (l) {
