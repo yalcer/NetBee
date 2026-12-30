@@ -11,6 +11,13 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+  function tn(k, count, params, fbOne, fbOther) {
+    return Hive.i18n ? Hive.i18n.tn(k, count, params, fbOne, fbOther) : (count === 1 ? fbOne : fbOther);
+  }
+
   var state = {
     $root: null,
     mountToken: 0,
@@ -36,24 +43,30 @@
 
   function updateSmartPanel(smart, syncInputs) {
     if (!state.$root) return;
+    var esc = Hive.format.escapeHtml;
     state.smart = smart || null;
     var $badge = state.$root.find('#q-sqm-smart-badge');
     var $meta = state.$root.find('#q-sqm-smart-meta');
     if (!smart || !smart.running) {
-      $badge.attr('class', 'ui mini label').html('<span class="q-status-dot"></span>Engine Offline');
-      $meta.text('netbee-flowd is not running');
+      $badge.attr('class', 'ui mini label').html('<span class="q-status-dot"></span>' + esc(tr('sqm.smart_offline', 'Engine Offline')));
+      $meta.text(tr('sqm.smart_offline_meta', 'netbee-flowd is not running'));
     } else if (smart.ebpf_attached && smart.dscp_active) {
-      $badge.attr('class', 'ui mini label q-status-success').html('<span class="q-status-dot is-success"></span>eBPF Active · DSCP On');
+      $badge.attr('class', 'ui mini label q-status-success').html('<span class="q-status-dot is-success"></span>' + esc(tr('sqm.smart_active', 'eBPF Active · DSCP On')));
       var activeFlows = Array.isArray(smart.flows) ? smart.flows : [];
       var voiceFlowCount = activeFlows.filter(function (f) { return f && f.tin === 'voice'; }).length;
-      var voicePrefix = voiceFlowCount > 0 ? (voiceFlowCount + ' Voice/Game · ') : '';
-      $meta.text(voicePrefix + (smart.devices ? smart.devices.length : 0) + ' devices · ' + activeFlows.length + ' flows on ' + (smart.iface || 'eth0'));
+      var devCount = smart.devices ? smart.devices.length : 0;
+      var ifaceName = smart.iface || 'eth0';
+      $meta.text(
+        voiceFlowCount > 0
+          ? tr('sqm.smart_meta_with_voice', { voice: voiceFlowCount, devices: devCount, flows: activeFlows.length, iface: ifaceName }, '{voice} Voice/Game · {devices} devices · {flows} flows on {iface}')
+          : tr('sqm.smart_meta', { devices: devCount, flows: activeFlows.length, iface: ifaceName }, '{devices} devices · {flows} flows on {iface}')
+      );
     } else if (smart.ebpf_attached) {
-      $badge.attr('class', 'ui mini label q-status-info').html('<span class="q-status-dot is-info"></span>eBPF Monitor-Only (SQM Off)');
-      $meta.text('Passive per-device telemetry on ' + (smart.iface || 'eth0') + ' · Enable SQM CAKE to activate DSCP');
+      $badge.attr('class', 'ui mini label q-status-info').html('<span class="q-status-dot is-info"></span>' + esc(tr('sqm.smart_monitor_only', 'eBPF Monitor-Only (SQM Off)')));
+      $meta.text(tr('sqm.smart_monitor_meta', { iface: smart.iface || 'eth0' }, 'Passive per-device telemetry on {iface} · Enable SQM CAKE to activate DSCP'));
     } else {
-      $badge.attr('class', 'ui mini label q-status-warning').html('<span class="q-status-dot is-warning"></span>No TC Hook');
-      $meta.text('Daemon online without TC eBPF attachment');
+      $badge.attr('class', 'ui mini label q-status-warning').html('<span class="q-status-dot is-warning"></span>' + esc(tr('sqm.smart_no_tc', 'No TC Hook')));
+      $meta.text(tr('sqm.smart_no_tc_meta', 'Daemon online without TC eBPF attachment'));
     }
 
     var cfg = (smart && smart.config) || {};
@@ -111,7 +124,7 @@
 
   function formatKbpsHint(kbps) {
     var n = Number(kbps);
-    if (!Number.isFinite(n) || n <= 0) return 'Invalid rate';
+    if (!Number.isFinite(n) || n <= 0) return tr('sqm.invalid_rate', 'Invalid rate');
     return Hive.format.number(Math.round(n)) + ' kbit/s';
   }
 
@@ -144,13 +157,14 @@
   function cakeIsolationFlags(iso) {
     if (iso === 'triple_isolate') return { eg: 'triple-isolate', ig: 'triple-isolate', label: 'triple-isolate' };
     if (iso === 'hosts') return { eg: 'srchost', ig: 'dsthost', label: 'srchost / dsthost' };
-    if (iso === 'flows') return { eg: 'flows', ig: 'flows', label: 'per-flow' };
+    if (iso === 'flows') return { eg: 'flows', ig: 'flows', label: tr('sqm.iso_per_flow', 'per-flow') };
     return { eg: 'dual-srchost', ig: 'dual-dsthost', label: 'dual-srchost / dsthost' };
   }
 
   function updateLivePreviewAndKpis(cfg) {
     if (!state.$root || !cfg) return;
     var fmt = Hive.format;
+    var esc = fmt.escapeHtml;
     var iso = cakeIsolationFlags(cfg.isolation || 'dual_host');
     var diffserv = cfg.diffserv || 'diffserv4';
     var mpuArg = cfg.mpu > 0 ? (' mpu ' + cfg.mpu) : '';
@@ -162,7 +176,7 @@
     state.$root.find('#q-sqm-down-hint').text(formatKbpsHint(cfg.downloadKbps));
     state.$root.find('#q-sqm-up-hint').text(formatKbpsHint(cfg.uploadKbps));
 
-    state.$root.find('#q-sqm-kpi-state').html(cfg.enabled ? '<span class="q-text-success">Active</span>' : '<span class="q-text-muted">Disabled</span>');
+    state.$root.find('#q-sqm-kpi-state').html(cfg.enabled ? '<span class="q-text-success">' + esc(tr('common.active', 'Active')) + '</span>' : '<span class="q-text-muted">' + esc(tr('common.disabled', 'Disabled')) + '</span>');
     state.$root.find('#q-sqm-kpi-iface').text(cfg.iface);
     state.$root.find('#q-sqm-kpi-down').text(fmt.mbps(cfg.downloadKbps / 1000));
     state.$root.find('#q-sqm-kpi-down-sub').text(fmt.number(cfg.downloadKbps) + ' kbit/s');
@@ -205,7 +219,7 @@
     var ifaceMatch = state.interfaces.filter(function (i) { return i.device === desiredIface; })[0];
     var ifaceDesc = (ifaceMatch && ifaceMatch.label)
       ? ifaceMatch.label
-      : (desiredIface === 'ppp0' ? 'PPPoE / Fiber ONT Session' : 'Active WAN Uplink');
+      : (desiredIface === 'ppp0' ? tr('sqm.iface_desc_pppoe', 'PPPoE / Fiber ONT Session') : tr('sqm.iface_desc_wan', 'Active WAN Uplink'));
     $('#q-sqm-iface').val(desiredIface);
     $('#q-sqm-iface-label').text(desiredIface);
     $('#q-sqm-iface-desc').text(ifaceDesc);
@@ -264,8 +278,12 @@
     Hive.services.sqm.update(draft).then(function () {
       if (Hive.ui && Hive.ui.clearDirtyCards) Hive.ui.clearDirtyCards(state.$root);
       Hive.ui.notify({
-        title: 'Smart Queue Settings Saved',
-        message: 'Download ' + (draft.downloadKbps / 1000).toFixed(1) + ' Mbps / Upload ' + (draft.uploadKbps / 1000).toFixed(1) + ' Mbps on ' + draft.iface + ' saved — click Apply Changes to activate.',
+        title: tr('sqm.toast_saved_title', 'Smart Queue Settings Saved'),
+        message: tr('sqm.toast_saved_msg', {
+          down: (draft.downloadKbps / 1000).toFixed(1),
+          up: (draft.uploadKbps / 1000).toFixed(1),
+          iface: draft.iface
+        }, 'Download {down} Mbps / Upload {up} Mbps on {iface} saved — click Apply Changes to activate.'),
         type: 'success'
       });
     });
@@ -295,78 +313,79 @@
       state.firewallConfig = data.firewallConfig;
       state.interfaces = data.interfaces;
 
+      var esc = Hive.format.escapeHtml;
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
-        '    <h1 class="q-page-title">Smart Queue (QoS)</h1>' +
-        '    <p class="q-page-subtitle">Anti-bufferbloat bandwidth shaping (CAKE) for low-latency gaming, video calls, and fair speed sharing across all devices.</p>' +
+        '    <h1 class="q-page-title">' + esc(tr('sqm.page_title', 'Smart Queue (QoS)')) + '</h1>' +
+        '    <p class="q-page-subtitle">' + esc(tr('sqm.page_subtitle', 'Anti-bufferbloat bandwidth shaping (CAKE) for low-latency gaming, video calls, and fair speed sharing across all devices.')) + '</p>' +
         '  </div>' +
         '</div>' +
 
         '<div class="q-kpi-grid">' +
-        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Shaping Status</span><span class="q-kpi-icon"><i data-lucide="gauge" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-sqm-kpi-state">—</div><div class="q-kpi-sub"><span>WAN <strong class="q-mono" id="q-sqm-kpi-iface">eth1</strong></span><span>CAKE</span></div></div>' +
-        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Download (Ingress)</span><span class="q-kpi-icon"><i data-lucide="download" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-sqm-kpi-down">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-sqm-kpi-down-sub">0 kbit/s</span><span>Ingress Shaper</span></div></div>' +
-        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Upload (Egress)</span><span class="q-kpi-icon"><i data-lucide="upload" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-sqm-kpi-up">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-sqm-kpi-up-sub">0 kbit/s</span><span class="q-mono" id="q-sqm-kpi-diffserv">diffserv4</span></div></div>' +
-        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Framing Overhead</span><span class="q-kpi-icon"><i data-lucide="layers" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-sqm-kpi-ovh">+44 B</div><div class="q-kpi-sub"><span id="q-sqm-kpi-iso">dual-srchost / dsthost</span><span>NAT aware</span></div></div>' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('sqm.kpi_status', 'Shaping Status')) + '</span><span class="q-kpi-icon"><i data-lucide="gauge" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-sqm-kpi-state">—</div><div class="q-kpi-sub"><span>WAN <strong class="q-mono" id="q-sqm-kpi-iface">eth1</strong></span><span>CAKE</span></div></div>' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('sqm.kpi_download', 'Download (Ingress)')) + '</span><span class="q-kpi-icon"><i data-lucide="download" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-sqm-kpi-down">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-sqm-kpi-down-sub">0 kbit/s</span><span>' + esc(tr('sqm.kpi_ingress_shaper', 'Ingress Shaper')) + '</span></div></div>' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('sqm.kpi_upload', 'Upload (Egress)')) + '</span><span class="q-kpi-icon"><i data-lucide="upload" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-sqm-kpi-up">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-sqm-kpi-up-sub">0 kbit/s</span><span class="q-mono" id="q-sqm-kpi-diffserv">diffserv4</span></div></div>' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('sqm.kpi_overhead', 'Framing Overhead')) + '</span><span class="q-kpi-icon"><i data-lucide="layers" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-sqm-kpi-ovh">+44 B</div><div class="q-kpi-sub"><span id="q-sqm-kpi-iso">dual-srchost / dsthost</span><span>' + esc(tr('sqm.kpi_nat_aware', 'NAT aware')) + '</span></div></div>' +
         '</div>' +
 
         '<form class="ui form" id="q-sqm-form" data-q-dirty-track novalidate>' +
         '  <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '    <div class="q-card-header">' +
         '      <div style="flex:1 1 260px;min-width:0;">' +
-        '        <h2 class="q-card-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>Bandwidth &amp; Link Framing</span></h2>' +
-        '        <p class="q-card-subtitle">Enabling SQM CAKE automatically suspends fastpath flow offload so packets traverse traffic shaping queues; disabling SQM restores full gigabit offload.</p>' +
+        '        <h2 class="q-card-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>' + esc(tr('sqm.card_bw_title', 'Bandwidth & Link Framing')) + '</span></h2>' +
+        '        <p class="q-card-subtitle">' + esc(tr('sqm.card_bw_sub', 'Enabling SQM CAKE automatically suspends fastpath flow offload so packets traverse traffic shaping queues; disabling SQM restores full gigabit offload.')) + '</p>' +
         '      </div>' +
         '      <div style="display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;flex-shrink:0;margin-left:auto;">' +
         '        <div class="ui toggle checkbox" id="q-sqm-enabled-chk" style="white-space:nowrap;">' +
         '          <input type="checkbox" id="q-sqm-enabled">' +
-        '          <label for="q-sqm-enabled">Enable Smart Queue (QoS)</label>' +
+        '          <label for="q-sqm-enabled">' + esc(tr('sqm.enable_toggle', 'Enable Smart Queue (QoS)')) + '</label>' +
         '        </div>' +
-        '        <button type="submit" class="ui primary small button" id="q-sqm-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Stage Queue Settings</span></button>' +
+        '        <button type="submit" class="ui primary small button" id="q-sqm-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>' + esc(tr('sqm.stage_btn', 'Stage Queue Settings')) + '</span></button>' +
         '      </div>' +
         '    </div>' +
 
         '    <div class="two fields">' +
         '      <div class="field">' +
-        '        <label>Target WAN Uplink</label>' +
+        '        <label>' + esc(tr('sqm.target_wan_label', 'Target WAN Uplink')) + '</label>' +
         '        <input type="hidden" id="q-sqm-iface" value="eth1">' +
-        '        <div class="q-readonly-pill" title="Automatically matched to your active WAN uplink (PPP / VLAN / Ethernet)">' +
+        '        <div class="q-readonly-pill" title="' + esc(tr('sqm.target_wan_tooltip', 'Automatically matched to your active WAN uplink (PPP / VLAN / Ethernet)')) + '">' +
         '          <span class="q-status-dot is-success"></span>' +
         '          <strong class="q-mono" id="q-sqm-iface-label">eth1</strong>' +
-        '          <span class="q-text-muted" id="q-sqm-iface-desc">Active WAN Uplink</span>' +
-        '          <span class="ui mini label q-status-neutral" style="margin-left:auto;">Auto</span>' +
+        '          <span class="q-text-muted" id="q-sqm-iface-desc">' + esc(tr('sqm.iface_desc_wan', 'Active WAN Uplink')) + '</span>' +
+        '          <span class="ui mini label q-status-neutral" style="margin-left:auto;">' + esc(tr('common.auto', 'Auto')) + '</span>' +
         '        </div>' +
-        '        <span class="q-field-hint">Tracks your active WAN interface automatically (<code>ppp0</code>, VLAN, or Ethernet).</span>' +
+        '        <span class="q-field-hint">' + esc(tr('sqm.target_wan_hint', 'Tracks your active WAN interface automatically (ppp0, VLAN, or Ethernet).')) + '</span>' +
         '      </div>' +
         '      <div class="field required" id="q-sqm-overhead-field">' +
-        '        <label for="q-sqm-overhead">Link Layer Overhead (0 – 128 bytes)</label>' +
+        '        <label for="q-sqm-overhead">' + esc(tr('sqm.overhead_label', 'Link Layer Overhead (0 – 128 bytes)')) + '</label>' +
         '        <input id="q-sqm-overhead" type="number" class="q-mono" min="0" max="128" value="44">' +
-        '        <span class="q-field-error" id="q-sqm-overhead-err" hidden>Enter an integer between 0 and 128 bytes.</span>' +
+        '        <span class="q-field-error" id="q-sqm-overhead-err" hidden>' + esc(tr('sqm.err_overhead', 'Enter an integer between 0 and 128 bytes.')) + '</span>' +
         '      </div>' +
         '    </div>' +
 
         '    <div class="two fields">' +
         '      <div class="field required" id="q-sqm-down-field">' +
-        '        <label for="q-sqm-down">Download Speed Limit (Mbps)</label>' +
-        '        <input id="q-sqm-down" type="number" class="q-mono" min="0.5" max="10000" step="any" placeholder="e.g. 95">' +
-        '        <span class="q-field-hint">Set to 85–90% of your speed-test download (<span class="q-mono" id="q-sqm-down-hint"></span>). Range: 0.5 – 10,000 Mbps.</span>' +
-        '        <span class="q-field-error" id="q-sqm-down-err" hidden>Enter between 0.5 and 10,000 Mbps.</span>' +
+        '        <label for="q-sqm-down">' + esc(tr('sqm.down_label', 'Download Speed Limit (Mbps)')) + '</label>' +
+        '        <input id="q-sqm-down" type="number" class="q-mono" min="0.5" max="10000" step="any" placeholder="' + esc(tr('sqm.down_placeholder', 'e.g. 95')) + '">' +
+        '        <span class="q-field-hint">' + esc(tr('sqm.down_hint_prefix', 'Set to 85–90% of your speed-test download')) + ' (<span class="q-mono" id="q-sqm-down-hint"></span>). ' + esc(tr('sqm.down_hint_range', 'Range: 0.5 – 10,000 Mbps.')) + '</span>' +
+        '        <span class="q-field-error" id="q-sqm-down-err" hidden>' + esc(tr('sqm.err_down', 'Enter between 0.5 and 10,000 Mbps.')) + '</span>' +
         '      </div>' +
         '      <div class="field required" id="q-sqm-up-field">' +
-        '        <label for="q-sqm-up">Upload Speed Limit (Mbps)</label>' +
-        '        <input id="q-sqm-up" type="number" class="q-mono" min="0.25" max="10000" step="any" placeholder="e.g. 19">' +
-        '        <span class="q-field-hint">Set to 85–90% of your speed-test upload (<span class="q-mono" id="q-sqm-up-hint"></span>). Range: 0.25 – 10,000 Mbps.</span>' +
-        '        <span class="q-field-error" id="q-sqm-up-err" hidden>Enter between 0.25 and 10,000 Mbps.</span>' +
+        '        <label for="q-sqm-up">' + esc(tr('sqm.up_label', 'Upload Speed Limit (Mbps)')) + '</label>' +
+        '        <input id="q-sqm-up" type="number" class="q-mono" min="0.25" max="10000" step="any" placeholder="' + esc(tr('sqm.up_placeholder', 'e.g. 19')) + '">' +
+        '        <span class="q-field-hint">' + esc(tr('sqm.up_hint_prefix', 'Set to 85–90% of your speed-test upload')) + ' (<span class="q-mono" id="q-sqm-up-hint"></span>). ' + esc(tr('sqm.up_hint_range', 'Range: 0.25 – 10,000 Mbps.')) + '</span>' +
+        '        <span class="q-field-error" id="q-sqm-up-err" hidden>' + esc(tr('sqm.err_up', 'Enter between 0.25 and 10,000 Mbps.')) + '</span>' +
         '      </div>' +
         '    </div>' +
 
         '    <div>' +
-        '      <div class="q-field-hint" style="margin-top:0;margin-bottom:8px;">Quick Overhead Presets:</div>' +
+        '      <div class="q-field-hint" style="margin-top:0;margin-bottom:8px;">' + esc(tr('sqm.presets_label', 'Quick Overhead Presets:')) + '</div>' +
         '      <div class="q-sqm-preset-row">' +
-        '        <button type="button" class="ui mini secondary button q-sqm-preset-btn" data-overhead="0">Raw IP · 0 B</button>' +
-        '        <button type="button" class="ui mini secondary button q-sqm-preset-btn" data-overhead="18">Ethernet / Cable · 18 B</button>' +
-        '        <button type="button" class="ui mini secondary button q-sqm-preset-btn" data-overhead="22">VDSL2 · 22 B</button>' +
-        '        <button type="button" class="ui mini secondary button q-sqm-preset-btn" data-overhead="44">Fiber ONT / PPPoE · 44 B</button>' +
+        '        <button type="button" class="ui mini secondary button q-sqm-preset-btn" data-overhead="0">' + esc(tr('sqm.preset_raw_ip', 'Raw IP · 0 B')) + '</button>' +
+        '        <button type="button" class="ui mini secondary button q-sqm-preset-btn" data-overhead="18">' + esc(tr('sqm.preset_eth_cable', 'Ethernet / Cable · 18 B')) + '</button>' +
+        '        <button type="button" class="ui mini secondary button q-sqm-preset-btn" data-overhead="22">' + esc(tr('sqm.preset_vdsl2', 'VDSL2 · 22 B')) + '</button>' +
+        '        <button type="button" class="ui mini secondary button q-sqm-preset-btn" data-overhead="44">' + esc(tr('sqm.preset_fiber_pppoe', 'Fiber ONT / PPPoE · 44 B')) + '</button>' +
         '      </div>' +
         '    </div>' +
         '  </div>' +
@@ -376,24 +395,24 @@
         '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);">' +
         '    <div>' +
-        '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="sparkles" class="q-icon q-text-accent"></i><span>Smart eBPF Flow Classifier</span></h2>' +
-        '      <p class="q-card-subtitle">Automatic in-kernel DSCP tagging for games, VoIP, DNS, and bulk downloads with bidirectional CAKE tin restoration.</p>' +
+        '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="sparkles" class="q-icon q-text-accent"></i><span>' + esc(tr('sqm.smart_title', 'Smart eBPF Flow Classifier')) + '</span></h2>' +
+        '      <p class="q-card-subtitle">' + esc(tr('sqm.smart_sub', 'Automatic in-kernel DSCP tagging for games, VoIP, DNS, and bulk downloads with bidirectional CAKE tin restoration.')) + '</p>' +
         '    </div>' +
-        '    <span class="ui mini label" id="q-sqm-smart-badge"><span class="q-status-dot"></span>Checking…</span>' +
+        '    <span class="ui mini label" id="q-sqm-smart-badge"><span class="q-status-dot"></span>' + esc(tr('sqm.checking', 'Checking…')) + '</span>' +
         '  </div>' +
         '  <div class="q-smart-qos-controls">' +
         '    <div class="ui toggle checkbox" id="q-sqm-auto-dscp-chk">' +
         '      <input type="checkbox" id="q-sqm-auto-dscp" checked>' +
-        '      <label for="q-sqm-auto-dscp">Auto-DSCP Heuristic Classification</label>' +
+        '      <label for="q-sqm-auto-dscp">' + esc(tr('sqm.auto_dscp_label', 'Auto-DSCP Heuristic Classification')) + '</label>' +
         '    </div>' +
         '    <div class="q-smart-qos-threshold">' +
-        '      <label for="q-sqm-bulk-mb">Bulk demotion after</label>' +
+        '      <label for="q-sqm-bulk-mb">' + esc(tr('sqm.bulk_demotion_label', 'Bulk demotion after')) + '</label>' +
         '      <input id="q-sqm-bulk-mb" type="number" class="q-mono" min="10" max="10240" value="250">' +
         '      <span>MB</span>' +
-        '      <button type="button" class="ui mini secondary button" id="q-sqm-bulk-save">Save</button>' +
+        '      <button type="button" class="ui mini secondary button" id="q-sqm-bulk-save">' + esc(tr('common.save', 'Save')) + '</button>' +
         '    </div>' +
         '  </div>' +
-        '  <div class="q-proto-bar" role="img" aria-label="CAKE DSCP tin distribution">' +
+        '  <div class="q-proto-bar" role="img" aria-label="' + esc(tr('sqm.tin_bar_aria', 'CAKE DSCP tin distribution')) + '">' +
         '    <div class="q-proto-seg is-tin-voice" id="q-sqm-tin-voice"></div>' +
         '    <div class="q-proto-seg is-tin-video" id="q-sqm-tin-video"></div>' +
         '    <div class="q-proto-seg is-tin-be" id="q-sqm-tin-be"></div>' +
@@ -401,10 +420,10 @@
         '  </div>' +
         '  <div class="q-proto-legend" style="justify-content:space-between;">' +
         '    <div style="display:flex;flex-wrap:wrap;gap:14px;">' +
-        '      <span class="q-legend-item" title="Online games, VoIP, STUN/SIP, DNS &amp; NTP (EF / CS5)"><span class="q-legend-dot is-tin-voice"></span> Voice/Game <strong class="q-mono" id="q-sqm-leg-voice">0%</strong></span>' +
-        '      <span class="q-legend-item" title="Live video calls (Zoom, Meet, Discord, FaceTime), SSH/RDP &amp; Streaming-profile devices (AF41)"><span class="q-legend-dot is-tin-video"></span> Video/Calls <strong class="q-mono" id="q-sqm-leg-video">0%</strong></span>' +
-        '      <span class="q-legend-item" title="Web browsing &amp; buffered streaming such as YouTube/Netflix (CS0)"><span class="q-legend-dot is-tin-be"></span> Best Effort <strong class="q-mono" id="q-sqm-leg-be">0%</strong></span>' +
-        '      <span class="q-legend-item" title="Large transfers &gt;250 MB, backups, SCP &amp; BitTorrent (CS1)"><span class="q-legend-dot is-tin-bulk"></span> Bulk <strong class="q-mono" id="q-sqm-leg-bulk">0%</strong></span>' +
+        '      <span class="q-legend-item" title="' + esc(tr('sqm.tin_voice_tip', 'Online games, VoIP, STUN/SIP, DNS & NTP (EF / CS5)')) + '"><span class="q-legend-dot is-tin-voice"></span> ' + esc(tr('sqm.tin_voice', 'Voice/Game')) + ' <strong class="q-mono" id="q-sqm-leg-voice">0%</strong></span>' +
+        '      <span class="q-legend-item" title="' + esc(tr('sqm.tin_video_tip', 'Live video calls (Zoom, Meet, Discord, FaceTime), SSH/RDP & Streaming-profile devices (AF41)')) + '"><span class="q-legend-dot is-tin-video"></span> ' + esc(tr('sqm.tin_video', 'Video/Calls')) + ' <strong class="q-mono" id="q-sqm-leg-video">0%</strong></span>' +
+        '      <span class="q-legend-item" title="' + esc(tr('sqm.tin_be_tip', 'Web browsing & buffered streaming such as YouTube/Netflix (CS0)')) + '"><span class="q-legend-dot is-tin-be"></span> ' + esc(tr('sqm.tin_be', 'Best Effort')) + ' <strong class="q-mono" id="q-sqm-leg-be">0%</strong></span>' +
+        '      <span class="q-legend-item" title="' + esc(tr('sqm.tin_bulk_tip', 'Large transfers >250 MB, backups, SCP & BitTorrent (CS1)')) + '"><span class="q-legend-dot is-tin-bulk"></span> ' + esc(tr('sqm.tin_bulk', 'Bulk')) + ' <strong class="q-mono" id="q-sqm-leg-bulk">0%</strong></span>' +
         '    </div>' +
         '    <span class="q-text-muted q-mono" style="font-size:11.5px;" id="q-sqm-smart-meta">—</span>' +
         '  </div>' +
@@ -414,56 +433,56 @@
         '  <div class="q-card">' +
         '    <div class="q-collapsible-toggle-bar">' +
         '      <div>' +
-        '        <h2 class="q-card-title"><i data-lucide="cpu" class="q-icon q-text-accent"></i><span>Advanced CAKE Queue &amp; Fairness Discipline</span></h2>' +
-        '        <p class="q-card-subtitle">Fine-tune DiffServ priority tins, per-LAN-host isolation, TCP ACK thinning, DSCP washing, MPU, and AQM target RTT (<span class="q-mono" id="q-sqm-adv-summary">diffserv4 · dual-srchost / dsthost · RTT 50 ms</span>).</p>' +
+        '        <h2 class="q-card-title"><i data-lucide="cpu" class="q-icon q-text-accent"></i><span>' + esc(tr('sqm.adv_title', 'Advanced CAKE Queue & Fairness Discipline')) + '</span></h2>' +
+        '        <p class="q-card-subtitle">' + esc(tr('sqm.adv_sub', 'Fine-tune DiffServ priority tins, per-LAN-host isolation, TCP ACK thinning, DSCP washing, MPU, and AQM target RTT')) + ' (<span class="q-mono" id="q-sqm-adv-summary">diffserv4 · dual-srchost / dsthost · RTT 50 ms</span>).</p>' +
         '      </div>' +
         '      <button type="button" class="ui secondary small button" id="q-sqm-adv-toggle" aria-expanded="false" aria-controls="q-sqm-advanced-body">' +
         '        <span id="q-sqm-adv-icon"><i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i></span>' +
-        '        <span id="q-sqm-adv-btn-lbl">Show Advanced CAKE Settings</span>' +
+        '        <span id="q-sqm-adv-btn-lbl">' + esc(tr('sqm.adv_show_btn', 'Show Advanced CAKE Settings')) + '</span>' +
         '      </button>' +
         '    </div>' +
         '    <div class="q-collapsible-body" id="q-sqm-advanced-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
         '      <div class="four fields">' +
         '      <div class="field">' +
-        '        <label>DiffServ Priority Tins <button type="button" class="q-help-tip" data-q-popup data-content="Separates traffic into priority queues using DSCP tags (Voice, Video, Best Effort, Bulk) so calls and games stay responsive during downloads." aria-label="Help: DiffServ Priority Tins">?</button></label>' +
+        '        <label>' + esc(tr('sqm.diffserv_label', 'DiffServ Priority Tins')) + ' <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('sqm.diffserv_help', 'Separates traffic into priority queues using DSCP tags (Voice, Video, Best Effort, Bulk) so calls and games stay responsive during downloads.')) + '" aria-label="' + esc(tr('sqm.diffserv_help_aria', 'Help: DiffServ Priority Tins')) + '">?</button></label>' +
         '        <div class="ui fluid selection dropdown" id="q-sqm-diffserv-dd" data-q-manual-init>' +
         '          <input type="hidden" id="q-sqm-diffserv" value="diffserv4"><i class="dropdown icon"></i><div class="text">diffserv4</div>' +
         '          <div class="menu">' +
-        '            <div class="item" data-value="diffserv4">diffserv4 (Voice/Video/BestEffort/Bulk)</div>' +
-        '            <div class="item" data-value="diffserv3">diffserv3 (Voice/BestEffort/Bulk)</div>' +
-        '            <div class="item" data-value="diffserv8">diffserv8 (8 CS Tins)</div>' +
-        '            <div class="item" data-value="besteffort">besteffort (Single Tin — Ignore DSCP)</div>' +
+        '            <div class="item" data-value="diffserv4">' + esc(tr('sqm.diffserv4_opt', 'diffserv4 (Voice/Video/BestEffort/Bulk)')) + '</div>' +
+        '            <div class="item" data-value="diffserv3">' + esc(tr('sqm.diffserv3_opt', 'diffserv3 (Voice/BestEffort/Bulk)')) + '</div>' +
+        '            <div class="item" data-value="diffserv8">' + esc(tr('sqm.diffserv8_opt', 'diffserv8 (8 CS Tins)')) + '</div>' +
+        '            <div class="item" data-value="besteffort">' + esc(tr('sqm.besteffort_opt', 'besteffort (Single Tin — Ignore DSCP)')) + '</div>' +
         '          </div>' +
         '        </div>' +
         '      </div>' +
         '      <div class="field">' +
-        '        <label>Host &amp; Flow Isolation <button type="button" class="q-help-tip" data-q-popup data-content="Dual-Host shares bandwidth fairly per LAN device first, then per flow inside each device, preventing one heavy downloader from starving other devices." aria-label="Help: Host and Flow Isolation">?</button></label>' +
+        '        <label>' + esc(tr('sqm.isolation_label', 'Host & Flow Isolation')) + ' <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('sqm.isolation_help', 'Dual-Host shares bandwidth fairly per LAN device first, then per flow inside each device, preventing one heavy downloader from starving other devices.')) + '" aria-label="' + esc(tr('sqm.isolation_help_aria', 'Help: Host and Flow Isolation')) + '">?</button></label>' +
         '        <div class="ui fluid selection dropdown" id="q-sqm-isolation-dd" data-q-manual-init>' +
         '          <input type="hidden" id="q-sqm-isolation" value="dual_host"><i class="dropdown icon"></i><div class="text">dual_host</div>' +
         '          <div class="menu">' +
-        '            <div class="item" data-value="dual_host">Dual-Host + Flow (dual-srchost / dsthost)</div>' +
-        '            <div class="item" data-value="triple_isolate">Triple-Isolate (Symmetric Src+Dst)</div>' +
-        '            <div class="item" data-value="hosts">Strict Per-Host Only (srchost / dsthost)</div>' +
-        '            <div class="item" data-value="flows">Per-Flow Only (flows)</div>' +
+        '            <div class="item" data-value="dual_host">' + esc(tr('sqm.iso_dual_host_opt', 'Dual-Host + Flow (dual-srchost / dsthost)')) + '</div>' +
+        '            <div class="item" data-value="triple_isolate">' + esc(tr('sqm.iso_triple_opt', 'Triple-Isolate (Symmetric Src+Dst)')) + '</div>' +
+        '            <div class="item" data-value="hosts">' + esc(tr('sqm.iso_hosts_opt', 'Strict Per-Host Only (srchost / dsthost)')) + '</div>' +
+        '            <div class="item" data-value="flows">' + esc(tr('sqm.iso_flows_opt', 'Per-Flow Only (flows)')) + '</div>' +
         '          </div>' +
         '        </div>' +
         '      </div>' +
         '      <div class="field" id="q-sqm-mpu-field">' +
-        '        <label for="q-sqm-mpu">Min Packet Unit — MPU (0–256 B) <button type="button" class="q-help-tip" data-q-popup data-content="Minimum wire frame size accounted per packet. Leave 0 for automatic defaults, or 84 for strict Ethernet + inter-frame gap accounting." aria-label="Help: MPU">?</button></label>' +
+        '        <label for="q-sqm-mpu">' + esc(tr('sqm.mpu_label', 'Min Packet Unit — MPU (0–256 B)')) + ' <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('sqm.mpu_help', 'Minimum wire frame size accounted per packet. Leave 0 for automatic defaults, or 84 for strict Ethernet + inter-frame gap accounting.')) + '" aria-label="' + esc(tr('sqm.mpu_help_aria', 'Help: MPU')) + '">?</button></label>' +
         '        <input id="q-sqm-mpu" type="number" class="q-mono" min="0" max="256" value="0">' +
-        '        <span class="q-field-hint">0 = auto, 84 = Ethernet+IFG</span>' +
-        '        <span class="q-field-error" id="q-sqm-mpu-err" hidden>Enter 0 – 256 bytes.</span>' +
+        '        <span class="q-field-hint">' + esc(tr('sqm.mpu_hint', '0 = auto, 84 = Ethernet+IFG')) + '</span>' +
+        '        <span class="q-field-error" id="q-sqm-mpu-err" hidden>' + esc(tr('sqm.err_mpu', 'Enter 0 – 256 bytes.')) + '</span>' +
         '      </div>' +
         '      <div class="field" id="q-sqm-rtt-field">' +
-        '        <label for="q-sqm-rtt">AQM Target RTT (1–1000 ms) <button type="button" class="q-help-tip" data-q-popup data-content="Expected round-trip latency to typical internet peers. Lowering to 50 ms reacts faster to bufferbloat on fiber/cable links." aria-label="Help: AQM Target RTT">?</button></label>' +
+        '        <label for="q-sqm-rtt">' + esc(tr('sqm.rtt_label', 'AQM Target RTT (1–1000 ms)')) + ' <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('sqm.rtt_help', 'Expected round-trip latency to typical internet peers. Lowering to 50 ms reacts faster to bufferbloat on fiber/cable links.')) + '" aria-label="' + esc(tr('sqm.rtt_help_aria', 'Help: AQM Target RTT')) + '">?</button></label>' +
         '        <input id="q-sqm-rtt" type="number" class="q-mono" min="1" max="1000" value="100">' +
-        '        <span class="q-field-hint">100 ms global default (50 ms low-latency fiber, 300 ms satellite)</span>' +
-        '        <span class="q-field-error" id="q-sqm-rtt-err" hidden>Enter 1 – 1000 ms.</span>' +
+        '        <span class="q-field-hint">' + esc(tr('sqm.rtt_hint', '100 ms global default (50 ms low-latency fiber, 300 ms satellite)')) + '</span>' +
+        '        <span class="q-field-error" id="q-sqm-rtt-err" hidden>' + esc(tr('sqm.err_rtt', 'Enter 1 – 1000 ms.')) + '</span>' +
         '      </div>' +
         '    </div>' +
         '    <div style="display:flex;gap:24px;flex-wrap:wrap;margin-top:4px;">' +
-        '      <div class="ui toggle checkbox" id="q-sqm-ack-chk"><input type="checkbox" id="q-sqm-ack"><label for="q-sqm-ack">Egress TCP ACK-Filter (<code>ack-filter</code>) <button type="button" class="q-help-tip" data-q-popup data-content="Drops redundant duplicate TCP ACK packets on asymmetric upload links (e.g. cable/VDSL) to keep downloads fast. Usually unnecessary on symmetric fiber." aria-label="Help: ACK-Filter">?</button></label></div>' +
-        '      <div class="ui toggle checkbox" id="q-sqm-wash-chk"><input type="checkbox" id="q-sqm-wash" checked><label for="q-sqm-wash">Wash Inbound ISP DSCP (<code>wash</code>) <button type="button" class="q-help-tip" data-q-popup data-content="Resets untrusted ISP QoS markings on incoming internet packets to Best Effort before queueing so external markings cannot starve LAN traffic." aria-label="Help: Wash DSCP">?</button></label></div>' +
+        '      <div class="ui toggle checkbox" id="q-sqm-ack-chk"><input type="checkbox" id="q-sqm-ack"><label for="q-sqm-ack">' + esc(tr('sqm.ack_filter_label', 'Egress TCP ACK-Filter')) + ' (<code>ack-filter</code>) <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('sqm.ack_filter_help', 'Drops redundant duplicate TCP ACK packets on asymmetric upload links (e.g. cable/VDSL) to keep downloads fast. Usually unnecessary on symmetric fiber.')) + '" aria-label="' + esc(tr('sqm.ack_filter_help_aria', 'Help: ACK-Filter')) + '">?</button></label></div>' +
+        '      <div class="ui toggle checkbox" id="q-sqm-wash-chk"><input type="checkbox" id="q-sqm-wash" checked><label for="q-sqm-wash">' + esc(tr('sqm.wash_dscp_label', 'Wash Inbound ISP DSCP')) + ' (<code>wash</code>) <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('sqm.wash_dscp_help', 'Resets untrusted ISP QoS markings on incoming internet packets to Best Effort before queueing so external markings cannot starve LAN traffic.')) + '" aria-label="' + esc(tr('sqm.wash_dscp_help_aria', 'Help: Wash DSCP')) + '">?</button></label></div>' +
         '    </div>' +
         '    </div>' +
         '  </div>' +
@@ -472,19 +491,19 @@
         '<div class="q-card" style="margin-top:var(--q-space-4);">' +
         '  <div class="q-collapsible-toggle-bar">' +
         '    <div>' +
-        '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Effective CAKE Qdisc &amp; Runtime Status</span></h2>' +
-        '      <p class="q-card-subtitle">Inspect the rendered Linux <code>tc</code> qdisc commands and live kernel CAKE egress/ingress queue statistics.</p>' +
+        '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>' + esc(tr('sqm.status_title', 'Effective CAKE Qdisc & Runtime Status')) + '</span></h2>' +
+        '      <p class="q-card-subtitle">' + esc(tr('sqm.status_sub', 'Inspect the rendered Linux tc qdisc commands and live kernel CAKE egress/ingress queue statistics.')) + '</p>' +
         '    </div>' +
         '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
         '      <button type="button" class="ui secondary small button" id="q-sqm-status-toggle" aria-expanded="false" aria-controls="q-sqm-status-body">' +
         '        <span id="q-sqm-status-icon"><i data-lucide="terminal" class="q-icon q-icon-sm"></i></span>' +
-        '        <span id="q-sqm-status-btn-lbl">Show Qdisc Status</span>' +
+        '        <span id="q-sqm-status-btn-lbl">' + esc(tr('sqm.status_show_btn', 'Show Qdisc Status')) + '</span>' +
         '      </button>' +
         '    </div>' +
         '  </div>' +
         '  <div class="q-collapsible-body" id="q-sqm-status-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
         '    <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">' +
-        '      <button type="button" class="ui mini secondary button" data-q-copy-target="#q-sqm-preview-code" data-q-copy-label="CAKE policy"><i data-lucide="copy" class="q-icon q-icon-xs"></i><span>Copy Policy</span></button>' +
+        '      <button type="button" class="ui mini secondary button" data-q-copy-target="#q-sqm-preview-code" data-q-copy-label="' + esc(tr('sqm.copy_policy_label', 'CAKE policy')) + '"><i data-lucide="copy" class="q-icon q-icon-xs"></i><span>' + esc(tr('sqm.copy_policy_btn', 'Copy Policy')) + '</span></button>' +
         '    </div>' +
         '    <pre class="q-code-block" id="q-sqm-preview-code"></pre>' +
         '  </div>' +
@@ -509,8 +528,8 @@
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
       Hive.ui.renderErrorState($container, {
-        title: 'Failed to Load Smart Queue (QoS)',
-        message: (err && err.message) || 'Could not load CAKE traffic shaping settings.',
+        title: tr('sqm.load_error_title', 'Failed to Load Smart Queue (QoS)'),
+        message: (err && err.message) || tr('sqm.load_error_msg', 'Could not load CAKE traffic shaping settings.'),
         onRetry: function () { mount($container); }
       });
     });
@@ -535,7 +554,7 @@
       if (state.advancedOpen) $body.removeAttr('hidden');
       else $body.attr('hidden', true);
       $(this).attr('aria-expanded', String(state.advancedOpen));
-      state.$root.find('#q-sqm-adv-btn-lbl').text(state.advancedOpen ? 'Hide Advanced CAKE Settings' : 'Show Advanced CAKE Settings');
+      state.$root.find('#q-sqm-adv-btn-lbl').text(state.advancedOpen ? tr('sqm.adv_hide_btn', 'Hide Advanced CAKE Settings') : tr('sqm.adv_show_btn', 'Show Advanced CAKE Settings'));
       state.$root.find('#q-sqm-adv-icon').html('<i data-lucide="' + (state.advancedOpen ? 'chevron-up' : 'sliders-horizontal') + '" class="q-icon q-icon-sm"></i>');
       if (Hive.icons) Hive.icons.render(this);
     });
@@ -546,7 +565,7 @@
       if (state.statusOpen) $body.removeAttr('hidden');
       else $body.attr('hidden', true);
       $(this).attr('aria-expanded', String(state.statusOpen));
-      state.$root.find('#q-sqm-status-btn-lbl').text(state.statusOpen ? 'Hide Qdisc Status' : 'Show Qdisc Status');
+      state.$root.find('#q-sqm-status-btn-lbl').text(state.statusOpen ? tr('sqm.status_hide_btn', 'Hide Qdisc Status') : tr('sqm.status_show_btn', 'Show Qdisc Status'));
       state.$root.find('#q-sqm-status-icon').html('<i data-lucide="' + (state.statusOpen ? 'chevron-up' : 'terminal') + '" class="q-icon q-icon-sm"></i>');
       if (Hive.icons) Hive.icons.render(this);
     });
@@ -560,13 +579,19 @@
       var enabled = Boolean(this.checked);
       Hive.services.sqm.saveSmart({ auto_dscp: enabled }).then(function () {
         Hive.ui.notify({
-          title: 'Smart Classifier Updated',
-          message: enabled ? 'Automatic eBPF DSCP classification enabled.' : 'Automatic eBPF DSCP classification paused (monitor-only).',
+          title: tr('sqm.toast_classifier_title', 'Smart Classifier Updated'),
+          message: enabled
+            ? tr('sqm.toast_classifier_enabled', 'Automatic eBPF DSCP classification enabled.')
+            : tr('sqm.toast_classifier_paused', 'Automatic eBPF DSCP classification paused (monitor-only).'),
           type: 'success'
         });
         refreshSmartTelemetry(true);
       }).catch(function (err) {
-        Hive.ui.notify({ title: 'Update Failed', message: (err && err.message) || 'Could not update Smart QoS.', type: 'error' });
+        Hive.ui.notify({
+          title: tr('sqm.toast_update_failed_title', 'Update Failed'),
+          message: (err && err.message) || tr('sqm.toast_update_failed_msg', 'Could not update Smart QoS.'),
+          type: 'error'
+        });
         refreshSmartTelemetry(true);
       });
     });
@@ -574,19 +599,27 @@
     $container.on('click.qSqm', '#q-sqm-bulk-save', function () {
       var val = Math.round(Number($('#q-sqm-bulk-mb').val() || 250));
       if (!Number.isFinite(val) || val < 10 || val > 10240) {
-        Hive.ui.notify({ title: 'Invalid Threshold', message: 'Enter a bulk demotion threshold between 10 and 10240 MB.', type: 'warning' });
+        Hive.ui.notify({
+          title: tr('sqm.toast_invalid_thresh_title', 'Invalid Threshold'),
+          message: tr('sqm.toast_invalid_thresh_msg', 'Enter a bulk demotion threshold between 10 and 10240 MB.'),
+          type: 'warning'
+        });
         return;
       }
       var $btn = $(this).addClass('loading disabled');
       Hive.services.sqm.saveSmart({ bulk_threshold_mb: val }).then(function () {
         Hive.ui.notify({
-          title: 'Bulk Threshold Saved',
-          message: 'Sustained TCP flows exceeding ' + val + ' MB will demote to Bulk (CS1).',
+          title: tr('sqm.toast_bulk_saved_title', 'Bulk Threshold Saved'),
+          message: tr('sqm.toast_bulk_saved_msg', { mb: val }, 'Sustained TCP flows exceeding {mb} MB will demote to Bulk (CS1).'),
           type: 'success'
         });
         refreshSmartTelemetry(true);
       }).catch(function (err) {
-        Hive.ui.notify({ title: 'Save Failed', message: (err && err.message) || 'Could not save bulk threshold.', type: 'error' });
+        Hive.ui.notify({
+          title: tr('sqm.toast_save_failed_title', 'Save Failed'),
+          message: (err && err.message) || tr('sqm.toast_save_failed_msg', 'Could not save bulk threshold.'),
+          type: 'error'
+        });
       }).finally(function () {
         $btn.removeClass('loading disabled');
       });

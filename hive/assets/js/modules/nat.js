@@ -11,6 +11,23 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+  function tn(k, count, params, fbOne, fbOther) {
+    return Hive.i18n ? Hive.i18n.tn(k, count, params, fbOne, fbOther) : (count === 1 ? fbOne : fbOther);
+  }
+
+  function getPresetDesc(p) {
+    if (!p) return '';
+    if (p.key === 'https') return tr('nat.preset_https_desc', 'HTTPS Web Server');
+    if (p.key === 'http') return tr('nat.preset_http_desc', 'HTTP Web Server');
+    if (p.key === 'ssh') return tr('nat.preset_ssh_desc', 'SSH Server');
+    if (p.key === 'minecraft') return tr('nat.preset_minecraft_desc', 'Minecraft Server');
+    if (p.key === 'plex') return tr('nat.preset_plex_desc', 'Plex Media Server');
+    return p.desc;
+  }
+
   var state = {
     $root: null,
     mountToken: 0,
@@ -43,13 +60,13 @@
 
   function populateDevicePicker() {
     var esc = Hive.format.escapeHtml;
-    var items = '<div class="item" data-value="">Enter IP manually below...</div>';
+    var items = '<div class="item" data-value="">' + esc(tr('nat.enter_ip_manual', 'Enter IP manually below...')) + '</div>';
     var seen = {};
     var list = Array.isArray(state.lanDevices) ? state.lanDevices : [];
     list.forEach(function (d) {
       if (!d || !d.ip || d.kind === 'vpn' || seen[d.ip]) return;
       seen[d.ip] = true;
-      var name = d.displayName || d.hostname || d.profileName || d.mac || 'LAN Device';
+      var name = d.displayName || d.hostname || d.profileName || d.mac || tr('nat.lan_device', 'LAN Device');
       items += '<div class="item" data-value="' + esc(d.ip) + '"><strong>' + esc(name) + '</strong> <span class="q-mono q-text-muted" style="margin-left:6px;">' + esc(d.ip) + '</span></div>';
     });
     var $dd = $('#q-pf-device-dd');
@@ -88,23 +105,24 @@
   }
 
   function renderModalsHtml() {
+    var esc = Hive.format.escapeHtml;
     var presetBtns = PORT_FORWARD_PRESETS.map(function (p) {
-      return '<button type="button" class="ui mini basic button q-pf-preset-btn" data-preset="' + p.key + '">' + p.label + '</button>';
+      return '<button type="button" class="ui mini basic button q-pf-preset-btn" data-preset="' + esc(p.key) + '">' + esc(p.label) + '</button>';
     }).join('');
     return (
       '<div class="ui small modal" id="q-pf-modal" role="dialog" aria-labelledby="q-pf-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-pf-title"><i data-lucide="arrow-left-right" class="q-icon q-text-accent"></i><span id="q-pf-heading">Add Port Forward</span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '    <span class="q-modal-header-title" id="q-pf-title"><i data-lucide="arrow-left-right" class="q-icon q-text-accent"></i><span id="q-pf-heading">' + esc(tr('nat.add_pf_title', 'Add Port Forward')) + '</span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
       '    <form class="ui form" id="q-pf-form" novalidate>' +
       '      <div class="field">' +
-      '        <label>Quick Service Presets</label>' +
+      '        <label>' + esc(tr('nat.quick_presets', 'Quick Service Presets')) + '</label>' +
       '        <div style="display:flex;gap:6px;flex-wrap:wrap;">' + presetBtns + '</div>' +
       '      </div>' +
       '      <div class="two fields">' +
-      '        <div class="field"><label>Protocol</label>' +
+      '        <div class="field"><label>' + esc(tr('nat.field_protocol', 'Protocol')) + '</label>' +
       '          <div class="ui fluid selection dropdown" id="q-pf-proto-dd">' +
       '            <input type="hidden" id="q-pf-proto" value="TCP"><i class="dropdown icon"></i><div class="text">TCP</div>' +
       '            <div class="menu">' +
@@ -115,52 +133,52 @@
       '          </div>' +
       '        </div>' +
       '        <div class="field required" id="q-pf-ext-field">' +
-      '          <label for="q-pf-ext">External WAN Port / Range</label>' +
-      '          <input id="q-pf-ext" type="text" class="q-mono" placeholder="8443 or 8000-8010">' +
-      '          <span class="q-field-error" id="q-pf-ext-err" hidden>Enter a port (1-65535) or range (8000-8010).</span>' +
+      '          <label for="q-pf-ext">' + esc(tr('nat.field_ext_port', 'External WAN Port / Range')) + '</label>' +
+      '          <input id="q-pf-ext" type="text" class="q-mono" placeholder="' + esc(tr('nat.ext_port_placeholder', '8443 or 8000-8010')) + '">' +
+      '          <span class="q-field-error" id="q-pf-ext-err" hidden>' + esc(tr('nat.ext_port_err', 'Enter a port (1-65535) or range (8000-8010).')) + '</span>' +
       '        </div>' +
       '      </div>' +
       '      <div class="field">' +
-      '        <label>Pick Connected LAN Device (Optional)</label>' +
+      '        <label>' + esc(tr('nat.field_pick_device', 'Pick Connected LAN Device (Optional)')) + '</label>' +
       '        <div class="ui fluid search selection dropdown" id="q-pf-device-dd" data-q-manual-init>' +
-      '          <input type="hidden" id="q-pf-device" value=""><i class="dropdown icon"></i><div class="default text">Select a LAN device to auto-fill IP...</div>' +
-      '          <div class="menu"><div class="item" data-value="">Enter IP manually below...</div></div>' +
+      '          <input type="hidden" id="q-pf-device" value=""><i class="dropdown icon"></i><div class="default text">' + esc(tr('nat.pick_device_placeholder', 'Select a LAN device to auto-fill IP...')) + '</div>' +
+      '          <div class="menu"><div class="item" data-value="">' + esc(tr('nat.enter_ip_manual', 'Enter IP manually below...')) + '</div></div>' +
       '        </div>' +
       '      </div>' +
       '      <div class="two fields">' +
       '        <div class="field required" id="q-pf-ip-field">' +
-      '          <label for="q-pf-ip">Internal LAN Target IPv4</label>' +
+      '          <label for="q-pf-ip">' + esc(tr('nat.field_target_ip', 'Internal LAN Target IPv4')) + '</label>' +
       '          <input id="q-pf-ip" type="text" class="q-mono" placeholder="192.168.10.20">' +
-      '          <span class="q-field-error" id="q-pf-ip-err" hidden>Enter a valid IPv4 host address.</span>' +
+      '          <span class="q-field-error" id="q-pf-ip-err" hidden>' + esc(tr('nat.target_ip_err', 'Enter a valid IPv4 host address.')) + '</span>' +
       '        </div>' +
       '        <div class="field" id="q-pf-tport-field">' +
-      '          <label for="q-pf-tport">Internal Target Port</label>' +
-      '          <input id="q-pf-tport" type="text" class="q-mono" placeholder="Same as external (or 1-65535)">' +
-      '          <span class="q-field-error" id="q-pf-tport-err" hidden>Enter a single port 1-65535 (leave blank for port ranges).</span>' +
+      '          <label for="q-pf-tport">' + esc(tr('nat.field_target_port', 'Internal Target Port')) + '</label>' +
+      '          <input id="q-pf-tport" type="text" class="q-mono" placeholder="' + esc(tr('nat.target_port_placeholder', 'Same as external (or 1-65535)')) + '">' +
+      '          <span class="q-field-error" id="q-pf-tport-err" hidden>' + esc(tr('nat.target_port_err', 'Enter a single port 1-65535 (leave blank for port ranges).')) + '</span>' +
       '        </div>' +
       '      </div>' +
       '      <div class="two fields">' +
       '        <div class="field" id="q-pf-src-field">' +
-      '          <label for="q-pf-src">Allowed Source IPv4 / CIDR (Optional) <button type="button" class="q-help-tip" data-q-popup data-content="Restricts who on the internet can reach this forwarded port (e.g. an office IP or subnet). Leave empty to allow any WAN client." aria-label="Help: Allowed Source IP">?</button></label>' +
-      '          <input id="q-pf-src" type="text" class="q-mono" placeholder="Any WAN source (or 203.0.113.0/24)">' +
-      '          <span class="q-field-error" id="q-pf-src-err" hidden>Enter a valid IPv4 address or CIDR, or leave blank.</span>' +
+      '          <label for="q-pf-src">' + esc(tr('nat.field_allowed_src', 'Allowed Source IPv4 / CIDR (Optional)')) + ' <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('nat.allowed_src_tip', 'Restricts who on the internet can reach this forwarded port (e.g. an office IP or subnet). Leave empty to allow any WAN client.')) + '" aria-label="' + esc(tr('nat.help_allowed_src_aria', 'Help: Allowed Source IP')) + '">?</button></label>' +
+      '          <input id="q-pf-src" type="text" class="q-mono" placeholder="' + esc(tr('nat.allowed_src_placeholder', 'Any WAN source (or 203.0.113.0/24)')) + '">' +
+      '          <span class="q-field-error" id="q-pf-src-err" hidden>' + esc(tr('nat.allowed_src_err', 'Enter a valid IPv4 address or CIDR, or leave blank.')) + '</span>' +
       '        </div>' +
       '        <div class="field">' +
-      '          <label for="q-pf-desc">Description</label>' +
-      '          <input id="q-pf-desc" type="text" placeholder="Home HTTPS reverse proxy">' +
+      '          <label for="q-pf-desc">' + esc(tr('common.description', 'Description')) + '</label>' +
+      '          <input id="q-pf-desc" type="text" placeholder="' + esc(tr('nat.desc_placeholder', 'Home HTTPS reverse proxy')) + '">' +
       '        </div>' +
       '      </div>' +
       '      <div class="field">' +
-      '        <div class="ui toggle checkbox" id="q-pf-loopback-chk"><input type="checkbox" id="q-pf-loopback" checked><label for="q-pf-loopback">Enable NAT Loopback (Hairpin NAT) <button type="button" class="q-help-tip" data-q-popup data-content="Allows devices inside your home LAN to connect to this forwarded service using your public WAN IP or DDNS domain name." aria-label="Help: NAT Loopback">?</button></label></div>' +
+      '        <div class="ui toggle checkbox" id="q-pf-loopback-chk"><input type="checkbox" id="q-pf-loopback" checked><label for="q-pf-loopback">' + esc(tr('nat.field_loopback', 'Enable NAT Loopback (Hairpin NAT)')) + ' <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('nat.loopback_tip', 'Allows devices inside your home LAN to connect to this forwarded service using your public WAN IP or DDNS domain name.')) + '" aria-label="' + esc(tr('nat.help_loopback_aria', 'Help: NAT Loopback')) + '">?</button></label></div>' +
       '      </div>' +
       '      <div class="field" style="margin-bottom:0;">' +
-      '        <div class="ui toggle checkbox" id="q-pf-enabled-chk"><input type="checkbox" id="q-pf-enabled" checked><label for="q-pf-enabled">Rule enabled (automatically allows inbound traffic to this port)</label></div>' +
+      '        <div class="ui toggle checkbox" id="q-pf-enabled-chk"><input type="checkbox" id="q-pf-enabled" checked><label for="q-pf-enabled">' + esc(tr('nat.field_enabled', 'Rule enabled (automatically allows inbound traffic to this port)')) + '</label></div>' +
       '      </div>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
-      '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-pf-save-btn">Save Port Forward</button>' +
+      '    <button type="button" class="ui secondary cancel button">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+      '    <button type="button" class="ui primary button" id="q-pf-save-btn">' + esc(tr('nat.save_pf', 'Save Port Forward')) + '</button>' +
       '  </div>' +
       '</div>'
     );
@@ -180,7 +198,7 @@
 
     state.$root.find('#q-nat-wan-summary').html(
       '<span class="ui label q-net-wan q-badge-square q-mono">' + esc(wanDev) + '</span> ' +
-      '<span class="q-text-secondary" style="margin-left:6px;">Mode: <strong class="q-mono">' + esc(wanMode) + '</strong> · Automatic outbound NAT active on WAN uplink</span>'
+      '<span class="q-text-secondary" style="margin-left:6px;">' + esc(tr('nat.wan_mode_label', 'Mode:')) + ' <strong class="q-mono">' + esc(wanMode) + '</strong> · ' + esc(tr('nat.wan_auto_nat_active', 'Automatic outbound NAT active on WAN uplink')) + '</span>'
     );
 
     var list = state.nat.portForwards || [];
@@ -191,9 +209,9 @@
       $natBody.html(Hive.ui.renderEmptyRow({
         colspan: 7,
         icon: 'arrow-left-right',
-        title: 'No inbound port forwards configured',
-        message: 'All unsolicited inbound WAN traffic is safely dropped. Forward a port only when hosting a service on your LAN.',
-        ctaLabel: 'Add Port Forward',
+        title: tr('nat.empty_title', 'No inbound port forwards configured'),
+        message: tr('nat.empty_msg', 'All unsolicited inbound WAN traffic is safely dropped. Forward a port only when hosting a service on your LAN.'),
+        ctaLabel: tr('nat.add_pf_title', 'Add Port Forward'),
         ctaTrigger: '#q-add-pf-btn'
       }));
       if (Hive.icons) Hive.icons.render(state.$root[0]);
@@ -202,10 +220,10 @@
 
     var dnatRows = list
       .map(function (r) {
-        var srcLabel = r.sourceCidr ? '<span class="q-mono">' + esc(r.sourceCidr) + '</span>' : '<span class="q-text-muted">Any WAN</span>';
+        var srcLabel = r.sourceCidr ? '<span class="q-mono">' + esc(r.sourceCidr) + '</span>' : '<span class="q-text-muted">' + esc(tr('nat.any_wan', 'Any WAN')) + '</span>';
         var tgtPort = r.intPortRaw === 0 ? esc(r.extPort) : esc(r.targetPort || r.extPort);
         var loopbackBadge = r.natLoopback
-          ? ' <span class="ui mini label q-status-info q-badge-square q-mono" style="margin-left:6px;" title="Hairpin NAT / NAT Loopback enabled on LAN">LOOPBACK</span>'
+          ? ' <span class="ui mini label q-status-info q-badge-square q-mono" style="margin-left:6px;" title="' + esc(tr('nat.loopback_badge_tip', 'Hairpin NAT / NAT Loopback enabled on LAN')) + '">' + esc(tr('nat.badge_loopback', 'LOOPBACK')) + '</span>'
           : '';
         return (
           '<tr class="' + (r.enabled ? '' : 'q-rule-disabled') + '">' +
@@ -214,10 +232,10 @@
           '  <td class="q-mono"><strong>:' + esc(r.extPort) + '</strong></td>' +
           '  <td>' + srcLabel + '</td>' +
           '  <td class="q-mono">' + esc(r.targetIp) + '<span class="q-text-muted">:</span>' + tgtPort + loopbackBadge + '<span class="q-rule-desc">' + esc(r.description) + '</span></td>' +
-          '  <td><div class="ui fitted toggle checkbox q-pf-toggle" data-id="' + esc(r.id) + '"><input type="checkbox"' + (r.enabled ? ' checked' : '') + ' aria-label="Toggle port forward ' + esc(r.extPort) + '"><label></label></div></td>' +
+          '  <td><div class="ui fitted toggle checkbox q-pf-toggle" data-id="' + esc(r.id) + '"><input type="checkbox"' + (r.enabled ? ' checked' : '') + ' aria-label="' + esc(tr('nat.toggle_pf_aria', { port: r.extPort }, 'Toggle port forward {port}')) + '"><label></label></div></td>' +
           '  <td><div class="q-row-actions">' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-pf-edit-btn" data-id="' + esc(r.id) + '" aria-label="Edit port forward"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-pf-del-btn" data-id="' + esc(r.id) + '" aria-label="Delete port forward"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-pf-edit-btn" data-id="' + esc(r.id) + '" aria-label="' + esc(tr('nat.edit_pf_aria', 'Edit port forward')) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-pf-del-btn" data-id="' + esc(r.id) + '" aria-label="' + esc(tr('nat.delete_pf_aria', 'Delete port forward')) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
           '  </div></td>' +
           '</tr>'
         );
@@ -236,16 +254,16 @@
     $tport.prop('disabled', isRange);
     if (isRange) {
       $tport.val('');
-      $tport.attr('placeholder', '1:1 range preserved');
+      $tport.attr('placeholder', tr('nat.target_port_range_preserved', '1:1 range preserved'));
     } else {
-      $tport.attr('placeholder', 'Same as external (or 1-65535)');
+      $tport.attr('placeholder', tr('nat.target_port_placeholder', 'Same as external (or 1-65535)'));
     }
   }
 
   function openPfModal(id) {
     state.editingPfId = id || null;
     var r = id ? (state.nat.portForwards || []).find(function (x) { return x.id === id; }) : null;
-    $('#q-pf-heading').text(r ? 'Edit Port Forward' : 'Add Port Forward');
+    $('#q-pf-heading').text(r ? tr('nat.edit_pf_title', 'Edit Port Forward') : tr('nat.add_pf_title', 'Add Port Forward'));
     $('#q-pf-proto-dd').dropdown('set selected', r ? r.protocol : 'TCP');
     $('#q-pf-ext').val(r ? r.extPort : '');
     $('#q-pf-ip').val(r ? r.targetIp : '');
@@ -275,7 +293,8 @@
     }
 
     $('#q-pf-ext-field, #q-pf-ip-field, #q-pf-tport-field, #q-pf-src-field').removeClass('error');
-    $('#q-pf-ext-err, #q-pf-ip-err, #q-pf-tport-err, #q-pf-src-err').attr('hidden', true);
+    $('#q-pf-ext-err').text(tr('nat.ext_port_err', 'Enter a port (1-65535) or range (8000-8010).')).attr('hidden', true);
+    $('#q-pf-ip-err, #q-pf-tport-err, #q-pf-src-err').attr('hidden', true);
     Hive.ui.openModal('#q-pf-modal');
   }
 
@@ -286,7 +305,7 @@
     var targetIp = $.trim($('#q-pf-ip').val());
     var targetPortRaw = $.trim($('#q-pf-tport').val());
     var sourceCidr = $.trim($('#q-pf-src').val());
-    var description = $.trim($('#q-pf-desc').val()) || ('Port Forward ' + protocol + '/' + extPort + ' -> ' + targetIp);
+    var description = $.trim($('#q-pf-desc').val()) || tr('nat.default_pf_desc', { proto: protocol, extPort: extPort, targetIp: targetIp }, 'Port Forward {proto}/{extPort} -> {targetIp}');
     var natLoopback = $('#q-pf-loopback').is(':checked');
     var enabled = $('#q-pf-enabled').is(':checked');
 
@@ -296,7 +315,7 @@
 
     if (!isSingleOrRangePort(extPort)) {
       $('#q-pf-ext-field').addClass('error');
-      $('#q-pf-ext-err').removeAttr('hidden');
+      $('#q-pf-ext-err').text(tr('nat.ext_port_err', 'Enter a port (1-65535) or range (8000-8010).')).removeAttr('hidden');
       ok = false;
     }
     if (!v.isIPv4(targetIp)) {
@@ -342,7 +361,9 @@
       });
       if (conflict) {
         $('#q-pf-ext-field').addClass('error');
-        $('#q-pf-ext-err').text('External port overlaps active rule "' + (conflict.description || conflict.extPort) + '" (' + conflict.protocol + '/' + conflict.extPort + ').').removeAttr('hidden');
+        $('#q-pf-ext-err').text(
+          tr('nat.port_overlap_err', { desc: (conflict.description || conflict.extPort), proto: conflict.protocol, port: conflict.extPort }, 'External port overlaps active rule "{desc}" ({proto}/{port}).')
+        ).removeAttr('hidden');
         return;
       }
 
@@ -350,8 +371,8 @@
       var wgPort = Number((wgCfg && wgCfg.listenPort) || 51820);
       if (wgCfg && wgCfg.enabled && protosOverlap(protocol, 'UDP') && nextRange[0] <= wgPort && wgPort <= nextRange[1]) {
         Hive.ui.notify({
-          title: 'WireGuard Port Conflict',
-          message: 'Forwarding WAN UDP/' + wgPort + ' intercepts traffic before NetBee\'s own WireGuard server (wg0). Use a different external port or change wg0\'s listen port.',
+          title: tr('nat.wg_conflict_title', 'WireGuard Port Conflict'),
+          message: tr('nat.wg_conflict_msg', { port: wgPort }, 'Forwarding WAN UDP/{port} intercepts traffic before NetBee\'s own WireGuard server (wg0). Use a different external port or change wg0\'s listen port.'),
           type: 'warning',
           displayTime: 7000
         });
@@ -374,8 +395,8 @@
       .then(function () {
         $('#q-pf-modal').modal('hide');
         Hive.ui.notify({
-          title: 'Port Forward Saved',
-          message: 'Port forwarding rule queued — click Apply to activate.',
+          title: tr('nat.pf_saved_title', 'Port Forward Saved'),
+          message: tr('nat.pf_saved_msg', 'Port forwarding rule queued — click Apply to activate.'),
           type: 'success'
         });
       });
@@ -403,12 +424,13 @@
       state.nat = data.nat;
       state.wanConfig = data.wanConfig;
       state.interfaces = data.interfaces || [];
+      var esc = Hive.format.escapeHtml;
 
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
-        '    <h1 class="q-page-title">NAT &amp; Port Forward</h1>' +
-        '    <p class="q-page-subtitle">Forward external internet ports to devices on your home network with optional NAT loopback and source IP restrictions.</p>' +
+        '    <h1 class="q-page-title">' + esc(tr('nat.page_title', 'NAT & Port Forward')) + '</h1>' +
+        '    <p class="q-page-subtitle">' + esc(tr('nat.page_subtitle', 'Forward external internet ports to devices on your home network with optional NAT loopback and source IP restrictions.')) + '</p>' +
         '  </div>' +
         '</div>' +
 
@@ -416,26 +438,26 @@
         '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
         '    <div>' +
-        '      <h2 class="q-card-title" style="margin-bottom:4px;"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Outbound Internet NAT</span></h2>' +
+        '      <h2 class="q-card-title" style="margin-bottom:4px;"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>' + esc(tr('nat.outbound_title', 'Outbound Internet NAT')) + '</span></h2>' +
         '      <div id="q-nat-wan-summary"></div>' +
         '    </div>' +
-        '    <span class="ui label q-status-success q-mono">Auto-NAT Active</span>' +
+        '    <span class="ui label q-status-success q-mono">' + esc(tr('nat.auto_nat_active', 'Auto-NAT Active')) + '</span>' +
         '  </div>' +
-        '  <p class="q-text-secondary" style="margin:var(--q-space-3) 0 0;font-size:12.5px;">Outbound LAN and WireGuard traffic is automatically translated across your active WAN connection (DHCP, Static, PPPoE, or Fiber VLAN). Enabled port forwards automatically permit matching inbound traffic.</p>' +
+        '  <p class="q-text-secondary" style="margin:var(--q-space-3) 0 0;font-size:12.5px;">' + esc(tr('nat.outbound_desc', 'Outbound LAN and WireGuard traffic is automatically translated across your active WAN connection (DHCP, Static, PPPoE, or Fiber VLAN). Enabled port forwards automatically permit matching inbound traffic.')) + '</p>' +
         '</div>' +
 
         // Port Forwarding Table Card
         '<div class="q-card">' +
         '  <div class="q-card-header">' +
         '    <div>' +
-        '      <h2 class="q-card-title">Port Forwarding Rules <span class="ui label q-mono" data-nat-count="dnat" style="margin-left:6px;">0</span></h2>' +
-        '      <p class="q-card-subtitle">Route incoming TCP/UDP ports or ranges to internal LAN devices with optional source filtering and NAT loopback.</p>' +
+        '      <h2 class="q-card-title">' + esc(tr('nat.rules_title', 'Port Forwarding Rules')) + ' <span class="ui label q-mono" data-nat-count="dnat" style="margin-left:6px;">0</span></h2>' +
+        '      <p class="q-card-subtitle">' + esc(tr('nat.rules_subtitle', 'Route incoming TCP/UDP ports or ranges to internal LAN devices with optional source filtering and NAT loopback.')) + '</p>' +
         '    </div>' +
-        '    <button type="button" class="ui primary small button" id="q-add-pf-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Port Forward</span></button>' +
+        '    <button type="button" class="ui primary small button" id="q-add-pf-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>' + esc(tr('nat.add_pf_title', 'Add Port Forward')) + '</span></button>' +
         '  </div>' +
         '  <div class="q-table-wrap">' +
         '    <table class="ui selectable striped table">' +
-        '      <thead><tr><th style="width:104px;">Ingress</th><th style="width:92px;">Proto</th><th style="width:124px;">Ext Port</th><th>Allowed Source</th><th>Internal Target &amp; Description</th><th style="width:66px;">State</th><th style="width:86px;">Edit</th></tr></thead>' +
+        '      <thead><tr><th style="width:104px;">' + esc(tr('nat.col_ingress', 'Ingress')) + '</th><th style="width:92px;">' + esc(tr('nat.col_proto', 'Proto')) + '</th><th style="width:124px;">' + esc(tr('nat.col_ext_port', 'Ext Port')) + '</th><th>' + esc(tr('nat.col_allowed_src', 'Allowed Source')) + '</th><th>' + esc(tr('nat.col_target_desc', 'Internal Target & Description')) + '</th><th style="width:66px;">' + esc(tr('common.state', 'State')) + '</th><th style="width:86px;">' + esc(tr('common.edit', 'Edit')) + '</th></tr></thead>' +
         '      <tbody id="q-nat-dnat-tbody"></tbody>' +
         '    </table>' +
         '  </div>' +
@@ -450,8 +472,8 @@
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
       Hive.ui.renderErrorState($container, {
-        title: 'Failed to Load NAT & Port Forward',
-        message: (err && err.message) || 'Could not load port forwarding configuration.',
+        title: tr('nat.load_err_title', 'Failed to Load NAT & Port Forward'),
+        message: (err && err.message) || tr('nat.load_err_msg', 'Could not load port forwarding configuration.'),
         onRetry: function () { mount($container); }
       });
     });
@@ -464,9 +486,9 @@
       $('#q-pf-ext').val(preset.port);
       $('#q-pf-tport').val('');
       var curDesc = $.trim($('#q-pf-desc').val());
-      var isPresetDesc = !curDesc || PORT_FORWARD_PRESETS.some(function (p) { return p.desc === curDesc; });
+      var isPresetDesc = !curDesc || PORT_FORWARD_PRESETS.some(function (p) { return p.desc === curDesc || getPresetDesc(p) === curDesc; });
       if (isPresetDesc) {
-        $('#q-pf-desc').val(preset.desc);
+        $('#q-pf-desc').val(getPresetDesc(preset));
       }
       syncTargetPortState();
     });
@@ -485,15 +507,19 @@
     $container.on('click.qNat', '.q-pf-del-btn', function () {
       var id = $(this).attr('data-id');
       var rule = (state.nat && state.nat.portForwards || []).find(function (r) { return r.id === id; });
-      var label = (rule && (rule.description || (rule.protocol + '/' + rule.extPort))) || 'this port forward';
+      var label = (rule && (rule.description || (rule.protocol + '/' + rule.extPort))) || tr('nat.this_pf', 'this port forward');
       Hive.ui.confirm({
-        title: 'Delete Port Forward',
-        message: 'Stage deletion of "' + label + '"? Click Apply to remove it from WAN.',
-        confirmText: 'Remove Rule',
+        title: tr('nat.delete_pf_confirm_title', 'Delete Port Forward'),
+        message: tr('nat.delete_pf_confirm_msg', { label: label }, 'Stage deletion of "{label}"? Click Apply to remove it from WAN.'),
+        confirmText: tr('nat.remove_rule_btn', 'Remove Rule'),
         danger: true,
         onConfirm: function () {
           Hive.services.nat.deletePortForward(id).then(function () {
-            Hive.ui.notify({ title: 'Port Forward Removed', message: 'Rule deletion staged — click Apply to activate.', type: 'warning' });
+            Hive.ui.notify({
+              title: tr('nat.pf_removed_title', 'Port Forward Removed'),
+              message: tr('nat.pf_removed_msg', 'Rule deletion staged — click Apply to activate.'),
+              type: 'warning'
+            });
           });
         }
       });

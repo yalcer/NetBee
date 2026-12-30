@@ -11,6 +11,10 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+
   var state = {
     $root: null,
     mountToken: 0,
@@ -30,7 +34,7 @@
   function buildGatewaysHtml(gateways, wanEntry, wanCfg, v6Cfg) {
     var esc = Hive.format.escapeHtml;
     if (!gateways || !gateways.length) {
-      return '<div class="q-gateway-item"><div class="q-text-muted" style="font-size:12px;">No WAN gateway detected yet.</div></div>';
+      return '<div class="q-gateway-item"><div class="q-text-muted" style="font-size:12px;">' + esc(tr('overview.no_wan_gw', 'No WAN gateway detected yet.')) + '</div></div>';
     }
     var primaryGws = gateways.filter(function (g) { return g && g.family !== 'ipv6'; });
     if (!primaryGws.length) primaryGws = gateways.slice(0, 1);
@@ -47,29 +51,29 @@
         var isOnline = gw.status === 'online' || hasV6;
         var badgeCls = isOnline ? 'q-status-success' : 'q-status-warning';
         var dotCls = isOnline ? 'is-success' : 'is-warning';
-        var statusText = isOnline ? (hasV6 ? 'Dual-Stack' : 'Online') : 'Waiting';
-        var friendlyName = String(gw.name || 'WAN Uplink')
-          .replace(/^WAN_UPLINK\s*\(ONT_VLAN\)$/i, 'Fiber ONT Uplink')
-          .replace(/^WAN_UPLINK\s*\(PPPOE\)$/i, 'PPPoE Uplink')
-          .replace(/^WAN_UPLINK\s*\(DHCP\)$/i, 'Ethernet WAN (DHCP)')
-          .replace(/^WAN_UPLINK\s*\(STATIC\)$/i, 'Static IPv4 WAN')
-          .replace(/^WAN_UPLINK$/i, 'Primary WAN Uplink');
+        var statusText = isOnline ? (hasV6 ? tr('overview.dual_stack', 'Dual-Stack') : tr('common.online', 'Online')) : tr('common.waiting', 'Waiting');
+        var friendlyName = String(gw.name || tr('overview.wan_uplink', 'WAN Uplink'))
+          .replace(/^WAN_UPLINK\s*\(ONT_VLAN\)$/i, tr('overview.fiber_ont_uplink', 'Fiber ONT Uplink'))
+          .replace(/^WAN_UPLINK\s*\(PPPOE\)$/i, tr('overview.pppoe_uplink', 'PPPoE Uplink'))
+          .replace(/^WAN_UPLINK\s*\(DHCP\)$/i, tr('overview.ethernet_wan_dhcp', 'Ethernet WAN (DHCP)'))
+          .replace(/^WAN_UPLINK\s*\(STATIC\)$/i, tr('overview.static_ipv4_wan', 'Static IPv4 WAN'))
+          .replace(/^WAN_UPLINK$/i, tr('overview.primary_wan_uplink', 'Primary WAN Uplink'));
         return (
           '<div class="q-gateway-item">' +
           '  <div>' +
           '    <div class="q-gateway-top">' +
           '      <span class="q-gateway-name"><span class="q-status-dot ' + dotCls + '"></span><span>' + esc(friendlyName) + '</span></span>' +
-          '      <span class="ui label ' + badgeCls + '">' + statusText + '</span>' +
+          '      <span class="ui label ' + badgeCls + '">' + esc(statusText) + '</span>' +
           '    </div>' +
-          '    <div class="q-text-muted" style="font-size:12px;margin-top:6px;">' + esc(gw.role || 'Primary WAN') + ' · Dev <span class="q-mono">' + esc(gw.iface) + '</span></div>' +
+          '    <div class="q-text-muted" style="font-size:12px;margin-top:6px;">' + esc(gw.role || tr('overview.primary_wan', 'Primary WAN')) + ' · ' + esc(tr('common.device_short', 'Dev')) + ' <span class="q-mono">' + esc(gw.iface) + '</span></div>' +
           '  </div>' +
           '  <div class="q-gateway-metrics">' +
-          '    <div><span class="q-gateway-metric-label">WAN IPv4</span><span class="q-gateway-metric-val q-mono q-copy-inline">' + esc(wanIp) + (wanIp && wanIp !== '—' ? '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(wanIp) + '" data-q-copy-label="WAN IPv4" aria-label="Copy WAN IPv4" title="Copy WAN IPv4"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button>' : '') + '</span></div>' +
-          '    <div><span class="q-gateway-metric-label">Next Hop</span><span class="q-gateway-metric-val q-mono">' + esc(gw.address || '—') + '</span></div>' +
-          (hasV6 ? '    <div><span class="q-gateway-metric-label">WAN IPv6</span><span class="q-gateway-metric-val q-mono q-copy-inline" style="overflow-wrap:anywhere;">' + esc(wanV6 || 'Link-Local / PD') + (wanV6 ? '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(wanV6) + '" data-q-copy-label="WAN IPv6" aria-label="Copy WAN IPv6" title="Copy WAN IPv6"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button>' : '') + '</span></div>' : '') +
-          (hasV6 && (lanV6Prefix || v6Gw) ? '    <div><span class="q-gateway-metric-label">' + (lanV6Prefix ? 'LAN IPv6 Prefix' : 'IPv6 Gateway') + '</span><span class="q-gateway-metric-val q-mono q-copy-inline" style="overflow-wrap:anywhere;">' + esc(lanV6Prefix || v6Gw) + '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(lanV6Prefix || v6Gw) + '" data-q-copy-label="' + (lanV6Prefix ? 'LAN IPv6 Prefix' : 'IPv6 Gateway') + '" aria-label="Copy IPv6 address" title="Copy"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button></span></div>' : '') +
-          '    <div><span class="q-gateway-metric-label">Interface</span><span class="q-gateway-metric-val q-mono">' + esc(gw.iface || 'eth1') + '</span></div>' +
-          '    <div><span class="q-gateway-metric-label">Link Mode</span><span class="q-gateway-metric-val q-mono">' + esc(modeLabel) + '</span></div>' +
+          '    <div><span class="q-gateway-metric-label">WAN IPv4</span><span class="q-gateway-metric-val q-mono q-copy-inline">' + esc(wanIp) + (wanIp && wanIp !== '—' ? '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(wanIp) + '" data-q-copy-label="WAN IPv4" aria-label="' + esc(tr('common.copy', 'Copy')) + ' WAN IPv4" title="' + esc(tr('common.copy', 'Copy')) + ' WAN IPv4"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button>' : '') + '</span></div>' +
+          '    <div><span class="q-gateway-metric-label">' + esc(tr('overview.next_hop', 'Next Hop')) + '</span><span class="q-gateway-metric-val q-mono">' + esc(gw.address || '—') + '</span></div>' +
+          (hasV6 ? '    <div><span class="q-gateway-metric-label">WAN IPv6</span><span class="q-gateway-metric-val q-mono q-copy-inline" style="overflow-wrap:anywhere;">' + esc(wanV6 || 'Link-Local / PD') + (wanV6 ? '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(wanV6) + '" data-q-copy-label="WAN IPv6" aria-label="' + esc(tr('common.copy', 'Copy')) + ' WAN IPv6" title="' + esc(tr('common.copy', 'Copy')) + ' WAN IPv6"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button>' : '') + '</span></div>' : '') +
+          (hasV6 && (lanV6Prefix || v6Gw) ? '    <div><span class="q-gateway-metric-label">' + esc(lanV6Prefix ? tr('overview.lan_v6_prefix', 'LAN IPv6 Prefix') : tr('overview.v6_gateway', 'IPv6 Gateway')) + '</span><span class="q-gateway-metric-val q-mono q-copy-inline" style="overflow-wrap:anywhere;">' + esc(lanV6Prefix || v6Gw) + '<button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(lanV6Prefix || v6Gw) + '" data-q-copy-label="' + esc(lanV6Prefix ? tr('overview.lan_v6_prefix', 'LAN IPv6 Prefix') : tr('overview.v6_gateway', 'IPv6 Gateway')) + '" aria-label="' + esc(tr('common.copy', 'Copy')) + '" title="' + esc(tr('common.copy', 'Copy')) + '"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button></span></div>' : '') +
+          '    <div><span class="q-gateway-metric-label">' + esc(tr('common.interface', 'Interface')) + '</span><span class="q-gateway-metric-val q-mono">' + esc(gw.iface || 'eth1') + '</span></div>' +
+          '    <div><span class="q-gateway-metric-label">' + esc(tr('overview.link_mode', 'Link Mode')) + '</span><span class="q-gateway-metric-val q-mono">' + esc(modeLabel) + '</span></div>' +
           '  </div>' +
           '</div>'
         );
@@ -83,8 +87,8 @@
     var hasTemp = sys.cpuTempC !== null && sys.cpuTempC !== undefined;
     var tempStr = hasTemp ? Number(sys.cpuTempC).toFixed(1) + ' °C' : 'N/A';
     var tempCls = !hasTemp ? 'q-text-muted' : (sys.cpuTempC >= 80 ? 'q-text-danger' : sys.cpuTempC >= 68 ? 'q-text-warning' : 'q-text-success');
-    var fanStr = sys.fanRpm !== null && sys.fanRpm !== undefined ? sys.fanRpm + ' RPM' : 'Passive / Idle';
-    var freqStr = (sys.cpuFreqMhz ? sys.cpuFreqMhz + ' MHz' : 'Auto') + (sys.cpuGovernor ? ' (' + sys.cpuGovernor + ')' : '');
+    var fanStr = sys.fanRpm !== null && sys.fanRpm !== undefined ? sys.fanRpm + ' RPM' : tr('overview.fan_passive', 'Passive / Idle');
+    var freqStr = (sys.cpuFreqMhz ? sys.cpuFreqMhz + ' MHz' : tr('common.auto', 'Auto')) + (sys.cpuGovernor ? ' (' + sys.cpuGovernor + ')' : '');
     var loadStr = Array.isArray(sys.loadAvg) && sys.loadAvg.length
       ? sys.loadAvg.slice(0, 3).map(function (v) { return Number(v || 0).toFixed(2); }).join(' · ')
       : '0.00 · 0.00 · 0.00';
@@ -99,7 +103,7 @@
     var powerHtml;
     if (sys.undervoltage) {
       powerHtml = (wattText ? '<span class="q-mono" style="margin-right:6px;">' + esc(wattText) + '</span>' : '') +
-        '<span class="ui label q-status-danger">Undervoltage!</span>';
+        '<span class="ui label q-status-danger">' + esc(tr('overview.undervoltage_badge', 'Undervoltage!')) + '</span>';
     } else if (hasWatts) {
       powerHtml = '<span class="q-mono">' + esc(wattText) + ext5vText + '</span>';
     } else {
@@ -110,7 +114,7 @@
       .map(function (d) {
         return (
           '<div class="q-kv-row">' +
-          '  <span class="q-kv-label">Mount <code class="q-mono">' + esc(d.mount) + '</code></span>' +
+          '  <span class="q-kv-label">' + esc(tr('overview.mount', 'Mount')) + ' <code class="q-mono">' + esc(d.mount) + '</code></span>' +
           '  <span class="q-kv-value q-mono">' + d.used_mb + ' / ' + d.total_mb + ' MB (' + d.used_pct + '%)</span>' +
           '</div>'
         );
@@ -119,13 +123,13 @@
 
     return (
       '<div class="q-kv-list">' +
-      '  <div class="q-kv-row"><span class="q-kv-label">Board</span><span class="q-kv-value q-mono">' + esc(sys.model || 'Raspberry Pi 5') + '</span></div>' +
-      '  <div class="q-kv-row"><span class="q-kv-label">SoC Thermal</span><span class="q-kv-value q-mono ' + tempCls + '">' + esc(tempStr) + '</span></div>' +
-      '  <div class="q-kv-row"><span class="q-kv-label">Active Cooler</span><span class="q-kv-value q-mono">' + esc(fanStr) + '</span></div>' +
-      '  <div class="q-kv-row"><span class="q-kv-label">CPU Clock</span><span class="q-kv-value q-mono">' + esc(freqStr) + '</span></div>' +
-      '  <div class="q-kv-row"><span class="q-kv-label">CPU Load (1/5/15m)</span><span class="q-kv-value q-mono">' + esc(loadStr) + '</span></div>' +
-      '  <div class="q-kv-row"><span class="q-kv-label">Tracked Sessions</span><span class="q-kv-value q-mono">' + esc(fmt.number(statesActive) + ' / ' + fmt.number(statesMax) + ' (' + statesPct + '%)') + '</span></div>' +
-      '  <div class="q-kv-row"><span class="q-kv-label">Power Draw</span><span class="q-kv-value">' + powerHtml + '</span></div>' +
+      '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('overview.hw_board', 'Board')) + '</span><span class="q-kv-value q-mono">' + esc(sys.model || 'Raspberry Pi 5') + '</span></div>' +
+      '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('overview.hw_thermal', 'SoC Thermal')) + '</span><span class="q-kv-value q-mono ' + tempCls + '">' + esc(tempStr) + '</span></div>' +
+      '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('overview.hw_cooler', 'Active Cooler')) + '</span><span class="q-kv-value q-mono">' + esc(fanStr) + '</span></div>' +
+      '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('overview.hw_cpu_clock', 'CPU Clock')) + '</span><span class="q-kv-value q-mono">' + esc(freqStr) + '</span></div>' +
+      '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('overview.hw_cpu_load', 'CPU Load (1/5/15m)')) + '</span><span class="q-kv-value q-mono">' + esc(loadStr) + '</span></div>' +
+      '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('overview.hw_sessions', 'Tracked Sessions')) + '</span><span class="q-kv-value q-mono">' + esc(fmt.number(statesActive) + ' / ' + fmt.number(statesMax) + ' (' + statesPct + '%)') + '</span></div>' +
+      '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('overview.hw_power_draw', 'Power Draw')) + '</span><span class="q-kv-value">' + powerHtml + '</span></div>' +
       disksHtml +
       '</div>'
     );
@@ -167,12 +171,12 @@
     });
 
     var specs = [
-      { keys: ['nftables'], label: 'Firewall', activeText: 'Active', offText: 'Stopped', optional: false, route: '#/security/firewall' },
-      { keys: ['netbee-dnsd'], label: 'DNS Resolver', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/network/services' },
-      { keys: ['netbee-dhcpd'], label: 'LAN DHCP', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/network/services' },
-      { keys: ['chronyd', 'chrony'], label: 'NTP Sync', activeText: 'Running', offText: 'Stopped', optional: false, route: '#/system/settings?tab=general' },
-      { keys: ['dropbear'], label: 'SSH Server', activeText: 'Enabled', offText: 'Disabled', optional: true, route: '#/system/access?tab=ssh' },
-      { customUp: Boolean(watchdogCfg && watchdogCfg.config && watchdogCfg.config.enabled), label: 'Watchdog', activeText: 'Armed', offText: 'Disabled', optional: true, route: '#/system/settings?tab=watchdog' }
+      { keys: ['nftables'], label: tr('overview.svc_firewall', 'Firewall'), activeText: tr('common.active', 'Active'), offText: tr('common.stopped', 'Stopped'), optional: false, route: '#/security/firewall' },
+      { keys: ['netbee-dnsd'], label: tr('overview.svc_dns', 'DNS Resolver'), activeText: tr('common.running', 'Running'), offText: tr('common.stopped', 'Stopped'), optional: false, route: '#/network/services' },
+      { keys: ['netbee-dhcpd'], label: tr('overview.svc_dhcp', 'LAN DHCP'), activeText: tr('common.running', 'Running'), offText: tr('common.stopped', 'Stopped'), optional: false, route: '#/network/services' },
+      { keys: ['chronyd', 'chrony'], label: tr('overview.svc_ntp', 'NTP Sync'), activeText: tr('common.running', 'Running'), offText: tr('common.stopped', 'Stopped'), optional: false, route: '#/system/settings?tab=general' },
+      { keys: ['dropbear'], label: tr('overview.svc_ssh', 'SSH Server'), activeText: tr('common.enabled', 'Enabled'), offText: tr('common.disabled', 'Disabled'), optional: true, route: '#/system/access?tab=ssh' },
+      { customUp: Boolean(watchdogCfg && watchdogCfg.config && watchdogCfg.config.enabled), label: tr('overview.svc_watchdog', 'Watchdog'), activeText: tr('common.armed', 'Armed'), offText: tr('common.disabled', 'Disabled'), optional: true, route: '#/system/settings?tab=watchdog' }
     ];
 
     var runningCount = 0;
@@ -246,17 +250,18 @@
       var total = Number(dev.total || 0);
       var paused = Number(dev.paused || 0);
       var vpnCount = Number(dev.vpn || 0);
+      var esc = Hive.format.escapeHtml;
       state.$root.find('#q-ov-dev-val').html(
-        online + ' <span style="font-size:13px;color:var(--q-text-muted);font-weight:500;">online</span>'
+        online + ' <span style="font-size:13px;color:var(--q-text-muted);font-weight:500;">' + esc(tr('overview.online_lower', 'online')) + '</span>'
       );
-      state.$root.find('#q-ov-dev-sub').text(total + ' known' + (vpnCount > 0 ? (' · ' + vpnCount + ' VPN') : ''));
-      state.$root.find('#q-ov-dev-right').text(paused > 0 ? (paused + ' paused') : 'View all →');
+      state.$root.find('#q-ov-dev-sub').text(tr('overview.known_count', { count: total }, '{count} known') + (vpnCount > 0 ? (' · ' + vpnCount + ' VPN') : ''));
+      state.$root.find('#q-ov-dev-right').text(paused > 0 ? tr('overview.paused_count', { count: paused }, '{count} paused') : tr('overview.view_all', 'View all →'));
       var devPct = total > 0 ? Math.round((online / total) * 100) : 0;
       state.$root.find('#q-ov-dev-bar').removeClass('warning error').addClass('success').find('.bar').css('width', devPct + '%');
     } else {
       state.$root.find('#q-ov-dev-val').text('—');
-      state.$root.find('#q-ov-dev-sub').text('Scanning LAN & VPN...');
-      state.$root.find('#q-ov-dev-right').text('Devices →');
+      state.$root.find('#q-ov-dev-sub').text(tr('overview.scanning_devices', 'Scanning LAN & VPN...'));
+      state.$root.find('#q-ov-dev-right').text(tr('overview.devices_link', 'Devices →'));
     }
 
     var storeAb = (Hive.store && Hive.store.getState().adblock) || null;
@@ -276,30 +281,31 @@
     var dnsDaemon = daemons.find(function (d) { return String((d && d.name) || '').toLowerCase() === 'netbee-dnsd'; });
     var dnsUp = dnsDaemon ? Boolean(dnsDaemon.running) : true;
     var $abBar = state.$root.find('#q-ov-ab-bar');
+    var escAb = Hive.format.escapeHtml;
     if (!dnsUp) {
-      state.$root.find('#q-ov-ab-val').html('<span class="q-text-danger">Stopped</span>');
-      state.$root.find('#q-ov-ab-sub').text('DNS filtering engine offline');
-      state.$root.find('#q-ov-ab-right').text('Manage →');
+      state.$root.find('#q-ov-ab-val').html('<span class="q-text-danger">' + escAb(tr('common.stopped', 'Stopped')) + '</span>');
+      state.$root.find('#q-ov-ab-sub').text(tr('overview.dns_engine_offline', 'DNS filtering engine offline'));
+      state.$root.find('#q-ov-ab-right').text(tr('overview.manage_link', 'Manage →'));
       $abBar.removeClass('success warning').addClass('error').find('.bar').css('width', '100%');
     } else if (ab && ab.protectionEnabled === false) {
-      state.$root.find('#q-ov-ab-val').html('<span class="q-text-warning">Paused</span>');
-      state.$root.find('#q-ov-ab-sub').text('Ad & tracker filtering paused');
-      state.$root.find('#q-ov-ab-right').text('Resume →');
+      state.$root.find('#q-ov-ab-val').html('<span class="q-text-warning">' + escAb(tr('common.paused', 'Paused')) + '</span>');
+      state.$root.find('#q-ov-ab-sub').text(tr('overview.adblock_paused_sub', 'Ad & tracker filtering paused'));
+      state.$root.find('#q-ov-ab-right').text(tr('overview.resume_link', 'Resume →'));
       $abBar.removeClass('success error').addClass('warning').find('.bar').css('width', '100%');
     } else if (ab) {
       var totalQ = Number(ab.queriesToday || 0);
       var blkQ = Number(ab.blockedToday || 0);
       var pct = totalQ > 0 ? Number(((blkQ / totalQ) * 100).toFixed(1)) : 0;
       state.$root.find('#q-ov-ab-val').html(
-        (totalQ > 0 ? (pct + '%') : 'Active') +
-        (totalQ > 0 ? ' <span style="font-size:13px;color:var(--q-text-muted);font-weight:500;">blocked</span>' : '')
+        (totalQ > 0 ? (pct + '%') : escAb(tr('common.active', 'Active'))) +
+        (totalQ > 0 ? (' <span style="font-size:13px;color:var(--q-text-muted);font-weight:500;">' + escAb(tr('overview.blocked_lower', 'blocked')) + '</span>') : '')
       );
-      state.$root.find('#q-ov-ab-sub').text(fmt.number(blkQ) + ' blocked');
-      state.$root.find('#q-ov-ab-right').text(fmt.number(totalQ) + ' queries');
+      state.$root.find('#q-ov-ab-sub').text(tr('overview.blocked_count', { count: fmt.number(blkQ) }, '{count} blocked'));
+      state.$root.find('#q-ov-ab-right').text(tr('overview.queries_count', { count: fmt.number(totalQ) }, '{count} queries'));
       $abBar.removeClass('warning error').addClass('success').find('.bar').css('width', (totalQ > 0 ? Math.max(4, Math.min(100, pct)) : 100) + '%');
     } else {
-      state.$root.find('#q-ov-ab-val').text('Active');
-      state.$root.find('#q-ov-ab-sub').text('Loading DNS stats...');
+      state.$root.find('#q-ov-ab-val').text(tr('common.active', 'Active'));
+      state.$root.find('#q-ov-ab-sub').text(tr('overview.loading_dns_stats', 'Loading DNS stats...'));
       state.$root.find('#q-ov-ab-right').text('AdBlock →');
       $abBar.removeClass('warning error').addClass('success').find('.bar').css('width', '100%');
     }
@@ -313,8 +319,8 @@
     var html =
       '<div class="q-page-header">' +
       '  <div>' +
-      '    <h1 class="q-page-title">System Overview</h1>' +
-      '    <p class="q-page-subtitle">Internet connectivity, connected devices, ad protection, and live router health for <span class="q-mono" id="q-ov-hostname">' + esc(sys.hostname) + '</span>.</p>' +
+      '    <h1 class="q-page-title">' + esc(tr('overview.page_title', 'System Overview')) + '</h1>' +
+      '    <p class="q-page-subtitle">' + esc(tr('overview.page_subtitle_prefix', 'Internet connectivity, connected devices, ad protection, and live router health for')) + ' <span class="q-mono" id="q-ov-hostname">' + esc(sys.hostname) + '</span>.</p>' +
       '  </div>' +
       '</div>' +
       '<div id="q-ov-wan-alert" style="margin-bottom:var(--q-space-4);" hidden></div>' +
@@ -322,28 +328,28 @@
 
       '<div class="q-kpi-grid">' +
       '  <a href="#/network/interfaces" class="q-kpi-card" style="text-decoration:none;color:inherit;">' +
-      '    <div class="q-kpi-head"><span class="q-kpi-label">Internet (WAN)</span><span class="q-kpi-icon"><i data-lucide="globe" class="q-icon q-icon-sm"></i></span></div>' +
-      '    <div class="q-kpi-value" id="q-ov-wan-val">Checking...</div>' +
+      '    <div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('overview.kpi_internet', 'Internet (WAN)')) + '</span><span class="q-kpi-icon"><i data-lucide="globe" class="q-icon q-icon-sm"></i></span></div>' +
+      '    <div class="q-kpi-value" id="q-ov-wan-val">' + esc(tr('common.checking', 'Checking...')) + '</div>' +
       '    <div class="q-kpi-sub"><span class="q-mono" id="q-ov-wan-ip">—</span><span class="q-mono" id="q-ov-wan-mode"></span></div>' +
       '    <div class="ui tiny progress" id="q-ov-wan-bar"><div class="bar"></div></div>' +
       '  </a>' +
 
       '  <a href="#/overview/devices" class="q-kpi-card" style="text-decoration:none;color:inherit;">' +
-      '    <div class="q-kpi-head"><span class="q-kpi-label">Connected Devices</span><span class="q-kpi-icon"><i data-lucide="monitor-smartphone" class="q-icon q-icon-sm"></i></span></div>' +
+      '    <div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('overview.kpi_devices', 'Connected Devices')) + '</span><span class="q-kpi-icon"><i data-lucide="monitor-smartphone" class="q-icon q-icon-sm"></i></span></div>' +
       '    <div class="q-kpi-value" id="q-ov-dev-val">—</div>' +
-      '    <div class="q-kpi-sub"><span id="q-ov-dev-sub">Scanning LAN &amp; VPN...</span><span class="q-mono" id="q-ov-dev-right">Devices →</span></div>' +
+      '    <div class="q-kpi-sub"><span id="q-ov-dev-sub">' + esc(tr('overview.scanning_devices', 'Scanning LAN & VPN...')) + '</span><span class="q-mono" id="q-ov-dev-right">' + esc(tr('overview.devices_link', 'Devices →')) + '</span></div>' +
       '    <div class="ui tiny success progress" id="q-ov-dev-bar"><div class="bar"></div></div>' +
       '  </a>' +
 
       '  <a href="#/security/adblock" class="q-kpi-card" style="text-decoration:none;color:inherit;">' +
-      '    <div class="q-kpi-head"><span class="q-kpi-label">Ad &amp; Tracker Shield</span><span class="q-kpi-icon"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i></span></div>' +
-      '    <div class="q-kpi-value" id="q-ov-ab-val">Active</div>' +
-      '    <div class="q-kpi-sub"><span id="q-ov-ab-sub">Loading DNS stats...</span><span class="q-mono" id="q-ov-ab-right">AdBlock →</span></div>' +
+      '    <div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('overview.kpi_shield', 'Ad & Tracker Shield')) + '</span><span class="q-kpi-icon"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i></span></div>' +
+      '    <div class="q-kpi-value" id="q-ov-ab-val">' + esc(tr('common.active', 'Active')) + '</div>' +
+      '    <div class="q-kpi-sub"><span id="q-ov-ab-sub">' + esc(tr('overview.loading_dns_stats', 'Loading DNS stats...')) + '</span><span class="q-mono" id="q-ov-ab-right">AdBlock →</span></div>' +
       '    <div class="ui tiny success progress" id="q-ov-ab-bar"><div class="bar"></div></div>' +
       '  </a>' +
 
       '  <a href="#/overview/statistics" class="q-kpi-card q-kpi-card-link">' +
-      '    <div class="q-kpi-head"><span class="q-kpi-label">Router Health</span><span class="q-kpi-icon"><i data-lucide="cpu" class="q-icon q-icon-sm"></i></span></div>' +
+      '    <div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('overview.kpi_health', 'Router Health')) + '</span><span class="q-kpi-icon"><i data-lucide="cpu" class="q-icon q-icon-sm"></i></span></div>' +
       '    <div class="q-kpi-value" id="q-ov-health-val">0%</div>' +
       '    <div class="q-kpi-sub"><span class="q-mono" id="q-ov-health-mem"></span><span class="q-mono" id="q-ov-uptime"></span></div>' +
       '    <div class="ui tiny progress" id="q-ov-health-bar"><div class="bar"></div></div>' +
@@ -355,12 +361,12 @@
       '    <div class="q-card q-overview-throughput-card">' +
       '      <div class="q-card-header">' +
       '        <div>' +
-      '          <h2 class="q-card-title"><i data-lucide="waves" class="q-icon q-text-accent"></i><span id="q-ov-wan-chart-title">WAN Throughput</span></h2>' +
-      '          <p class="q-card-subtitle">Live 60-second rolling stream (2s resolution) and historical bandwidth (1h / 24h).</p>' +
+      '          <h2 class="q-card-title"><i data-lucide="waves" class="q-icon q-text-accent"></i><span id="q-ov-wan-chart-title">' + esc(tr('overview.wan_throughput', 'WAN Throughput')) + '</span></h2>' +
+      '          <p class="q-card-subtitle">' + esc(tr('overview.wan_throughput_sub', 'Live 60-second rolling stream (2s resolution) and historical bandwidth (1h / 24h).')) + '</p>' +
       '        </div>' +
       '        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">' +
-      '          <div class="ui small buttons" id="q-ov-range-group" role="group" aria-label="Throughput timeframe">' +
-      '            <button type="button" class="ui button' + (state.range === '15m' ? ' active' : '') + '" data-range="15m">Live</button>' +
+      '          <div class="ui small buttons" id="q-ov-range-group" role="group" aria-label="' + esc(tr('overview.timeframe_aria', 'Throughput timeframe')) + '">' +
+      '            <button type="button" class="ui button' + (state.range === '15m' ? ' active' : '') + '" data-range="15m">' + esc(tr('common.live', 'Live')) + '</button>' +
       '            <button type="button" class="ui button' + (state.range === '1h' ? ' active' : '') + '" data-range="1h">1h</button>' +
       '            <button type="button" class="ui button' + (state.range === '24h' ? ' active' : '') + '" data-range="24h">24h</button>' +
       '          </div>' +
@@ -369,10 +375,10 @@
       '      <div id="q-ov-throughput-chart"></div>' +
       '      <div class="q-chart-legend" style="justify-content:space-between;width:100%;">' +
       '        <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">' +
-      '          <span class="q-legend-item"><span class="q-legend-dot is-rx"></span> Download (RX): <strong class="q-mono" id="q-ov-rx-now"></strong> <span class="q-text-muted q-mono" id="q-ov-rx-peak"></span></span>' +
-      '          <span class="q-legend-item"><span class="q-legend-dot is-tx"></span> Upload (TX): <strong class="q-mono" id="q-ov-tx-now"></strong> <span class="q-text-muted q-mono" id="q-ov-tx-peak"></span></span>' +
+      '          <span class="q-legend-item"><span class="q-legend-dot is-rx"></span> ' + esc(tr('overview.download_rx', 'Download (RX)')) + ': <strong class="q-mono" id="q-ov-rx-now"></strong> <span class="q-text-muted q-mono" id="q-ov-rx-peak"></span></span>' +
+      '          <span class="q-legend-item"><span class="q-legend-dot is-tx"></span> ' + esc(tr('overview.upload_tx', 'Upload (TX)')) + ': <strong class="q-mono" id="q-ov-tx-now"></strong> <span class="q-text-muted q-mono" id="q-ov-tx-peak"></span></span>' +
       '        </div>' +
-      '        <a href="#/overview/statistics" class="q-text-muted" style="font-size:12px;text-decoration:underline;white-space:nowrap;">Full Statistics →</a>' +
+      '        <a href="#/overview/statistics" class="q-text-muted" style="font-size:12px;text-decoration:underline;white-space:nowrap;">' + esc(tr('overview.full_statistics', 'Full Statistics →')) + '</a>' +
       '      </div>' +
       '    </div>' +
       '  </div>' +
@@ -381,15 +387,15 @@
       '    <div class="q-card q-overview-uplink-card">' +
       '      <div class="q-card-header" style="margin-bottom:0;">' +
       '        <div>' +
-      '          <h2 class="q-card-title"><i data-lucide="git-fork" class="q-icon q-text-accent"></i><span>WAN Uplink</span></h2>' +
-      '          <p class="q-card-subtitle">Active default route &amp; OS runtime</p>' +
+      '          <h2 class="q-card-title"><i data-lucide="git-fork" class="q-icon q-text-accent"></i><span>' + esc(tr('overview.wan_uplink', 'WAN Uplink')) + '</span></h2>' +
+      '          <p class="q-card-subtitle">' + esc(tr('overview.wan_uplink_sub', 'Active default route & OS runtime')) + '</p>' +
       '        </div>' +
       '      </div>' +
       '      <div class="q-gateway-list" id="q-ov-gateways"></div>' +
       '      <div class="q-kv-list q-overview-uplink-meta">' +
-      '        <div class="q-kv-row"><span class="q-kv-label">OS Release</span><span class="q-kv-value q-mono" id="q-ov-fw-ver">' + esc(sys.firmware) + '</span></div>' +
-      '        <div class="q-kv-row"><span class="q-kv-label">Kernel</span><span class="q-kv-value q-mono" id="q-ov-kern-ver">' + esc(sys.kernel) + '</span></div>' +
-      '        <div class="q-kv-row"><span class="q-kv-label">Hardware Acceleration (Flow Offload)</span><span class="q-kv-value" id="q-ov-offload-badge"></span></div>' +
+      '        <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('overview.os_release', 'OS Release')) + '</span><span class="q-kv-value q-mono" id="q-ov-fw-ver">' + esc(sys.firmware) + '</span></div>' +
+      '        <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('overview.kernel', 'Kernel')) + '</span><span class="q-kv-value q-mono" id="q-ov-kern-ver">' + esc(sys.kernel) + '</span></div>' +
+      '        <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('overview.hw_offload', 'Hardware Acceleration (Flow Offload)')) + '</span><span class="q-kv-value" id="q-ov-offload-badge"></span></div>' +
       '      </div>' +
       '    </div>' +
       '  </div>' +
@@ -398,22 +404,22 @@
       '    <div class="q-card">' +
       '      <div class="q-card-header">' +
       '        <div>' +
-      '          <h2 class="q-card-title"><i data-lucide="network" class="q-icon q-text-accent"></i><span>Interfaces Snapshot</span></h2>' +
-      '          <p class="q-card-subtitle" id="q-ov-ifaces-sub">Live LAN, WAN, and WireGuard link snapshot</p>' +
+      '          <h2 class="q-card-title"><i data-lucide="network" class="q-icon q-text-accent"></i><span>' + esc(tr('overview.ifaces_snapshot', 'Interfaces Snapshot')) + '</span></h2>' +
+      '          <p class="q-card-subtitle" id="q-ov-ifaces-sub">' + esc(tr('overview.ifaces_snapshot_sub', 'Live LAN, WAN, and WireGuard link snapshot')) + '</p>' +
       '        </div>' +
-      '        <a href="#/network/interfaces" class="ui mini secondary button">Configure →</a>' +
+      '        <a href="#/network/interfaces" class="ui mini secondary button">' + esc(tr('overview.configure_link', 'Configure →')) + '</a>' +
       '      </div>' +
       '      <div class="q-iface-mini-list" id="q-ov-ifaces-mini"></div>' +
       '    </div>' +
       '    <div class="q-card q-overview-services-card">' +
       '      <div class="q-card-header" style="margin-bottom:var(--q-space-3);">' +
       '        <div>' +
-      '          <h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Core Services Status</span></h2>' +
-      '          <p class="q-card-subtitle">Essential firewall, DNS/DHCP &amp; system daemons</p>' +
+      '          <h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>' + esc(tr('overview.core_services', 'Core Services Status')) + '</span></h2>' +
+      '          <p class="q-card-subtitle">' + esc(tr('overview.core_services_sub', 'Essential firewall, DNS/DHCP & system daemons')) + '</p>' +
       '        </div>' +
       '        <div style="display:flex;align-items:center;gap:8px;">' +
       '          <span class="ui mini label q-mono" id="q-ov-svc-summary"></span>' +
-      '          <a href="#/system/settings?tab=daemons" class="ui mini secondary button">Manage →</a>' +
+      '          <a href="#/system/settings?tab=daemons" class="ui mini secondary button">' + esc(tr('overview.manage_link', 'Manage →')) + '</a>' +
       '        </div>' +
       '      </div>' +
       '      <div id="q-ov-services-mini"></div>' +
@@ -424,10 +430,10 @@
       '    <div class="q-card q-overview-hw-card">' +
       '      <div class="q-card-header">' +
       '        <div>' +
-      '          <h2 class="q-card-title"><i data-lucide="thermometer" class="q-icon q-text-accent"></i><span>Hardware &amp; Storage Health</span></h2>' +
-      '          <p class="q-card-subtitle">Thermal sensors, PWM cooling, CPU load, sessions &amp; partitions</p>' +
+      '          <h2 class="q-card-title"><i data-lucide="thermometer" class="q-icon q-text-accent"></i><span>' + esc(tr('overview.hw_health_title', 'Hardware & Storage Health')) + '</span></h2>' +
+      '          <p class="q-card-subtitle">' + esc(tr('overview.hw_health_sub', 'Thermal sensors, PWM cooling, CPU load, sessions & partitions')) + '</p>' +
       '        </div>' +
-      '        <span class="ui label q-mono" id="q-ov-sim-badge"><span class="q-status-dot is-success"></span>Live Telemetry</span>' +
+      '        <span class="ui label q-mono" id="q-ov-sim-badge"><span class="q-status-dot is-success"></span>' + esc(tr('shell.live_telemetry', 'Live Telemetry')) + '</span>' +
       '      </div>' +
       '      <div id="q-ov-hw-health"></div>' +
       '    </div>' +
@@ -474,19 +480,19 @@
     var ipv6Active = Boolean(v6Cfg.detected || wanV6);
     var $wanBar = state.$root.find('#q-ov-wan-bar');
     if (!wanEntry) {
-      state.$root.find('#q-ov-wan-val').html('<span class="q-text-warning">No WAN</span>');
-      state.$root.find('#q-ov-wan-ip').text('No adapter detected');
+      state.$root.find('#q-ov-wan-val').html('<span class="q-text-warning">' + esc(tr('shell.no_wan', 'No WAN')) + '</span>');
+      state.$root.find('#q-ov-wan-ip').text(tr('overview.no_adapter', 'No adapter detected'));
       $wanBar.removeClass('success error').addClass('warning').find('.bar').css('width', '0%');
     } else if (wanUp) {
       state.$root.find('#q-ov-wan-val').html(
-        '<span class="q-text-success">Online</span>' +
-        (ipv6Active ? ' <span class="ui mini label q-status-info q-badge-square q-mono" style="vertical-align:middle;" title="' + esc(wanV6 ? ('WAN IPv6: ' + wanV6) : 'IPv6 Dual-Stack Active') + '">IPv6</span>' : '')
+        '<span class="q-text-success">' + esc(tr('common.online', 'Online')) + '</span>' +
+        (ipv6Active ? ' <span class="ui mini label q-status-info q-badge-square q-mono" style="vertical-align:middle;" title="' + esc(wanV6 ? ('WAN IPv6: ' + wanV6) : tr('overview.v6_dual_active', 'IPv6 Dual-Stack Active')) + '">IPv6</span>' : '')
       );
-      state.$root.find('#q-ov-wan-ip').text(wanIp || wanV6 || wanEntry.device || 'Connected').attr('title', wanV6 ? ('IPv4: ' + (wanIp || '—') + ' | IPv6: ' + wanV6) : (wanIp || ''));
+      state.$root.find('#q-ov-wan-ip').text(wanIp || wanV6 || wanEntry.device || tr('common.connected', 'Connected')).attr('title', wanV6 ? ('IPv4: ' + (wanIp || '—') + ' | IPv6: ' + wanV6) : (wanIp || ''));
       $wanBar.removeClass('warning error').addClass('success').find('.bar').css('width', '100%');
     } else {
-      state.$root.find('#q-ov-wan-val').html('<span class="q-text-danger">Offline</span>');
-      state.$root.find('#q-ov-wan-ip').text((wanEntry.device || 'eth1') + (wanEntry.status === 'up' ? ' awaiting IP/session' : ' link down'));
+      state.$root.find('#q-ov-wan-val').html('<span class="q-text-danger">' + esc(tr('common.offline', 'Offline')) + '</span>');
+      state.$root.find('#q-ov-wan-ip').text((wanEntry.device || 'eth1') + ' ' + (wanEntry.status === 'up' ? tr('overview.awaiting_session', 'awaiting IP/session') : tr('overview.link_down_lower', 'link down')));
       $wanBar.removeClass('success warning').addClass('error').find('.bar').css('width', '100%');
     }
     state.$root.find('#q-ov-wan-mode').text(formatWanModeLabel(wanCfg) + (ipv6Active ? ' · v4/v6' : ''));
@@ -502,20 +508,20 @@
       (tempText ? (' · ' + esc(tempText)) : '') + '</span>'
     );
     state.$root.find('#q-ov-health-mem').text('RAM ' + memPct + '% (' + memUsed + '/' + memTotal + ' MB)');
-    state.$root.find('#q-ov-uptime').text('Up ' + fmt.uptime(sys.uptimeSeconds));
+    state.$root.find('#q-ov-uptime').text(tr('overview.uptime_prefix', 'Up') + ' ' + fmt.uptime(sys.uptimeSeconds));
     updateProgressBar(state.$root.find('#q-ov-health-bar'), Math.max(cpuPct, memPct));
 
     var wanDev = (sys.gateways && sys.gateways[0] && sys.gateways[0].iface) || (wanEntry && wanEntry.device) || 'eth1';
     var lanDev = (stFull.lanConfig && stFull.lanConfig.interface) || 'eth0';
     state.$root.find('#q-ov-hostname').text(sys.hostname || 'netbee');
     state.$root.find('#q-ov-ifaces-sub').text('LAN (' + lanDev + '), WAN (' + wanDev + '), and WireGuard (wg0)');
-    state.$root.find('#q-ov-wan-chart-title').text('WAN Throughput (' + wanDev + ')');
+    state.$root.find('#q-ov-wan-chart-title').text(tr('overview.wan_throughput', 'WAN Throughput') + ' (' + wanDev + ')');
     state.$root.find('#q-ov-fw-ver').text(sys.firmware || 'NetBee OS');
     state.$root.find('#q-ov-kern-ver').text(sys.kernel || 'Linux aarch64');
     state.$root.find('#q-ov-offload-badge').html(
       fwCfg.offloadActive
-        ? '<span class="ui mini label q-status-success">Active</span>'
-        : '<span class="ui mini label">Off</span>'
+        ? '<span class="ui mini label q-status-success">' + esc(tr('common.active', 'Active')) + '</span>'
+        : '<span class="ui mini label">' + esc(tr('common.off', 'Off')) + '</span>'
     );
 
     var series = (sys.throughput && sys.throughput[state.range]) || [{ label: 'Now', rx: 0, tx: 0 }];
@@ -526,9 +532,9 @@
       var peakTx = series.reduce(function (m, p) { return Math.max(m, Number(p.tx || 0)); }, 0);
 
       state.$root.find('#q-ov-rx-now').text(fmt.mbps(latestPt.rx));
-      state.$root.find('#q-ov-rx-peak').text('(peak ' + fmt.mbps(peakRx) + ')');
+      state.$root.find('#q-ov-rx-peak').text('(' + tr('overview.peak_label', 'peak') + ' ' + fmt.mbps(peakRx) + ')');
       state.$root.find('#q-ov-tx-now').text(fmt.mbps(latestPt.tx));
-      state.$root.find('#q-ov-tx-peak').text('(peak ' + fmt.mbps(peakTx) + ')');
+      state.$root.find('#q-ov-tx-peak').text('(' + tr('overview.peak_label', 'peak') + ' ' + fmt.mbps(peakTx) + ')');
       if (Hive.charts) Hive.charts.renderThroughput(state.$root.find('#q-ov-throughput-chart'), series);
     }
 
@@ -543,8 +549,8 @@
         $wanAlert.html(
           '<div class="ui warning message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
           '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="unplug" class="q-icon q-message-icon"></i>' +
-          '  <div class="q-message-body"><div class="header">WAN Physical Adapter Not Detected</div><p>Plug your USB-Ethernet or PCIe WAN adapter into Raspberry Pi 5 and connect your ISP modem, or assign an available port in Interfaces.</p></div></div>' +
-          '  <a href="#/network/interfaces" class="ui mini secondary button">Configure Interfaces →</a>' +
+          '  <div class="q-message-body"><div class="header">' + esc(tr('overview.alert_no_wan_title', 'WAN Physical Adapter Not Detected')) + '</div><p>' + esc(tr('overview.alert_no_wan_desc', 'Plug your USB-Ethernet or PCIe WAN adapter into Raspberry Pi 5 and connect your ISP modem, or assign an available port in Interfaces.')) + '</p></div></div>' +
+          '  <a href="#/network/interfaces" class="ui mini secondary button">' + esc(tr('overview.configure_ifaces', 'Configure Interfaces →')) + '</a>' +
           '</div>'
         ).removeAttr('hidden');
         if (Hive.icons) Hive.icons.render($wanAlert[0]);
@@ -552,8 +558,8 @@
         $wanAlert.html(
           '<div class="ui warning message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
           '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="unplug" class="q-icon q-message-icon"></i>' +
-          '  <div class="q-message-body"><div class="header">WAN Link Down (<code class="q-mono">' + esc(wanEntry.device) + '</code>)</div><p>No Ethernet carrier detected on the WAN uplink port. Check the cable to your ISP modem/ONT or swap LAN/WAN roles if wired in reverse.</p></div></div>' +
-          '  <a href="#/network/interfaces" class="ui mini secondary button">Inspect WAN Link →</a>' +
+          '  <div class="q-message-body"><div class="header">' + esc(tr('overview.alert_wan_down_title', { dev: wanEntry.device }, 'WAN Link Down ({dev})')) + '</div><p>' + esc(tr('overview.alert_wan_down_desc', 'No Ethernet carrier detected on the WAN uplink port. Check the cable to your ISP modem/ONT or swap LAN/WAN roles if wired in reverse.')) + '</p></div></div>' +
+          '  <a href="#/network/interfaces" class="ui mini secondary button">' + esc(tr('overview.inspect_wan', 'Inspect WAN Link →')) + '</a>' +
           '</div>'
         ).removeAttr('hidden');
         if (Hive.icons) Hive.icons.render($wanAlert[0]);
@@ -561,8 +567,8 @@
         $wanAlert.html(
           '<div class="ui warning message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
           '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="wifi-off" class="q-icon q-message-icon"></i>' +
-          '  <div class="q-message-body"><div class="header">WAN Offline — No IP / Session (<code class="q-mono">' + esc(wanEntry.device) + '</code>)</div><p>Ethernet link is detected, but DHCP or PPPoE has not acquired an active internet address yet. Verify ISP credentials or modem status.</p></div></div>' +
-          '  <a href="#/network/interfaces" class="ui mini secondary button">Check WAN Settings →</a>' +
+          '  <div class="q-message-body"><div class="header">' + esc(tr('overview.alert_wan_noip_title', { dev: wanEntry.device }, 'WAN Offline — No IP / Session ({dev})')) + '</div><p>' + esc(tr('overview.alert_wan_noip_desc', 'Ethernet link is detected, but DHCP or PPPoE has not acquired an active internet address yet. Verify ISP credentials or modem status.')) + '</p></div></div>' +
+          '  <a href="#/network/interfaces" class="ui mini secondary button">' + esc(tr('overview.check_wan_settings', 'Check WAN Settings →')) + '</a>' +
           '</div>'
         ).removeAttr('hidden');
         if (Hive.icons) Hive.icons.render($wanAlert[0]);
@@ -581,8 +587,8 @@
         $secAlert.html(
           '<div class="ui negative message" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
           '  <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="shield-alert" class="q-icon q-message-icon"></i>' +
-          '  <div class="q-message-body"><div class="header">Default <code class="q-mono">root</code> SSH &amp; Console Password Still Active</div><p>Your web password was updated, but Linux <code class="q-mono">root</code> still uses the factory default password (<code class="q-mono">netbee</code>). Set a strong password or disable SSH in Users &amp; Access.</p></div></div>' +
-          '  <a href="#/system/access" class="ui mini negative button">Secure Root Access →</a>' +
+          '  <div class="q-message-body"><div class="header">' + esc(tr('overview.alert_root_pw_title', 'Default root SSH & Console Password Still Active')) + '</div><p>' + esc(tr('overview.alert_root_pw_desc', 'Your web password was updated, but Linux root still uses the factory default password (netbee). Set a strong password or disable SSH in Users & Access.')) + '</p></div></div>' +
+          '  <a href="#/system/access" class="ui mini negative button">' + esc(tr('overview.secure_root', 'Secure Root Access →')) + '</a>' +
           '</div>'
         ).removeAttr('hidden');
         if (Hive.icons) Hive.icons.render($secAlert[0]);
@@ -599,7 +605,7 @@
       .find('#q-ov-svc-summary')
       .removeClass('q-status-success q-status-warning')
       .addClass(svcView.requiredDown === 0 ? 'q-status-success' : 'q-status-warning')
-      .text(svcView.requiredDown === 0 ? (svcView.runningCount + '/' + svcView.totalCount + ' active') : (svcView.requiredDown + ' core down'));
+      .text(svcView.requiredDown === 0 ? tr('overview.svc_active_ratio', { running: svcView.runningCount, total: svcView.totalCount }, '{running}/{total} active') : tr('overview.svc_core_down', { count: svcView.requiredDown }, '{count} core down'));
     setHtmlIfChanged(state.$root.find('#q-ov-hw-health'), buildHardwareHtml(sys));
   }
 

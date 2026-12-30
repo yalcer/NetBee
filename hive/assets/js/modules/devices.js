@@ -12,6 +12,14 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+
+  function tn(k, count, params, fbOne, fbOther) {
+    return Hive.i18n ? Hive.i18n.tn(k, count, params, fbOne, fbOther) : (count === 1 ? fbOne : fbOther);
+  }
+
   var state = {
     $root: null,
     mountToken: 0,
@@ -47,9 +55,9 @@
   }
 
   function fmtTinLabel(tin) {
-    if (tin === 'voice') return '<span class="ui mini label q-status-warning q-badge-square">Voice</span>';
-    if (tin === 'video') return '<span class="ui mini label q-status-info q-badge-square">Video</span>';
-    if (tin === 'bulk') return '<span class="ui mini label q-badge-square">Bulk</span>';
+    if (tin === 'voice') return '<span class="ui mini label q-status-warning q-badge-square">' + esc(tr('devices.tin_voice', 'Voice')) + '</span>';
+    if (tin === 'video') return '<span class="ui mini label q-status-info q-badge-square">' + esc(tr('devices.tin_video', 'Video')) + '</span>';
+    if (tin === 'bulk') return '<span class="ui mini label q-badge-square">' + esc(tr('devices.tin_bulk', 'Bulk')) + '</span>';
     return '';
   }
 
@@ -68,17 +76,17 @@
     var diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
     var rel;
     if (diffSec < 60) {
-      rel = 'Just now';
+      rel = tr('devices.just_now', 'Just now');
     } else if (diffSec < 3600) {
-      rel = Math.floor(diffSec / 60) + 'm ago';
+      rel = tr('devices.mins_ago', { m: Math.floor(diffSec / 60) }, '{m}m ago');
     } else if (diffSec < 86400) {
       var h = Math.floor(diffSec / 3600);
       var m = Math.floor((diffSec % 3600) / 60);
-      rel = h + 'h ' + m + 'm ago';
+      rel = tr('devices.hours_mins_ago', { h: h, m: m }, '{h}h {m}m ago');
     } else {
       var days = Math.floor(diffSec / 86400);
       var remH = Math.floor((diffSec % 86400) / 3600);
-      rel = days + 'd ' + remH + 'h ago';
+      rel = tr('devices.days_hours_ago', { d: days, h: remH }, '{d}d {h}h ago');
     }
     var dt = new Date(ms);
     var hh = String(dt.getHours()).padStart(2, '0');
@@ -203,7 +211,7 @@
     if (!rows.length) {
       $tbody.html(
         '<tr><td colspan="8" style="text-align:center;padding:28px;color:var(--q-text-muted);">' +
-        (state.devices.length ? 'No devices match your current search or filter.' : 'No LAN or VPN devices detected yet. Connected devices appear automatically as soon as they communicate.') +
+        esc(state.devices.length ? tr('devices.empty_filtered', 'No devices match your current search or filter.') : tr('devices.empty_none', 'No LAN or VPN devices detected yet. Connected devices appear automatically as soon as they communicate.')) +
         '</td></tr>'
       );
       return;
@@ -216,16 +224,16 @@
       var statusBadge = '';
       if (d.paused) {
         statusBadge = d.hasSchedule
-          ? '<span class="ui mini label q-status-danger"><span class="q-status-dot is-danger"></span>Bedtime Active</span>'
-          : '<span class="ui mini label q-status-danger"><span class="q-status-dot is-danger"></span>Paused</span>';
+          ? '<span class="ui mini label q-status-danger"><span class="q-status-dot is-danger"></span>' + esc(tr('devices.status_bedtime', 'Bedtime Active')) + '</span>'
+          : '<span class="ui mini label q-status-danger"><span class="q-status-dot is-danger"></span>' + esc(tr('common.paused', 'Paused')) + '</span>';
       } else if (d.hasSchedule && d.online) {
-        statusBadge = '<span class="ui mini label q-status-warning"><span class="q-status-dot is-warning"></span>Scheduled</span>';
+        statusBadge = '<span class="ui mini label q-status-warning"><span class="q-status-dot is-warning"></span>' + esc(tr('devices.status_scheduled', 'Scheduled')) + '</span>';
       } else if (d.online) {
-        statusBadge = '<span class="ui mini label q-status-success"><span class="q-status-dot is-success"></span>Online</span>';
+        statusBadge = '<span class="ui mini label q-status-success"><span class="q-status-dot is-success"></span>' + esc(tr('common.online', 'Online')) + '</span>';
       } else if (d.idle) {
-        statusBadge = '<span class="ui mini label"><span class="q-status-dot"></span>Idle</span>';
+        statusBadge = '<span class="ui mini label"><span class="q-status-dot"></span>' + esc(tr('common.idle', 'Idle')) + '</span>';
       } else {
-        statusBadge = '<span class="ui mini label"><span class="q-status-dot"></span>Offline</span>';
+        statusBadge = '<span class="ui mini label"><span class="q-status-dot"></span>' + esc(tr('common.offline', 'Offline')) + '</span>';
       }
 
       var tags = [];
@@ -258,39 +266,40 @@
       }
       var tinChip = (flowCount > 0 && sd) ? fmtTinLabel(sd.dominant_tin) : '';
       var activityHtml;
+      var flowText = tn('devices.activity_flows', flowCount, null, '{count} flow', '{count} flows');
       if (hasLiveRate) {
         activityHtml =
           '<div class="q-dev-activity-wrap">' +
           '  <span class="q-mono q-dev-activity-line">↓ ' + esc(fmtRateShort(sd.rx_bps)) + ' / ↑ ' + esc(fmtRateShort(sd.tx_bps)) + '</span>' +
-          '  <span class="q-rule-desc q-mono q-dev-activity-sub">' + flowCount + ' flow' + (flowCount === 1 ? '' : 's') + ' · ' + esc(fmtBytes(totalBytes)) + (tinChip ? (' ' + tinChip) : '') + '</span>' +
+          '  <span class="q-rule-desc q-mono q-dev-activity-sub">' + esc(flowText) + ' · ' + esc(fmtBytes(totalBytes)) + (tinChip ? (' ' + tinChip) : '') + '</span>' +
           '</div>';
       } else if (flowCount > 0) {
         activityHtml =
           '<div class="q-dev-activity-wrap">' +
-          '  <span class="q-mono q-dev-activity-line">' + flowCount + ' flow' + (flowCount === 1 ? '' : 's') + (tinChip ? (' ' + tinChip) : '') + '</span>' +
+          '  <span class="q-mono q-dev-activity-line">' + esc(flowText) + (tinChip ? (' ' + tinChip) : '') + '</span>' +
           '  <span class="q-rule-desc q-mono q-dev-activity-sub">' + esc(fmtBytes(totalBytes)) + '</span>' +
           '</div>';
       } else {
         activityHtml =
           '<div class="q-dev-activity-wrap">' +
-          '  <span class="q-text-muted q-dev-activity-idle">No active traffic</span>' +
+          '  <span class="q-text-muted q-dev-activity-idle">' + esc(tr('devices.no_active_traffic', 'No active traffic')) + '</span>' +
           '</div>';
       }
 
       var curPolicy = (macKey && state.smartPolicies[macKey]) || (sd && sd.policy) || 'auto';
       var qosCellHtml = (macKey && d.kind !== 'vpn')
         ? '<select class="q-dev-qos-select' + (curPolicy !== 'auto' ? ' is-override' : '') + '" data-mac="' + esc(macKey) + '" data-name="' + esc(d.displayName || macKey) + '" aria-label="QoS profile for ' + esc(d.displayName || macKey) + '">' +
-          '<option value="auto"' + (curPolicy === 'auto' ? ' selected' : '') + '>Auto</option>' +
-          '<option value="gaming"' + (curPolicy === 'gaming' ? ' selected' : '') + '>Gaming</option>' +
-          '<option value="streaming"' + (curPolicy === 'streaming' ? ' selected' : '') + '>Streaming</option>' +
-          '<option value="normal"' + (curPolicy === 'normal' ? ' selected' : '') + '>Normal</option>' +
-          '<option value="bulk"' + (curPolicy === 'bulk' ? ' selected' : '') + '>Bulk</option>' +
+          '<option value="auto"' + (curPolicy === 'auto' ? ' selected' : '') + '>' + esc(tr('common.auto', 'Auto')) + '</option>' +
+          '<option value="gaming"' + (curPolicy === 'gaming' ? ' selected' : '') + '>' + esc(tr('devices.qos_gaming', 'Gaming')) + '</option>' +
+          '<option value="streaming"' + (curPolicy === 'streaming' ? ' selected' : '') + '>' + esc(tr('devices.qos_streaming', 'Streaming')) + '</option>' +
+          '<option value="normal"' + (curPolicy === 'normal' ? ' selected' : '') + '>' + esc(tr('devices.qos_normal', 'Normal')) + '</option>' +
+          '<option value="bulk"' + (curPolicy === 'bulk' ? ' selected' : '') + '>' + esc(tr('devices.qos_bulk', 'Bulk')) + '</option>' +
           '</select>'
         : '<span class="q-text-muted">—</span>';
 
       var pauseBtnCls = d.paused ? 'primary' : 'basic negative';
       var pauseBtnIcon = d.paused ? 'play' : 'pause';
-      var pauseBtnLabel = d.paused ? 'Resume' : 'Pause';
+      var pauseBtnLabel = d.paused ? tr('common.resume', 'Resume') : tr('common.pause', 'Pause');
 
       return (
         '<tr>' +
@@ -319,7 +328,7 @@
         '  <td>' +
         '    <div class="q-row-actions">' +
         '      <button type="button" class="ui mini ' + pauseBtnCls + ' button q-dev-pause-btn" data-key="' + esc(d.key) + '" title="' + (d.paused ? 'Restore internet access' : 'Pause internet access immediately') + '"><i data-lucide="' + pauseBtnIcon + '" class="q-icon q-icon-xs"></i><span>' + pauseBtnLabel + '</span></button>' +
-        '      <button type="button" class="ui mini secondary button q-dev-manage-btn" data-key="' + esc(d.key) + '"><i data-lucide="sliders-horizontal" class="q-icon q-icon-xs"></i><span>Manage</span></button>' +
+        '      <button type="button" class="ui mini secondary button q-dev-manage-btn" data-key="' + esc(d.key) + '"><i data-lucide="sliders-horizontal" class="q-icon q-icon-xs"></i><span>' + esc(tr('common.manage', 'Manage')) + '</span></button>' +
         '    </div>' +
         '  </td>' +
         '</tr>'
@@ -334,45 +343,45 @@
     return (
       '<div class="ui small modal" id="q-dev-modal" role="dialog" aria-labelledby="q-dev-modal-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-dev-modal-title"><i data-lucide="laptop" class="q-icon q-text-accent"></i><span id="q-dev-modal-heading">Manage Device</span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '    <span class="q-modal-header-title" id="q-dev-modal-title"><i data-lucide="laptop" class="q-icon q-text-accent"></i><span id="q-dev-modal-heading">' + esc(tr('devices.modal_title', 'Manage Device')) + '</span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
       '    <div class="q-setup-info-box" id="q-dev-modal-summary" style="margin-bottom:16px;"></div>' +
       '    <form class="ui form" id="q-dev-form" novalidate>' +
       '      <div class="two fields">' +
       '        <div class="field">' +
-      '          <label for="q-dev-name-inp">Friendly Device Name</label>' +
-      '          <input id="q-dev-name-inp" type="text" placeholder="Living Room TV / Kids iPad">' +
+      '          <label for="q-dev-name-inp">' + esc(tr('devices.modal_friendly_name', 'Friendly Device Name')) + '</label>' +
+      '          <input id="q-dev-name-inp" type="text" placeholder="' + esc(tr('devices.modal_name_placeholder', 'Living Room TV / Kids iPad')) + '">' +
       '        </div>' +
       '        <div class="field">' +
-      '          <label for="q-dev-ip-inp">Static IPv4 Address</label>' +
+      '          <label for="q-dev-ip-inp">' + esc(tr('devices.modal_static_ip', 'Static IPv4 Address')) + '</label>' +
       '          <input id="q-dev-ip-inp" type="text" class="q-mono" placeholder="192.168.10.120">' +
       '        </div>' +
       '      </div>' +
       '      <div class="field" id="q-dev-static-wrap">' +
       '        <div class="ui toggle checkbox" id="q-dev-static-chk">' +
       '          <input type="checkbox" id="q-dev-static">' +
-      '          <label for="q-dev-static">Pin this IPv4 address permanently (Static DHCP Lease)</label>' +
+      '          <label for="q-dev-static">' + esc(tr('devices.modal_pin_static', 'Pin this IPv4 address permanently (Static DHCP Lease)')) + '</label>' +
       '        </div>' +
       '      </div>' +
       '      <div class="q-setup-subpanel" style="margin-bottom:14px;">' +
-      '        <div style="font-weight:600;color:var(--q-text);margin-bottom:10px;display:flex;align-items:center;gap:8px;"><i data-lucide="shield-check" class="q-icon q-icon-sm q-text-accent"></i><span>Device Protection &amp; Parental Controls</span></div>' +
+      '        <div style="font-weight:600;color:var(--q-text);margin-bottom:10px;display:flex;align-items:center;gap:8px;"><i data-lucide="shield-check" class="q-icon q-icon-sm q-text-accent"></i><span>' + esc(tr('devices.modal_parental_title', 'Device Protection & Parental Controls')) + '</span></div>' +
       '        <div class="three fields" style="margin-bottom:0;">' +
-      '          <div class="field"><div class="ui toggle checkbox" id="q-dev-adblock-chk"><input type="checkbox" id="q-dev-adblock" checked><label for="q-dev-adblock">Ad &amp; Tracker Block</label></div></div>' +
-      '          <div class="field"><div class="ui toggle checkbox" id="q-dev-parental-chk"><input type="checkbox" id="q-dev-parental"><label for="q-dev-parental">Adult Content Filter</label></div></div>' +
-      '          <div class="field"><div class="ui toggle checkbox" id="q-dev-safesearch-chk"><input type="checkbox" id="q-dev-safesearch"><label for="q-dev-safesearch">Enforce SafeSearch</label></div></div>' +
+      '          <div class="field"><div class="ui toggle checkbox" id="q-dev-adblock-chk"><input type="checkbox" id="q-dev-adblock" checked><label for="q-dev-adblock">' + esc(tr('devices.modal_adblock', 'Ad & Tracker Block')) + '</label></div></div>' +
+      '          <div class="field"><div class="ui toggle checkbox" id="q-dev-parental-chk"><input type="checkbox" id="q-dev-parental"><label for="q-dev-parental">' + esc(tr('devices.modal_adult_filter', 'Adult Content Filter')) + '</label></div></div>' +
+      '          <div class="field"><div class="ui toggle checkbox" id="q-dev-safesearch-chk"><input type="checkbox" id="q-dev-safesearch"><label for="q-dev-safesearch">' + esc(tr('devices.modal_safesearch', 'Enforce SafeSearch')) + '</label></div></div>' +
       '        </div>' +
       '      </div>' +
       '      <div class="q-setup-subpanel" style="margin-bottom:0;">' +
       '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">' +
-      '          <div class="ui toggle checkbox" id="q-dev-pause-chk"><input type="checkbox" id="q-dev-pause"><label for="q-dev-pause" style="font-weight:600;">Pause Internet Access for This Device</label></div>' +
+      '          <div class="ui toggle checkbox" id="q-dev-pause-chk"><input type="checkbox" id="q-dev-pause"><label for="q-dev-pause" style="font-weight:600;">' + esc(tr('devices.modal_pause_internet', 'Pause Internet Access for This Device')) + '</label></div>' +
       '        </div>' +
       '        <div id="q-dev-sched-wrap" hidden>' +
-      '          <div class="ui toggle checkbox" id="q-dev-sched-chk" style="margin-bottom:10px;"><input type="checkbox" id="q-dev-sched"><label for="q-dev-sched">Limit pause to a recurring Bedtime / Quiet Hours window</label></div>' +
+      '          <div class="ui toggle checkbox" id="q-dev-sched-chk" style="margin-bottom:10px;"><input type="checkbox" id="q-dev-sched"><label for="q-dev-sched">' + esc(tr('devices.modal_bedtime_toggle', 'Limit pause to a recurring Bedtime / Quiet Hours window')) + '</label></div>' +
       '          <div class="two fields" id="q-dev-sched-times" hidden style="margin-bottom:8px;">' +
-      '            <div class="field"><label for="q-dev-sched-start">Pause From (24h HH:MM)</label><input id="q-dev-sched-start" type="time" class="q-mono" value="22:00"></div>' +
-      '            <div class="field"><label for="q-dev-sched-stop">Resume At (24h HH:MM)</label><input id="q-dev-sched-stop" type="time" class="q-mono" value="07:00"></div>' +
+      '            <div class="field"><label for="q-dev-sched-start">' + esc(tr('devices.modal_pause_from', 'Pause From (24h HH:MM)')) + '</label><input id="q-dev-sched-start" type="time" class="q-mono" value="22:00"></div>' +
+      '            <div class="field"><label for="q-dev-sched-stop">' + esc(tr('devices.modal_resume_at', 'Resume At (24h HH:MM)')) + '</label><input id="q-dev-sched-stop" type="time" class="q-mono" value="07:00"></div>' +
       '          </div>' +
       '          <div class="field" id="q-dev-sched-days-wrap" hidden style="margin-bottom:0;">' +
       '            <label>Active Days <span class="q-text-muted">(Leave all unchecked for every day)</span></label>' +
@@ -393,8 +402,8 @@
       '  <div class="actions" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
       '    <button type="button" class="ui mini secondary button" id="q-dev-wol-btn" hidden><i data-lucide="zap" class="q-icon q-icon-xs"></i><span>Wake-on-LAN</span></button>' +
       '    <div style="display:flex;gap:8px;margin-left:auto;">' +
-      '      <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '      <button type="button" class="ui primary button" id="q-dev-save-btn">Save Device Settings</button>' +
+      '      <button type="button" class="ui secondary cancel button">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+      '      <button type="button" class="ui primary button" id="q-dev-save-btn">' + esc(tr('devices.save_settings', 'Save Device Settings')) + '</button>' +
       '    </div>' +
       '  </div>' +
       '</div>'
@@ -640,37 +649,37 @@
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
-        '    <h1 class="q-page-title">Connected Devices</h1>' +
-        '    <p class="q-page-subtitle">See every device on your home network in one place — pause internet access, schedule bedtime, pin static IPs, or toggle parental controls.</p>' +
+        '    <h1 class="q-page-title">' + esc(tr('devices.page_title', 'Connected Devices')) + '</h1>' +
+        '    <p class="q-page-subtitle">' + esc(tr('devices.page_subtitle', 'See every device on your home network in one place — pause internet access, schedule bedtime, pin static IPs, or toggle parental controls.')) + '</p>' +
         '  </div>' +
         '  <div class="q-page-actions">' +
-        '    <button type="button" class="ui secondary small button" id="q-dev-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
+        '    <button type="button" class="ui secondary small button" id="q-dev-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('common.refresh', 'Refresh')) + '</span></button>' +
         '  </div>' +
         '</div>' +
 
         '<div class="q-kpi-grid" style="margin-bottom:var(--q-space-4);">' +
-        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Online Now</span><span class="q-kpi-icon"><i data-lucide="monitor-smartphone" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-text-success" id="q-dev-kpi-online">0</div><div class="q-kpi-sub">Active LAN &amp; VPN hosts</div></div>' +
-        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Known Devices</span><span class="q-kpi-icon"><i data-lucide="laptop" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-dev-kpi-total">0</div><div class="q-kpi-sub">DHCP, ARP, Static &amp; Peers</div></div>' +
-        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Internet Paused</span><span class="q-kpi-icon"><i data-lucide="pause-circle" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-text-danger" id="q-dev-kpi-paused">0</div><div class="q-kpi-sub">Blocked or bedtime scheduled</div></div>' +
-        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Static IPs</span><span class="q-kpi-icon"><i data-lucide="pin" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-dev-kpi-static">0</div><div class="q-kpi-sub">Pinned MAC reservations</div></div>' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('devices.kpi_online', 'Online Now')) + '</span><span class="q-kpi-icon"><i data-lucide="monitor-smartphone" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-text-success" id="q-dev-kpi-online">0</div><div class="q-kpi-sub">' + esc(tr('devices.kpi_online_sub', 'Active LAN & VPN hosts')) + '</div></div>' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('devices.kpi_known', 'Known Devices')) + '</span><span class="q-kpi-icon"><i data-lucide="laptop" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-dev-kpi-total">0</div><div class="q-kpi-sub">' + esc(tr('devices.kpi_known_sub', 'DHCP, ARP, Static & Peers')) + '</div></div>' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('devices.kpi_paused', 'Internet Paused')) + '</span><span class="q-kpi-icon"><i data-lucide="pause-circle" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-text-danger" id="q-dev-kpi-paused">0</div><div class="q-kpi-sub">' + esc(tr('devices.kpi_paused_sub', 'Blocked or bedtime scheduled')) + '</div></div>' +
+        '  <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('devices.kpi_static', 'Static IPs')) + '</span><span class="q-kpi-icon"><i data-lucide="pin" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-dev-kpi-static">0</div><div class="q-kpi-sub">' + esc(tr('devices.kpi_static_sub', 'Pinned MAC reservations')) + '</div></div>' +
         '</div>' +
 
         '<div class="q-card">' +
         '  <div class="q-toolbar">' +
         '    <div class="q-toolbar-left">' +
-        '      <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-dev-search" aria-label="Search connected devices" placeholder="Search name, IP, or MAC..."></div>' +
+        '      <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-dev-search" aria-label="' + esc(tr('devices.search_aria', 'Search connected devices')) + '" placeholder="' + esc(tr('devices.search_placeholder', 'Search name, IP, or MAC...')) + '"></div>' +
         '      <div class="q-dev-filter-pills">' +
-        '        <button type="button" class="q-dev-pill is-active" data-dev-filter="all">All</button>' +
-        '        <button type="button" class="q-dev-pill" data-dev-filter="online">Online</button>' +
-        '        <button type="button" class="q-dev-pill" data-dev-filter="paused">Paused</button>' +
-        '        <button type="button" class="q-dev-pill" data-dev-filter="static">Static IP</button>' +
+        '        <button type="button" class="q-dev-pill is-active" data-dev-filter="all">' + esc(tr('common.all', 'All')) + '</button>' +
+        '        <button type="button" class="q-dev-pill" data-dev-filter="online">' + esc(tr('common.online', 'Online')) + '</button>' +
+        '        <button type="button" class="q-dev-pill" data-dev-filter="paused">' + esc(tr('common.paused', 'Paused')) + '</button>' +
+        '        <button type="button" class="q-dev-pill" data-dev-filter="static">' + esc(tr('devices.filter_static', 'Static IP')) + '</button>' +
         '        <button type="button" class="q-dev-pill" data-dev-filter="vpn">WireGuard</button>' +
         '      </div>' +
         '    </div>' +
         '  </div>' +
         '  <div class="q-table-wrap">' +
         '    <table class="ui selectable striped table">' +
-        '      <thead><tr><th>Device</th><th style="width:112px;">Status</th><th style="width:168px;">IP Address</th><th style="width:144px;">MAC Address</th><th style="width:114px;">Connected</th><th class="q-dev-activity-col">Live Activity</th><th style="width:112px;">QoS</th><th style="width:180px;">Actions</th></tr></thead>' +
+        '      <thead><tr><th>' + esc(tr('devices.col_device', 'Device')) + '</th><th style="width:112px;">' + esc(tr('common.status', 'Status')) + '</th><th style="width:168px;">' + esc(tr('devices.col_ip', 'IP Address')) + '</th><th style="width:144px;">' + esc(tr('devices.col_mac', 'MAC Address')) + '</th><th style="width:114px;">' + esc(tr('devices.col_connected', 'Connected')) + '</th><th class="q-dev-activity-col">' + esc(tr('devices.col_activity', 'Live Activity')) + '</th><th style="width:112px;">QoS</th><th style="width:180px;">' + esc(tr('common.actions', 'Actions')) + '</th></tr></thead>' +
         '      <tbody id="q-dev-tbody"></tbody>' +
         '    </table>' +
         '  </div>' +

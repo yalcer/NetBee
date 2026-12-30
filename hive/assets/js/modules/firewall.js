@@ -11,6 +11,33 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+  function tn(k, count, params, fbOne, fbOther) {
+    return Hive.i18n ? Hive.i18n.tn(k, count, params, fbOne, fbOther) : (count === 1 ? fbOne : fbOther);
+  }
+
+  function actionLabel(act) {
+    var a = String(act || '').toLowerCase();
+    if (a === 'pass') return tr('firewall.badge_pass', 'PASS');
+    if (a === 'block') return tr('firewall.badge_block', 'BLOCK');
+    if (a === 'reject') return tr('firewall.badge_reject', 'REJECT');
+    return a.toUpperCase();
+  }
+
+  function weekdayShort(day) {
+    var d = String(day || '');
+    if (d === 'Monday') return tr('common.day_mon', 'Mon');
+    if (d === 'Tuesday') return tr('common.day_tue', 'Tue');
+    if (d === 'Wednesday') return tr('common.day_wed', 'Wed');
+    if (d === 'Thursday') return tr('common.day_thu', 'Thu');
+    if (d === 'Friday') return tr('common.day_fri', 'Fri');
+    if (d === 'Saturday') return tr('common.day_sat', 'Sat');
+    if (d === 'Sunday') return tr('common.day_sun', 'Sun');
+    return d.slice(0, 3);
+  }
+
   var state = {
     $root: null,
     mountToken: 0,
@@ -109,7 +136,7 @@
     var seen = {};
     var items = [];
     if (includeAny) {
-      items.push('<div class="item" data-value="">Any Interface</div>');
+      items.push('<div class="item" data-value="">' + esc(tr('firewall.any_interface', 'Any Interface')) + '</div>');
     }
     (state.interfaces || []).forEach(function (iface) {
       if (iface.device && !seen[iface.device]) {
@@ -140,7 +167,7 @@
     var esc = Hive.format.escapeHtml;
     var names = Object.keys(state.aliases || {});
     if (!names.length) {
-      $tbody.html('<tr><td colspan="5" style="text-align:center;padding:18px;color:var(--q-text-muted);">No local helper aliases defined.</td></tr>');
+      $tbody.html('<tr><td colspan="5" style="text-align:center;padding:18px;color:var(--q-text-muted);">' + esc(tr('firewall.aliases_empty', 'No local helper aliases defined.')) + '</td></tr>');
       return;
     }
     var html = names
@@ -153,8 +180,8 @@
           '  <td class="q-mono">' + esc((a.members || []).join(', ')) + '</td>' +
           '  <td class="q-text-secondary">' + esc(a.description) + '</td>' +
           '  <td><div class="q-row-actions">' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-al-edit-btn" data-name="' + esc(name) + '" aria-label="Edit alias ' + esc(name) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-al-del-btn" data-name="' + esc(name) + '" aria-label="Delete alias ' + esc(name) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-al-edit-btn" data-name="' + esc(name) + '" aria-label="' + esc(tr('firewall.edit_alias_aria', { name: name }, 'Edit alias {name}')) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-al-del-btn" data-name="' + esc(name) + '" aria-label="' + esc(tr('firewall.delete_alias_aria', { name: name }, 'Delete alias {name}')) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
           '  </div></td>' +
           '</tr>'
         );
@@ -166,12 +193,12 @@
 
   function resetAliasForm() {
     state.editingAliasName = null;
-    $('#q-al-form-title').text('Add Local Helper Alias');
+    $('#q-al-form-title').text(tr('firewall.add_alias_title', 'Add Local Helper Alias'));
     $('#q-al-name').val('');
     $('#q-al-type-dd').dropdown('set selected', 'network');
     $('#q-al-members').val('');
     $('#q-al-desc').val('');
-    $('#q-al-save-btn').text('Save Alias');
+    $('#q-al-save-btn').text(tr('firewall.save_alias', 'Save Alias'));
     $('#q-al-cancel-edit').attr('hidden', true);
     $('#q-al-name-field, #q-al-mem-field').removeClass('error');
     $('#q-al-name-err, #q-al-mem-err').attr('hidden', true);
@@ -182,7 +209,7 @@
     var name = $.trim($('#q-al-name').val()).toUpperCase();
     var type = $('#q-al-type').val() || 'network';
     var rawMembers = $.trim($('#q-al-members').val());
-    var description = $.trim($('#q-al-desc').val()) || 'Local helper alias';
+    var description = $.trim($('#q-al-desc').val()) || tr('firewall.alias_default_desc', 'Local helper alias');
     var members = rawMembers.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
 
     var ok = true;
@@ -191,11 +218,11 @@
 
     if (!v.isAliasName(name)) {
       $('#q-al-name-field').addClass('error');
-      $('#q-al-name-err').text('Use 2–32 letters, digits, or underscores starting with a letter.').removeAttr('hidden');
+      $('#q-al-name-err').text(tr('firewall.alias_name_err', 'Use 2–32 letters, digits, or underscores starting with a letter.')).removeAttr('hidden');
       ok = false;
     } else if (name !== state.editingAliasName && state.aliases[name]) {
       $('#q-al-name-field').addClass('error');
-      $('#q-al-name-err').text('An alias with this name already exists.').removeAttr('hidden');
+      $('#q-al-name-err').text(tr('firewall.alias_exists_err', 'An alias with this name already exists.')).removeAttr('hidden');
       ok = false;
     }
 
@@ -211,7 +238,11 @@
     }
     if (!membersValid) {
       $('#q-al-mem-field').addClass('error');
-      $('#q-al-mem-err').text(type === 'port' ? 'Enter 1–32 ports or ranges (e.g. 80, 443, 8000-8080).' : 'Enter 1–32 valid IP or CIDR targets of the same IP family.').removeAttr('hidden');
+      $('#q-al-mem-err').text(
+        type === 'port'
+          ? tr('firewall.alias_port_err', 'Enter 1–32 ports or ranges (e.g. 80, 443, 8000-8080).')
+          : tr('firewall.alias_addr_err', 'Enter 1–32 valid IP or CIDR targets of the same IP family.')
+      ).removeAttr('hidden');
       ok = false;
     }
     if (!ok) return;
@@ -221,10 +252,11 @@
     Hive.services.firewall
       .saveAlias({ originalName: origName, name: name, type: type, members: members, description: description })
       .then(function () {
+        var hasRefs = false;
         if (Hive.store) {
           var matchName = origName || name;
           var rules = Hive.store.getState().firewallRules || [];
-          var hasRefs = rules.some(function (r) {
+          hasRefs = rules.some(function (r) {
             return r.source === matchName || r.destination === matchName || r.port === matchName || r.srcPort === matchName;
           });
           if (hasRefs) {
@@ -242,51 +274,54 @@
         }
         resetAliasForm();
         Hive.ui.notify({
-          title: 'Alias Saved',
-          message: 'Alias ' + name + ' updated.' + (hasRefs ? ' Referenced rules staged — click Apply to sync nftables.' : ''),
+          title: tr('firewall.alias_saved_title', 'Alias Saved'),
+          message: hasRefs
+            ? tr('firewall.alias_saved_refs_msg', { name: name }, 'Alias {name} updated. Referenced rules staged — click Apply to sync nftables.')
+            : tr('firewall.alias_saved_msg', { name: name }, 'Alias {name} updated.'),
           type: 'success'
         });
       });
   }
 
   function renderModalsHtml() {
+    var esc = Hive.format.escapeHtml;
     var ifaceMenu = buildInterfaceItems(true);
     return (
       // Add / Edit Firewall Rule Modal
       '<div class="ui small modal" id="q-fw-rule-modal" role="dialog" aria-labelledby="q-fw-modal-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-fw-modal-title"><i data-lucide="shield" class="q-icon q-text-accent"></i><span id="q-fw-modal-heading">Add Firewall Rule</span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '    <span class="q-modal-header-title" id="q-fw-modal-title"><i data-lucide="shield" class="q-icon q-text-accent"></i><span id="q-fw-modal-heading">' + esc(tr('firewall.add_rule_title', 'Add Firewall Rule')) + '</span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
       '    <form class="ui form" id="q-fw-rule-form" novalidate>' +
       '      <div class="three fields">' +
-      '        <div class="field"><label>Traffic Scope (Chain)</label>' +
+      '        <div class="field"><label>' + esc(tr('firewall.field_chain', 'Traffic Scope (Chain)')) + '</label>' +
       '          <div class="ui fluid selection dropdown" id="q-fw-chain-dd" data-q-manual-init>' +
-      '            <input type="hidden" id="q-fw-chain" value="forward"><i class="dropdown icon"></i><div class="text">Forward (LAN / WG ↔ WAN)</div>' +
+      '            <input type="hidden" id="q-fw-chain" value="forward"><i class="dropdown icon"></i><div class="text">' + esc(tr('firewall.chain_forward_opt', 'Forward (LAN / WG ↔ WAN)')) + '</div>' +
       '            <div class="menu">' +
-      '              <div class="item" data-value="outbound">Outbound (LAN + Router)</div>' +
-      '              <div class="item" data-value="forward">Forward (LAN / WG ↔ WAN)</div>' +
-      '              <div class="item" data-value="output">Output (Router Self)</div>' +
-      '              <div class="item" data-value="input">Input (Inbound to Router)</div>' +
+      '              <div class="item" data-value="outbound">' + esc(tr('firewall.chain_outbound_opt', 'Outbound (LAN + Router)')) + '</div>' +
+      '              <div class="item" data-value="forward">' + esc(tr('firewall.chain_forward_opt', 'Forward (LAN / WG ↔ WAN)')) + '</div>' +
+      '              <div class="item" data-value="output">' + esc(tr('firewall.chain_output_opt', 'Output (Router Self)')) + '</div>' +
+      '              <div class="item" data-value="input">' + esc(tr('firewall.chain_input_opt', 'Input (Inbound to Router)')) + '</div>' +
       '            </div>' +
       '          </div>' +
       '        </div>' +
-      '        <div class="field"><label>Action</label>' +
+      '        <div class="field"><label>' + esc(tr('firewall.field_action', 'Action')) + '</label>' +
       '          <div class="ui fluid selection dropdown" id="q-fw-action-dd">' +
-      '            <input type="hidden" id="q-fw-action" value="block"><i class="dropdown icon"></i><div class="text">Block</div>' +
+      '            <input type="hidden" id="q-fw-action" value="block"><i class="dropdown icon"></i><div class="text">' + esc(tr('firewall.action_block', 'Block')) + '</div>' +
       '            <div class="menu">' +
-      '              <div class="item" data-value="pass">Pass (Accept)</div>' +
-      '              <div class="item" data-value="block">Block (Drop)</div>' +
-      '              <div class="item" data-value="reject">Reject</div>' +
+      '              <div class="item" data-value="pass">' + esc(tr('firewall.action_pass_opt', 'Pass (Accept)')) + '</div>' +
+      '              <div class="item" data-value="block">' + esc(tr('firewall.action_block_opt', 'Block (Drop)')) + '</div>' +
+      '              <div class="item" data-value="reject">' + esc(tr('firewall.action_reject', 'Reject')) + '</div>' +
       '            </div>' +
       '          </div>' +
       '        </div>' +
-      '        <div class="field"><label>Protocol</label>' +
+      '        <div class="field"><label>' + esc(tr('firewall.field_protocol', 'Protocol')) + '</label>' +
       '          <div class="ui fluid selection dropdown" id="q-fw-proto-dd" data-q-manual-init>' +
-      '            <input type="hidden" id="q-fw-proto" value="ANY"><i class="dropdown icon"></i><div class="text">ANY</div>' +
+      '            <input type="hidden" id="q-fw-proto" value="ANY"><i class="dropdown icon"></i><div class="text">' + esc(tr('firewall.proto_any', 'ANY')) + '</div>' +
       '            <div class="menu">' +
-      '              <div class="item" data-value="ANY">ANY (TCP / UDP / ICMP)</div>' +
+      '              <div class="item" data-value="ANY">' + esc(tr('firewall.proto_any_opt', 'ANY (TCP / UDP / ICMP)')) + '</div>' +
       '              <div class="item" data-value="TCP">TCP</div>' +
       '              <div class="item" data-value="UDP">UDP</div>' +
       '              <div class="item" data-value="TCP+UDP">TCP + UDP</div>' +
@@ -297,52 +332,52 @@
       '        </div>' +
       '      </div>' +
       '      <div class="field">' +
-      '        <label>Quick-Pick Connected Device (Optional — fills Source IP)</label>' +
+      '        <label>' + esc(tr('firewall.field_quick_device', 'Quick-Pick Connected Device (Optional — fills Source IP)')) + '</label>' +
       '        <div class="ui fluid search selection dropdown" id="q-fw-dev-dd" data-q-manual-init>' +
       '          <input type="hidden" id="q-fw-dev" value=""><i class="dropdown icon"></i>' +
-      '          <div class="default text">Select a connected or reserved LAN device...</div>' +
+      '          <div class="default text">' + esc(tr('firewall.quick_device_placeholder', 'Select a connected or reserved LAN device...')) + '</div>' +
       '          <div class="menu"></div>' +
       '        </div>' +
       '      </div>' +
       '      <div class="two fields">' +
-      '        <div class="field required" id="q-fw-src-field"><label for="q-fw-src">Source IP / CIDR / Alias</label><input id="q-fw-src" type="text" class="q-mono" value="any" placeholder="any, 192.168.10.50, LAN_NET"><span class="q-field-error" id="q-fw-src-err" hidden>Enter any, a valid IP/CIDR, or a defined alias.</span></div>' +
-      '        <div class="field required" id="q-fw-dst-field"><label for="q-fw-dst">Destination IP / CIDR / Alias</label><input id="q-fw-dst" type="text" class="q-mono" value="any" placeholder="any, 1.1.1.1, 2001:db8::/32"><span class="q-field-error" id="q-fw-dst-err" hidden>Enter any, a valid IP/CIDR, or a defined alias.</span></div>' +
+      '        <div class="field required" id="q-fw-src-field"><label for="q-fw-src">' + esc(tr('firewall.field_src_ip', 'Source IP / CIDR / Alias')) + '</label><input id="q-fw-src" type="text" class="q-mono" value="any" placeholder="any, 192.168.10.50, LAN_NET"><span class="q-field-error" id="q-fw-src-err" hidden>' + esc(tr('firewall.addr_err', 'Enter any, a valid IP/CIDR, or a defined alias.')) + '</span></div>' +
+      '        <div class="field required" id="q-fw-dst-field"><label for="q-fw-dst">' + esc(tr('firewall.field_dst_ip', 'Destination IP / CIDR / Alias')) + '</label><input id="q-fw-dst" type="text" class="q-mono" value="any" placeholder="any, 1.1.1.1, 2001:db8::/32"><span class="q-field-error" id="q-fw-dst-err" hidden>' + esc(tr('firewall.addr_err', 'Enter any, a valid IP/CIDR, or a defined alias.')) + '</span></div>' +
       '      </div>' +
       '      <div class="two fields">' +
-      '        <div class="field" id="q-fw-port-field"><label for="q-fw-port">Destination Port / Range</label><input id="q-fw-port" type="text" class="q-mono" value="any" placeholder="any, 443, 8000-8080"><span class="q-field-error" id="q-fw-port-err" hidden>Enter any, a port (1-65535), or a range (8000-8080).</span></div>' +
-      '        <div class="field"><label for="q-fw-desc">Rule Name / Description</label><input id="q-fw-desc" type="text" placeholder="Block IoT camera WAN egress"></div>' +
+      '        <div class="field" id="q-fw-port-field"><label for="q-fw-port">' + esc(tr('firewall.field_dst_port', 'Destination Port / Range')) + '</label><input id="q-fw-port" type="text" class="q-mono" value="any" placeholder="any, 443, 8000-8080"><span class="q-field-error" id="q-fw-port-err" hidden>' + esc(tr('firewall.port_err', 'Enter any, a port (1-65535), or a range (8000-8080).')) + '</span></div>' +
+      '        <div class="field"><label for="q-fw-desc">' + esc(tr('firewall.field_desc', 'Rule Name / Description')) + '</label><input id="q-fw-desc" type="text" placeholder="' + esc(tr('firewall.desc_placeholder', 'Block IoT camera WAN egress')) + '"></div>' +
       '      </div>' +
       '      <div class="field" style="padding:10px 12px;border-radius:var(--q-radius-sm);border:1px solid var(--q-border-subtle);background:var(--q-elevated);">' +
       '        <div class="q-collapsible-toggle-bar">' +
-      '          <span style="font-size:12.5px;font-weight:600;color:var(--q-text);">Advanced Packet Matching (Interfaces, MAC, Source Port, ICMP, DSCP, Logging)</span>' +
-      '          <button type="button" class="ui mini secondary button" id="q-fw-adv-match-toggle" aria-expanded="false"><span>Show Advanced</span></button>' +
+      '          <span style="font-size:12.5px;font-weight:600;color:var(--q-text);">' + esc(tr('firewall.adv_match_title', 'Advanced Packet Matching (Interfaces, MAC, Source Port, ICMP, DSCP, Logging)')) + '</span>' +
+      '          <button type="button" class="ui mini secondary button" id="q-fw-adv-match-toggle" aria-expanded="false"><span>' + esc(tr('firewall.show_advanced', 'Show Advanced')) + '</span></button>' +
       '        </div>' +
       '        <div id="q-fw-adv-match-body" hidden style="margin-top:12px;padding-top:12px;border-top:1px solid var(--q-border-subtle);">' +
       '          <div class="two fields">' +
-      '            <div class="field"><label>Inbound Interface (Input / Forward)</label>' +
+      '            <div class="field"><label>' + esc(tr('firewall.field_in_iface', 'Inbound Interface (Input / Forward)')) + '</label>' +
       '              <div class="ui fluid selection dropdown" id="q-fw-inif-dd">' +
-      '                <input type="hidden" id="q-fw-inif" value=""><i class="dropdown icon"></i><div class="text">Any Interface</div>' +
+      '                <input type="hidden" id="q-fw-inif" value=""><i class="dropdown icon"></i><div class="text">' + esc(tr('firewall.any_interface', 'Any Interface')) + '</div>' +
       '                <div class="menu">' + ifaceMenu + '</div>' +
       '              </div>' +
       '            </div>' +
-      '            <div class="field" id="q-fw-outif-wrap"><label>Outbound Interface (Forward / Output)</label>' +
+      '            <div class="field" id="q-fw-outif-wrap"><label>' + esc(tr('firewall.field_out_iface', 'Outbound Interface (Forward / Output)')) + '</label>' +
       '              <div class="ui fluid selection dropdown" id="q-fw-outif-dd">' +
-      '                <input type="hidden" id="q-fw-outif" value=""><i class="dropdown icon"></i><div class="text">Any Interface</div>' +
+      '                <input type="hidden" id="q-fw-outif" value=""><i class="dropdown icon"></i><div class="text">' + esc(tr('firewall.any_interface', 'Any Interface')) + '</div>' +
       '                <div class="menu">' + ifaceMenu + '</div>' +
       '              </div>' +
       '            </div>' +
       '          </div>' +
       '          <div class="two fields">' +
-      '            <div class="field" id="q-fw-mac-field"><label for="q-fw-mac">Source MAC (Optional)</label><input id="q-fw-mac" type="text" class="q-mono" placeholder="AA:BB:CC:DD:EE:FF"><span class="q-field-error" id="q-fw-mac-err" hidden>Enter 1–32 valid MAC addresses.</span></div>' +
-      '            <div class="field" id="q-fw-sport-field"><label for="q-fw-sport">Source Port / Range</label><input id="q-fw-sport" type="text" class="q-mono" value="any" placeholder="any, 1024-65535"><span class="q-field-error" id="q-fw-sport-err" hidden>Enter any, port, or range.</span></div>' +
+      '            <div class="field" id="q-fw-mac-field"><label for="q-fw-mac">' + esc(tr('firewall.field_src_mac', 'Source MAC (Optional)')) + '</label><input id="q-fw-mac" type="text" class="q-mono" placeholder="AA:BB:CC:DD:EE:FF"><span class="q-field-error" id="q-fw-mac-err" hidden>' + esc(tr('firewall.mac_err', 'Enter 1–32 valid MAC addresses.')) + '</span></div>' +
+      '            <div class="field" id="q-fw-sport-field"><label for="q-fw-sport">' + esc(tr('firewall.field_src_port', 'Source Port / Range')) + '</label><input id="q-fw-sport" type="text" class="q-mono" value="any" placeholder="any, 1024-65535"><span class="q-field-error" id="q-fw-sport-err" hidden>' + esc(tr('firewall.sport_err', 'Enter any, port, or range.')) + '</span></div>' +
       '          </div>' +
       '          <div class="two fields">' +
       '            <div class="field" id="q-fw-icmp-wrap">' +
-      '              <label>ICMP / ICMPv6 Type</label>' +
+      '              <label>' + esc(tr('firewall.field_icmp_type', 'ICMP / ICMPv6 Type')) + '</label>' +
       '              <div class="ui fluid selection dropdown" id="q-fw-icmptype-dd">' +
-      '                <input type="hidden" id="q-fw-icmptype" value=""><i class="dropdown icon"></i><div class="text">Any ICMP Type</div>' +
+      '                <input type="hidden" id="q-fw-icmptype" value=""><i class="dropdown icon"></i><div class="text">' + esc(tr('firewall.any_icmp_type', 'Any ICMP Type')) + '</div>' +
       '                <div class="menu">' +
-      '                  <div class="item" data-value="">Any ICMP Type</div>' +
+      '                  <div class="item" data-value="">' + esc(tr('firewall.any_icmp_type', 'Any ICMP Type')) + '</div>' +
       '                  <div class="item" data-value="echo-request">echo-request (Ping)</div>' +
       '                  <div class="item" data-value="echo-reply">echo-reply (Pong)</div>' +
       '                  <div class="item" data-value="destination-unreachable">destination-unreachable</div>' +
@@ -357,115 +392,115 @@
       '              </div>' +
       '            </div>' +
       '            <div class="field">' +
-      '              <label>QoS DSCP Remarking</label>' +
+      '              <label>' + esc(tr('firewall.field_dscp', 'QoS DSCP Remarking')) + '</label>' +
       '              <div class="ui fluid selection dropdown" id="q-fw-dscp-dd">' +
-      '                <input type="hidden" id="q-fw-dscp" value=""><i class="dropdown icon"></i><div class="text">No DSCP Change</div>' +
+      '                <input type="hidden" id="q-fw-dscp" value=""><i class="dropdown icon"></i><div class="text">' + esc(tr('firewall.dscp_none', 'No DSCP Change')) + '</div>' +
       '                <div class="menu">' +
-      '                  <div class="item" data-value="">No DSCP Change</div>' +
-      '                  <div class="item" data-value="ef">EF — Voice / Gaming (CAKE Voice Tin)</div>' +
-      '                  <div class="item" data-value="cs4">CS4 — Real-Time Video</div>' +
-      '                  <div class="item" data-value="af41">AF41 — Multimedia Streaming</div>' +
-      '                  <div class="item" data-value="cs3">CS3 — Call Signaling</div>' +
-      '                  <div class="item" data-value="af21">AF21 — Low-Latency Data</div>' +
-      '                  <div class="item" data-value="cs0">CS0 — Best Effort Reset</div>' +
-      '                  <div class="item" data-value="cs1">CS1 — Scavenger / Bulk (CAKE Bulk Tin)</div>' +
+      '                  <div class="item" data-value="">' + esc(tr('firewall.dscp_none', 'No DSCP Change')) + '</div>' +
+      '                  <div class="item" data-value="ef">' + esc(tr('firewall.dscp_ef', 'EF — Voice / Gaming (CAKE Voice Tin)')) + '</div>' +
+      '                  <div class="item" data-value="cs4">' + esc(tr('firewall.dscp_cs4', 'CS4 — Real-Time Video')) + '</div>' +
+      '                  <div class="item" data-value="af41">' + esc(tr('firewall.dscp_af41', 'AF41 — Multimedia Streaming')) + '</div>' +
+      '                  <div class="item" data-value="cs3">' + esc(tr('firewall.dscp_cs3', 'CS3 — Call Signaling')) + '</div>' +
+      '                  <div class="item" data-value="af21">' + esc(tr('firewall.dscp_af21', 'AF21 — Low-Latency Data')) + '</div>' +
+      '                  <div class="item" data-value="cs0">' + esc(tr('firewall.dscp_cs0', 'CS0 — Best Effort Reset')) + '</div>' +
+      '                  <div class="item" data-value="cs1">' + esc(tr('firewall.dscp_cs1', 'CS1 — Scavenger / Bulk (CAKE Bulk Tin)')) + '</div>' +
       '                </div>' +
       '              </div>' +
       '            </div>' +
       '          </div>' +
-      '          <div class="field" style="margin-bottom:0;"><div class="ui toggle checkbox" id="q-fw-log-chk"><input type="checkbox" id="q-fw-log"><label for="q-fw-log">Log matched packets (rate-limited)</label></div></div>' +
+      '          <div class="field" style="margin-bottom:0;"><div class="ui toggle checkbox" id="q-fw-log-chk"><input type="checkbox" id="q-fw-log"><label for="q-fw-log">' + esc(tr('firewall.field_log', 'Log matched packets (rate-limited)')) + '</label></div></div>' +
       '        </div>' +
       '      </div>' +
       '      <div class="field" id="q-fw-sched-field" style="padding:10px 12px;border-radius:var(--q-radius-sm);border:1px solid var(--q-border-subtle);background:var(--q-elevated);">' +
       '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
-      '          <div class="ui toggle checkbox" id="q-fw-sched-en-chk"><input type="checkbox" id="q-fw-sched-en"><label for="q-fw-sched-en" style="font-weight:600;">Enable Time Schedule (Active Window &amp; Days)</label></div>' +
+      '          <div class="ui toggle checkbox" id="q-fw-sched-en-chk"><input type="checkbox" id="q-fw-sched-en"><label for="q-fw-sched-en" style="font-weight:600;">' + esc(tr('firewall.field_sched_enable', 'Enable Time Schedule (Active Window & Days)')) + '</label></div>' +
       '          <div id="q-fw-sched-presets" style="display:flex;gap:4px;" hidden>' +
-      '            <button type="button" class="ui mini basic button q-fw-day-preset" data-days="Monday,Tuesday,Wednesday,Thursday,Friday">Weekdays</button>' +
-      '            <button type="button" class="ui mini basic button q-fw-day-preset" data-days="Saturday,Sunday">Weekends</button>' +
-      '            <button type="button" class="ui mini button q-btn-ghost q-fw-day-preset" data-days="">Clear</button>' +
+      '            <button type="button" class="ui mini basic button q-fw-day-preset" data-days="Monday,Tuesday,Wednesday,Thursday,Friday">' + esc(tr('firewall.preset_weekdays', 'Weekdays')) + '</button>' +
+      '            <button type="button" class="ui mini basic button q-fw-day-preset" data-days="Saturday,Sunday">' + esc(tr('firewall.preset_weekends', 'Weekends')) + '</button>' +
+      '            <button type="button" class="ui mini button q-btn-ghost q-fw-day-preset" data-days="">' + esc(tr('common.clear', 'Clear')) + '</button>' +
       '          </div>' +
       '        </div>' +
       '        <div id="q-fw-sched-body" style="margin-top:10px;" hidden>' +
       '          <div class="three fields" style="margin-bottom:6px;align-items:center;">' +
-      '            <div class="field"><label for="q-fw-start">Start Time (24h)</label><input id="q-fw-start" type="time" class="q-mono"></div>' +
-      '            <div class="field"><label for="q-fw-stop">Stop Time (24h)</label><input id="q-fw-stop" type="time" class="q-mono"></div>' +
-      '            <div class="field"><label>Active Days (empty = every day)</label>' +
+      '            <div class="field"><label for="q-fw-start">' + esc(tr('firewall.field_start_time', 'Start Time (24h)')) + '</label><input id="q-fw-start" type="time" class="q-mono"></div>' +
+      '            <div class="field"><label for="q-fw-stop">' + esc(tr('firewall.field_stop_time', 'Stop Time (24h)')) + '</label><input id="q-fw-stop" type="time" class="q-mono"></div>' +
+      '            <div class="field"><label>' + esc(tr('firewall.field_active_days', 'Active Days (empty = every day)')) + '</label>' +
       '              <div class="q-weekday-row" id="q-fw-weekdays">' +
-      '                <span class="q-weekday-chip" data-day="Monday" tabindex="0" role="checkbox" aria-checked="false">Mon</span>' +
-      '                <span class="q-weekday-chip" data-day="Tuesday" tabindex="0" role="checkbox" aria-checked="false">Tue</span>' +
-      '                <span class="q-weekday-chip" data-day="Wednesday" tabindex="0" role="checkbox" aria-checked="false">Wed</span>' +
-      '                <span class="q-weekday-chip" data-day="Thursday" tabindex="0" role="checkbox" aria-checked="false">Thu</span>' +
-      '                <span class="q-weekday-chip" data-day="Friday" tabindex="0" role="checkbox" aria-checked="false">Fri</span>' +
-      '                <span class="q-weekday-chip" data-day="Saturday" tabindex="0" role="checkbox" aria-checked="false">Sat</span>' +
-      '                <span class="q-weekday-chip" data-day="Sunday" tabindex="0" role="checkbox" aria-checked="false">Sun</span>' +
+      '                <span class="q-weekday-chip" data-day="Monday" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_mon', 'Mon')) + '</span>' +
+      '                <span class="q-weekday-chip" data-day="Tuesday" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_tue', 'Tue')) + '</span>' +
+      '                <span class="q-weekday-chip" data-day="Wednesday" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_wed', 'Wed')) + '</span>' +
+      '                <span class="q-weekday-chip" data-day="Thursday" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_thu', 'Thu')) + '</span>' +
+      '                <span class="q-weekday-chip" data-day="Friday" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_fri', 'Fri')) + '</span>' +
+      '                <span class="q-weekday-chip" data-day="Saturday" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_sat', 'Sat')) + '</span>' +
+      '                <span class="q-weekday-chip" data-day="Sunday" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_sun', 'Sun')) + '</span>' +
       '              </div>' +
       '            </div>' +
       '          </div>' +
-      '          <span class="q-field-error" id="q-fw-sched-err" hidden>Provide both Start and Stop times as distinct 24-hour HH:MM values (e.g. 22:00 to 07:00).</span>' +
+      '          <span class="q-field-error" id="q-fw-sched-err" hidden>' + esc(tr('firewall.sched_err', 'Provide both Start and Stop times as distinct 24-hour HH:MM values (e.g. 22:00 to 07:00).')) + '</span>' +
       '        </div>' +
       '      </div>' +
       '      <div class="field" style="margin-bottom:0;">' +
-      '        <div class="ui toggle checkbox" id="q-fw-enabled-chk"><input type="checkbox" id="q-fw-enabled" checked><label for="q-fw-enabled">Rule enabled</label></div>' +
+      '        <div class="ui toggle checkbox" id="q-fw-enabled-chk"><input type="checkbox" id="q-fw-enabled" checked><label for="q-fw-enabled">' + esc(tr('firewall.field_enabled', 'Rule enabled')) + '</label></div>' +
       '      </div>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
-      '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-fw-save-btn">Save Rule</button>' +
+      '    <button type="button" class="ui secondary cancel button">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+      '    <button type="button" class="ui primary button" id="q-fw-save-btn">' + esc(tr('firewall.save_rule', 'Save Rule')) + '</button>' +
       '  </div>' +
       '</div>' +
 
       // Local Helper Aliases Modal
       '<div class="ui modal" id="q-fw-aliases-modal" role="dialog" aria-labelledby="q-fw-aliases-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-fw-aliases-title"><i data-lucide="tag" class="q-icon q-text-accent"></i><span>Local Helper Aliases</span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '    <span class="q-modal-header-title" id="q-fw-aliases-title"><i data-lucide="tag" class="q-icon q-text-accent"></i><span>' + esc(tr('firewall.aliases_modal_title', 'Local Helper Aliases')) + '</span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
-      '    <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">Reusable network, host, and port shortcuts expanded to concrete IPs/ports when rules are applied. Alias definitions are saved on the router (<code>state.json</code>) across devices and included in configuration backups.</p>' +
-      '    <div class="q-table-wrap" style="margin-bottom:var(--q-space-4);"><table class="ui compact striped table"><thead><tr><th>Alias</th><th>Type</th><th>Target</th><th>Purpose</th><th style="width:78px;">Edit</th></tr></thead><tbody id="q-fw-aliases-tbody"></tbody></table></div>' +
+      '    <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">' + esc(tr('firewall.aliases_modal_desc', 'Reusable network, host, and port shortcuts expanded to concrete IPs/ports when rules are applied. Alias definitions are saved on the router (state.json) across devices and included in configuration backups.')) + '</p>' +
+      '    <div class="q-table-wrap" style="margin-bottom:var(--q-space-4);"><table class="ui compact striped table"><thead><tr><th>' + esc(tr('firewall.col_alias', 'Alias')) + '</th><th>' + esc(tr('common.type', 'Type')) + '</th><th>' + esc(tr('firewall.col_target', 'Target')) + '</th><th>' + esc(tr('firewall.col_purpose', 'Purpose')) + '</th><th style="width:78px;">' + esc(tr('common.edit', 'Edit')) + '</th></tr></thead><tbody id="q-fw-aliases-tbody"></tbody></table></div>' +
       '    <form class="ui form" id="q-al-form" novalidate style="padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
       '      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--q-space-3);">' +
-      '        <strong id="q-al-form-title" style="color:var(--q-text);">Add Local Helper Alias</strong>' +
-      '        <button type="button" class="ui mini button q-btn-ghost" id="q-al-cancel-edit" hidden>Cancel Edit</button>' +
+      '        <strong id="q-al-form-title" style="color:var(--q-text);">' + esc(tr('firewall.add_alias_title', 'Add Local Helper Alias')) + '</strong>' +
+      '        <button type="button" class="ui mini button q-btn-ghost" id="q-al-cancel-edit" hidden>' + esc(tr('firewall.cancel_edit', 'Cancel Edit')) + '</button>' +
       '      </div>' +
       '      <div class="three fields">' +
-      '        <div class="field required" id="q-al-name-field"><label for="q-al-name">Alias Name</label><input id="q-al-name" type="text" class="q-mono" placeholder="NAS_HOST"><span class="q-field-error" id="q-al-name-err" hidden>Use 2–32 letters, digits, or underscores.</span></div>' +
-      '        <div class="field"><label>Type</label><div class="ui fluid selection dropdown" id="q-al-type-dd"><input type="hidden" id="q-al-type" value="network"><i class="dropdown icon"></i><div class="text">network</div><div class="menu"><div class="item" data-value="network">network (CIDR)</div><div class="item" data-value="host">host (IP)</div><div class="item" data-value="port">port (Port / Range)</div></div></div></div>' +
-      '        <div class="field required" id="q-al-mem-field"><label for="q-al-members">Target Value</label><input id="q-al-members" type="text" class="q-mono" placeholder="192.168.10.20 or 8000-8080"><span class="q-field-error" id="q-al-mem-err" hidden>Enter a valid IP/CIDR or port/range.</span></div>' +
+      '        <div class="field required" id="q-al-name-field"><label for="q-al-name">' + esc(tr('firewall.alias_name_label', 'Alias Name')) + '</label><input id="q-al-name" type="text" class="q-mono" placeholder="NAS_HOST"><span class="q-field-error" id="q-al-name-err" hidden>' + esc(tr('firewall.alias_name_hint_err', 'Use 2–32 letters, digits, or underscores.')) + '</span></div>' +
+      '        <div class="field"><label>' + esc(tr('common.type', 'Type')) + '</label><div class="ui fluid selection dropdown" id="q-al-type-dd"><input type="hidden" id="q-al-type" value="network"><i class="dropdown icon"></i><div class="text">' + esc(tr('firewall.alias_type_network', 'network (CIDR)')) + '</div><div class="menu"><div class="item" data-value="network">' + esc(tr('firewall.alias_type_network', 'network (CIDR)')) + '</div><div class="item" data-value="host">' + esc(tr('firewall.alias_type_host', 'host (IP)')) + '</div><div class="item" data-value="port">' + esc(tr('firewall.alias_type_port', 'port (Port / Range)')) + '</div></div></div></div>' +
+      '        <div class="field required" id="q-al-mem-field"><label for="q-al-members">' + esc(tr('firewall.alias_target_label', 'Target Value')) + '</label><input id="q-al-members" type="text" class="q-mono" placeholder="' + esc(tr('firewall.alias_target_placeholder', '192.168.10.20 or 8000-8080')) + '"><span class="q-field-error" id="q-al-mem-err" hidden>' + esc(tr('firewall.alias_target_err', 'Enter a valid IP/CIDR or port/range.')) + '</span></div>' +
       '      </div>' +
       '      <div style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;">' +
-      '        <div class="field" style="flex:1;min-width:220px;margin:0;"><label for="q-al-desc">Description</label><input id="q-al-desc" type="text" placeholder="Home NAS server"></div>' +
-      '        <button type="submit" class="ui primary small button" id="q-al-save-btn" style="height:38px;">Save Alias</button>' +
+      '        <div class="field" style="flex:1;min-width:220px;margin:0;"><label for="q-al-desc">' + esc(tr('common.description', 'Description')) + '</label><input id="q-al-desc" type="text" placeholder="' + esc(tr('firewall.alias_desc_placeholder', 'Home NAS server')) + '"></div>' +
+      '        <button type="submit" class="ui primary small button" id="q-al-save-btn" style="height:38px;">' + esc(tr('firewall.save_alias', 'Save Alias')) + '</button>' +
       '      </div>' +
       '    </form>' +
       '  </div>' +
-      '  <div class="actions"><button type="button" class="ui secondary cancel button">Close</button></div>' +
+      '  <div class="actions"><button type="button" class="ui secondary cancel button">' + esc(tr('common.close', 'Close')) + '</button></div>' +
       '</div>' +
 
       // Raw Custom .nft & Live Ruleset Inspector Modal
       '<div class="ui modal" id="q-fw-raw-modal" role="dialog" aria-labelledby="q-fw-raw-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-fw-raw-title"><i data-lucide="file-code" class="q-icon q-text-accent"></i><span>Advanced Policy Rules &amp; Active Ruleset</span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '    <span class="q-modal-header-title" id="q-fw-raw-title"><i data-lucide="file-code" class="q-icon q-text-accent"></i><span>' + esc(tr('firewall.raw_modal_title', 'Advanced Policy Rules & Active Ruleset')) + '</span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content" id="q-fw-raw-tabs-ctx">' +
       '    <div class="ui secondary pointing menu" data-tab-context="#q-fw-raw-tabs-ctx" style="margin-bottom:var(--q-space-3);">' +
-      '      <a class="item active" data-tab="dropin">Advanced Policy Statements</a>' +
-      '      <a class="item" data-tab="ruleset" id="q-fw-load-ruleset-tab">Active Kernel Ruleset</a>' +
+      '      <a class="item active" data-tab="dropin">' + esc(tr('firewall.tab_dropin', 'Advanced Policy Statements')) + '</a>' +
+      '      <a class="item" data-tab="ruleset" id="q-fw-load-ruleset-tab">' + esc(tr('firewall.tab_ruleset', 'Active Kernel Ruleset')) + '</a>' +
       '    </div>' +
       '    <div class="ui tab active q-tab-plain" data-tab="dropin">' +
-      '      <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">Syntax-validated atomically prior to activation and protected by the 60-second automatic rollback safeguard.</p>' +
-      '      <div class="ui form"><div class="field"><textarea id="q-fw-raw-editor" rows="12" class="q-mono" placeholder="# Optional custom nftables policy statements"></textarea></div></div>' +
+      '      <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">' + esc(tr('firewall.raw_dropin_desc', 'Syntax-validated atomically prior to activation and protected by the 60-second automatic rollback safeguard.')) + '</p>' +
+      '      <div class="ui form"><div class="field"><textarea id="q-fw-raw-editor" rows="12" class="q-mono" placeholder="' + esc(tr('firewall.raw_placeholder', '# Optional custom nftables policy statements')) + '"></textarea></div></div>' +
       '      <div style="display:flex;justify-content:flex-end;margin-top:var(--q-space-3);">' +
-      '        <button type="button" class="ui primary small button" id="q-fw-raw-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Validate &amp; Apply Drop-In</span></button>' +
+      '        <button type="button" class="ui primary small button" id="q-fw-raw-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>' + esc(tr('firewall.validate_apply_dropin', 'Validate & Apply Drop-In')) + '</span></button>' +
       '      </div>' +
       '    </div>' +
       '    <div class="ui tab q-tab-plain" data-tab="ruleset">' +
-      '      <pre class="q-code-block" id="q-fw-ruleset-pre" style="max-height:380px;">Loading active kernel ruleset...</pre>' +
+      '      <pre class="q-code-block" id="q-fw-ruleset-pre" style="max-height:380px;">' + esc(tr('firewall.loading_ruleset', 'Loading active kernel ruleset...')) + '</pre>' +
       '    </div>' +
       '  </div>' +
-      '  <div class="actions"><button type="button" class="ui secondary cancel button">Close</button></div>' +
+      '  <div class="actions"><button type="button" class="ui secondary cancel button">' + esc(tr('common.close', 'Close')) + '</button></div>' +
       '</div>'
     );
   }
@@ -490,17 +525,17 @@
     var wanMode = String((stFull.wanConfig && stFull.wanConfig.mode) || 'dhcp').toLowerCase();
     var isPpp = wanMode === 'pppoe' || wanMode === 'ont_vlan';
     if (cfg.offloadActive) {
-      $badge.attr('class', 'ui mini label q-status-success q-mono').text('Fastpath Active');
+      $badge.attr('class', 'ui mini label q-status-success q-mono').text(tr('firewall.offload_active', 'Fastpath Active'));
     } else if (cfg.flowOffload && sqmOn) {
-      $badge.attr('class', 'ui mini label q-status-warning q-mono').text('Paused (SQM Active)');
+      $badge.attr('class', 'ui mini label q-status-warning q-mono').text(tr('firewall.offload_paused_sqm', 'Paused (SQM Active)'));
     } else if (cfg.flowOffload && wgClientOn) {
-      $badge.attr('class', 'ui mini label q-status-warning q-mono').text('Paused (VPN Client Active)');
+      $badge.attr('class', 'ui mini label q-status-warning q-mono').text(tr('firewall.offload_paused_vpn', 'Paused (VPN Client Active)'));
     } else if (cfg.flowOffload && isPpp) {
-      $badge.attr('class', 'ui mini label q-status-warning q-mono').text('Bypassed (PPPoE WAN)');
+      $badge.attr('class', 'ui mini label q-status-warning q-mono').text(tr('firewall.offload_bypassed_pppoe', 'Bypassed (PPPoE WAN)'));
     } else if (cfg.flowOffload) {
-      $badge.attr('class', 'ui mini label q-status-warning q-mono').text('Configured (Pending)');
+      $badge.attr('class', 'ui mini label q-status-warning q-mono').text(tr('firewall.offload_pending', 'Configured (Pending)'));
     } else {
-      $badge.attr('class', 'ui mini label q-badge-square q-mono').text('Offload Disabled');
+      $badge.attr('class', 'ui mini label q-badge-square q-mono').text(tr('firewall.offload_disabled', 'Offload Disabled'));
     }
 
     var $v6Badge = state.$root.find('#q-fw-ipv6-badge');
@@ -510,13 +545,13 @@
       if (v6On) {
         $v6Badge
           .attr('class', 'ui mini label q-status-info q-badge-square q-mono')
-          .attr('title', 'IPv6 active — RFC 4890/6092 stateful WAN drop, RFC 5095 RH0 drop, NDP HopLimit=255, WAN bogon filter, and accept_ra=0 enforced')
-          .text('IPv6 Shield: Stateful · RH0 · NDP HL=255');
+          .attr('title', tr('firewall.ipv6_active_tip', 'IPv6 active — RFC 4890/6092 stateful WAN drop, RFC 5095 RH0 drop, NDP HopLimit=255, WAN bogon filter, and accept_ra=0 enforced'))
+          .text(tr('firewall.ipv6_active_badge', 'IPv6 Shield: Stateful · RH0 · NDP HL=255'));
       } else {
         $v6Badge
           .attr('class', 'ui mini label q-badge-square q-mono')
-          .attr('title', 'IPv6 is opt-in and disabled by default — all WAN and forwarded IPv6 traffic is blocked by the firewall gate. Enable in Network → Interfaces.')
-          .text('IPv6: Disabled (Blocked)');
+          .attr('title', tr('firewall.ipv6_disabled_tip', 'IPv6 is opt-in and disabled by default — all WAN and forwarded IPv6 traffic is blocked by the firewall gate. Enable in Network → Interfaces.'))
+          .text(tr('firewall.ipv6_disabled_badge', 'IPv6: Disabled (Blocked)'));
       }
     }
   }
@@ -529,15 +564,23 @@
 
     var $policy = state.$root.find('#q-fw-zone-policy');
     if (state.activeChain === 'all') {
-      $policy.html('Showing all chains · <strong class="q-mono">' + rows.length + ' custom rules</strong>');
+      $policy.html(
+        esc(tr('firewall.policy_all_prefix', 'Showing all chains')) +
+        ' · <strong class="q-mono">' + esc(tn('firewall.custom_rule_count', rows.length, null, '{count} custom rule', '{count} custom rules')) + '</strong>'
+      );
     } else if (state.activeChain === 'input') {
-      $policy.html('Router Input Policy · WAN Default: <span class="ui label q-status-danger q-badge-square q-mono">DROP</span> · LAN: <span class="ui label q-status-success q-badge-square q-mono">ALLOW</span>');
+      $policy.html(
+        esc(tr('firewall.policy_input_prefix', 'Router Input Policy · WAN Default:')) +
+        ' <span class="ui label q-status-danger q-badge-square q-mono">' + esc(tr('firewall.verdict_drop', 'DROP')) + '</span> · ' +
+        esc(tr('firewall.policy_input_lan', 'LAN:')) +
+        ' <span class="ui label q-status-success q-badge-square q-mono">' + esc(tr('firewall.verdict_allow', 'ALLOW')) + '</span>'
+      );
     } else if (state.activeChain === 'output') {
-      $policy.html('Router Output Policy · Filters traffic originating from the router itself');
+      $policy.html(esc(tr('firewall.policy_output', 'Router Output Policy · Filters traffic originating from the router itself')));
     } else if (state.activeChain === 'outbound') {
-      $policy.html('Global Outbound Policy · Enforced on both LAN/VPN transit (Forward) and Router (Output)');
+      $policy.html(esc(tr('firewall.policy_outbound', 'Global Outbound Policy · Enforced on both LAN/VPN transit (Forward) and Router (Output)')));
     } else {
-      $policy.html('Transit Forward Policy · Evaluated prior to default LAN/VPN outbound allow');
+      $policy.html(esc(tr('firewall.policy_forward', 'Transit Forward Policy · Evaluated prior to default LAN/VPN outbound allow')));
     }
 
     var counts = { all: state.rules.length, outbound: 0, forward: 0, output: 0, input: 0 };
@@ -552,9 +595,9 @@
     var isFiltered = Boolean(state.search) || state.actionFilter !== 'all';
     var $hint = state.$root.find('#q-fw-dnd-hint');
     if (isFiltered) {
-      $hint.addClass('is-locked').html('<i data-lucide="lock" class="q-icon" style="width:12px;height:12px;"></i><span>Clear filters to drag &amp; reorder</span>');
+      $hint.addClass('is-locked').html('<i data-lucide="lock" class="q-icon" style="width:12px;height:12px;"></i><span>' + esc(tr('firewall.dnd_locked', 'Clear filters to drag & reorder')) + '</span>');
     } else {
-      $hint.removeClass('is-locked').html('<i data-lucide="grip-vertical" class="q-icon" style="width:12px;height:12px;"></i><span>Drag rows to reorder priority</span>');
+      $hint.removeClass('is-locked').html('<i data-lucide="grip-vertical" class="q-icon" style="width:12px;height:12px;"></i><span>' + esc(tr('firewall.dnd_hint', 'Drag rows to reorder priority')) + '</span>');
     }
 
     var $tbody = state.$root.find('#q-fw-tbody');
@@ -564,9 +607,9 @@
       $tbody.html(Hive.ui.renderEmptyRow({
         colspan: 10,
         icon: 'shield-check',
-        title: 'No custom firewall rules in this view',
-        message: 'NetBee base hardened nftables protection remains active. Add a custom rule to allow, block, or schedule specific traffic.',
-        ctaLabel: 'Add Rule',
+        title: tr('firewall.empty_title', 'No custom firewall rules in this view'),
+        message: tr('firewall.empty_msg', 'NetBee base hardened nftables protection remains active. Add a custom rule to allow, block, or schedule specific traffic.'),
+        ctaLabel: tr('firewall.add_rule', 'Add Rule'),
         ctaTrigger: '#q-fw-add-btn'
       }));
       if (Hive.icons) Hive.icons.render(state.$root[0]);
@@ -591,7 +634,7 @@
         if (state.lastReorderedId === r.id) rowClasses.push('q-rule-reordered');
 
         var handleAttrs = canDrag
-          ? 'tabindex="0" role="button" title="Drag to reorder (or press Arrow Up / Down)" aria-label="Reorder rule ' + esc(r.id) + '"'
+          ? 'tabindex="0" role="button" title="' + esc(tr('firewall.drag_reorder_tip', 'Drag to reorder (or press Arrow Up / Down)')) + '" aria-label="' + esc(tr('firewall.reorder_rule_aria', { id: r.id }, 'Reorder rule {id}')) + '"'
           : 'tabindex="-1" aria-disabled="true"';
 
         var chLabel = (r.chain || 'input').toUpperCase();
@@ -613,9 +656,9 @@
           extraBadges += ' <span class="ui mini label q-status-info q-badge-square q-mono">DSCP ' + esc(String(r.setDscp).toUpperCase()) + '</span>';
         }
         if ((r.weekdays && r.weekdays.length) || (r.startTime && r.stopTime)) {
-          var dayShort = (r.weekdays || []).map(function (w) { return String(w).slice(0, 3); }).join(',');
+          var dayShort = (r.weekdays || []).map(weekdayShort).join(',');
           var timeLbl = (r.startTime && r.stopTime) ? (r.startTime + '–' + r.stopTime) : '';
-          extraBadges += ' <span class="ui mini label q-badge-square q-mono" title="Time-scheduled rule">' + esc((dayShort ? dayShort + ' ' : '') + timeLbl) + '</span>';
+          extraBadges += ' <span class="ui mini label q-badge-square q-mono" title="' + esc(tr('firewall.scheduled_rule_tip', 'Time-scheduled rule')) + '">' + esc((dayShort ? dayShort + ' ' : '') + timeLbl) + '</span>';
         }
 
         var ctr = (state.counters && state.counters[r.id]) || null;
@@ -627,8 +670,8 @@
 
         var touchReorderHtml = canDrag
           ? '<span class="q-touch-reorder-btns">' +
-            '  <button type="button" class="ui mini icon button q-btn-ghost q-fw-move-btn" data-id="' + esc(r.id) + '" data-dir="up"' + (idx === 0 ? ' disabled' : '') + ' title="Move rule up" aria-label="Move rule ' + esc(r.id) + ' up"><i data-lucide="arrow-up" class="q-icon q-icon-sm"></i></button>' +
-            '  <button type="button" class="ui mini icon button q-btn-ghost q-fw-move-btn" data-id="' + esc(r.id) + '" data-dir="down"' + (idx === rows.length - 1 ? ' disabled' : '') + ' title="Move rule down" aria-label="Move rule ' + esc(r.id) + ' down"><i data-lucide="arrow-down" class="q-icon q-icon-sm"></i></button>' +
+            '  <button type="button" class="ui mini icon button q-btn-ghost q-fw-move-btn" data-id="' + esc(r.id) + '" data-dir="up"' + (idx === 0 ? ' disabled' : '') + ' title="' + esc(tr('firewall.move_up', 'Move rule up')) + '" aria-label="' + esc(tr('firewall.move_up_aria', { id: r.id }, 'Move rule {id} up')) + '"><i data-lucide="arrow-up" class="q-icon q-icon-sm"></i></button>' +
+            '  <button type="button" class="ui mini icon button q-btn-ghost q-fw-move-btn" data-id="' + esc(r.id) + '" data-dir="down"' + (idx === rows.length - 1 ? ' disabled' : '') + ' title="' + esc(tr('firewall.move_down', 'Move rule down')) + '" aria-label="' + esc(tr('firewall.move_down_aria', { id: r.id }, 'Move rule {id} down')) + '"><i data-lucide="arrow-down" class="q-icon q-icon-sm"></i></button>' +
             '</span>'
           : '';
 
@@ -643,18 +686,18 @@
                  touchReorderHtml +
           '    </div>' +
           '  </td>' +
-          '  <td><span class="ui label ' + fmt.actionBadgeClass(r.action) + ' q-badge-square q-mono">' + esc(r.action.toUpperCase()) + '</span></td>' +
+          '  <td><span class="ui label ' + fmt.actionBadgeClass(r.action) + ' q-badge-square q-mono">' + esc(actionLabel(r.action)) + '</span></td>' +
           '  <td><span class="ui label ' + chCls + ' q-badge-square q-mono">' + esc(chLabel) + '</span><span class="q-rule-desc q-mono">' + ifSummary + '</span></td>' +
           '  <td class="q-mono">' + protoHtml + '</td>' +
           '  <td>' + srcHtml + '</td>' +
           '  <td>' + formatEndpoint(r.destination) + (r.port && r.port !== 'any' ? ' <span class="q-text-muted">:</span> ' + formatEndpoint(r.port) : '') + extraBadges + '<span class="q-rule-desc">' + esc(r.description) + '</span></td>' +
           '  <td>' + hitHtml + '</td>' +
-          '  <td class="q-mono q-text-secondary">' + (r.log ? '<span class="ui mini label q-badge-square q-status-warning">LOG</span>' : '<span class="q-text-muted">—</span>') + '</td>' +
-          '  <td><div class="ui fitted toggle checkbox q-fw-toggle" data-id="' + esc(r.id) + '"><input type="checkbox"' + (r.enabled ? ' checked' : '') + ' aria-label="Toggle rule ' + esc(r.id) + '"><label></label></div></td>' +
+          '  <td class="q-mono q-text-secondary">' + (r.log ? '<span class="ui mini label q-badge-square q-status-warning">' + esc(tr('firewall.badge_log', 'LOG')) + '</span>' : '<span class="q-text-muted">—</span>') + '</td>' +
+          '  <td><div class="ui fitted toggle checkbox q-fw-toggle" data-id="' + esc(r.id) + '"><input type="checkbox"' + (r.enabled ? ' checked' : '') + ' aria-label="' + esc(tr('firewall.toggle_rule_aria', { id: r.id }, 'Toggle rule {id}')) + '"><label></label></div></td>' +
           '  <td>' +
           '    <div class="q-row-actions">' +
-          '      <button type="button" class="ui mini icon button q-btn-ghost q-fw-edit-btn" data-id="' + esc(r.id) + '" title="Edit rule" aria-label="Edit rule ' + esc(r.id) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
-          '      <button type="button" class="ui mini icon button q-btn-ghost q-fw-del-btn" data-id="' + esc(r.id) + '" title="Delete rule" aria-label="Delete rule ' + esc(r.id) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
+          '      <button type="button" class="ui mini icon button q-btn-ghost q-fw-edit-btn" data-id="' + esc(r.id) + '" title="' + esc(tr('firewall.edit_rule', 'Edit rule')) + '" aria-label="' + esc(tr('firewall.edit_rule_aria', { id: r.id }, 'Edit rule {id}')) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
+          '      <button type="button" class="ui mini icon button q-btn-ghost q-fw-del-btn" data-id="' + esc(r.id) + '" title="' + esc(tr('firewall.delete_rule', 'Delete rule')) + '" aria-label="' + esc(tr('firewall.delete_rule_aria', { id: r.id }, 'Delete rule {id}')) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
           '    </div>' +
           '  </td>' +
           '</tr>'
@@ -751,7 +794,7 @@
     var esc = Hive.format.escapeHtml;
     var st = Hive.store.getState();
     var seen = {};
-    var items = ['<div class="item" data-value="">Any / Enter IP manually</div>'];
+    var items = ['<div class="item" data-value="">' + esc(tr('firewall.dev_picker_manual', 'Any / Enter IP manually')) + '</div>'];
     var addDev = function (ip, label, tag) {
       var cleanIp = String(ip || '').trim();
       if (!cleanIp || seen[cleanIp]) return;
@@ -759,7 +802,7 @@
       var nameTxt = label && label !== cleanIp ? (label + ' — ' + cleanIp) : cleanIp;
       items.push('<div class="item" data-value="' + esc(cleanIp) + '">' + esc(nameTxt) + (tag ? ' <span class="ui mini label">' + esc(tag) + '</span>' : '') + '</div>');
     };
-    ((st.dhcp && st.dhcp.reservations) || []).forEach(function (r) { addDev(r.ip, r.hostname, 'Static'); });
+    ((st.dhcp && st.dhcp.reservations) || []).forEach(function (r) { addDev(r.ip, r.hostname, tr('common.static', 'Static')); });
     ((st.dhcp && st.dhcp.leases) || []).forEach(function (l) { addDev(l.ip, l.hostname, 'DHCP'); });
     (st.neighbors || []).forEach(function (n) {
       if (n.ip && n.ip.indexOf(':') === -1) addDev(n.ip, n.hostname || n.mac, 'LAN');
@@ -792,7 +835,9 @@
 
     populateRuleDevicePicker();
     $('#q-fw-dev-dd').dropdown('clear');
-    $('#q-fw-modal-heading').text(r ? 'Edit Firewall Rule (' + r.id + ')' : 'Add Firewall Rule');
+    $('#q-fw-modal-heading').text(
+      r ? tr('firewall.edit_rule_title', { id: r.id }, 'Edit Firewall Rule ({id})') : tr('firewall.add_rule_title', 'Add Firewall Rule')
+    );
     $('#q-fw-chain-dd')
       .dropdown({ onChange: function (val) { syncRuleProtoAndChain(undefined, val); } })
       .dropdown('set selected', chain);
@@ -838,7 +883,7 @@
     $('#q-fw-adv-match-toggle')
       .attr('aria-expanded', String(hasAdvMatch))
       .find('span')
-      .text(hasAdvMatch ? 'Hide Advanced' : 'Show Advanced');
+      .text(hasAdvMatch ? tr('firewall.hide_advanced', 'Hide Advanced') : tr('firewall.show_advanced', 'Show Advanced'));
 
     $('#q-fw-src-field, #q-fw-dst-field, #q-fw-mac-field, #q-fw-sport-field, #q-fw-port-field, #q-fw-sched-field').removeClass('error');
     $('#q-fw-src-err, #q-fw-dst-err, #q-fw-mac-err, #q-fw-sport-err, #q-fw-port-err, #q-fw-sched-err').attr('hidden', true);
@@ -866,7 +911,7 @@
     var startTime = schedEnabled ? $.trim($('#q-fw-start').val()) : '';
     var stopTime = schedEnabled ? $.trim($('#q-fw-stop').val()) : '';
     var weekdays = schedEnabled ? readWeekdayChips() : [];
-    var description = $.trim($('#q-fw-desc').val()) || (action.toUpperCase() + ' ' + protocol + ' rule');
+    var description = $.trim($('#q-fw-desc').val()) || tr('firewall.default_rule_desc', { action: action.toUpperCase(), proto: protocol }, '{action} {proto} rule');
     var log = $('#q-fw-log').is(':checked');
     var enabled = $('#q-fw-enabled').is(':checked');
 
@@ -876,12 +921,12 @@
 
     if (!v.isAddressSpec(source, state.aliases)) {
       $('#q-fw-src-field').addClass('error');
-      $('#q-fw-src-err').text('Enter any, a valid IP/CIDR, or a defined alias.').removeAttr('hidden');
+      $('#q-fw-src-err').text(tr('firewall.addr_err', 'Enter any, a valid IP/CIDR, or a defined alias.')).removeAttr('hidden');
       ok = false;
     }
     if (!v.isAddressSpec(destination, state.aliases)) {
       $('#q-fw-dst-field').addClass('error');
-      $('#q-fw-dst-err').text('Enter any, a valid IP/CIDR, or a defined alias.').removeAttr('hidden');
+      $('#q-fw-dst-err').text(tr('firewall.addr_err', 'Enter any, a valid IP/CIDR, or a defined alias.')).removeAttr('hidden');
       ok = false;
     }
     if (srcMac && !v.isMacSpec(srcMac)) {
@@ -894,12 +939,12 @@
     var resDst = resolveSingleAddr(destination, state.aliases);
     if (ok && resSrc && resDst && v.isIPv6(resSrc) !== v.isIPv6(resDst)) {
       $('#q-fw-dst-field').addClass('error');
-      $('#q-fw-dst-err').text('Source and destination must use the same IP family (IPv4 or IPv6).').removeAttr('hidden');
+      $('#q-fw-dst-err').text(tr('firewall.ip_family_err', 'Source and destination must use the same IP family (IPv4 or IPv6).')).removeAttr('hidden');
       ok = false;
     }
     if (ok && protocol === 'ICMPV6' && ((resSrc && !v.isIPv6(resSrc)) || (resDst && !v.isIPv6(resDst)))) {
       $('#q-fw-src-field').addClass('error');
-      $('#q-fw-src-err').text('ICMPv6 cannot be combined with IPv4 addresses.').removeAttr('hidden');
+      $('#q-fw-src-err').text(tr('firewall.icmpv6_ipv4_err', 'ICMPv6 cannot be combined with IPv4 addresses.')).removeAttr('hidden');
       ok = false;
     }
     if (hasPort && !v.isPortSpec(srcPort, state.aliases)) {
@@ -909,7 +954,7 @@
     }
     if (hasPort && !v.isPortSpec(port, state.aliases)) {
       $('#q-fw-port-field').addClass('error');
-      $('#q-fw-port-err').text('Enter any, ports/ranges (80, 443, 8000-8080), or a port alias.').removeAttr('hidden');
+      $('#q-fw-port-err').text(tr('firewall.port_alias_err', 'Enter any, ports/ranges (80, 443, 8000-8080), or a port alias.')).removeAttr('hidden');
       ok = false;
     }
     if ((startTime !== '') !== (stopTime !== '') || (startTime && (!v.isTimeHHMM(startTime) || !v.isTimeHHMM(stopTime) || startTime === stopTime))) {
@@ -958,16 +1003,16 @@
       .then(function () {
         $('#q-fw-rule-modal').modal('hide');
         Hive.ui.notify({
-          title: 'Firewall Rule Saved',
-          message: 'Rule queued in pending changes (validated via nft -c on Apply).',
+          title: tr('firewall.rule_saved_title', 'Firewall Rule Saved'),
+          message: tr('firewall.rule_saved_msg', 'Rule queued in pending changes (validated via nft -c on Apply).'),
           type: 'success'
         });
       });
   }
 
   function openRawModal() {
-    $('#q-fw-raw-editor').val('Loading advanced policy statements...');
-    $('#q-fw-ruleset-pre').text('Select tab to inspect active kernel ruleset...');
+    $('#q-fw-raw-editor').val(tr('firewall.loading_raw', 'Loading advanced policy statements...'));
+    $('#q-fw-ruleset-pre').text(tr('firewall.select_ruleset_tab', 'Select tab to inspect active kernel ruleset...'));
     Hive.ui.openModal('#q-fw-raw-modal');
     Hive.services.firewall
       .getRaw()
@@ -975,7 +1020,7 @@
         $('#q-fw-raw-editor').val((res && res.content) || '');
       })
       .catch(function (err) {
-        $('#q-fw-raw-editor').val('# Error reading custom drop-in: ' + (err.message || err));
+        $('#q-fw-raw-editor').val(tr('firewall.raw_read_err', { error: (err.message || err) }, '# Error reading custom drop-in: {error}'));
       });
   }
 
@@ -995,30 +1040,42 @@
 
     if (!v.isIP(source) || !v.isIP(destination) || v.isIPv6(source) !== v.isIPv6(destination)) {
       Hive.ui.notify({
-        title: 'Invalid Test Packet',
-        message: 'Provide valid Source and Destination IP addresses of the same IP family (IPv4 or IPv6).',
+        title: tr('firewall.sim_err_packet_title', 'Invalid Test Packet'),
+        message: tr('firewall.sim_err_packet_msg', 'Provide valid Source and Destination IP addresses of the same IP family (IPv4 or IPv6).'),
         type: 'error'
       });
       return;
     }
     if (srcMac && !v.isMAC(srcMac)) {
-      Hive.ui.notify({ title: 'Invalid Source MAC', message: 'Enter a valid MAC address (AA:BB:CC:DD:EE:FF) or leave blank.', type: 'error' });
+      Hive.ui.notify({
+        title: tr('firewall.sim_err_mac_title', 'Invalid Source MAC'),
+        message: tr('firewall.sim_err_mac_msg', 'Enter a valid MAC address (AA:BB:CC:DD:EE:FF) or leave blank.'),
+        type: 'error'
+      });
       return;
     }
     if ((protocol === 'TCP' || protocol === 'UDP') && !v.isPortNumber(port)) {
       Hive.ui.notify({
-        title: 'Invalid Destination Port',
-        message: 'Enter a valid TCP/UDP destination port between 1 and 65535.',
+        title: tr('firewall.sim_err_dport_title', 'Invalid Destination Port'),
+        message: tr('firewall.sim_err_dport_msg', 'Enter a valid TCP/UDP destination port between 1 and 65535.'),
         type: 'error'
       });
       return;
     }
     if (srcPort && !v.isPortNumber(srcPort)) {
-      Hive.ui.notify({ title: 'Invalid Source Port', message: 'Enter a valid source port (1–65535) or leave blank.', type: 'error' });
+      Hive.ui.notify({
+        title: tr('firewall.sim_err_sport_title', 'Invalid Source Port'),
+        message: tr('firewall.sim_err_sport_msg', 'Enter a valid source port (1–65535) or leave blank.'),
+        type: 'error'
+      });
       return;
     }
     if (simTime && !v.isTimeHHMM(simTime)) {
-      Hive.ui.notify({ title: 'Invalid Time', message: 'Enter time in 24h HH:MM format (e.g. 22:30) or leave blank.', type: 'error' });
+      Hive.ui.notify({
+        title: tr('firewall.sim_err_time_title', 'Invalid Time'),
+        message: tr('firewall.sim_err_time_msg', 'Enter time in 24h HH:MM format (e.g. 22:30) or leave blank.'),
+        type: 'error'
+      });
       return;
     }
 
@@ -1054,15 +1111,15 @@
         }
         renderTable();
 
-        var badge = '<span class="ui label ' + fmt.actionBadgeClass(res.action) + ' q-badge-square q-mono">' + esc(res.action.toUpperCase()) + '</span>';
+        var badge = '<span class="ui label ' + fmt.actionBadgeClass(res.action) + ' q-badge-square q-mono">' + esc(actionLabel(res.action)) + '</span>';
         var dscpBadge = res.setDscp ? ' <span class="ui mini label q-status-info q-badge-square q-mono">DSCP ' + esc(res.setDscp.toUpperCase()) + '</span>' : '';
         var detail = res.matched
-          ? 'Matched custom rule <strong class="q-mono">' + esc(res.rule.id) + '</strong> (#' + res.ruleIndex + ' in <code>' + esc(chain) + '</code>): ' + esc(res.rule.description)
-          : 'No custom rule matched in <code>' + esc(chain) + '</code> — fell through to base policy (<strong class="q-mono">' + esc(res.defaultPolicy) + '</strong>).';
+          ? esc(tr('firewall.sim_matched_detail', { id: res.rule.id, index: res.ruleIndex, chain: chain, desc: res.rule.description }, 'Matched custom rule {id} (#{index} in {chain}): {desc}'))
+          : esc(tr('firewall.sim_default_detail', { chain: chain, policy: res.defaultPolicy }, 'No custom rule matched in {chain} — fell through to base policy ({policy}).'));
 
         state.$root
           .find('#q-sim-result')
-          .html('<div>' + badge + dscpBadge + ' <span style="margin-left:8px;">' + detail + '</span></div><button type="button" class="ui mini button q-btn-ghost" id="q-sim-clear-btn">Clear highlight</button>')
+          .html('<div>' + badge + dscpBadge + ' <span style="margin-left:8px;">' + detail + '</span></div><button type="button" class="ui mini button q-btn-ghost" id="q-sim-clear-btn">' + esc(tr('firewall.sim_clear_highlight', 'Clear highlight')) + '</button>')
           .removeAttr('hidden');
       });
   }
@@ -1102,49 +1159,50 @@
       state.counters = data.counters || {};
       state.aliases = data.aliases || {};
       state.interfaces = data.interfaces || [];
+      var esc = Hive.format.escapeHtml;
 
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
-        '    <h1 class="q-page-title">Firewall Rules</h1>' +
-        '    <p class="q-page-subtitle">Control traffic across LAN, WAN, and VPN zones with fastpath offload and rule testing.</p>' +
+        '    <h1 class="q-page-title">' + esc(tr('firewall.page_title', 'Firewall Rules')) + '</h1>' +
+        '    <p class="q-page-subtitle">' + esc(tr('firewall.page_subtitle', 'Control traffic across LAN, WAN, and VPN zones with fastpath offload and rule testing.')) + '</p>' +
         '  </div>' +
         '</div>' +
 
         // Compact Global Security Posture & Fastpath Bar
         '<div class="q-card q-fw-posture-card">' +
         '  <div class="q-card-header q-fw-posture-head">' +
-        '    <h2 class="q-card-title" style="margin:0;"><i data-lucide="zap" class="q-icon q-text-accent"></i><span>Global Security Posture &amp; Fastpath</span></h2>' +
+        '    <h2 class="q-card-title" style="margin:0;"><i data-lucide="zap" class="q-icon q-text-accent"></i><span>' + esc(tr('firewall.posture_title', 'Global Security Posture & Fastpath')) + '</span></h2>' +
         '    <div class="q-fw-posture-actions">' +
         '      <span class="ui mini label q-mono" id="q-fw-offload-badge">—</span>' +
-        '      <span class="ui mini label q-badge-square q-mono" id="q-fw-ipv6-badge">IPv6: Disabled (Blocked)</span>' +
-        '      <button type="button" class="ui mini basic button" id="q-fw-raw-btn"><i data-lucide="file-code" class="q-icon q-icon-sm"></i><span>Advanced Ruleset</span></button>' +
-        '      <button type="button" class="ui mini secondary button" id="q-fw-reload-btn"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i><span>Reload Policy</span></button>' +
+        '      <span class="ui mini label q-badge-square q-mono" id="q-fw-ipv6-badge">' + esc(tr('firewall.ipv6_disabled_badge', 'IPv6: Disabled (Blocked)')) + '</span>' +
+        '      <button type="button" class="ui mini basic button" id="q-fw-raw-btn"><i data-lucide="file-code" class="q-icon q-icon-sm"></i><span>' + esc(tr('firewall.btn_advanced_ruleset', 'Advanced Ruleset')) + '</span></button>' +
+        '      <button type="button" class="ui mini secondary button" id="q-fw-reload-btn"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('firewall.btn_reload_policy', 'Reload Policy')) + '</span></button>' +
         '    </div>' +
         '  </div>' +
         '  <form class="ui form" id="q-fw-toggles-form" data-q-no-dirty>' +
         '    <div class="q-fw-posture-grid">' +
         '      <div class="q-fw-posture-item" data-posture-tile="offload">' +
-        '        <span class="q-fw-item-label"><label for="q-fw-offload">Flowtable Offload</label><button type="button" class="q-help-tip" data-q-popup data-content="Fastpath bypasses full netfilter inspection for established flows to cut CPU load. Auto-pauses when SQM CAKE or VPN client is active." aria-label="Help: Flowtable Offload">?</button></span>' +
-        '        <div class="ui fitted toggle checkbox" id="q-fw-offload-chk"><input type="checkbox" id="q-fw-offload" aria-label="Toggle Flowtable Offload"><label></label></div>' +
+        '        <span class="q-fw-item-label"><label for="q-fw-offload">' + esc(tr('firewall.toggle_offload', 'Flowtable Offload')) + '</label><button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('firewall.toggle_offload_tip', 'Fastpath bypasses full netfilter inspection for established flows to cut CPU load. Auto-pauses when SQM CAKE or VPN client is active.')) + '" aria-label="' + esc(tr('firewall.help_offload_aria', 'Help: Flowtable Offload')) + '">?</button></span>' +
+        '        <div class="ui fitted toggle checkbox" id="q-fw-offload-chk"><input type="checkbox" id="q-fw-offload" aria-label="' + esc(tr('firewall.toggle_offload_aria', 'Toggle Flowtable Offload')) + '"><label></label></div>' +
         '      </div>' +
         '      <div class="q-fw-posture-item" data-posture-tile="tdns">' +
-        '        <span class="q-fw-item-label"><label for="q-fw-tdns">Transparent DNS <span class="q-mono q-text-muted">:53</span></label><button type="button" class="q-help-tip" data-q-popup data-content="Redirects LAN devices that hardcode external DNS servers (like 8.8.8.8) back into NetBee DNS." aria-label="Help: Transparent LAN DNS">?</button></span>' +
-        '        <div class="ui fitted toggle checkbox" id="q-fw-tdns-chk"><input type="checkbox" id="q-fw-tdns" aria-label="Toggle Transparent LAN DNS"><label></label></div>' +
+        '        <span class="q-fw-item-label"><label for="q-fw-tdns">' + esc(tr('firewall.toggle_tdns', 'Transparent DNS')) + ' <span class="q-mono q-text-muted">:53</span></label><button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('firewall.toggle_tdns_tip', 'Redirects LAN devices that hardcode external DNS servers (like 8.8.8.8) back into NetBee DNS.')) + '" aria-label="' + esc(tr('firewall.help_tdns_aria', 'Help: Transparent LAN DNS')) + '">?</button></span>' +
+        '        <div class="ui fitted toggle checkbox" id="q-fw-tdns-chk"><input type="checkbox" id="q-fw-tdns" aria-label="' + esc(tr('firewall.toggle_tdns_aria', 'Toggle Transparent LAN DNS')) + '"><label></label></div>' +
         '      </div>' +
         '      <div class="q-fw-posture-item" data-posture-tile="wanping">' +
-        '        <span class="q-fw-item-label"><label for="q-fw-wanping">Stealth WAN</label><button type="button" class="q-help-tip" data-q-popup data-content="Silently drops unsolicited ICMP ping probes from the internet so your router stays hidden from automated scanners." aria-label="Help: Stealth WAN">?</button></span>' +
-        '        <div class="ui fitted toggle checkbox" id="q-fw-wanping-chk"><input type="checkbox" id="q-fw-wanping" aria-label="Toggle Stealth WAN"> <label></label></div>' +
+        '        <span class="q-fw-item-label"><label for="q-fw-wanping">' + esc(tr('firewall.toggle_wanping', 'Stealth WAN')) + '</label><button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('firewall.toggle_wanping_tip', 'Silently drops unsolicited ICMP ping probes from the internet so your router stays hidden from automated scanners.')) + '" aria-label="' + esc(tr('firewall.help_wanping_aria', 'Help: Stealth WAN')) + '">?</button></span>' +
+        '        <div class="ui fitted toggle checkbox" id="q-fw-wanping-chk"><input type="checkbox" id="q-fw-wanping" aria-label="' + esc(tr('firewall.toggle_wanping_aria', 'Toggle Stealth WAN')) + '"> <label></label></div>' +
         '      </div>' +
         '      <div class="q-fw-posture-item" data-posture-tile="wgexp">' +
         '        <span class="q-fw-item-label">' +
-        '          <label for="q-fw-wgexp">WireGuard WAN</label>' +
-        '          <span class="q-fw-wgport-chip" title="Synced with WireGuard Server (wg0) listen port — edit in WireGuard VPN">' +
-        '            <span class="q-mono">:</span><input type="number" id="q-fw-wgport" class="q-mono" readonly aria-readonly="true" aria-label="WireGuard WAN UDP Port" value="51820">' +
-        '            <a href="#/security/vpn" class="q-fw-wgport-link" title="Edit port in WireGuard VPN" aria-label="Edit WireGuard port in VPN"><i data-lucide="arrow-up-right" class="q-icon q-icon-xs"></i></a>' +
+        '          <label for="q-fw-wgexp">' + esc(tr('firewall.toggle_wgexp', 'WireGuard WAN')) + '</label>' +
+        '          <span class="q-fw-wgport-chip" title="' + esc(tr('firewall.wgport_chip_tip', 'Synced with WireGuard Server (wg0) listen port — edit in WireGuard VPN')) + '">' +
+        '            <span class="q-mono">:</span><input type="number" id="q-fw-wgport" class="q-mono" readonly aria-readonly="true" aria-label="' + esc(tr('firewall.wgport_aria', 'WireGuard WAN UDP Port')) + '" value="51820">' +
+        '            <a href="#/security/vpn" class="q-fw-wgport-link" title="' + esc(tr('firewall.wgport_link_tip', 'Edit port in WireGuard VPN')) + '" aria-label="' + esc(tr('firewall.wgport_link_aria', 'Edit WireGuard port in VPN')) + '"><i data-lucide="arrow-up-right" class="q-icon q-icon-xs"></i></a>' +
         '          </span>' +
         '        </span>' +
-        '        <div class="ui fitted toggle checkbox" id="q-fw-wgexp-chk"><input type="checkbox" id="q-fw-wgexp" aria-label="Toggle Allow WireGuard on WAN"><label></label></div>' +
+        '        <div class="ui fitted toggle checkbox" id="q-fw-wgexp-chk"><input type="checkbox" id="q-fw-wgexp" aria-label="' + esc(tr('firewall.toggle_wgexp_aria', 'Toggle Allow WireGuard on WAN')) + '"><label></label></div>' +
         '      </div>' +
         '    </div>' +
         '  </form>' +
@@ -1154,39 +1212,39 @@
         '<div class="q-sim-panel" id="q-fw-sim-panel"' + (state.simOpen ? '' : ' hidden') + '>' +
         '  <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);">' +
         '    <div>' +
-        '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="radar" class="q-icon q-text-accent"></i><span>Packet Match Simulator</span></h2>' +
-        '      <p class="q-card-subtitle">Evaluate a synthetic IPv4 or IPv6 packet against custom <code>input</code>, <code>forward</code>, or <code>output</code> rules and zone baseline defaults (excludes raw <code>00-custom.nft</code> snippets and <code>wg1</code> kill-switch overrides).</p>' +
+        '      <h2 class="q-card-title" style="font-size:var(--q-text-base);"><i data-lucide="radar" class="q-icon q-text-accent"></i><span>' + esc(tr('firewall.sim_title', 'Packet Match Simulator')) + '</span></h2>' +
+        '      <p class="q-card-subtitle">' + esc(tr('firewall.sim_subtitle', 'Evaluate a synthetic IPv4 or IPv6 packet against custom input, forward, or output rules and zone baseline defaults (excludes raw 00-custom.nft snippets and wg1 kill-switch overrides).')) + '</p>' +
         '    </div>' +
         '  </div>' +
         '  <form class="ui form q-sim-grid" id="q-sim-form" novalidate>' +
-        '    <div class="field" style="margin:0;"><label>Chain</label>' +
+        '    <div class="field" style="margin:0;"><label>' + esc(tr('firewall.sim_chain', 'Chain')) + '</label>' +
         '      <div class="ui fluid selection dropdown" id="q-sim-chain-dd"><input type="hidden" id="q-sim-chain" value="forward"><i class="dropdown icon"></i><div class="text">forward</div>' +
-        '        <div class="menu"><div class="item" data-value="forward">forward (LAN transit + outbound)</div><div class="item" data-value="output">output (router self + outbound)</div><div class="item" data-value="input">input (to router)</div></div>' +
+        '        <div class="menu"><div class="item" data-value="forward">' + esc(tr('firewall.sim_chain_forward', 'forward (LAN transit + outbound)')) + '</div><div class="item" data-value="output">' + esc(tr('firewall.sim_chain_output', 'output (router self + outbound)')) + '</div><div class="item" data-value="input">' + esc(tr('firewall.sim_chain_input', 'input (to router)')) + '</div></div>' +
         '      </div>' +
         '    </div>' +
-        '    <div class="field" style="margin:0;"><label>In Interface</label>' +
-        '      <div class="ui fluid selection dropdown" id="q-sim-inif-dd"><input type="hidden" id="q-sim-inif" value="' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.interface) || 'eth0') + '"><i class="dropdown icon"></i><div class="text">' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.interface) || 'eth0') + '</div>' +
+        '    <div class="field" style="margin:0;"><label>' + esc(tr('firewall.sim_in_iface', 'In Interface')) + '</label>' +
+        '      <div class="ui fluid selection dropdown" id="q-sim-inif-dd"><input type="hidden" id="q-sim-inif" value="' + esc((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.interface) || 'eth0') + '"><i class="dropdown icon"></i><div class="text">' + esc((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.interface) || 'eth0') + '</div>' +
         '        <div class="menu">' + buildInterfaceItems(false) + '</div>' +
         '      </div>' +
         '    </div>' +
-        '    <div class="field" style="margin:0;"><label>Out Iface (Fwd)</label>' +
-        '      <div class="ui fluid selection dropdown" id="q-sim-outif-dd"><input type="hidden" id="q-sim-outif" value="' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().wanConfig && Hive.store.getState().wanConfig.interface) || 'eth1') + '"><i class="dropdown icon"></i><div class="text">' + Hive.format.escapeHtml((Hive.store && Hive.store.getState().wanConfig && Hive.store.getState().wanConfig.interface) || 'eth1') + '</div>' +
+        '    <div class="field" style="margin:0;"><label>' + esc(tr('firewall.sim_out_iface', 'Out Iface (Fwd)')) + '</label>' +
+        '      <div class="ui fluid selection dropdown" id="q-sim-outif-dd"><input type="hidden" id="q-sim-outif" value="' + esc((Hive.store && Hive.store.getState().wanConfig && Hive.store.getState().wanConfig.interface) || 'eth1') + '"><i class="dropdown icon"></i><div class="text">' + esc((Hive.store && Hive.store.getState().wanConfig && Hive.store.getState().wanConfig.interface) || 'eth1') + '</div>' +
         '        <div class="menu">' + buildInterfaceItems(true) + '</div>' +
         '      </div>' +
         '    </div>' +
-        '    <div class="field" style="margin:0;"><label>Protocol</label>' +
+        '    <div class="field" style="margin:0;"><label>' + esc(tr('firewall.field_protocol', 'Protocol')) + '</label>' +
         '      <div class="ui fluid selection dropdown" id="q-sim-proto-dd" data-q-manual-init><input type="hidden" id="q-sim-proto" value="TCP"><i class="dropdown icon"></i><div class="text">TCP</div>' +
         '        <div class="menu"><div class="item" data-value="TCP">TCP</div><div class="item" data-value="UDP">UDP</div><div class="item" data-value="ICMP">ICMP</div><div class="item" data-value="ICMPV6">ICMPv6</div></div>' +
         '      </div>' +
         '    </div>' +
-        '    <div class="field" style="margin:0;"><label for="q-sim-src">Source IP</label><input id="q-sim-src" type="text" class="q-mono" value="' + Hive.format.escapeHtml(((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1').split('.').slice(0, 3).join('.') + '.100') + '"></div>' +
-        '    <div class="field" style="margin:0;"><label for="q-sim-dst">Destination IP</label><input id="q-sim-dst" type="text" class="q-mono" value="1.1.1.1"></div>' +
-        '    <div class="field" style="margin:0;"><label for="q-sim-port">Dest Port</label><input id="q-sim-port" type="number" class="q-mono" value="443"></div>' +
-        '    <div class="field" style="margin:0;"><label for="q-sim-mac">Src MAC (Opt)</label><input id="q-sim-mac" type="text" class="q-mono" placeholder="AA:BB:..."></div>' +
-        '    <div class="field" style="margin:0;"><label for="q-sim-sport">Src Port (Opt)</label><input id="q-sim-sport" type="number" class="q-mono" placeholder="any"></div>' +
-        '    <div class="field" style="margin:0;"><label>Day (Opt)</label><div class="ui fluid selection dropdown" id="q-sim-day-dd"><input type="hidden" id="q-sim-day" value=""><i class="dropdown icon"></i><div class="text">Any Day</div><div class="menu"><div class="item" data-value="">Any Day</div><div class="item" data-value="Monday">Mon</div><div class="item" data-value="Tuesday">Tue</div><div class="item" data-value="Wednesday">Wed</div><div class="item" data-value="Thursday">Thu</div><div class="item" data-value="Friday">Fri</div><div class="item" data-value="Saturday">Sat</div><div class="item" data-value="Sunday">Sun</div></div></div></div>' +
-        '    <div class="field" style="margin:0;"><label for="q-sim-time">Time (Opt)</label><input id="q-sim-time" type="time" class="q-mono"></div>' +
-        '    <button type="submit" class="ui primary button" id="q-sim-run-btn" style="height:38px;">Evaluate</button>' +
+        '    <div class="field" style="margin:0;"><label for="q-sim-src">' + esc(tr('firewall.sim_src_ip', 'Source IP')) + '</label><input id="q-sim-src" type="text" class="q-mono" value="' + esc(((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1').split('.').slice(0, 3).join('.') + '.100') + '"></div>' +
+        '    <div class="field" style="margin:0;"><label for="q-sim-dst">' + esc(tr('firewall.sim_dst_ip', 'Destination IP')) + '</label><input id="q-sim-dst" type="text" class="q-mono" value="1.1.1.1"></div>' +
+        '    <div class="field" style="margin:0;"><label for="q-sim-port">' + esc(tr('firewall.sim_dst_port', 'Dest Port')) + '</label><input id="q-sim-port" type="number" class="q-mono" value="443"></div>' +
+        '    <div class="field" style="margin:0;"><label for="q-sim-mac">' + esc(tr('firewall.sim_src_mac', 'Src MAC (Opt)')) + '</label><input id="q-sim-mac" type="text" class="q-mono" placeholder="AA:BB:..."></div>' +
+        '    <div class="field" style="margin:0;"><label for="q-sim-sport">' + esc(tr('firewall.sim_src_port', 'Src Port (Opt)')) + '</label><input id="q-sim-sport" type="number" class="q-mono" placeholder="any"></div>' +
+        '    <div class="field" style="margin:0;"><label>' + esc(tr('firewall.sim_day', 'Day (Opt)')) + '</label><div class="ui fluid selection dropdown" id="q-sim-day-dd"><input type="hidden" id="q-sim-day" value=""><i class="dropdown icon"></i><div class="text">' + esc(tr('firewall.sim_any_day', 'Any Day')) + '</div><div class="menu"><div class="item" data-value="">' + esc(tr('firewall.sim_any_day', 'Any Day')) + '</div><div class="item" data-value="Monday">' + esc(tr('common.day_mon', 'Mon')) + '</div><div class="item" data-value="Tuesday">' + esc(tr('common.day_tue', 'Tue')) + '</div><div class="item" data-value="Wednesday">' + esc(tr('common.day_wed', 'Wed')) + '</div><div class="item" data-value="Thursday">' + esc(tr('common.day_thu', 'Thu')) + '</div><div class="item" data-value="Friday">' + esc(tr('common.day_fri', 'Fri')) + '</div><div class="item" data-value="Saturday">' + esc(tr('common.day_sat', 'Sat')) + '</div><div class="item" data-value="Sunday">' + esc(tr('common.day_sun', 'Sun')) + '</div></div></div></div>' +
+        '    <div class="field" style="margin:0;"><label for="q-sim-time">' + esc(tr('firewall.sim_time', 'Time (Opt)')) + '</label><input id="q-sim-time" type="time" class="q-mono"></div>' +
+        '    <button type="submit" class="ui primary button" id="q-sim-run-btn" style="height:38px;">' + esc(tr('firewall.sim_evaluate', 'Evaluate')) + '</button>' +
         '  </form>' +
         '  <div class="q-sim-result" id="q-sim-result" hidden></div>' +
         '</div>' +
@@ -1194,11 +1252,11 @@
         // Chain Tabs Bar
         '<div class="q-zone-tabs-bar">' +
         '  <div class="ui secondary pointing menu" id="q-fw-chain-tabs">' +
-        '    <a class="item active" data-chain="all">All Rules <span class="ui label q-mono" data-chain-count="all" style="padding:1px 6px;">0</span></a>' +
-        '    <a class="item" data-chain="outbound">Outbound (LAN + Router) <span class="ui label q-mono" data-chain-count="outbound" style="padding:1px 6px;">0</span></a>' +
-        '    <a class="item" data-chain="forward">Forward (Transit) <span class="ui label q-mono" data-chain-count="forward" style="padding:1px 6px;">0</span></a>' +
-        '    <a class="item" data-chain="output">Output (Router) <span class="ui label q-mono" data-chain-count="output" style="padding:1px 6px;">0</span></a>' +
-        '    <a class="item" data-chain="input">Input (Router) <span class="ui label q-mono" data-chain-count="input" style="padding:1px 6px;">0</span></a>' +
+        '    <a class="item active" data-chain="all">' + esc(tr('firewall.tab_all', 'All Rules')) + ' <span class="ui label q-mono" data-chain-count="all" style="padding:1px 6px;">0</span></a>' +
+        '    <a class="item" data-chain="outbound">' + esc(tr('firewall.tab_outbound', 'Outbound (LAN + Router)')) + ' <span class="ui label q-mono" data-chain-count="outbound" style="padding:1px 6px;">0</span></a>' +
+        '    <a class="item" data-chain="forward">' + esc(tr('firewall.tab_forward', 'Forward (Transit)')) + ' <span class="ui label q-mono" data-chain-count="forward" style="padding:1px 6px;">0</span></a>' +
+        '    <a class="item" data-chain="output">' + esc(tr('firewall.tab_output', 'Output (Router)')) + ' <span class="ui label q-mono" data-chain-count="output" style="padding:1px 6px;">0</span></a>' +
+        '    <a class="item" data-chain="input">' + esc(tr('firewall.tab_input', 'Input (Router)')) + ' <span class="ui label q-mono" data-chain-count="input" style="padding:1px 6px;">0</span></a>' +
         '  </div>' +
         '  <div class="q-zone-policy-pill" id="q-fw-zone-policy"></div>' +
         '</div>' +
@@ -1206,30 +1264,30 @@
         // Toolbar
         '<div class="q-toolbar">' +
         '  <div class="q-toolbar-left">' +
-        '    <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-fw-search" aria-label="Search firewall rules" placeholder="Search IP, port, alias, rule..."></div>' +
+        '    <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-fw-search" aria-label="' + esc(tr('firewall.search_aria', 'Search firewall rules')) + '" placeholder="' + esc(tr('firewall.search_placeholder', 'Search IP, port, alias, rule...')) + '"></div>' +
         '    <div class="ui selection dropdown" id="q-fw-action-filter" data-q-manual-init style="min-width:140px;">' +
-        '      <input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Actions</div>' +
+        '      <input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">' + esc(tr('firewall.filter_all_actions', 'All Actions')) + '</div>' +
         '      <div class="menu">' +
-        '        <div class="item" data-value="all">All Actions</div>' +
-        '        <div class="item" data-value="pass">Pass</div>' +
-        '        <div class="item" data-value="block">Block</div>' +
-        '        <div class="item" data-value="reject">Reject</div>' +
+        '        <div class="item" data-value="all">' + esc(tr('firewall.filter_all_actions', 'All Actions')) + '</div>' +
+        '        <div class="item" data-value="pass">' + esc(tr('firewall.action_pass', 'Pass')) + '</div>' +
+        '        <div class="item" data-value="block">' + esc(tr('firewall.action_block', 'Block')) + '</div>' +
+        '        <div class="item" data-value="reject">' + esc(tr('firewall.action_reject', 'Reject')) + '</div>' +
         '      </div>' +
         '    </div>' +
         '    <span class="q-dnd-hint" id="q-fw-dnd-hint"></span>' +
         '  </div>' +
         '  <div class="q-toolbar-right">' +
-        '    <button type="button" class="ui small basic button" id="q-fw-hits-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Hits</span></button>' +
-        '    <button type="button" class="ui small basic button" id="q-fw-aliases-btn"><i data-lucide="tag" class="q-icon q-icon-sm"></i><span>Aliases</span></button>' +
-        '    <button type="button" class="ui small secondary button" id="q-fw-sim-toggle"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>Simulator</span></button>' +
-        '    <button type="button" class="ui small primary button" id="q-fw-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Rule</span></button>' +
+        '    <button type="button" class="ui small basic button" id="q-fw-hits-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('firewall.btn_refresh_hits', 'Refresh Hits')) + '</span></button>' +
+        '    <button type="button" class="ui small basic button" id="q-fw-aliases-btn"><i data-lucide="tag" class="q-icon q-icon-sm"></i><span>' + esc(tr('firewall.btn_aliases', 'Aliases')) + '</span></button>' +
+        '    <button type="button" class="ui small secondary button" id="q-fw-sim-toggle"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>' + esc(tr('firewall.btn_simulator', 'Simulator')) + '</span></button>' +
+        '    <button type="button" class="ui small primary button" id="q-fw-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>' + esc(tr('firewall.add_rule', 'Add Rule')) + '</span></button>' +
         '  </div>' +
         '</div>' +
 
         // Rules Table
         '<div class="q-table-wrap">' +
         '  <table class="ui selectable striped table">' +
-        '    <thead><tr><th style="width:86px;">Order</th><th style="width:92px;">Action</th><th style="width:128px;">Chain / Iface</th><th style="width:76px;">Proto</th><th>Source</th><th>Destination &amp; Description</th><th style="width:96px;">Hits</th><th style="width:72px;">Log</th><th style="width:66px;">State</th><th style="width:82px;">Edit</th></tr></thead>' +
+        '    <thead><tr><th style="width:86px;">' + esc(tr('firewall.col_order', 'Order')) + '</th><th style="width:92px;">' + esc(tr('firewall.col_action', 'Action')) + '</th><th style="width:128px;">' + esc(tr('firewall.col_chain_iface', 'Chain / Iface')) + '</th><th style="width:76px;">' + esc(tr('firewall.col_proto', 'Proto')) + '</th><th>' + esc(tr('firewall.col_source', 'Source')) + '</th><th>' + esc(tr('firewall.col_dst_desc', 'Destination & Description')) + '</th><th style="width:96px;">' + esc(tr('firewall.col_hits', 'Hits')) + '</th><th style="width:72px;">' + esc(tr('firewall.col_log', 'Log')) + '</th><th style="width:66px;">' + esc(tr('common.state', 'State')) + '</th><th style="width:82px;">' + esc(tr('common.edit', 'Edit')) + '</th></tr></thead>' +
         '    <tbody id="q-fw-tbody"></tbody>' +
         '  </table>' +
         '</div>' +
@@ -1262,8 +1320,8 @@
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
       Hive.ui.renderErrorState($container, {
-        title: 'Failed to Load Firewall Rules',
-        message: (err && err.message) || 'Could not load nftables ruleset and posture.',
+        title: tr('firewall.load_err_title', 'Failed to Load Firewall Rules'),
+        message: (err && err.message) || tr('firewall.load_err_msg', 'Could not load nftables ruleset and posture.'),
         onRetry: function () { mount($container); }
       });
     });
@@ -1272,7 +1330,11 @@
     $container.on('change.qFirewall', '#q-fw-offload, #q-fw-tdns, #q-fw-wanping, #q-fw-wgexp, #q-fw-wgport', function () {
       var wgPort = Number($('#q-fw-wgport').val() || 51820);
       if (this.id === 'q-fw-wgport' && !Hive.validators.isPortNumber(wgPort)) {
-        Hive.ui.notify({ title: 'Invalid WireGuard Port', message: 'Enter a UDP port between 1 and 65535.', type: 'warning' });
+        Hive.ui.notify({
+          title: tr('firewall.invalid_wg_port_title', 'Invalid WireGuard Port'),
+          message: tr('firewall.invalid_wg_port_msg', 'Enter a UDP port between 1 and 65535.'),
+          type: 'warning'
+        });
         return;
       }
       var wantOffload = $('#q-fw-offload').is(':checked');
@@ -1280,8 +1342,8 @@
         var stCur = Hive.store.getState();
         if (stCur.sqm && stCur.sqm.enabled) {
           Hive.ui.notify({
-            title: 'SQM QoS Takes Precedence',
-            message: 'Flowtable Offload stays suspended while Smart Queue (SQM) is enabled. Disable SQM first to activate fastpath offload.',
+            title: tr('firewall.sqm_precedence_title', 'SQM QoS Takes Precedence'),
+            message: tr('firewall.sqm_precedence_msg', 'Flowtable Offload stays suspended while Smart Queue (SQM) is enabled. Disable SQM first to activate fastpath offload.'),
             type: 'warning',
             displayTime: 5000
           });
@@ -1304,7 +1366,11 @@
       e.preventDefault();
       var wgPort = Number($('#q-fw-wgport').val() || 51820);
       if (!Hive.validators.isPortNumber(wgPort)) {
-        Hive.ui.notify({ title: 'Invalid WireGuard Port', message: 'Enter a UDP port between 1 and 65535.', type: 'error' });
+        Hive.ui.notify({
+          title: tr('firewall.invalid_wg_port_title', 'Invalid WireGuard Port'),
+          message: tr('firewall.invalid_wg_port_msg', 'Enter a UDP port between 1 and 65535.'),
+          type: 'error'
+        });
         return;
       }
       Hive.services.firewall
@@ -1316,7 +1382,11 @@
           wireguardPort: wgPort
         })
         .then(function () {
-          Hive.ui.notify({ title: 'Security Posture Saved', message: 'Click Apply Changes below to activate firewall toggles.', type: 'success' });
+          Hive.ui.notify({
+            title: tr('firewall.posture_saved_title', 'Security Posture Saved'),
+            message: tr('firewall.posture_saved_msg', 'Click Apply Changes below to activate firewall toggles.'),
+            type: 'success'
+          });
         });
     });
 
@@ -1403,8 +1473,8 @@
           scheduleReorderFlash(srcId);
           renderTable();
           Hive.ui.notify({
-            title: 'Rule Priority Updated',
-            message: 'Moved ' + srcId + ' from #' + res.fromIndex + ' to #' + res.toIndex + ' (staged).',
+            title: tr('firewall.priority_updated_title', 'Rule Priority Updated'),
+            message: tr('firewall.priority_updated_msg', { id: srcId, from: res.fromIndex, to: res.toIndex }, 'Moved {id} from #{from} to #{to} (staged).'),
             type: 'info',
             displayTime: 2200
           });
@@ -1477,10 +1547,18 @@
       Hive.services.firewall
         .reload()
         .then(function () {
-          Hive.ui.notify({ title: 'Firewall Reloaded', message: 'Firewall rules reloaded cleanly.', type: 'success' });
+          Hive.ui.notify({
+            title: tr('firewall.reloaded_title', 'Firewall Reloaded'),
+            message: tr('firewall.reloaded_msg', 'Firewall rules reloaded cleanly.'),
+            type: 'success'
+          });
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Reload Failed', message: err.message || 'nftables reload error', type: 'error' });
+          Hive.ui.notify({
+            title: tr('firewall.reload_failed_title', 'Reload Failed'),
+            message: err.message || tr('firewall.reload_failed_msg', 'nftables reload error'),
+            type: 'error'
+          });
         })
         .finally(function () {
           $btn.removeClass('loading disabled');
@@ -1524,18 +1602,18 @@
       var $row = $(this).closest('tr');
       var id = $(this).attr('data-id');
       var rule = (state.rules || []).find(function (r) { return r.id === id; });
-      var desc = (rule && rule.description) ? ('"' + rule.description + '"') : ('Rule ' + id);
+      var desc = (rule && rule.description) ? ('"' + rule.description + '"') : tr('firewall.rule_ref', { id: id }, 'Rule {id}');
       Hive.ui.confirm({
-        title: 'Delete Firewall Rule?',
-        message: 'Queue ' + desc + ' for removal? You can still review or cancel it in Pending Changes before applying.',
-        confirmText: 'Queue Removal',
+        title: tr('firewall.delete_rule_confirm_title', 'Delete Firewall Rule?'),
+        message: tr('firewall.delete_rule_confirm_msg', { desc: desc }, 'Queue {desc} for removal? You can still review or cancel it in Pending Changes before applying.'),
+        confirmText: tr('firewall.queue_removal', 'Queue Removal'),
         danger: true,
         onConfirm: function () {
           Hive.ui.animateRowRemove($row, function () {
             Hive.services.firewall.deleteRule(id).then(function () {
               Hive.ui.notify({
-                title: 'Firewall Rule Removed',
-                message: desc + ' queued for removal — click Apply Changes below.',
+                title: tr('firewall.rule_removed_title', 'Firewall Rule Removed'),
+                message: tr('firewall.rule_removed_msg', { desc: desc }, '{desc} queued for removal — click Apply Changes below.'),
                 type: 'warning',
                 displayTime: 2600
               });
@@ -1561,7 +1639,7 @@
       var $body = $('#q-fw-adv-match-body');
       var willShow = $body.is('[hidden]');
       $body.prop('hidden', !willShow);
-      $btn.attr('aria-expanded', String(willShow)).find('span').text(willShow ? 'Hide Advanced' : 'Show Advanced');
+      $btn.attr('aria-expanded', String(willShow)).find('span').text(willShow ? tr('firewall.hide_advanced', 'Hide Advanced') : tr('firewall.show_advanced', 'Show Advanced'));
     });
     $(document).on('click.qFirewallModal', '.q-weekday-chip', function () {
       var $c = $(this);
@@ -1585,12 +1663,12 @@
       var a = state.aliases[name];
       if (!a) return;
       state.editingAliasName = name;
-      $('#q-al-form-title').text('Edit Alias (' + name + ')');
+      $('#q-al-form-title').text(tr('firewall.edit_alias_title', { name: name }, 'Edit Alias ({name})'));
       $('#q-al-name').val(name);
       $('#q-al-type-dd').dropdown('set selected', a.type);
       $('#q-al-members').val((a.members || []).join(', '));
       $('#q-al-desc').val(a.description || '');
-      $('#q-al-save-btn').text('Update Alias');
+      $('#q-al-save-btn').text(tr('firewall.update_alias', 'Update Alias'));
       $('#q-al-cancel-edit').removeAttr('hidden');
     });
     $(document).on('click.qFirewallModal', '.q-al-del-btn', function () {
@@ -1600,37 +1678,41 @@
       });
       if (inUse) {
         Hive.ui.notify({
-          title: 'Alias In Use',
-          message: 'Alias "' + name + '" is referenced by one or more firewall rules. Update or remove those rules first.',
+          title: tr('firewall.alias_in_use_title', 'Alias In Use'),
+          message: tr('firewall.alias_in_use_msg', { name: name }, 'Alias "{name}" is referenced by one or more firewall rules. Update or remove those rules first.'),
           type: 'warning',
           displayTime: 4200
         });
         return;
       }
       Hive.ui.confirm({
-        title: 'Delete Alias?',
-        message: 'Delete unused alias "' + name + '" from your saved alias catalog?',
-        confirmText: 'Delete Alias',
+        title: tr('firewall.delete_alias_confirm_title', 'Delete Alias?'),
+        message: tr('firewall.delete_alias_confirm_msg', { name: name }, 'Delete unused alias "{name}" from your saved alias catalog?'),
+        confirmText: tr('firewall.delete_alias_btn', 'Delete Alias'),
         danger: true,
         onConfirm: function () {
           Hive.services.firewall.deleteAlias(name).then(function () {
             if (state.editingAliasName === name) resetAliasForm();
-            Hive.ui.notify({ title: 'Alias Removed', message: 'Alias ' + name + ' deleted.', type: 'warning' });
+            Hive.ui.notify({
+              title: tr('firewall.alias_removed_title', 'Alias Removed'),
+              message: tr('firewall.alias_removed_msg', { name: name }, 'Alias {name} deleted.'),
+              type: 'warning'
+            });
           });
         }
       });
     });
 
     $(document).on('click.qFirewallModal', '#q-fw-load-ruleset-tab', function () {
-      $('#q-fw-ruleset-pre').text('Querying live kernel ruleset...');
+      $('#q-fw-ruleset-pre').text(tr('firewall.querying_ruleset', 'Querying live kernel ruleset...'));
       Hive.services.firewall
         .getRuleset('text')
         .then(function (rs) {
           var out = (rs && typeof rs.ruleset === 'string') ? rs.ruleset : JSON.stringify(rs, null, 2);
-          $('#q-fw-ruleset-pre').text(out || '# (empty ruleset)');
+          $('#q-fw-ruleset-pre').text(out || tr('firewall.empty_ruleset', '# (empty ruleset)'));
         })
         .catch(function (err) {
-          $('#q-fw-ruleset-pre').text('Error reading ruleset: ' + (err.message || err));
+          $('#q-fw-ruleset-pre').text(tr('firewall.ruleset_read_err', { error: (err.message || err) }, 'Error reading ruleset: {error}'));
         });
     });
 
@@ -1644,14 +1726,19 @@
         .then(function () {
           $('#q-fw-raw-modal').modal('hide');
           Hive.ui.notify({
-            title: 'Advanced Policy Applied',
-            message: 'Policy statements validated and activated. Confirm within 60s in the rollback banner.',
+            title: tr('firewall.raw_applied_title', 'Advanced Policy Applied'),
+            message: tr('firewall.raw_applied_msg', 'Policy statements validated and activated. Confirm within 60s in the rollback banner.'),
             type: 'warning',
             displayTime: 4500
           });
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Policy Validation Failed', message: err.message || 'Syntax error in advanced policy statements.', type: 'error', displayTime: 5000 });
+          Hive.ui.notify({
+            title: tr('firewall.raw_failed_title', 'Policy Validation Failed'),
+            message: err.message || tr('firewall.raw_failed_msg', 'Syntax error in advanced policy statements.'),
+            type: 'error',
+            displayTime: 5000
+          });
         })
         .finally(function () {
           $btn.removeClass('loading disabled');
