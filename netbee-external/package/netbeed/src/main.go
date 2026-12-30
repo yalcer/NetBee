@@ -301,7 +301,17 @@ func main() {
 	}
 	certReloader, err := newTLSCertReloader(certPath, keyPath)
 	if err != nil {
-		log.Fatalf("load TLS cert: %v", err)
+		// Recover from a corrupt or mismatched server.crt/server.key pair on disk
+		// instead of entering an unrecoverable boot crash-loop.
+		log.Printf("warning: existing TLS keypair invalid (%v); regenerating emergency self-signed cert", err)
+		certPath, keyPath, err = api.GenerateSelfSignedTLS(cfg.TLSDIR, store.Get().LAN.IP)
+		if err != nil {
+			log.Fatalf("regenerate emergency TLS cert: %v", err)
+		}
+		certReloader, err = newTLSCertReloader(certPath, keyPath)
+		if err != nil {
+			log.Fatalf("load regenerated TLS cert: %v", err)
+		}
 	}
 
 	appCtx, appCancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -321,7 +331,7 @@ func main() {
 				if err := store.Reload(); err != nil {
 					log.Printf("failed to reload state via SIGHUP: %v", err)
 				}
-				if err := authMgr.Reload(); err != nil {
+				if err := authMgr.ReloadIfChanged(); err != nil {
 					log.Printf("failed to reload auth credentials via SIGHUP: %v", err)
 				}
 				log.Printf("processed SIGHUP state/auth reload")

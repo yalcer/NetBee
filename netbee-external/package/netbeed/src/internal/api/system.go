@@ -1327,11 +1327,16 @@ func (s *Server) handleSetTLS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = os.Chmod(s.Cfg.TLSDIR, 0700)
-	if err := config.AtomicWriteFile(filepath.Join(s.Cfg.TLSDIR, "server.crt"), []byte(req.CertPEM), 0644); err != nil {
+	certPath := filepath.Join(s.Cfg.TLSDIR, "server.crt")
+	keyPath := filepath.Join(s.Cfg.TLSDIR, "server.key")
+	prevCert, prevCertErr := os.ReadFile(certPath)
+	if err := config.AtomicWriteFile(certPath, []byte(req.CertPEM), 0644); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if err := config.AtomicWriteFile(filepath.Join(s.Cfg.TLSDIR, "server.key"), []byte(req.KeyPEM), 0600); err != nil {
+	if err := config.AtomicWriteFile(keyPath, []byte(req.KeyPEM), 0600); err != nil {
+		// Restore previous certificate so server.crt and server.key never stay mismatched.
+		restoreFileSnapshot(certPath, prevCert, prevCertErr, 0644)
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -1342,6 +1347,42 @@ func (s *Server) handleSetTLS(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reloading": req.Reload})
+}
+
+// refreshAutoTLSForLANIP regenerates the auto-managed TLS leaf certificate when
+// the router LAN IP changes so clients trusting NetBee's Local CA connect cleanly
+// during the 60s anti-lockout confirmation window. Custom user certs are untouched.
+func (s *Server) refreshAutoTLSForLANIP(lanIP string) {
+	if s.Cfg.TLSDIR == "" {
+		return
+	}
+	parsedIP := net.ParseIP(strings.TrimSpace(lanIP))
+	if parsedIP == nil {
+		return
+	}
+	certPath := filepath.Join(s.Cfg.TLSDIR, "server.crt")
+	raw, err := os.ReadFile(certPath)
+	if err != nil {
+		return
+	}
+	blk, _ := pem.Decode(raw)
+	if blk == nil {
+		return
+	}
+	cert, err := x509.ParseCertificate(blk.Bytes)
+	if err != nil {
+		return
+	}
+	isNetBeeManaged := len(cert.Subject.Organization) > 0 && cert.Subject.Organization[0] == "NetBee OS"
+	if !isNetBeeManaged {
+		return
+	}
+	for _, existing := range cert.IPAddresses {
+		if existing.Equal(parsedIP) {
+			return
+		}
+	}
+	_, _, _ = GenerateSelfSignedTLS(s.Cfg.TLSDIR, parsedIP.String())
 }
 
 func ensureLocalRootCA(tlsDir string) (*x509.Certificate, *ecdsa.PrivateKey, []byte, error) {

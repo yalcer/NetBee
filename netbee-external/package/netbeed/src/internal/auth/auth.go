@@ -104,8 +104,19 @@ func NewManager(path string) (*Manager, error) {
 	return m, nil
 }
 
-// Reload re-reads credentials from disk and invalidates old in-memory sessions (e.g. after backup restore).
+// Reload re-reads credentials from disk and unconditionally invalidates active
+// in-memory sessions (e.g. after backup restore), while preserving rate-limit windows.
 func (m *Manager) Reload() error {
+	return m.reload(true)
+}
+
+// ReloadIfChanged re-reads credentials from disk (e.g. on SIGHUP) and invalidates
+// active sessions only if the stored username or password hash actually changed.
+func (m *Manager) ReloadIfChanged() error {
+	return m.reload(false)
+}
+
+func (m *Manager) reload(forceInvalidate bool) error {
 	data, err := os.ReadFile(m.path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -118,9 +129,14 @@ func (m *Manager) Reload() error {
 		return err
 	}
 	m.mu.Lock()
+	changed := m.creds.Username != next.Username ||
+		m.creds.SaltHex != next.SaltHex ||
+		m.creds.HashHex != next.HashHex ||
+		m.creds.Iterations != next.Iterations
 	m.creds = next
-	m.sessions = make(map[string]Session)
-	m.rates = make(map[string]rateEntry)
+	if forceInvalidate || changed {
+		m.sessions = make(map[string]Session)
+	}
 	m.mu.Unlock()
 	return nil
 }
@@ -184,7 +200,12 @@ func randomToken(n int) (string, error) {
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	// Bucket IPv6 addresses by /64 prefix so SLAAC /128 address rotation cannot
+	// bypass login brute-force rate limits or evict legitimate lockout entries.
+	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil && ip.To4() == nil {
+		return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 	}
 	return host
 }
@@ -242,9 +263,12 @@ func (m *Manager) VerifyPassword(username, password string) bool {
 	if errHash != nil || len(expected) == 0 {
 		expected = make([]byte, 32)
 	}
+	const maxPBKDF2Iterations = 1_000_000
 	iter := creds.Iterations
 	if iter <= 0 {
 		iter = pbkdf2Iterations
+	} else if iter > maxPBKDF2Iterations {
+		iter = maxPBKDF2Iterations
 	}
 
 	// Always run PBKDF2 regardless of username match to eliminate username timing side-channels
@@ -264,10 +288,12 @@ func (m *Manager) Login(r *http.Request, username, password string) (Session, er
 	}
 
 	if m.authSem != nil {
+		timer := time.NewTimer(500 * time.Millisecond)
 		select {
 		case m.authSem <- struct{}{}:
+			timer.Stop()
 			defer func() { <-m.authSem }()
-		default:
+		case <-timer.C:
 			return Session{}, errors.New("authentication busy, retry shortly")
 		}
 	}

@@ -514,13 +514,14 @@ func otaTempDir(requiredBytes int64) (string, error) {
 	}
 
 	var tmpNeed, dataNeed uint64
-	if requiredBytes > 0 {
-		tmpNeed = uint64(requiredBytes) + (96 << 20)  // keep >= 96 MiB RAM headroom
-		dataNeed = uint64(requiredBytes) + (32 << 20) // keep >= 32 MiB /data headroom
-	} else {
-		tmpNeed = 160 << 20
-		dataNeed = 96 << 20
+	effReq := requiredBytes
+	if effReq <= 0 {
+		// Unknown/chunked upload size: reserve full maxOTABundleBytes so we never
+		// attempt a 350 MiB write onto a smaller RAM tmpfs (/tmp) and trigger ENOSPC/OOM.
+		effReq = maxOTABundleBytes
 	}
+	tmpNeed = uint64(effReq) + (96 << 20)  // keep >= 96 MiB RAM headroom
+	dataNeed = uint64(effReq) + (32 << 20) // keep >= 32 MiB /data headroom
 
 	if tmpAvail >= tmpNeed {
 		return tmpDir, nil
@@ -918,16 +919,43 @@ func (s *Server) runRAUCInstall(sourceArg, cleanupPath string) {
 	}
 	_ = pw.Close()
 
-	scanner := bufio.NewScanner(pr)
-	scanner.Buffer(make([]byte, 0, 4096), 64*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		s.ota.appendLog(line)
-		if line != "" {
-			tailLines = append(tailLines, line)
-			if len(tailLines) > 12 {
-				tailLines = tailLines[len(tailLines)-12:]
+	// Drain stdout/stderr completely to EOF using bufio.Reader so arbitrarily long
+	// lines or carriage-return progress output never cause ErrTooLong + premature
+	// pipe close (which would deliver SIGPIPE to an active `rauc install`).
+	reader := bufio.NewReaderSize(pr, 4096)
+	const maxLogLine = 4096
+	for {
+		var lineBuf []byte
+		var readErr error
+		for {
+			chunk, isPrefix, err := reader.ReadLine()
+			if len(chunk) > 0 && len(lineBuf) < maxLogLine {
+				rem := maxLogLine - len(lineBuf)
+				if len(chunk) > rem {
+					chunk = chunk[:rem]
+				}
+				lineBuf = append(lineBuf, chunk...)
 			}
+			if err != nil {
+				readErr = err
+				break
+			}
+			if !isPrefix {
+				break
+			}
+		}
+		if len(lineBuf) > 0 {
+			line := strings.TrimSpace(string(lineBuf))
+			s.ota.appendLog(line)
+			if line != "" {
+				tailLines = append(tailLines, line)
+				if len(tailLines) > 12 {
+					tailLines = tailLines[len(tailLines)-12:]
+				}
+			}
+		}
+		if readErr != nil {
+			break
 		}
 	}
 	_ = pr.Close()

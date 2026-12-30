@@ -244,7 +244,7 @@ func (s *Server) pushDDNSUpdate(ctx context.Context, cfg config.DDNSState, ip st
 		req.Header.Set("User-Agent", "NetBee-OS-DDNS/"+s.Version)
 		resp, err := s.ddns.client.Do(req)
 		if err != nil {
-			return "", err
+			return "", sanitizeNetErr(err)
 		}
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
@@ -264,7 +264,7 @@ func (s *Server) pushDDNSUpdate(ctx context.Context, cfg config.DDNSState, ip st
 		req.Header.Set("Authorization", "Bearer "+cfg.Token)
 		resp, err := s.ddns.client.Do(req)
 		if err != nil {
-			return "", err
+			return "", sanitizeNetErr(err)
 		}
 		var listRes struct {
 			Success bool `json:"success"`
@@ -304,7 +304,7 @@ func (s *Server) pushDDNSUpdate(ctx context.Context, cfg config.DDNSState, ip st
 		uReq.Header.Set("Content-Type", "application/json")
 		uResp, err := s.ddns.client.Do(uReq)
 		if err != nil {
-			return "", err
+			return "", sanitizeNetErr(err)
 		}
 		defer uResp.Body.Close()
 		if uResp.StatusCode < 200 || uResp.StatusCode >= 300 {

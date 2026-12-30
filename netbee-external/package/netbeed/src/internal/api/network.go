@@ -1260,6 +1260,9 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 		uiNftDropInPath,
 		s.Cfg.StatePath,
 	}
+	if s.Cfg.TLSDIR != "" {
+		files = append(files, filepath.Join(s.Cfg.TLSDIR, "server.crt"), filepath.Join(s.Cfg.TLSDIR, "server.key"))
+	}
 	// dnsConfigPath and dhcpConfigPath are included in `files` so RollbackManager
 	// restores their pre-Edit-1 snapshots atomically (even across chained edits).
 	s.Rollback.Begin("LAN configuration update", time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
@@ -1326,6 +1329,9 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 	host, _ := os.Hostname()
 	_ = config.AtomicWriteFile("/etc/hosts", []byte(renderHostsFile(req.IP, host)), 0644)
 	_ = config.AtomicWriteFile(uiNftDropInPath, []byte(RenderCustomNFTForLAN(st.Firewall, req)), 0644)
+	if req.IP != oldLAN.IP {
+		s.refreshAutoTLSForLANIP(req.IP)
+	}
 
 	// Apply live after flushing HTTP 200 response, flushing the old LAN IP first so phantom IPs never remain
 	if _, err := os.Stat("/etc/init.d/S40network"); err == nil {
@@ -1433,6 +1439,9 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 		uiNftDropInPath,
 		s.Cfg.StatePath,
 	}
+	if s.Cfg.TLSDIR != "" {
+		files = append(files, filepath.Join(s.Cfg.TLSDIR, "server.crt"), filepath.Join(s.Cfg.TLSDIR, "server.key"))
+	}
 
 	// dnsConfigPath and dhcpConfigPath are already snapshotted in `files` by RollbackManager.
 	s.Rollback.Begin("LAN/WAN interface role swap", time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
@@ -1531,6 +1540,9 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 	host, _ := os.Hostname()
 	_ = config.AtomicWriteFile(hostsConfPath, []byte(renderHostsFile(nextLAN.IP, host)), 0644)
 	_ = config.AtomicWriteFile(uiNftDropInPath, []byte(RenderCustomNFTForLAN(st.Firewall, nextLAN)), 0644)
+	if nextLAN.IP != oldLAN.IP {
+		s.refreshAutoTLSForLANIP(nextLAN.IP)
+	}
 
 	var sqmEnabled bool
 	if sqmRaw, err := os.ReadFile(sqmConfPath); err == nil {

@@ -12,7 +12,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -164,28 +166,31 @@ func (lt *localTelemetry) ReadEvents(limit int, category, level string) ([]Telem
 	defer f.Close()
 
 	matched := make([]TelemetryEvent, 0)
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 8192), 64*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
+	reader := bufio.NewReaderSize(f, 8192)
+	for {
+		rawLine, err := reader.ReadString('\n')
+		if len(rawLine) > 0 {
+			line := strings.TrimSpace(rawLine)
+			if line != "" {
+				var ev TelemetryEvent
+				if json.Unmarshal([]byte(line), &ev) == nil {
+					byLevel[ev.Level]++
+					if ev.Category != "" {
+						byCategory[ev.Category]++
+					}
+					if (category == "" || strings.EqualFold(ev.Category, category)) &&
+						(level == "" || strings.EqualFold(ev.Level, level)) {
+						matched = append(matched, ev)
+					}
+				}
+			}
 		}
-		var ev TelemetryEvent
-		if err := json.Unmarshal([]byte(line), &ev); err != nil {
-			continue
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			break
 		}
-		byLevel[ev.Level]++
-		if ev.Category != "" {
-			byCategory[ev.Category]++
-		}
-		if category != "" && !strings.EqualFold(ev.Category, category) {
-			continue
-		}
-		if level != "" && !strings.EqualFold(ev.Level, level) {
-			continue
-		}
-		matched = append(matched, ev)
 	}
 
 	// Return newest first, capped at limit
@@ -363,6 +368,20 @@ func redactStateForSupport(cp config.State) config.State {
 	if cp.DDNS.Token != "" {
 		cp.DDNS.Token = "[REDACTED]"
 	}
+	if cp.DDNS.Username != "" {
+		cp.DDNS.Username = "[REDACTED]"
+	}
+	if cp.DDNS.CustomURL != "" {
+		if u, err := url.Parse(cp.DDNS.CustomURL); err == nil && u.Host != "" {
+			u.User = nil
+			if u.RawQuery != "" {
+				u.RawQuery = "redacted=1"
+			}
+			cp.DDNS.CustomURL = u.String()
+		} else {
+			cp.DDNS.CustomURL = "[REDACTED]"
+		}
+	}
 	for i := range cp.CronJobs {
 		if cp.CronJobs[i].Script != "" {
 			cp.CronJobs[i].Script = "[REDACTED_CUSTOM_SCRIPT]"
@@ -382,6 +401,15 @@ func tailLines(raw string, maxLines int) string {
 // handleDownloadSupportBundle produces a sanitized .tar.gz diagnostic archive
 // with all router credentials/private keys redacted for safe GitHub bug reports.
 func (s *Server) handleDownloadSupportBundle(w http.ResponseWriter, r *http.Request) {
+	if s.diagSem != nil {
+		select {
+		case s.diagSem <- struct{}{}:
+			defer func() { <-s.diagSem }()
+		default:
+			writeErr(w, http.StatusTooManyRequests, "another diagnostic operation is already running")
+			return
+		}
+	}
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
