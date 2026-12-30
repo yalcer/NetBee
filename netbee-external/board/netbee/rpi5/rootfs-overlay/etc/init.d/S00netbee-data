@@ -155,14 +155,28 @@ start() {
 			data_dev="/dev/mmcblk0p6"
 		fi
 		if [ -n "$data_dev" ] && [ -b "$data_dev" ]; then
+			if command -v e2fsck >/dev/null 2>&1; then
+				# Pre-mount automatic ext4 journal/metadata repair after power cuts.
+				# Exit codes 0 (clean) and 1 (repaired) are normal; >=4 requires intervention.
+				e2fsck -p "$data_dev" >/dev/null 2>&1 || true
+			fi
 			mount -t ext4 -o rw,noatime,commit=30,errors=remount-ro "$data_dev" "$DATA_MNT" 2>/dev/null || true
 		fi
 	fi
 
 	check_headless_factory_reset
 
-	# Skip cleanly when running in single-disk QEMU mode (no /data partition)
+	# Skip cleanly when running in single-disk QEMU mode (no /data partition).
+	# On dual-slot RPi5 images (rauc.slot= present and data_dev exists), flag degraded
+	# storage so S95rauc-mark-good refuses to confirm the slot and triggers rollback.
 	if ! mountpoint -q "$DATA_MNT" 2>/dev/null; then
+		if [ -n "${data_dev:-}" ] && [ -b "${data_dev:-}" ] && grep -q 'rauc\.slot=' /proc/cmdline 2>/dev/null; then
+			mkdir -p /run
+			: > /run/netbee-data-degraded
+			chmod 0600 /run/netbee-data-degraded 2>/dev/null || true
+			echo "CRITICAL: Failed to mount persistent /data (${data_dev}) even after e2fsck!" >&2
+			logger -t netbee-data "CRITICAL: Failed to mount persistent /data (${data_dev}); slot marked degraded" 2>/dev/null || true
+		fi
 		restore_clock_floor
 		return 0
 	fi

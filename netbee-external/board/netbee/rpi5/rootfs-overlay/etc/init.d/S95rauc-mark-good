@@ -75,33 +75,55 @@ netbeed_healthy() {
 
 is_unconfirmed_tryboot_slot() {
 	cur_slot="$1"
+	# Authoritative source: compare booted slot against permanent [all] in AUTOBOOT partition.
+	# Checking autoboot.txt first prevents split-brain if /data/rauc-boot.env is stale or unmounted.
+	ab_dev="/dev/mmcblk0p1"
+	if [ -b "$ab_dev" ]; then
+		ab_mnt="/run/rauc-health-autoboot"
+		if mkdir -p "$ab_mnt" 2>/dev/null && mount -t vfat -o ro "$ab_dev" "$ab_mnt" 2>/dev/null; then
+			all_part="$(awk '
+				/^\[all\]/ { in_all=1; next }
+				/^\[/ { in_all=0; next }
+				in_all && /^boot_partition=/ { sub(/^boot_partition=/, ""); print; exit }
+			' "$ab_mnt/autoboot.txt" 2>/dev/null || true)"
+			umount "$ab_mnt" 2>/dev/null || true
+			rmdir "$ab_mnt" 2>/dev/null || true
+			case "${cur_slot}:${all_part}" in
+				A:3|B:2) return 0 ;;
+				A:2|B:3) return 1 ;;
+			esac
+		else
+			rmdir "$ab_mnt" 2>/dev/null || true
+		fi
+	fi
+	# Fallback if AUTOBOOT partition is unavailable (e.g. non-RPi test environment)
 	PENDING_TRYBOOT=""
 	if [ -r /data/rauc-boot.env ]; then
 		# shellcheck disable=SC1091
 		. /data/rauc-boot.env 2>/dev/null || true
 		[ -n "$PENDING_TRYBOOT" ] && [ "$PENDING_TRYBOOT" = "$cur_slot" ] && return 0
-		return 1
-	fi
-	# Fallback if /data failed to mount: compare booted slot against permanent [all] in AUTOBOOT partition
-	ab_dev="/dev/mmcblk0p1"
-	[ -b "$ab_dev" ] || return 1
-	ab_mnt="/run/rauc-health-autoboot"
-	mkdir -p "$ab_mnt" 2>/dev/null || return 1
-	if mount -t vfat -o ro "$ab_dev" "$ab_mnt" 2>/dev/null; then
-		all_part="$(awk '
-			/^\[all\]/ { in_all=1; next }
-			/^\[/ { in_all=0; next }
-			in_all && /^boot_partition=/ { sub(/^boot_partition=/, ""); print; exit }
-		' "$ab_mnt/autoboot.txt" 2>/dev/null || true)"
-		umount "$ab_mnt" 2>/dev/null || true
-		rmdir "$ab_mnt" 2>/dev/null || true
-		case "${cur_slot}:${all_part}" in
-			A:3|B:2) return 0 ;;
-		esac
-	else
-		rmdir "$ab_mnt" 2>/dev/null || true
 	fi
 	return 1
+}
+
+core_services_healthy() {
+	# Never confirm a slot when persistent /data failed to mount on a dual-slot image
+	[ -f /run/netbee-data-degraded ] && return 1
+	if [ -b /dev/mmcblk0p6 ] && ! mountpoint -q /data 2>/dev/null; then
+		return 1
+	fi
+	# Never confirm a slot with a missing/fail-open firewall table
+	if command -v nft >/dev/null 2>&1; then
+		nft list table inet netbee_fw >/dev/null 2>&1 || return 1
+	fi
+	# Verify enabled core Rust network services (DHCP & DNS) are running
+	if [ -x /etc/init.d/S84netbee-dhcpd ]; then
+		pidof netbee-dhcpd >/dev/null 2>&1 || return 1
+	fi
+	if [ -x /etc/init.d/S85netbee-dnsd ]; then
+		pidof netbee-dnsd >/dev/null 2>&1 || return 1
+	fi
+	return 0
 }
 
 check_and_mark_good() {
@@ -112,21 +134,21 @@ check_and_mark_good() {
 	LAN_IF="eth0"
 	[ -r /etc/netbee/netif.env ] && . /etc/netbee/netif.env
 
-	# Wait up to 45 seconds for netbeed HTTPS health endpoint and LAN IPv4 address
+	# Wait up to 45 seconds for netbeed HTTPS health, LAN IPv4, /data, nftables, and enabled DNS/DHCP
 	was_pending_tryboot=0
 	if is_unconfirmed_tryboot_slot "$slot"; then
 		was_pending_tryboot=1
 	fi
 	i=0
 	while [ "$i" -lt 45 ]; do
-		if netbeed_healthy && [ -d "/sys/class/net/${LAN_IF}" ]; then
+		if netbeed_healthy && core_services_healthy && [ -d "/sys/class/net/${LAN_IF}" ]; then
 			if ip addr show dev "$LAN_IF" 2>/dev/null | grep -q "inet "; then
 				if rauc status mark-good >/dev/null 2>&1; then
 					# Clear any older rollback failure diagnostic once a new tryboot OTA confirms healthy
 					if [ "$was_pending_tryboot" -eq 1 ] && [ -f /data/rauc-last-fail.log ]; then
 						rm -f /data/rauc-last-fail.log 2>/dev/null || true
 					fi
-					logger -t rauc-health "Confirmed active RAUC slot ${slot} as good (netbeed /api/v1/health & ${LAN_IF} healthy)"
+					logger -t rauc-health "Confirmed active RAUC slot ${slot} as good (netbeed, /data, nftables, DNS/DHCP & ${LAN_IF} healthy)"
 					[ -x /usr/sbin/netbee-telemetry ] && /usr/sbin/netbee-telemetry record info ota slot_marked_good "Confirmed active RAUC slot ${slot} as good" "lan_if=${LAN_IF}" || true
 				else
 					logger -t rauc-health "WARNING: rauc status mark-good returned non-zero for slot ${slot}"

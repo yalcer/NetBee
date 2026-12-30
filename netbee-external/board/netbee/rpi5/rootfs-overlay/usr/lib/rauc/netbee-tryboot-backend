@@ -56,8 +56,8 @@ load_env() {
 
 save_env() {
 	if [ -b /dev/mmcblk0p6 ] && ! mountpoint -q /data 2>/dev/null; then
-		echo "Warning: /data is not mounted; skipping rauc-boot.env write" >&2
-		return 0
+		echo "Error: /data is not mounted; refusing to persist rauc-boot.env" >&2
+		return 1
 	fi
 	mkdir -p /data
 	tmp="${ENV_FILE}.tmp.$$"
@@ -222,8 +222,10 @@ run_cmd() {
 				*) echo "Invalid state: $st" >&2; exit 1 ;;
 			esac
 			set_slot_state_var "$slot" "$st" || { echo "Invalid slot: $slot" >&2; exit 1; }
-			if [ "$st" = "good" ] && [ "$PENDING_TRYBOOT" = "$slot" ]; then
-				# Confirmed healthy boot on new tryboot slot -> commit permanently to [all]
+			ab_primary="$(read_autoboot_primary)"
+			cur_booted="$(booted_slot)"
+			if [ "$st" = "good" ] && { [ "$PENDING_TRYBOOT" = "$slot" ] || { [ -n "$cur_booted" ] && [ "$cur_booted" = "$slot" ] && [ "$ab_primary" != "$slot" ]; }; }; then
+				# Confirmed healthy boot on new tryboot slot (or split-brain autoboot.txt) -> commit permanently to [all]
 				PRIMARY="$slot"
 				PENDING_TRYBOOT=""
 				write_autoboot "$slot" "$(other_slot "$slot")"
