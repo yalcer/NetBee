@@ -119,6 +119,12 @@ case "$sub" in
 		;;
 	logs)
 		lines="${1:-50}"
+		case "$lines" in
+			""|*[!0-9]*)
+				echo "Error: log line count must be a positive integer." >&2
+				exit 1
+				;;
+		esac
 		tail -n "$lines" /var/log/messages 2>/dev/null || echo "No /var/log/messages available."
 		;;
 	users)
@@ -166,12 +172,12 @@ case "$sub" in
 				;;
 			info|inspect)
 				[ "$#" -ge 1 ] || { echo "Usage: netbee-cli ota info <bundle.raucb>" >&2; exit 1; }
-				exec rauc info "$1"
+				exec rauc info -- "$1"
 				;;
 			install)
 				need_root "ota install"
 				[ "$#" -ge 1 ] || { echo "Usage: netbee-cli ota install <bundle.raucb|url>" >&2; exit 1; }
-				exec rauc install "$1"
+				exec rauc install -- "$1"
 				;;
 			mark-good)
 				need_root "ota mark-good"

@@ -51,6 +51,7 @@ json_esc() {
 			gsub(/"/, "\\\"")
 			gsub(/\t/, "\\t")
 			gsub(/\r/, "")
+			gsub(/[[:cntrl:]]/, " ")
 			printf "%s", $0
 		}
 	'

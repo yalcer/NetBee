@@ -114,6 +114,10 @@ mount_autoboot() {
 	mode="${1:-rw}"
 	mkdir -p "$MOUNT_DIR"
 	if mountpoint -q "$MOUNT_DIR" 2>/dev/null; then
+		if [ "$mode" = "rw" ] && [ "${MOUNT_RW:-0}" -ne 1 ]; then
+			mount -o remount,rw,sync "$MOUNT_DIR" || return 1
+			MOUNT_RW=1
+		fi
 		return 0
 	fi
 	AUTOBOOT_DEV="$(resolve_autoboot_dev)"
