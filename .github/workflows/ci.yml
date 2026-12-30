@@ -25,6 +25,25 @@ jobs:
           go vet ./...
           go test -race -count=1 ./...
 
+  backend-rust:
+    name: Rust DNS/DHCP Suite & Flowd Tests & Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Test & clippy netbee-dns-suite
+        working-directory: netbee-external/package/netbee-dns-suite
+        run: |
+          RUSTFLAGS="-D warnings" cargo test --workspace --offline --locked
+          cargo clippy --workspace --all-targets --offline --locked -- -D warnings
+      - name: Test & clippy netbee-flowd
+        working-directory: netbee-external/package/netbee-flowd/src
+        run: |
+          RUSTFLAGS="-D warnings" cargo test --offline --locked
+          cargo clippy --all-targets --offline --locked -- -D warnings
+
   frontend-and-scripts:
     name: Hive JS, Shell Syntax & Repo Hygiene
     runs-on: ubuntu-latest
@@ -60,19 +79,34 @@ jobs:
           bash -n scripts/rauc-gen-keys.sh
           bash -n scripts/run-qemu.sh
 
-      - name: Verify 5 canonical version files match
+      - name: Verify all 12 canonical version files match
         run: |
           v1=$(sed -n 's/^NETBEE_VER="\${NETBEE_VERSION:-\([^}]*\)}"/\1/p' netbee-external/board/netbee/rpi5/post-build.sh)
           v2=$(sed -n 's/^NETBEED_VERSION = \(.*\)/\1/p' netbee-external/package/netbeed/netbeed.mk)
           v3=$(sed -n 's/^var version = "\([^"]*\)"/\1/p' netbee-external/package/netbeed/src/main.go)
           v4=$(sed -n 's/^NETBEE_VER="\${NETBEE_VERSION:-\([^}]*\)}"/\1/p' scripts/build-rauc-bundle.sh)
           v5=$(sed -n "s/.*version:[[:space:]]*'\([^']*\)'.*/\1/p" hive/assets/js/core/config.js | head -n 1)
-          echo "Versions: post-build=$v1 netbeed.mk=$v2 main.go=$v3 bundle=$v4 hive=$v5"
-          test -n "$v1" && test "$v1" = "$v2" && test "$v1" = "$v3" && test "$v1" = "$v4" && test "$v1" = "$v5"
+          v6=$(sed -n 's/^NETBEE_DNSD_VERSION = \(.*\)/\1/p' netbee-external/package/netbee-dnsd/netbee-dnsd.mk)
+          v7=$(sed -n 's/^NETBEE_DHCPD_VERSION = \(.*\)/\1/p' netbee-external/package/netbee-dhcpd/netbee-dhcpd.mk)
+          v8=$(sed -n 's/^NETBEE_FLOWD_VERSION = \(.*\)/\1/p' netbee-external/package/netbee-flowd/netbee-flowd.mk)
+          v9=$(sed -n 's/^version = "\([^"]*\)"/\1/p' netbee-external/package/netbee-dns-suite/Cargo.toml | head -n 1)
+          v10=$(sed -n 's/^version = "\([^"]*\)"/\1/p' netbee-external/package/netbee-flowd/src/Cargo.toml | head -n 1)
+          echo "Versions: post-build=$v1 netbeed=$v2 main.go=$v3 bundle=$v4 hive=$v5 dnsd=$v6 dhcpd=$v7 flowd=$v8 dns-cargo=$v9 flowd-cargo=$v10"
+          for v in "$v2" "$v3" "$v4" "$v5" "$v6" "$v7" "$v8" "$v9" "$v10"; do
+            test -n "$v1" && test "$v1" = "$v"
+          done
+          grep -q "version = \"$v1\"" netbee-external/package/netbee-dns-suite/Cargo.lock
+          grep -q "version = \"$v1\"" netbee-external/package/netbee-flowd/src/Cargo.lock
 
       - name: Verify JSON configs & no tracked private keys
         run: |
-          python3 -m json.tool netbee-external/package/netbeed/netbeed.json >/dev/null
+          for j in \
+            netbee-external/package/netbeed/netbeed.json \
+            netbee-external/package/netbee-dnsd/dns.default.json \
+            netbee-external/package/netbee-dhcpd/dhcp.default.json \
+            netbee-external/package/netbee-dns-suite/catalog/blocked-services.json; do
+            python3 -m json.tool "$j" >/dev/null
+          done
           if git ls-files | grep -Eq '(^rauc-keys/|\.key\.pem$|\.img$|\.raucb$|keyring\.pem$)'; then
             echo "ERROR: Forbidden key or image artifact tracked in git!"
             exit 1
