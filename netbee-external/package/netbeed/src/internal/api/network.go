@@ -1284,16 +1284,10 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S49chronyd", "restart")
 		restartDropbearIfEnabled()
-		_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
-		if reverted.WireGuardClient.Enabled {
-			_ = applyWireGuardClient(reverted.WireGuardClient, reverted.LAN, reverted)
-		} else if reverted.Firewall.FlowOffload {
-			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-		}
+		_ = s.reloadFirewallAndAux(reverted)
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S84netbee-dhcpd", "start")
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S85netbee-dnsd", "start")
 		s.dnsMu.Unlock()
-		s.iperfSrv.ReapplyFirewallRules()
 		restorePersistedRoutes(reverted.StaticRoutes)
 	})
 
@@ -1361,14 +1355,8 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S49chronyd", "restart")
 			}
 			restartDropbearIfEnabled()
-			_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
-			if stateSnap.WireGuardClient.Enabled {
-				_ = applyWireGuardClient(stateSnap.WireGuardClient, nextLAN, stateSnap)
-			} else if stateSnap.Firewall.FlowOffload {
-				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-			}
+			_ = s.reloadFirewallAndAux(stateSnap)
 			s.syncLANDNSAndDHCP(stateSnap, nextLAN)
-			s.iperfSrv.ReapplyFirewallRules()
 			restorePersistedRoutes(stateSnap.StaticRoutes)
 		}(oldLAN, req, st)
 	}
@@ -1593,17 +1581,11 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S49chronyd", "restart")
 			}
 			restartDropbearIfEnabled()
-			_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload")
 			if runSQM {
 				_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "restart")
 			}
-			if stateSnap.WireGuardClient.Enabled {
-				_ = applyWireGuardClient(stateSnap.WireGuardClient, curLAN, stateSnap)
-			} else if !runSQM && stateSnap.Firewall.FlowOffload {
-				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-			}
+			_ = s.reloadFirewallAndAux(stateSnap)
 			s.syncLANDNSAndDHCP(stateSnap, curLAN)
-			s.iperfSrv.ReapplyFirewallRules()
 			restorePersistedRoutes(stateSnap.StaticRoutes)
 		}(oldLAN, nextLAN, st, sqmEnabled)
 	}

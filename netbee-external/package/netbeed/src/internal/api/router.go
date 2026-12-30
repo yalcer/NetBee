@@ -52,8 +52,9 @@ type Server struct {
 	telemetry  *localTelemetry
 	presence   *neighborPresenceTracker
 	dnsMu      sync.Mutex // serializes live netbee-dnsd / netbee-dhcpd control RPCs
-	netApplyMu sync.Mutex // serializes WAN/LAN interface reconfigurations and rollback hooks
+	netApplyMu sync.Mutex // serializes WAN/LAN/IPv6 interface reconfigurations and rollback hooks
 	fwMu       sync.Mutex // serializes nftables drop-in generation, validation, and reloads
+	cronMu     sync.Mutex // serializes root crontab and custom script synchronization
 }
 
 func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Manager, version string) *Server {

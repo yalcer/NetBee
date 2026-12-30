@@ -577,13 +577,21 @@ func (s *Server) reapplyFirewallAux(st config.State) {
 	}
 }
 
-// reloadFirewallAndAux reloads /etc/nftables.conf and restores auxiliary rules.
-func (s *Server) reloadFirewallAndAux(st config.State) error {
+// reloadFirewallAndAuxLocked reloads /etc/nftables.conf and restores auxiliary rules.
+// Caller must already hold s.fwMu.
+func (s *Server) reloadFirewallAndAuxLocked(st config.State) error {
 	if _, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
 		return err
 	}
 	s.reapplyFirewallAux(st)
 	return nil
+}
+
+// reloadFirewallAndAux serializes /etc/nftables.conf reload and auxiliary rule reapplication under s.fwMu.
+func (s *Server) reloadFirewallAndAux(st config.State) error {
+	s.fwMu.Lock()
+	defer s.fwMu.Unlock()
+	return s.reloadFirewallAndAuxLocked(st)
 }
 
 // mutateAndApplyFirewall snapshots state & nft drop-in BEFORE mutating Store, validates via nft -c, and reloads.
@@ -601,13 +609,13 @@ func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.Firew
 	prevNftData, prevNftErr := os.ReadFile(uiNftDropInPath)
 
 	abortAttempt := func() {
-		if !wasActive {
-			s.Rollback.RevertNow()
-			return
-		}
 		restoreFileSnapshot(uiNftDropInPath, prevNftData, prevNftErr, 0644)
 		restoreFileSnapshot(s.Cfg.StatePath, prevStateData, prevStateErr, 0600)
 		_ = s.Store.Reload()
+		if !wasActive {
+			// Disarm pending rollback cleanly without invoking onRevert synchronously under s.fwMu.
+			s.Rollback.Confirm()
+		}
 	}
 
 	files := []string{uiNftDropInPath, s.Cfg.StatePath}
@@ -639,7 +647,7 @@ func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.Firew
 		abortAttempt()
 		return fmt.Errorf("nftables validation failed: %w", err)
 	}
-	if err := s.reloadFirewallAndAux(s.Store.Get()); err != nil {
+	if err := s.reloadFirewallAndAuxLocked(s.Store.Get()); err != nil {
 		abortAttempt()
 		return err
 	}
@@ -1114,14 +1122,16 @@ func (s *Server) handleSetFirewallRaw(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "raw nftables snippet invalid or exceeds 64 KB")
 		return
 	}
+	s.fwMu.Lock()
+	defer s.fwMu.Unlock()
+
 	wasActive := s.Rollback.Status().Active
 	prevRawData, prevRawErr := os.ReadFile(customNftDropInPath)
 	abortRaw := func() {
-		if !wasActive {
-			s.Rollback.RevertNow()
-			return
-		}
 		restoreFileSnapshot(customNftDropInPath, prevRawData, prevRawErr, 0644)
+		if !wasActive {
+			s.Rollback.Confirm()
+		}
 	}
 
 	s.Rollback.Begin("Custom raw nftables update", time.Duration(s.Cfg.RollbackSeconds)*time.Second, []string{customNftDropInPath}, func() {
@@ -1137,7 +1147,7 @@ func (s *Server) handleSetFirewallRaw(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "nftables syntax check failed: "+err.Error())
 		return
 	}
-	if err := s.reloadFirewallAndAux(s.Store.Get()); err != nil {
+	if err := s.reloadFirewallAndAuxLocked(s.Store.Get()); err != nil {
 		abortRaw()
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1153,6 +1163,9 @@ func (s *Server) handleSetFlowOffload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
+	s.fwMu.Lock()
+	defer s.fwMu.Unlock()
+
 	if err := s.Store.Update(func(st *config.State) error {
 		st.Firewall.FlowOffload = req.Enabled
 		return nil
@@ -1160,8 +1173,13 @@ func (s *Server) handleSetFlowOffload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	st := s.Store.Get()
+	sqmOn := false
+	if sqmRaw, err := os.ReadFile(s.sqmConfPath()); err == nil && ParseSQMConf(string(sqmRaw)).Enabled {
+		sqmOn = true
+	}
 	act := "stop"
-	if req.Enabled {
+	if req.Enabled && !sqmOn && !st.WireGuardClient.Enabled {
 		act = "start"
 	}
 	res, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S42nft-offload", act)
@@ -1177,15 +1195,10 @@ func (s *Server) handleSetFlowOffload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleReloadFirewall(w http.ResponseWriter, r *http.Request) {
-	if _, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
+	if err := s.reloadFirewallAndAux(s.Store.Get()); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	stCur := s.Store.Get()
-	if stCur.Firewall.FlowOffload && !stCur.WireGuardClient.Enabled {
-		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-	}
-	s.iperfSrv.ReapplyFirewallRules()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -1466,6 +1479,9 @@ func (s *Server) handleSetDevicePause(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.fwMu.Lock()
+	defer s.fwMu.Unlock()
+
 	prevStateData, prevStateErr := os.ReadFile(s.Cfg.StatePath)
 	prevNftData, prevNftErr := os.ReadFile(uiNftDropInPath)
 	revert := func() {
@@ -1508,15 +1524,11 @@ func (s *Server) handleSetDevicePause(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, fmt.Sprintf("nftables validation failed: %v", err))
 		return
 	}
-	if _, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S35nftables", "reload"); err != nil {
+	if err := s.reloadFirewallAndAuxLocked(s.Store.Get()); err != nil {
 		revert()
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if fw.FlowOffload && !s.Store.Get().WireGuardClient.Enabled {
-		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-	}
-	s.iperfSrv.ReapplyFirewallRules()
 	if req.Paused && isPauseRuleCurrentlyActive(rule, time.Now()) {
 		flushBlockedConntrack(fw)
 		if ip := net.ParseIP(strings.TrimSpace(req.IP)); ip != nil {

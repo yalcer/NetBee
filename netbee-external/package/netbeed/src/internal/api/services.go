@@ -387,6 +387,9 @@ func (s *Server) handleSetIPv6(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
+	s.netApplyMu.Lock()
+	defer s.netApplyMu.Unlock()
+
 	prevIPv6PD := s.Store.Get().WAN.IPv6PD
 	if err := s.Store.Update(func(st *config.State) error {
 		st.WAN.IPv6PD = req.IPv6PD
@@ -1055,6 +1058,9 @@ func (s *Server) syncCronScripts(jobs []config.CronJob) error {
 }
 
 func (s *Server) syncRootCrontab(jobs []config.CronJob) error {
+	s.cronMu.Lock()
+	defer s.cronMu.Unlock()
+
 	if err := s.syncCronScripts(jobs); err != nil {
 		return err
 	}
