@@ -37,14 +37,30 @@ const TC_PRIORITY: u32 = 10;
 const TC_HANDLE_INGRESS: u32 = 1;
 const TC_HANDLE_EGRESS: u32 = 2;
 
+// Matches `struct bpf_tc_hook` in libbpf 1.6.2 (32 bytes, zero implicit padding).
 #[repr(C)]
 struct BpfTcHook {
     sz: usize,
     ifindex: c_int,
     attach_point: c_uint,
     parent: u32,
+    handle: u32,
+    qdisc: *const c_char,
 }
 
+impl BpfTcHook {
+    fn new(ifindex: c_int, attach_point: c_uint) -> Self {
+        // Zero-initialize all bytes so libbpf's OPTS_VALID (`libbpf_is_mem_zeroed`)
+        // never observes uninitialized stack/padding bytes across FFI.
+        let mut h: Self = unsafe { std::mem::zeroed() };
+        h.sz = size_of::<Self>();
+        h.ifindex = ifindex;
+        h.attach_point = attach_point;
+        h
+    }
+}
+
+// Matches `struct bpf_tc_opts` in libbpf 1.6.2 (32 bytes, explicit zeroed tail pad).
 #[repr(C)]
 struct BpfTcOpts {
     sz: usize,
@@ -53,6 +69,19 @@ struct BpfTcOpts {
     prog_id: u32,
     handle: u32,
     priority: u32,
+    _pad: u32,
+}
+
+impl BpfTcOpts {
+    fn new(prog_fd: c_int, flags: u32, handle: u32, priority: u32) -> Self {
+        let mut o: Self = unsafe { std::mem::zeroed() };
+        o.sz = size_of::<Self>();
+        o.prog_fd = prog_fd;
+        o.flags = flags;
+        o.handle = handle;
+        o.priority = priority;
+        o
+    }
 }
 
 #[cfg(not(test))]
@@ -119,7 +148,7 @@ impl BpfEngine {
         }
 
         let find_map = |name: &str| -> Result<c_int, String> {
-            let cname = CString::new(name).unwrap();
+            let cname = CString::new(name).map_err(|_| format!("invalid eBPF map name '{}'", name))?;
             let m = unsafe { bpf_object__find_map_by_name(obj, cname.as_ptr()) };
             if m.is_null() {
                 return Err(format!("eBPF map '{}' not found", name));
@@ -132,7 +161,7 @@ impl BpfEngine {
         };
 
         let find_prog = |name: &str| -> Result<c_int, String> {
-            let cname = CString::new(name).unwrap();
+            let cname = CString::new(name).map_err(|_| format!("invalid eBPF program name '{}'", name))?;
             let p = unsafe { bpf_object__find_program_by_name(obj, cname.as_ptr()) };
             if p.is_null() {
                 return Err(format!("eBPF program '{}' not found", name));
@@ -201,25 +230,13 @@ impl BpfEngine {
         };
 
         // Ensure clsact qdisc exists on LAN interface (-EEXIST = -17 is expected and harmless)
-        let mut hook = BpfTcHook {
-            sz: size_of::<BpfTcHook>(),
-            ifindex,
-            attach_point: BPF_TC_INGRESS,
-            parent: 0,
-        };
+        let mut hook = BpfTcHook::new(ifindex, BPF_TC_INGRESS);
         let rc_create = unsafe { bpf_tc_hook_create(&mut hook) };
         if rc_create != 0 && rc_create != -17 {
             return Err(format!("bpf_tc_hook_create failed: {}", rc_create));
         }
 
-        let mut opts_in = BpfTcOpts {
-            sz: size_of::<BpfTcOpts>(),
-            prog_fd: prog_in,
-            flags: BPF_TC_F_REPLACE,
-            prog_id: 0,
-            handle: TC_HANDLE_INGRESS,
-            priority: TC_PRIORITY,
-        };
+        let mut opts_in = BpfTcOpts::new(prog_in, BPF_TC_F_REPLACE, TC_HANDLE_INGRESS, TC_PRIORITY);
         let rc_in = unsafe { bpf_tc_attach(&hook, &mut opts_in) };
         if rc_in != 0 {
             return Err(format!("bpf_tc_attach ingress failed: {}", rc_in));
@@ -227,14 +244,7 @@ impl BpfEngine {
         engine.attached_ingress = true;
 
         hook.attach_point = BPF_TC_EGRESS;
-        let mut opts_out = BpfTcOpts {
-            sz: size_of::<BpfTcOpts>(),
-            prog_fd: prog_out,
-            flags: BPF_TC_F_REPLACE,
-            prog_id: 0,
-            handle: TC_HANDLE_EGRESS,
-            priority: TC_PRIORITY,
-        };
+        let mut opts_out = BpfTcOpts::new(prog_out, BPF_TC_F_REPLACE, TC_HANDLE_EGRESS, TC_PRIORITY);
         let rc_out = unsafe { bpf_tc_attach(&hook, &mut opts_out) };
         if rc_out != 0 {
             return Err(format!("bpf_tc_attach egress failed: {}", rc_out));
@@ -382,43 +392,53 @@ impl Drop for BpfEngine {
         #[cfg(not(test))]
         unsafe {
             if self.attached_ingress {
-                let hook = BpfTcHook {
-                    sz: size_of::<BpfTcHook>(),
-                    ifindex: self.ifindex,
-                    attach_point: BPF_TC_INGRESS,
-                    parent: 0,
-                };
-                let opts = BpfTcOpts {
-                    sz: size_of::<BpfTcOpts>(),
-                    prog_fd: 0,
-                    flags: 0,
-                    prog_id: 0,
-                    handle: TC_HANDLE_INGRESS,
-                    priority: TC_PRIORITY,
-                };
-                let _ = bpf_tc_detach(&hook, &opts);
+                let hook = BpfTcHook::new(self.ifindex, BPF_TC_INGRESS);
+                let opts = BpfTcOpts::new(0, 0, TC_HANDLE_INGRESS, TC_PRIORITY);
+                let rc = bpf_tc_detach(&hook, &opts);
+                if rc != 0 && rc != -2 {
+                    eprintln!("netbee-flowd: bpf_tc_detach ingress failed: {}", rc);
+                }
             }
             if self.attached_egress {
-                let hook = BpfTcHook {
-                    sz: size_of::<BpfTcHook>(),
-                    ifindex: self.ifindex,
-                    attach_point: BPF_TC_EGRESS,
-                    parent: 0,
-                };
-                let opts = BpfTcOpts {
-                    sz: size_of::<BpfTcOpts>(),
-                    prog_fd: 0,
-                    flags: 0,
-                    prog_id: 0,
-                    handle: TC_HANDLE_EGRESS,
-                    priority: TC_PRIORITY,
-                };
-                let _ = bpf_tc_detach(&hook, &opts);
+                let hook = BpfTcHook::new(self.ifindex, BPF_TC_EGRESS);
+                let opts = BpfTcOpts::new(0, 0, TC_HANDLE_EGRESS, TC_PRIORITY);
+                let rc = bpf_tc_detach(&hook, &opts);
+                if rc != 0 && rc != -2 {
+                    eprintln!("netbee-flowd: bpf_tc_detach egress failed: {}", rc);
+                }
             }
             if !self.obj.is_null() {
                 bpf_object__close(self.obj);
                 self.obj = ptr::null_mut();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tc_opts_and_hook_match_libbpf_1_6_abi_with_zeroed_tail_padding() {
+        assert_eq!(size_of::<BpfTcHook>(), 32);
+        assert_eq!(size_of::<BpfTcOpts>(), 32);
+
+        let hook = BpfTcHook::new(2, BPF_TC_INGRESS);
+        assert_eq!(hook.sz, 32);
+        assert_eq!(hook.ifindex, 2);
+        assert_eq!(hook.attach_point, BPF_TC_INGRESS);
+        assert_eq!(hook.parent, 0);
+        assert_eq!(hook.handle, 0);
+        assert!(hook.qdisc.is_null());
+
+        let opts = BpfTcOpts::new(7, BPF_TC_F_REPLACE, TC_HANDLE_INGRESS, TC_PRIORITY);
+        let raw = unsafe {
+            std::slice::from_raw_parts((&opts as *const BpfTcOpts) as *const u8, size_of::<BpfTcOpts>())
+        };
+        assert_eq!(opts.sz, 32);
+        assert_eq!(opts._pad, 0);
+        // libbpf OPTS_VALID verifies bytes [28..32] are strictly zero.
+        assert_eq!(&raw[28..32], &[0u8; 4]);
     }
 }
