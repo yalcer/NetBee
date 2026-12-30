@@ -7,6 +7,8 @@
 # Restores persistent router, firewall, VPN, SSH & Web API state to hardened defaults.
 
 set -eu
+# Immune to SIGPIPE/SIGHUP if launched from netbeed or an SSH session that closes mid-reset.
+trap '' PIPE HUP
 
 CONFIRMED=0
 NO_REBOOT=0
@@ -51,6 +53,11 @@ if [ "$CONFIRMED" -ne 1 ]; then
 		echo "Aborted."
 		exit 1
 	fi
+fi
+
+if [ ! -t 1 ] && [ "$CONFIRMED" -eq 1 ]; then
+	# Avoid EPIPE under `set -e` when running detached or after parent netbeed exits.
+	exec >/dev/null 2>&1
 fi
 
 echo "Stopping management & shaping services..."

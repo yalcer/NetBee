@@ -63,6 +63,22 @@ func Run(timeout time.Duration, name string, args ...string) (CmdResult, error) 
 	return RunWithInput(timeout, "", name, args...)
 }
 
+// StartDetached spawns a child process in its own session (Setsid) with
+// /dev/null stdio so stopping or restarting netbeed never terminates the
+// child via SIGPIPE or SIGHUP (e.g. during factory reset).
+func StartDetached(name string, args ...string) error {
+	cmd := exec.Command(name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Stdin = nil
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("%s detached start failed: %w", name, err)
+	}
+	_ = cmd.Process.Release()
+	return nil
+}
+
 func RunWithInput(timeout time.Duration, stdin string, name string, args ...string) (CmdResult, error) {
 	if timeout <= 0 {
 		timeout = 10 * time.Second

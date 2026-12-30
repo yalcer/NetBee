@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"math/big"
 	"net"
 	"net/http"
@@ -1833,7 +1834,9 @@ func (s *Server) handleFactoryReset(w http.ResponseWriter, r *http.Request) {
 				if !doReboot {
 					args = append(args, "--no-reboot")
 				}
-				_, _ = sys.Run(30*time.Second, "/usr/sbin/netbee-factory-reset", args...)
+				if err := sys.StartDetached("/usr/sbin/netbee-factory-reset", args...); err != nil {
+					log.Printf("factory reset detached start failed: %v", err)
+				}
 			}(wantReboot)
 			return
 		}
