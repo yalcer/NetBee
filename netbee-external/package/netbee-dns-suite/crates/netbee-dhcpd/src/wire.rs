@@ -71,6 +71,8 @@ impl DhcpMessageType {
     }
 }
 
+const OPT_CLIENT_ID: u8 = 61;
+
 #[derive(Debug, Clone)]
 pub struct DhcpPacket {
     pub op: u8,
@@ -84,6 +86,7 @@ pub struct DhcpPacket {
     pub msg_type: DhcpMessageType,
     pub requested_ip: Option<Ipv4Addr>,
     pub server_id: Option<Ipv4Addr>,
+    pub client_id: Option<Vec<u8>>,
     pub hostname: String,
 }
 
@@ -114,6 +117,7 @@ impl DhcpPacket {
         let mut msg_type: Option<DhcpMessageType> = None;
         let mut requested_ip: Option<Ipv4Addr> = None;
         let mut server_id: Option<Ipv4Addr> = None;
+        let mut client_id: Option<Vec<u8>> = None;
         let mut raw_hostname = String::new();
         let mut fqdn_hostname = String::new();
 
@@ -147,6 +151,9 @@ impl DhcpPacket {
                         }
                         OPT_MESSAGE_TYPE if len == 1 => {
                             msg_type = DhcpMessageType::from_u8(data[0]);
+                        }
+                        OPT_CLIENT_ID if (2..=64).contains(&len) => {
+                            client_id = Some(data.to_vec());
                         }
                         OPT_REQUESTED_IP if len == 4 => {
                             requested_ip = Some(Ipv4Addr::new(data[0], data[1], data[2], data[3]));
@@ -196,6 +203,7 @@ impl DhcpPacket {
             msg_type,
             requested_ip,
             server_id,
+            client_id,
             hostname: chosen_host,
         })
     }
@@ -281,13 +289,30 @@ pub fn build_reply(
         push_opt(&mut pkt, OPT_HOSTNAME, assigned_hostname.as_bytes());
     }
 
-    // Apply all user-defined custom RFC 2132 options (skipping reserved message/server ID codes).
+    // Apply all user-defined custom RFC 2132 options (skipping reserved message/server ID codes,
+    // and skipping lease-time options 51/58/59 in DHCPINFORM replies per RFC 2131 §4.3.5).
     for opt in &custom {
         if let CompiledDhcpOption::Set { code, payload } = opt {
-            if *code == OPT_MESSAGE_TYPE || *code == OPT_SERVER_ID || payload.len() > 255 {
+            if *code == OPT_MESSAGE_TYPE
+                || *code == OPT_SERVER_ID
+                || *code == OPT_CLIENT_ID
+                || payload.len() > 255
+                || (is_inform
+                    && matches!(
+                        *code,
+                        OPT_LEASE_TIME | OPT_RENEWAL_TIME | OPT_REBINDING_TIME
+                    ))
+            {
                 continue;
             }
             push_opt(&mut pkt, *code, payload);
+        }
+    }
+
+    // RFC 6842: echo Client Identifier (Option 61) when supplied by the client.
+    if let Some(ref cid) = req.client_id {
+        if cid.len() <= 255 {
+            push_opt(&mut pkt, OPT_CLIENT_ID, cid);
         }
     }
 

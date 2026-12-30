@@ -144,10 +144,10 @@ fn handle_client(stream: UnixStream, engine: &Arc<BpfEngine>, state: &Arc<Mutex<
                     st.config.bulk_threshold_bytes = clamped * 1024 * 1024;
                 }
                 if let Some(pkt) = extract_json_u64(trimmed, "game_max_avg_pkt") {
-                    st.config.game_max_avg_pkt = (pkt as u32).clamp(128, 900);
+                    st.config.game_max_avg_pkt = pkt.clamp(128, 900) as u32;
                 }
                 if let Some(pps) = extract_json_u64(trimmed, "game_min_pps") {
-                    st.config.game_min_pps = (pps as u32).clamp(4, 200);
+                    st.config.game_min_pps = pps.clamp(4, 200) as u32;
                 }
                 let cfg = st.config;
                 match engine.set_config(&cfg) {
@@ -171,16 +171,18 @@ fn handle_client(stream: UnixStream, engine: &Arc<BpfEngine>, state: &Arc<Mutex<
                     Ok(mut st) => {
                         let dk = DeviceKey::from_mac(mac);
                         let res = if profile == POLICY_AUTO {
-                            st.policies.remove(&dk);
-                            engine.set_device_policy(&dk, None)
+                            engine.set_device_policy(&dk, None).map(|()| {
+                                st.policies.remove(&dk);
+                            })
                         } else {
                             let pol = DevicePolicy {
                                 profile,
                                 dscp_override: 0xFF,
                                 pad: [0; 6],
                             };
-                            st.policies.insert(dk, pol);
-                            engine.set_device_policy(&dk, Some(&pol))
+                            engine.set_device_policy(&dk, Some(&pol)).map(|()| {
+                                st.policies.insert(dk, pol);
+                            })
                         };
                         match res {
                             Ok(()) => "{\"ok\":true}".to_string(),

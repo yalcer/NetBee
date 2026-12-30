@@ -183,6 +183,8 @@ pub struct DnsRuntime {
     /// Incremented whenever TLS encryption settings change to hot-reload DoT/DoH listeners.
     pub tls_gen: AtomicU64,
     optimistic_inflight: AtomicUsize,
+    /// Deduplicates concurrent optimistic cache refreshes for the same `CacheKey`.
+    optimistic_keys: Mutex<HashSet<CacheKey>>,
 }
 
 impl DnsRuntime {
@@ -216,6 +218,7 @@ impl DnsRuntime {
             listener_gen: AtomicU64::new(1),
             tls_gen: AtomicU64::new(1),
             optimistic_inflight: AtomicUsize::new(0),
+            optimistic_keys: Mutex::new(HashSet::new()),
         };
         rt.rebuild_filter_snapshot();
         rt
@@ -1359,44 +1362,83 @@ impl DnsRuntime {
         cfg: Arc<DnsConfig>,
         client_ip: IpAddr,
     ) {
-        if self.optimistic_inflight.fetch_add(1, Ordering::AcqRel) >= MAX_OPTIMISTIC_INFLIGHT {
-            self.optimistic_inflight.fetch_sub(1, Ordering::AcqRel);
-            return;
+        {
+            let mut keys = self
+                .optimistic_keys
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if keys.contains(&cache_key) {
+                return;
+            }
+            if self.optimistic_inflight.fetch_add(1, Ordering::AcqRel) >= MAX_OPTIMISTIC_INFLIGHT {
+                self.optimistic_inflight.fetch_sub(1, Ordering::AcqRel);
+                return;
+            }
+            keys.insert(cache_key.clone());
         }
         let rt = Arc::clone(self);
-        std::thread::spawn(move || {
-            let ecs_ip = compute_ecs_ip(&cfg, client_ip);
-            let outbound = prepare_upstream_query(&raw_query, &query, cfg.dnssec_enabled, ecs_ip);
-            let timeout = Duration::from_secs(cfg.upstream_timeout_secs.clamp(1, 10));
-            if let Ok((resp_wire, up_label)) = rt.upstreams.forward(
-                &query.question.name,
-                &outbound,
-                &ForwardConfig {
-                    upstreams: &cfg.upstream_dns,
-                    fallbacks: &cfg.fallback_dns,
-                    bootstrap: &cfg.bootstrap_dns,
-                    mode: &cfg.upstream_mode,
-                    timeout,
-                },
-            ) {
-                let (rcode, ttl, _) = inspect_response(&resp_wire);
-                if rcode == RCODE_NOERROR || rcode == RCODE_NXDOMAIN {
-                    rt.cache.insert(
-                        cache_key,
-                        resp_wire,
-                        up_label,
-                        ttl,
-                        CacheStorePolicy {
-                            enabled: cfg.cache_enabled,
-                            max_bytes: cfg.cache_size,
-                            ttl_min: cfg.cache_ttl_min,
-                            ttl_max: cfg.cache_ttl_max,
-                        },
-                    );
+        let thread_key = cache_key.clone();
+        let builder = std::thread::Builder::new().stack_size(256 * 1024);
+        if builder
+            .spawn(move || {
+                struct OptGuard {
+                    rt: Arc<DnsRuntime>,
+                    key: CacheKey,
                 }
-            }
-            rt.optimistic_inflight.fetch_sub(1, Ordering::AcqRel);
-        });
+                impl Drop for OptGuard {
+                    fn drop(&mut self) {
+                        self.rt
+                            .optimistic_keys
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .remove(&self.key);
+                        self.rt.optimistic_inflight.fetch_sub(1, Ordering::AcqRel);
+                    }
+                }
+                let _guard = OptGuard {
+                    rt: Arc::clone(&rt),
+                    key: thread_key.clone(),
+                };
+                let ecs_ip = compute_ecs_ip(&cfg, client_ip);
+                let outbound =
+                    prepare_upstream_query(&raw_query, &query, cfg.dnssec_enabled, ecs_ip);
+                let timeout = Duration::from_secs(cfg.upstream_timeout_secs.clamp(1, 10));
+                if let Ok((resp_wire, up_label)) = rt.upstreams.forward(
+                    &query.question.name,
+                    &outbound,
+                    &ForwardConfig {
+                        upstreams: &cfg.upstream_dns,
+                        fallbacks: &cfg.fallback_dns,
+                        bootstrap: &cfg.bootstrap_dns,
+                        mode: &cfg.upstream_mode,
+                        timeout,
+                    },
+                ) {
+                    let (rcode, ttl, _) = inspect_response(&resp_wire);
+                    if rcode == RCODE_NOERROR || rcode == RCODE_NXDOMAIN {
+                        rt.cache.insert(
+                            thread_key,
+                            resp_wire,
+                            up_label,
+                            ttl,
+                            CacheStorePolicy {
+                                enabled: cfg.cache_enabled,
+                                max_bytes: cfg.cache_size,
+                                ttl_min: cfg.cache_ttl_min,
+                                ttl_max: cfg.cache_ttl_max,
+                            },
+                        );
+                    }
+                }
+            })
+            .is_err()
+        {
+            self.optimistic_keys
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&cache_key);
+            self.optimistic_inflight.fetch_sub(1, Ordering::AcqRel);
+        }
     }
 }
 

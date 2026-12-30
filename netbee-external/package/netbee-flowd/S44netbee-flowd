@@ -23,6 +23,10 @@ start() {
 		echo "SKIP (LAN interface ${LAN_IF} absent)"
 		return 0
 	fi
+	if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
+		echo "OK (already running)"
+		return 0
+	fi
 	rm -f "$SOCK"
 	start-stop-daemon -S -q -b -m -p "$PIDFILE" \
 		-x /usr/sbin/netbee-flowd -- \

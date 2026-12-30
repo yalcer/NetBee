@@ -210,16 +210,58 @@ where
     Ok(())
 }
 
+/// Reads a single LF-terminated line capped at `max_bytes` so an unterminated
+/// header line on a control socket can never cause unbounded heap growth.
+fn read_bounded_line<R: BufRead>(reader: &mut R, max_bytes: usize) -> io::Result<Option<String>> {
+    let mut out = Vec::with_capacity(128);
+    loop {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            if out.is_empty() {
+                return Ok(None);
+            }
+            break;
+        }
+        if let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+            let take = pos + 1;
+            if out.len().saturating_add(take) > max_bytes {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "HTTP header line exceeds limit",
+                ));
+            }
+            out.extend_from_slice(&buf[..take]);
+            reader.consume(take);
+            break;
+        }
+        let n = buf.len();
+        if out.len().saturating_add(n) > max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "HTTP header line exceeds limit",
+            ));
+        }
+        out.extend_from_slice(buf);
+        reader.consume(n);
+    }
+    String::from_utf8(out)
+        .map(Some)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid UTF-8 in HTTP header"))
+}
+
 fn read_http_request<R: BufRead>(reader: &mut R) -> Result<Option<HttpRequest>, (u16, String)> {
-    let mut req_line = String::new();
-    match reader.read_line(&mut req_line) {
-        Ok(0) => return Ok(None),
-        Ok(_) => {}
+    const MAX_HEADER_LINE_BYTES: usize = 8192;
+    let req_line = match read_bounded_line(reader, MAX_HEADER_LINE_BYTES) {
+        Ok(Some(line)) => line,
+        Ok(None) => return Ok(None),
         Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
             return Ok(None);
         }
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            return Err((431, "HTTP request line too large".to_string()));
+        }
         Err(_) => return Ok(None),
-    }
+    };
 
     let trimmed = req_line.trim_end_matches(&['\r', '\n'][..]);
     if trimmed.is_empty() {
@@ -247,13 +289,15 @@ fn read_http_request<R: BufRead>(reader: &mut R) -> Result<Option<HttpRequest>, 
     let mut is_chunked = false;
 
     loop {
-        let mut line = String::new();
-        let n = reader
-            .read_line(&mut line)
-            .map_err(|_| (400, "failed reading HTTP headers".to_string()))?;
-        if n == 0 {
-            return Err((400, "unexpected EOF in HTTP headers".to_string()));
-        }
+        let line = match read_bounded_line(reader, MAX_HEADER_LINE_BYTES) {
+            Ok(Some(l)) => l,
+            Ok(None) => return Err((400, "unexpected EOF in HTTP headers".to_string())),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                return Err((431, "HTTP header line too large".to_string()));
+            }
+            Err(_) => return Err((400, "failed reading HTTP headers".to_string())),
+        };
+        let n = line.len();
         header_bytes += n;
         if header_bytes > MAX_HEADER_BYTES {
             return Err((431, "request header fields too large".to_string()));
