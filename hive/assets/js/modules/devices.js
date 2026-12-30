@@ -238,17 +238,17 @@
 
       var tags = [];
       if (d.hasSchedule && d.pauseRule && d.pauseRule.start_time && d.pauseRule.stop_time) {
-        tags.push('<span class="ui mini label q-status-warning q-badge-square" title="Recurring bedtime quiet hours">Bedtime ' + esc(d.pauseRule.start_time) + '–' + esc(d.pauseRule.stop_time) + '</span>');
+        tags.push('<span class="ui mini label q-status-warning q-badge-square" title="' + esc(tr('devices.bedtime_tip', 'Recurring bedtime quiet hours')) + '">' + esc(tr('devices.bedtime_badge', 'Bedtime')) + ' ' + esc(d.pauseRule.start_time) + '–' + esc(d.pauseRule.stop_time) + '</span>');
       }
       if (d.kind === 'vpn') tags.push('<span class="ui mini label q-badge-square">WireGuard</span>');
       if (d.profile) {
-        if (d.profile.parental_enabled) tags.push('<span class="ui mini label q-status-warning q-badge-square">Parental</span>');
+        if (d.profile.parental_enabled) tags.push('<span class="ui mini label q-status-warning q-badge-square">' + esc(tr('devices.tag_parental', 'Parental')) + '</span>');
         if (d.profile.safe_search && d.profile.safe_search.enabled) tags.push('<span class="ui mini label q-status-info q-badge-square">SafeSearch</span>');
-        if (d.profile.use_global_settings === false && !d.profile.filtering_enabled) tags.push('<span class="ui mini label q-badge-square">AdBlock Off</span>');
+        if (d.profile.use_global_settings === false && !d.profile.filtering_enabled) tags.push('<span class="ui mini label q-badge-square">' + esc(tr('devices.tag_adblock_off', 'AdBlock Off')) + '</span>');
       }
 
       var ipBadge = d.staticLease
-        ? '<span class="ui mini label q-status-info q-badge-square" title="Pinned Static DHCP Reservation">Static</span>'
+        ? '<span class="ui mini label q-status-info q-badge-square" title="' + esc(tr('devices.static_badge_tip', 'Pinned Static DHCP Reservation')) + '">' + esc(tr('common.static', 'Static')) + '</span>'
         : (d.dhcpLease ? '<span class="ui mini label q-badge-square">DHCP</span>' : '');
 
       var macKey = String(d.mac || '').toLowerCase();
@@ -327,7 +327,7 @@
         '  <td>' + qosCellHtml + '</td>' +
         '  <td>' +
         '    <div class="q-row-actions">' +
-        '      <button type="button" class="ui mini ' + pauseBtnCls + ' button q-dev-pause-btn" data-key="' + esc(d.key) + '" title="' + (d.paused ? 'Restore internet access' : 'Pause internet access immediately') + '"><i data-lucide="' + pauseBtnIcon + '" class="q-icon q-icon-xs"></i><span>' + pauseBtnLabel + '</span></button>' +
+        '      <button type="button" class="ui mini ' + pauseBtnCls + ' button q-dev-pause-btn" data-key="' + esc(d.key) + '" title="' + esc(d.paused ? tr('devices.resume_tip', 'Restore internet access') : tr('devices.pause_tip', 'Pause internet access immediately')) + '"><i data-lucide="' + pauseBtnIcon + '" class="q-icon q-icon-xs"></i><span>' + esc(pauseBtnLabel) + '</span></button>' +
         '      <button type="button" class="ui mini secondary button q-dev-manage-btn" data-key="' + esc(d.key) + '"><i data-lucide="sliders-horizontal" class="q-icon q-icon-xs"></i><span>' + esc(tr('common.manage', 'Manage')) + '</span></button>' +
         '    </div>' +
         '  </td>' +
@@ -384,15 +384,15 @@
       '            <div class="field"><label for="q-dev-sched-stop">' + esc(tr('devices.modal_resume_at', 'Resume At (24h HH:MM)')) + '</label><input id="q-dev-sched-stop" type="time" class="q-mono" value="07:00"></div>' +
       '          </div>' +
       '          <div class="field" id="q-dev-sched-days-wrap" hidden style="margin-bottom:0;">' +
-      '            <label>Active Days <span class="q-text-muted">(Leave all unchecked for every day)</span></label>' +
+      '            <label>' + esc(tr('devices.modal_active_days', 'Active Days')) + ' <span class="q-text-muted">' + esc(tr('devices.modal_active_days_hint', '(Leave all unchecked for every day)')) + '</span></label>' +
       '            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:4px;">' +
-      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Monday"><label>Mon</label></div>' +
-      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Tuesday"><label>Tue</label></div>' +
-      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Wednesday"><label>Wed</label></div>' +
-      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Thursday"><label>Thu</label></div>' +
-      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Friday"><label>Fri</label></div>' +
-      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Saturday"><label>Sat</label></div>' +
-      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Sunday"><label>Sun</label></div>' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Monday"><label>' + esc(tr('common.day_mon', 'Mon')) + '</label></div>' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Tuesday"><label>' + esc(tr('common.day_tue', 'Tue')) + '</label></div>' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Wednesday"><label>' + esc(tr('common.day_wed', 'Wed')) + '</label></div>' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Thursday"><label>' + esc(tr('common.day_thu', 'Thu')) + '</label></div>' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Friday"><label>' + esc(tr('common.day_fri', 'Fri')) + '</label></div>' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Saturday"><label>' + esc(tr('common.day_sat', 'Sat')) + '</label></div>' +
+      '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Sunday"><label>' + esc(tr('common.day_sun', 'Sun')) + '</label></div>' +
       '            </div>' +
       '          </div>' +
       '        </div>' +
@@ -415,11 +415,11 @@
     if (!d) return;
     state.editingDevice = d;
 
-    $('#q-dev-modal-heading').text('Manage ' + d.displayName);
+    $('#q-dev-modal-heading').text(tr('devices.modal_manage_name', { name: d.displayName }, 'Manage {name}'));
     var connSummary = fmtConnectedAt(d.connectedAt, d.connectedSource);
     $('#q-dev-modal-summary').html(
       '<span class="q-mono" style="font-size:12.5px;">IP: <strong>' + esc(d.ip || '—') + '</strong> · MAC: <strong>' + esc(d.mac || '—') + '</strong>' +
-      (d.connectedAt ? (' · Connected: <strong>' + esc(connSummary.plain) + '</strong>') : '') + '</span>' +
+      (d.connectedAt ? (' · ' + esc(tr('devices.col_connected', 'Connected')) + ': <strong>' + esc(connSummary.plain) + '</strong>') : '') + '</span>' +
       '<span class="ui mini label q-mono">' + esc(d.iface) + '</span>'
     );
     $('#q-dev-name-inp').val(d.displayName || '');
@@ -473,17 +473,17 @@
     var stopTime = wantSched ? $.trim($('#q-dev-sched-stop').val()) : '';
 
     if (wantStatic && d.mac && !Hive.validators.isIPv4(ip)) {
-      Hive.ui.notify({ title: 'Invalid Static IP', message: 'Enter a valid IPv4 address for the static DHCP lease.', type: 'error' });
+      Hive.ui.notify({ title: tr('devices.invalid_static_ip_title', 'Invalid Static IP'), message: tr('devices.invalid_static_ip_msg', 'Enter a valid IPv4 address for the static DHCP lease.'), type: 'error' });
       return;
     }
 
     if (wantSched) {
       if (!startTime || !stopTime) {
-        Hive.ui.notify({ title: 'Invalid Bedtime Schedule', message: 'Select both a start time and a stop time for quiet hours.', type: 'warning' });
+        Hive.ui.notify({ title: tr('devices.invalid_bedtime_title', 'Invalid Bedtime Schedule'), message: tr('devices.invalid_bedtime_missing_msg', 'Select both a start time and a stop time for quiet hours.'), type: 'warning' });
         return;
       }
       if (startTime === stopTime) {
-        Hive.ui.notify({ title: 'Invalid Bedtime Schedule', message: 'Start time and stop time cannot be identical (leave schedule unchecked for a 24/7 pause).', type: 'warning' });
+        Hive.ui.notify({ title: tr('devices.invalid_bedtime_title', 'Invalid Bedtime Schedule'), message: tr('devices.invalid_bedtime_same_msg', 'Start time and stop time cannot be identical (leave schedule unchecked for a 24/7 pause).'), type: 'warning' });
         return;
       }
     }
@@ -590,14 +590,14 @@
       .then(function () {
         $('#q-dev-modal').modal('hide');
         Hive.ui.notify({
-          title: 'Device Updated',
-          message: name + ' settings applied immediately.',
+          title: tr('devices.updated_title', 'Device Updated'),
+          message: tr('devices.updated_msg', { name: name }, '{name} settings applied immediately.'),
           type: 'success'
         });
         loadAndRender();
       })
       .catch(function (err) {
-        Hive.ui.notify({ title: 'Update Failed', message: (err && err.message) || 'Could not update device.', type: 'error' });
+        Hive.ui.notify({ title: tr('devices.update_failed_title', 'Update Failed'), message: (err && err.message) || tr('devices.update_failed_msg', 'Could not update device.'), type: 'error' });
       })
       .finally(function () {
         $btn.removeClass('loading disabled');
@@ -621,7 +621,7 @@
       renderTable();
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
-      Hive.ui.notify({ title: 'Devices Refresh Failed', message: (err && err.message) || 'Could not refresh connected devices.', type: 'error' });
+      Hive.ui.notify({ title: tr('devices.refresh_failed_title', 'Devices Refresh Failed'), message: (err && err.message) || tr('devices.refresh_failed_msg', 'Could not refresh connected devices.'), type: 'error' });
     }).finally(function () {
       state.loadingOverview = false;
     });
@@ -701,8 +701,8 @@
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
       state.$root.html(
-        '<div class="ui negative message"><div class="header">Unable to Load Connected Devices</div><p>' +
-        esc((err && err.message) || 'Failed to retrieve LAN/VPN device telemetry.') +
+        '<div class="ui negative message"><div class="header">' + esc(tr('devices.load_error_title', 'Unable to Load Connected Devices')) + '</div><p>' +
+        esc((err && err.message) || tr('devices.load_error_msg', 'Failed to retrieve LAN/VPN device telemetry.')) +
         '</p></div>'
       );
     });
@@ -738,14 +738,16 @@
           })
           .then(function () {
             Hive.ui.notify({
-              title: nextPaused ? 'Internet Paused' : 'Internet Resumed',
-              message: d.displayName + (nextPaused ? ' is now blocked from the internet.' : ' can access the internet again.'),
+              title: nextPaused ? tr('devices.paused_title', 'Internet Paused') : tr('devices.resumed_title', 'Internet Resumed'),
+              message: nextPaused
+                ? tr('devices.paused_msg', { name: d.displayName }, '{name} is now blocked from the internet.')
+                : tr('devices.resumed_msg', { name: d.displayName }, '{name} can access the internet again.'),
               type: nextPaused ? 'warning' : 'success'
             });
             loadAndRender();
           })
           .catch(function (err) {
-            Hive.ui.notify({ title: 'Action Failed', message: (err && err.message) || 'Could not toggle device pause.', type: 'error' });
+            Hive.ui.notify({ title: tr('common.action_failed', 'Action Failed'), message: (err && err.message) || tr('devices.pause_toggle_failed', 'Could not toggle device pause.'), type: 'error' });
           })
           .finally(function () {
             if (state.$root) $btn.removeClass('loading disabled');
@@ -754,9 +756,9 @@
 
       if (!nextPaused && d.hasSchedule) {
         Hive.ui.confirm({
-          title: 'Remove Bedtime Schedule?',
-          message: 'Resuming ' + d.displayName + ' will remove its recurring bedtime pause schedule (' + (d.pauseRule.start_time || '') + ' – ' + (d.pauseRule.stop_time || '') + '). Continue?',
-          confirmText: 'Resume & Remove Schedule',
+          title: tr('devices.remove_schedule_title', 'Remove Bedtime Schedule?'),
+          message: tr('devices.remove_schedule_msg', { name: d.displayName, start: d.pauseRule.start_time || '', stop: d.pauseRule.stop_time || '' }, 'Resuming {name} will remove its recurring bedtime pause schedule ({start} – {stop}). Continue?'),
+          confirmText: tr('devices.remove_schedule_confirm', 'Resume & Remove Schedule'),
           danger: false,
           onConfirm: executeToggle
         });
@@ -764,9 +766,9 @@
       }
       if (nextPaused && d.hasSchedule) {
         Hive.ui.confirm({
-          title: 'Replace Bedtime Schedule with Permanent Pause?',
-          message: d.displayName + ' already has a recurring bedtime schedule (' + (d.pauseRule.start_time || '') + ' – ' + (d.pauseRule.stop_time || '') + '). Pausing now will replace that schedule with an immediate 24/7 pause.',
-          confirmText: 'Pause Now & Replace Schedule',
+          title: tr('devices.replace_schedule_title', 'Replace Bedtime Schedule with Permanent Pause?'),
+          message: tr('devices.replace_schedule_msg', { name: d.displayName, start: d.pauseRule.start_time || '', stop: d.pauseRule.stop_time || '' }, '{name} already has a recurring bedtime schedule ({start} – {stop}). Pausing now will replace that schedule with an immediate 24/7 pause.'),
+          confirmText: tr('devices.replace_schedule_confirm', 'Pause Now & Replace Schedule'),
           danger: true,
           onConfirm: executeToggle
         });
@@ -790,13 +792,20 @@
         if (policy === 'auto') delete state.smartPolicies[mac];
         else state.smartPolicies[mac] = policy;
         $sel.toggleClass('is-override', policy !== 'auto');
+        var policyLabel = policy === 'gaming'
+          ? tr('devices.qos_gaming', 'Gaming')
+          : (policy === 'streaming'
+            ? tr('devices.qos_streaming', 'Streaming')
+            : (policy === 'bulk'
+              ? tr('devices.qos_bulk', 'Bulk')
+              : tr('devices.qos_auto', 'Auto')));
         Hive.ui.notify({
-          title: 'QoS Profile Updated',
-          message: name + ' priority set to ' + policy.charAt(0).toUpperCase() + policy.slice(1) + '.',
+          title: tr('devices.qos_updated_title', 'QoS Profile Updated'),
+          message: tr('devices.qos_updated_msg', { name: name, policy: policyLabel }, '{name} priority set to {policy}.'),
           type: 'success'
         });
       }).catch(function (err) {
-        Hive.ui.notify({ title: 'QoS Update Failed', message: (err && err.message) || 'Could not update device QoS profile.', type: 'error' });
+        Hive.ui.notify({ title: tr('devices.qos_failed_title', 'QoS Update Failed'), message: (err && err.message) || tr('devices.qos_failed_msg', 'Could not update device QoS profile.'), type: 'error' });
         loadAndRender();
       }).finally(function () {
         $sel.prop('disabled', false);
@@ -823,10 +832,10 @@
       var $btn = $(this).addClass('loading disabled');
       Hive.services.devices.wakeOnLan(d.mac, state.lanIf)
         .then(function () {
-          Hive.ui.notify({ title: 'Magic Packet Sent', message: 'Wake-on-LAN packet broadcast to ' + d.mac + '.', type: 'success' });
+          Hive.ui.notify({ title: tr('devices.wol_sent_title', 'Magic Packet Sent'), message: tr('devices.wol_sent_msg', { mac: d.mac }, 'Wake-on-LAN packet broadcast to {mac}.'), type: 'success' });
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'WoL Failed', message: (err && err.message) || 'Could not send Wake-on-LAN.', type: 'error' });
+          Hive.ui.notify({ title: tr('devices.wol_failed_title', 'WoL Failed'), message: (err && err.message) || tr('devices.wol_failed_msg', 'Could not send Wake-on-LAN.'), type: 'error' });
         })
         .finally(function () {
           $btn.removeClass('loading disabled');

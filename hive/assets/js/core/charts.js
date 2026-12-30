@@ -14,6 +14,10 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+
   var NICE_CEILINGS = [0.5, 1, 2, 4, 8, 10, 20, 40, 60, 100, 200, 400, 600, 1000, 2000, 4000, 10000];
 
   function pickNiceCeiling(peakMbps) {
@@ -220,8 +224,8 @@
       $tip
         .html(
           '<div class="q-chart-tooltip-time">' + Hive.format.escapeHtml(pt.label) + '</div>' +
-          '<div class="q-chart-tooltip-row"><span><span class="q-legend-dot is-rx"></span> Download (RX)</span><strong class="q-mono">' + Hive.format.mbps(pt.rx) + '</strong></div>' +
-          '<div class="q-chart-tooltip-row"><span><span class="q-legend-dot is-tx"></span> Upload (TX)</span><strong class="q-mono">' + Hive.format.mbps(pt.tx) + '</strong></div>'
+          '<div class="q-chart-tooltip-row"><span><span class="q-legend-dot is-rx"></span> ' + escHtml(tr('charts.download_rx', 'Download (RX)')) + '</span><strong class="q-mono">' + Hive.format.mbps(pt.rx) + '</strong></div>' +
+          '<div class="q-chart-tooltip-row"><span><span class="q-legend-dot is-tx"></span> ' + escHtml(tr('charts.upload_tx', 'Upload (TX)')) + '</span><strong class="q-mono">' + Hive.format.mbps(pt.tx) + '</strong></div>'
         )
         .removeAttr('hidden');
 
@@ -370,7 +374,7 @@
     var gradTx = 'q-chart-grad-tx-' + uid;
     var svg =
       '<div class="q-chart-wrap">' +
-      '<svg class="q-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Network RX and TX throughput chart">' +
+      '<svg class="q-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + escHtml(tr('charts.throughput_aria', 'Network RX and TX throughput chart')) + '">' +
       '<defs>' +
       '  <linearGradient id="' + gradRx + '" gradientUnits="userSpaceOnUse" x1="0" y1="' + pad.top + '" x2="0" y2="' + baselineY + '">' +
       '    <stop offset="0%" stop-color="var(--q-primary)" stop-opacity="0.26"></stop>' +
@@ -476,14 +480,14 @@
       if (oldSt && oldSt.rafId && typeof window.cancelAnimationFrame === 'function') {
         window.cancelAnimationFrame(oldSt.rafId);
       }
-      $container.html('<div class="q-stat-empty">' + escHtml(o.emptyText || 'No historical samples recorded yet.') + '</div>');
+      $container.html('<div class="q-stat-empty">' + escHtml(o.emptyText || tr('charts.no_historical_samples', 'No historical samples recorded yet.')) + '</div>');
       return;
     }
 
     var fmtValue = typeof o.formatValue === 'function' ? o.formatValue : formatBytesAxis;
     var fmtAxis = typeof o.formatAxis === 'function' ? o.formatAxis : fmtValue;
-    var labelA = o.labelA || 'Download (RX)';
-    var labelB = o.labelB || 'Upload (TX)';
+    var labelA = o.labelA || tr('charts.download_rx', 'Download (RX)');
+    var labelB = o.labelB || tr('charts.upload_tx', 'Upload (TX)');
     var colorA = o.colorA || 'var(--q-primary)';
     var colorB = o.colorB || 'var(--q-lan)';
     var isBytes = o.unit === 'bytes' || !o.unit;
@@ -640,7 +644,7 @@
 
     var svg =
       '<div class="q-chart-wrap">' +
-      '<svg class="q-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + escHtml(o.ariaLabel || 'Grouped bar chart') + '">' +
+      '<svg class="q-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + escHtml(o.ariaLabel || tr('charts.grouped_bar_aria', 'Grouped bar chart')) + '">' +
       '<g class="q-chart-grid-group">' + gridHtml + '</g>' +
       '<g class="q-chart-bars-group">' + buildBarsMarkup(targets, false) + '</g>' +
       '<g class="q-chart-xlabel-group">' + labelsHtml + '</g>' +
@@ -679,12 +683,12 @@
       var html =
         '<div class="q-chart-tooltip-time">' + escHtml(bItem.fullLabel || bItem.label) + '</div>' +
         (bItem.empty && total === 0
-          ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">No traffic recorded in this period</span></div>'
+          ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">' + escHtml(tr('charts.no_traffic_period', 'No traffic recorded in this period')) + '</span></div>'
           : (
             '<div class="q-chart-tooltip-row"><span style="color:' + st.colorA + ';">' + escHtml(st.labelA) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(bItem.a || 0)) + '</strong></div>' +
             '<div class="q-chart-tooltip-row"><span style="color:' + st.colorB + ';">' + escHtml(st.labelB) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(bItem.b || 0)) + '</strong></div>' +
-            '<div class="q-chart-tooltip-row" style="border-top:1px solid var(--q-border-subtle);padding-top:4px;margin-top:4px;"><span>Total</span><strong class="q-mono">' + escHtml(st.fmtValue(total)) + '</strong></div>' +
-            (bItem.meta ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">Avg Rate</span><span class="q-mono q-text-secondary">' + escHtml(bItem.meta) + '</span></div>' : '')
+            '<div class="q-chart-tooltip-row" style="border-top:1px solid var(--q-border-subtle);padding-top:4px;margin-top:4px;"><span>' + escHtml(tr('common.total', 'Total')) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(total)) + '</strong></div>' +
+            (bItem.meta ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">' + escHtml(tr('charts.avg_rate', 'Avg Rate')) + '</span><span class="q-mono q-text-secondary">' + escHtml(bItem.meta) + '</span></div>' : '')
           ));
       $tip.html(html).removeAttr('hidden');
 
@@ -715,7 +719,7 @@
     var maxScale = Math.max(10, Number(o.maxMbps || 1000));
     if (peak > maxScale) maxScale = pickNiceCeiling(peak);
     var color = o.color || 'var(--q-primary)';
-    var label = o.label || 'Speed';
+    var label = o.label || tr('charts.speed', 'Speed');
     var fmtSpeed = (Hive.format && Hive.format.mbps) ? Hive.format.mbps : function (v) { return Number(v || 0).toFixed(1) + ' Mbps'; };
 
     var cx = 110;
@@ -759,10 +763,10 @@
           opacity: peak > 0 ? '1' : '0'
         });
       $existing.find('[data-q-gauge-peak-val]').text(fmtSpeed(peak));
-      $existing.find('[data-q-gauge-live-val]').text('Live: ' + fmtSpeed(live));
+      $existing.find('[data-q-gauge-live-val]').text(tr('charts.live_val', { value: fmtSpeed(live) }, 'Live: {value}'));
       $existing.find('[data-q-gauge-max-val]').text(fmtSpeed(maxScale));
-      $existing.find('[data-q-gauge-peak-at]').html(o.peakAt ? ('Reached: <strong class="q-mono">' + escHtml(o.peakAt) + '</strong>') : 'Waiting for traffic sample');
-      $existing.find('[data-q-gauge-pct]').text(peakCapPct + '% of scale');
+      $existing.find('[data-q-gauge-peak-at]').html(o.peakAt ? (escHtml(tr('charts.reached', 'Reached:')) + ' <strong class="q-mono">' + escHtml(o.peakAt) + '</strong>') : escHtml(tr('charts.waiting_sample', 'Waiting for traffic sample')));
+      $existing.find('[data-q-gauge-pct]').text(tr('charts.pct_of_scale', { pct: peakCapPct }, '{pct}% of scale'));
       return;
     }
 
@@ -777,7 +781,7 @@
 
     var svg =
       '<div class="q-gauge-card-inner">' +
-      '  <svg class="q-gauge-svg" viewBox="0 0 220 176" role="img" aria-label="' + escHtml(label) + ' gauge">' +
+      '  <svg class="q-gauge-svg" viewBox="0 0 220 176" role="img" aria-label="' + escHtml(tr('charts.gauge_aria', { label: label }, '{label} gauge')) + '">' +
       '    <path d="' + fullArc + '" fill="none" stroke="var(--q-border)" stroke-width="12" stroke-linecap="round" opacity="0.55"></path>' +
       '    <path class="q-gauge-arc-peak" data-q-gauge-peak-arc d="' + fullArc + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + arcLen.toFixed(2) + '" stroke-dashoffset="' + peakOffset.toFixed(2) + '" style="opacity:' + (peak > 0 ? '0.38' : '0') + ';"></path>' +
       '    <path class="q-gauge-arc-live" data-q-gauge-live-arc d="' + fullArc + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + arcLen.toFixed(2) + '" stroke-dashoffset="' + liveOffset.toFixed(2) + '" style="opacity:' + (live > 0 ? '1' : '0') + ';"></path>' +
@@ -787,14 +791,14 @@
       '      <circle cx="' + (cx + r) + '" cy="' + cy + '" r="4.2" fill="' + color + '" stroke="var(--q-surface)" stroke-width="2"></circle>' +
       '    </g>' +
       '    <text x="' + cx + '" y="96" text-anchor="middle" class="q-gauge-val-primary" data-q-gauge-peak-val fill="var(--q-text)">' + escHtml(fmtSpeed(peak)) + '</text>' +
-      '    <text x="' + cx + '" y="115" text-anchor="middle" class="q-gauge-val-label" fill="var(--q-text-muted)">PEAK ' + escHtml(label.toUpperCase()) + '</text>' +
-      '    <text x="' + cx + '" y="136" text-anchor="middle" class="q-gauge-val-live" data-q-gauge-live-val fill="' + color + '">Live: ' + escHtml(fmtSpeed(live)) + '</text>' +
+      '    <text x="' + cx + '" y="115" text-anchor="middle" class="q-gauge-val-label" fill="var(--q-text-muted)">' + escHtml(tr('charts.peak_label', { label: label.toUpperCase() }, 'PEAK {label}')) + '</text>' +
+      '    <text x="' + cx + '" y="136" text-anchor="middle" class="q-gauge-val-live" data-q-gauge-live-val fill="' + color + '">' + escHtml(tr('charts.live_val', { value: fmtSpeed(live) }, 'Live: {value}')) + '</text>' +
       '    <text x="18" y="168" text-anchor="start" class="q-chart-axis-text">0</text>' +
       '    <text x="202" y="168" text-anchor="end" class="q-chart-axis-text" data-q-gauge-max-val>' + escHtml(fmtSpeed(maxScale)) + '</text>' +
       '  </svg>' +
       '  <div class="q-gauge-meta">' +
-      '    <span class="q-text-muted" data-q-gauge-peak-at>' + (o.peakAt ? ('Reached: <strong class="q-mono">' + escHtml(o.peakAt) + '</strong>') : 'Waiting for traffic sample') + '</span>' +
-      '    <span class="ui mini label q-mono" data-q-gauge-pct>' + peakCapPct + '% of scale</span>' +
+      '    <span class="q-text-muted" data-q-gauge-peak-at>' + (o.peakAt ? (escHtml(tr('charts.reached', 'Reached:')) + ' <strong class="q-mono">' + escHtml(o.peakAt) + '</strong>') : escHtml(tr('charts.waiting_sample', 'Waiting for traffic sample'))) + '</span>' +
+      '    <span class="ui mini label q-mono" data-q-gauge-pct>' + escHtml(tr('charts.pct_of_scale', { pct: peakCapPct }, '{pct}% of scale')) + '</span>' +
       '  </div>' +
       '</div>';
 
@@ -813,7 +817,7 @@
     var segs = (Array.isArray(segments) ? segments : []).filter(function (s) { return Number(s && s.value || 0) > 0; });
     var total = segs.reduce(function (sum, s) { return sum + Number(s.value || 0); }, 0);
     if (!segs.length || total <= 0) {
-      $container.html('<div class="q-stat-empty">' + escHtml(o.emptyText || 'No data available yet.') + '</div>');
+      $container.html('<div class="q-stat-empty">' + escHtml(o.emptyText || tr('charts.no_data', 'No data available yet.')) + '</div>');
       return;
     }
 
@@ -825,7 +829,7 @@
     var strokeW = 19;
     var circ = 2 * Math.PI * r;
     var centerValTxt = o.centerValue !== undefined ? o.centerValue : fmt(total);
-    var centerLblTxt = o.centerLabel || 'TOTAL';
+    var centerLblTxt = o.centerLabel || tr('charts.total_upper', 'TOTAL');
     var keySig = segs.map(function (s) { return s.label; }).join('|');
 
     var $existing = $container.find('.q-donut-layout');
@@ -870,7 +874,7 @@
     var html =
       '<div class="q-donut-layout" data-donut-sig="' + escHtml(keySig) + '">' +
       '  <div class="q-donut-svg-box">' +
-      '    <svg class="q-donut-svg" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="' + escHtml(o.ariaLabel || 'Distribution donut chart') + '">' +
+      '    <svg class="q-donut-svg" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="' + escHtml(o.ariaLabel || tr('charts.donut_aria', 'Distribution donut chart')) + '">' +
       '      <circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="var(--q-border)" stroke-width="' + strokeW + '" opacity="0.35"></circle>' +
       '      ' + arcsHtml +
       '      <text x="' + cx + '" y="' + (cy - 2) + '" text-anchor="middle" class="q-donut-center-val" fill="var(--q-text)">' + escHtml(centerValTxt) + '</text>' +
@@ -899,12 +903,12 @@
       if (oldSt && oldSt.rafId && typeof window.cancelAnimationFrame === 'function') {
         window.cancelAnimationFrame(oldSt.rafId);
       }
-      $container.html('<div class="q-stat-empty">' + escHtml(o.emptyText || 'No trend data available yet.') + '</div>');
+      $container.html('<div class="q-stat-empty">' + escHtml(o.emptyText || tr('charts.no_trend_data', 'No trend data available yet.')) + '</div>');
       return;
     }
 
-    var labelA = o.labelA || 'Series A';
-    var labelB = o.labelB || 'Series B';
+    var labelA = o.labelA || tr('charts.series_a', 'Series A');
+    var labelB = o.labelB || tr('charts.series_b', 'Series B');
     var colorA = o.colorA || 'var(--q-lan)';
     var colorB = o.colorB || 'var(--q-danger)';
     var fmtVal = typeof o.formatValue === 'function' ? o.formatValue : formatCompactCount;
@@ -1021,7 +1025,7 @@
 
     var svg =
       '<div class="q-chart-wrap">' +
-      '<svg class="q-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + escHtml(o.ariaLabel || 'Dual area chart') + '">' +
+      '<svg class="q-chart-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + escHtml(o.ariaLabel || tr('charts.dual_area_aria', 'Dual area chart')) + '">' +
       '<defs>' +
       '  <linearGradient id="' + gradIdA + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + colorA + '" stop-opacity="0.28"></stop><stop offset="100%" stop-color="' + colorA + '" stop-opacity="0.01"></stop></linearGradient>' +
       '  <linearGradient id="' + gradIdB + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="' + colorB + '" stop-opacity="0.30"></stop><stop offset="100%" stop-color="' + colorB + '" stop-opacity="0.02"></stop></linearGradient>' +
@@ -1085,7 +1089,7 @@
         '<div class="q-chart-tooltip-time">' + escHtml(p.label) + '</div>' +
         '<div class="q-chart-tooltip-row"><span style="color:' + st.colorA + ';">' + escHtml(st.labelA) + '</span><strong class="q-mono">' + escHtml(st.fmtVal(p.a || 0)) + '</strong></div>' +
         '<div class="q-chart-tooltip-row"><span style="color:' + st.colorB + ';">' + escHtml(st.labelB) + '</span><strong class="q-mono">' + escHtml(st.fmtVal(p.b || 0)) + '</strong></div>' +
-        (st.showRatio ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">Block Ratio</span><span class="q-mono">' + pct + '</span></div>' : '')
+        (st.showRatio ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">' + escHtml(tr('charts.block_ratio', 'Block Ratio')) + '</span><span class="q-mono">' + pct + '</span></div>' : '')
       ).removeAttr('hidden');
       var tipW = $tip.outerWidth() || 170;
       var pxLeft = (pa.x / st.W) * rect.width + 12;
@@ -1123,7 +1127,7 @@
     var o = opts || {};
     var rows = Array.isArray(items) ? items : [];
     if (!rows.length) {
-      $container.html('<div class="q-stat-empty">' + escHtml(o.emptyText || 'No records collected yet.') + '</div>');
+      $container.html('<div class="q-stat-empty">' + escHtml(o.emptyText || tr('charts.no_records', 'No records collected yet.')) + '</div>');
       return;
     }
     var maxVal = 0;

@@ -258,7 +258,7 @@
     var host = sys.hostname || 'netbee';
     $('[data-q-host-label]').text(host);
     $('[data-q-login-host]').text(host + '.lan');
-    $('[data-q-copy-host]').attr('data-q-copy-host', host).attr('aria-label', 'Copy appliance hostname ' + host);
+    $('[data-q-copy-host]').attr('data-q-copy-host', host).attr('aria-label', tr('shell.copy_host_aria', { host: host }, 'Copy appliance hostname {host}'));
     $('[data-q-fqdn-label]').text(sys.fqdn || (host + '.lan'));
     $('[data-q-mgmt-endpoint]').text((window.location.host || ((st.lanConfig && st.lanConfig.ip) || '192.168.10.1') + ':443'));
     if (sys.firmware) {
@@ -773,26 +773,28 @@
 
     if (Hive.store) {
       var st = Hive.store.getState();
+      var grpIfaces = tr('cmd.group_interfaces', 'Interfaces');
       (st.interfaces || []).forEach(function (iface) {
         all.push({
-          group: 'Interfaces',
+          group: grpIfaces,
           label: iface.device + ' — ' + iface.label,
           sub: iface.ipv4,
           icon: 'network',
-          keywords: (iface.device + ' ' + iface.label + ' ' + iface.ipv4 + ' ' + iface.zone).toLowerCase(),
+          keywords: (iface.device + ' ' + iface.label + ' ' + iface.ipv4 + ' ' + iface.zone + ' ' + grpIfaces + ' interfaces').toLowerCase(),
           run: function () {
             if (Hive.router) Hive.router.navigate('/network/interfaces');
           }
         });
       });
 
+      var grpPeers = tr('cmd.group_wg_peers', 'WireGuard Peers');
       ((st.vpn && st.vpn.wireguard && st.vpn.wireguard.peers) || []).forEach(function (peer) {
         all.push({
-          group: 'WireGuard Peers',
+          group: grpPeers,
           label: peer.name,
           sub: peer.allowedIps,
           icon: 'lock-keyhole',
-          keywords: (peer.name + ' ' + peer.allowedIps + ' wireguard vpn').toLowerCase(),
+          keywords: (peer.name + ' ' + peer.allowedIps + ' ' + grpPeers + ' wireguard vpn peers').toLowerCase(),
           run: function () {
             if (Hive.router) Hive.router.navigate('/security/vpn');
           }
@@ -800,6 +802,7 @@
       });
 
       // Connected LAN devices (from hydrated DHCP leases & static reservations)
+      var grpDevices = tr('cmd.group_devices', 'Connected Devices');
       var seenDev = {};
       var dhcpLeases = (st.dhcp && st.dhcp.leases) || [];
       var dhcpResv = (st.dhcp && st.dhcp.reservations) || [];
@@ -810,24 +813,25 @@
         seenDev[key] = true;
         var name = d.hostname || d.name || d.ip || d.mac;
         all.push({
-          group: 'Connected Devices',
+          group: grpDevices,
           label: name,
           sub: (d.ip || '—') + (d.mac ? ' · ' + d.mac : ''),
           icon: 'laptop',
-          keywords: (name + ' ' + (d.ip || '') + ' ' + (d.mac || '') + ' device client lan lease').toLowerCase(),
+          keywords: (name + ' ' + (d.ip || '') + ' ' + (d.mac || '') + ' ' + grpDevices + ' device client lan lease').toLowerCase(),
           run: function () {
             if (Hive.router) Hive.router.navigate('/overview/devices');
           }
         });
       });
 
+      var grpDaemons = tr('cmd.group_daemons', 'System Daemons');
       (st.daemons || []).forEach(function (svc) {
         all.push({
-          group: 'System Daemons',
+          group: grpDaemons,
           label: svc.name + ' (' + svc.status + ')',
           sub: 'PID ' + svc.pid,
           icon: 'cpu',
-          keywords: (svc.name + ' ' + svc.description + ' daemon service restart').toLowerCase(),
+          keywords: (svc.name + ' ' + svc.description + ' ' + grpDaemons + ' daemon service restart').toLowerCase(),
           run: function () {
             if (Hive.router) Hive.router.navigate('/system/settings?tab=daemons');
           }
@@ -836,29 +840,30 @@
     }
 
     // Direct Sub-Tab Deep Links
+    var grpQuickJump = tr('cmd.group_quick_jump', 'Quick Jump');
     [
-      { label: 'Ad/Tracker Block → Blocked Apps', sub: '/security/adblock?tab=services', icon: 'shield-ban', kw: 'adblock blocked apps youtube tiktok gaming instagram social' },
-      { label: 'Ad/Tracker Block → Custom Rules & Allowlist', sub: '/security/adblock?tab=rules', icon: 'list-filter', kw: 'adblock custom rules allowlist whitelist blocklist domain' },
-      { label: 'Ad/Tracker Block → Client Profiles', sub: '/security/adblock?tab=clients', icon: 'users', kw: 'adblock client profiles parental kids device policy' },
-      { label: 'Ad/Tracker Block → Live Query Log', sub: '/security/adblock?tab=queries', icon: 'activity', kw: 'adblock live dns query log history audit' },
-      { label: 'DHCP & DNS → Static Leases', sub: '/network/services?tab=reservations', icon: 'pin', kw: 'dhcp static lease reservation mac ip pin' },
-      { label: 'DHCP & DNS → Upstream DNS & Rewrites', sub: '/network/services?tab=dns', icon: 'globe', kw: 'dns upstream doh dot quad9 cloudflare rewrites local domain' },
-      { label: 'WireGuard VPN → Outbound VPN Client (wg1)', sub: '/security/vpn?tab=client', icon: 'globe-lock', kw: 'vpn client wg1 outbound tunnel kill switch split tunneling' },
-      { label: 'Diagnostics → Packet Capture (tcpdump)', sub: '/network/diagnostics?tab=capture', icon: 'radar', kw: 'diagnostics packet capture tcpdump pcap sniff' },
-      { label: 'Diagnostics → Bandwidth Benchmark (iperf3)', sub: '/network/diagnostics?tab=iperf', icon: 'gauge', kw: 'diagnostics iperf3 speedtest bandwidth benchmark throughput' },
-      { label: 'Diagnostics → Wake-on-LAN (WoL)', sub: '/network/diagnostics?tab=wol', icon: 'power', kw: 'diagnostics wol wake on lan magic packet' },
-      { label: 'Users & Access → Dropbear SSH & Keys', sub: '/system/access?tab=ssh', icon: 'key-round', kw: 'ssh dropbear authorized keys public key root' },
-      { label: 'Users & Access → HTTPS / TLS Certificate', sub: '/system/access?tab=tls', icon: 'shield-check', kw: 'https tls ssl certificate local ca root trust' },
-      { label: 'General & Services → System Daemons', sub: '/system/settings?tab=daemons', icon: 'server', kw: 'system daemons services start stop restart autostart' },
-      { label: 'General & Services → Scheduled Tasks (Cron)', sub: '/system/settings?tab=cron', icon: 'calendar-clock', kw: 'cron scheduled tasks automation script' },
-      { label: 'General & Services → Dynamic DNS (DDNS)', sub: '/system/settings?tab=ddns', icon: 'globe', kw: 'ddns dynamic dns duckdns cloudflare noip remote vpn hostname' },
-      { label: 'General & Services → Kernel Tuning', sub: '/system/settings?tab=sysctl', icon: 'sliders-horizontal', kw: 'kernel sysctl rps rfs packet steering conntrack fan' },
-      { label: 'System Logs → Service Logs (Syslog)', sub: '/system/service-logs', icon: 'scroll-text', kw: 'system service logs syslog messages daemon audit' },
-      { label: 'System Logs → Kernel Logs (dmesg)', sub: '/system/kernel-logs', icon: 'cpu', kw: 'system kernel logs dmesg ring buffer driver nftables' },
-      { label: 'First-Boot Setup Wizard', sub: '/setup', icon: 'sparkles', kw: 'setup wizard onboarding first boot password timezone wan' }
+      { label: tr('cmd.jump_adblock_services', 'Ad/Tracker Block → Blocked Apps'), sub: '/security/adblock?tab=services', icon: 'shield-ban', kw: 'ad/tracker block adblock blocked apps youtube tiktok gaming instagram social' },
+      { label: tr('cmd.jump_adblock_rules', 'Ad/Tracker Block → Custom Rules & Allowlist'), sub: '/security/adblock?tab=rules', icon: 'list-filter', kw: 'ad/tracker block adblock custom rules allowlist whitelist blocklist domain' },
+      { label: tr('cmd.jump_adblock_clients', 'Ad/Tracker Block → Client Profiles'), sub: '/security/adblock?tab=clients', icon: 'users', kw: 'ad/tracker block adblock client profiles parental kids device policy' },
+      { label: tr('cmd.jump_adblock_queries', 'Ad/Tracker Block → Live Query Log'), sub: '/security/adblock?tab=queries', icon: 'activity', kw: 'ad/tracker block adblock live dns query log history audit' },
+      { label: tr('cmd.jump_dhcp_reservations', 'DHCP & DNS → Static Leases'), sub: '/network/services?tab=reservations', icon: 'pin', kw: 'dhcp dns static leases reservation mac ip pin' },
+      { label: tr('cmd.jump_dns_upstreams', 'DHCP & DNS → Upstream DNS & Rewrites'), sub: '/network/services?tab=dns', icon: 'globe', kw: 'dhcp dns upstream doh dot quad9 cloudflare rewrites local domain' },
+      { label: tr('cmd.jump_vpn_client', 'WireGuard VPN → Outbound VPN Client (wg1)'), sub: '/security/vpn?tab=client', icon: 'globe-lock', kw: 'wireguard vpn client wg1 outbound tunnel kill switch split tunneling' },
+      { label: tr('cmd.jump_diag_capture', 'Diagnostics → Packet Capture (tcpdump)'), sub: '/network/diagnostics?tab=capture', icon: 'radar', kw: 'diagnostics packet capture tcpdump pcap sniff' },
+      { label: tr('cmd.jump_diag_iperf', 'Diagnostics → Bandwidth Benchmark (iperf3)'), sub: '/network/diagnostics?tab=iperf', icon: 'gauge', kw: 'diagnostics iperf3 speedtest bandwidth benchmark throughput' },
+      { label: tr('cmd.jump_diag_wol', 'Diagnostics → Wake-on-LAN (WoL)'), sub: '/network/diagnostics?tab=wol', icon: 'power', kw: 'diagnostics wol wake-on-lan wake on lan magic packet' },
+      { label: tr('cmd.jump_access_ssh', 'Users & Access → Dropbear SSH & Keys'), sub: '/system/access?tab=ssh', icon: 'key-round', kw: 'users access ssh dropbear authorized keys public key root' },
+      { label: tr('cmd.jump_access_tls', 'Users & Access → HTTPS / TLS Certificate'), sub: '/system/access?tab=tls', icon: 'shield-check', kw: 'users access https tls ssl certificate local ca root trust' },
+      { label: tr('cmd.jump_settings_daemons', 'General & Services → System Daemons'), sub: '/system/settings?tab=daemons', icon: 'server', kw: 'general services system daemons start stop restart autostart' },
+      { label: tr('cmd.jump_settings_cron', 'General & Services → Scheduled Tasks (Cron)'), sub: '/system/settings?tab=cron', icon: 'calendar-clock', kw: 'general services cron scheduled tasks automation script' },
+      { label: tr('cmd.jump_settings_ddns', 'General & Services → Dynamic DNS (DDNS)'), sub: '/system/settings?tab=ddns', icon: 'globe', kw: 'general services ddns dynamic dns duckdns cloudflare noip remote vpn hostname' },
+      { label: tr('cmd.jump_settings_sysctl', 'General & Services → Kernel Tuning'), sub: '/system/settings?tab=sysctl', icon: 'sliders-horizontal', kw: 'general services kernel tuning sysctl rps rfs packet steering conntrack fan' },
+      { label: tr('cmd.jump_logs_service', 'System Logs → Service Logs (Syslog)'), sub: '/system/service-logs', icon: 'scroll-text', kw: 'system service logs syslog messages daemon audit' },
+      { label: tr('cmd.jump_logs_kernel', 'System Logs → Kernel Logs (dmesg)'), sub: '/system/kernel-logs', icon: 'cpu', kw: 'system kernel logs dmesg ring buffer driver nftables' },
+      { label: tr('cmd.jump_setup_wizard', 'First-Boot Setup Wizard'), sub: '/setup', icon: 'sparkles', kw: 'first-boot setup wizard onboarding first boot password timezone wan' }
     ].forEach(function (t) {
       all.push({
-        group: 'Quick Jump',
+        group: grpQuickJump,
         label: t.label,
         sub: t.sub,
         icon: t.icon,
@@ -894,12 +899,16 @@
             }, 'cmd-adblock-toggle');
           }
           Hive.ui.notify({
-            title: nextEnabled ? 'Ad Protection Resumed' : 'Ad Protection Paused',
-            message: nextEnabled ? 'Network-wide DNS filtering is active again.' : 'DNS ad & tracker filtering paused for 15 minutes.',
+            title: nextEnabled ? tr('cmd.adblock_resumed_title', 'Ad Protection Resumed') : tr('cmd.adblock_paused_title', 'Ad Protection Paused'),
+            message: nextEnabled ? tr('cmd.adblock_resumed_msg', 'Network-wide DNS filtering is active again.') : tr('cmd.adblock_paused_msg', 'DNS ad & tracker filtering paused for 15 minutes.'),
             type: nextEnabled ? 'success' : 'warning'
           });
         }).catch(function (err) {
-          Hive.ui.notify({ title: 'AdBlock Action Failed', message: (err && err.message) || 'Could not update protection state.', type: 'error' });
+          Hive.ui.notify({
+            title: tr('cmd.adblock_failed_title', 'AdBlock Action Failed'),
+            message: (err && err.message) || tr('cmd.adblock_failed_msg', 'Could not update protection state.'),
+            type: 'error'
+          });
         });
       }
     });
@@ -907,15 +916,23 @@
     all.push({
       group: grpAct,
       label: tr('cmd.flush_dns', 'Flush DNS Cache'),
-      sub: 'NetBee DNS Resolver',
+      sub: tr('cmd.dns_resolver_sub', 'NetBee DNS Resolver'),
       icon: 'eraser',
       keywords: 'flush clear dns cache resolver adblock refresh',
       run: function () {
         if (!Hive.services || !Hive.services.dns || !Hive.services.dns.clearCache) return;
         Hive.services.dns.clearCache().then(function () {
-          Hive.ui.notify({ title: 'DNS Cache Cleared', message: 'Flushed all cached DNS records.', type: 'success' });
+          Hive.ui.notify({
+            title: tr('cmd.dns_cleared_title', 'DNS Cache Cleared'),
+            message: tr('cmd.dns_cleared_msg', 'Flushed all cached DNS records.'),
+            type: 'success'
+          });
         }).catch(function (err) {
-          Hive.ui.notify({ title: 'DNS Cache Flush Failed', message: (err && err.message) || 'Could not clear DNS cache.', type: 'error' });
+          Hive.ui.notify({
+            title: tr('cmd.dns_flush_failed_title', 'DNS Cache Flush Failed'),
+            message: (err && err.message) || tr('cmd.dns_flush_failed_msg', 'Could not clear DNS cache.'),
+            type: 'error'
+          });
         });
       }
     });
@@ -929,9 +946,17 @@
       run: function () {
         if (!Hive.services || !Hive.services.interfaces || !Hive.services.interfaces.reconnectWan) return;
         Hive.services.interfaces.reconnectWan().then(function () {
-          Hive.ui.notify({ title: 'WAN Reconnect Triggered', message: 'Renewing active WAN uplink session.', type: 'info' });
+          Hive.ui.notify({
+            title: tr('cmd.wan_reconnected_title', 'WAN Reconnect Triggered'),
+            message: tr('cmd.wan_reconnected_msg', 'Renewing active WAN uplink session.'),
+            type: 'info'
+          });
         }).catch(function (err) {
-          Hive.ui.notify({ title: 'WAN Reconnect Failed', message: (err && err.message) || 'Could not reconnect WAN.', type: 'error' });
+          Hive.ui.notify({
+            title: tr('cmd.wan_reconnect_failed_title', 'WAN Reconnect Failed'),
+            message: (err && err.message) || tr('cmd.wan_reconnect_failed_msg', 'Could not reconnect WAN.'),
+            type: 'error'
+          });
         });
       }
     });
@@ -945,9 +970,17 @@
       run: function () {
         if (!Hive.services || !Hive.services.firewall || !Hive.services.firewall.reload) return;
         Hive.services.firewall.reload().then(function () {
-          Hive.ui.notify({ title: 'Firewall Reloaded', message: 'Active nftables ruleset reloaded cleanly.', type: 'success' });
+          Hive.ui.notify({
+            title: tr('cmd.fw_reloaded_title', 'Firewall Reloaded'),
+            message: tr('cmd.fw_reloaded_msg', 'Active nftables ruleset reloaded cleanly.'),
+            type: 'success'
+          });
         }).catch(function (err) {
-          Hive.ui.notify({ title: 'Firewall Reload Failed', message: (err && err.message) || 'Could not reload firewall.', type: 'error' });
+          Hive.ui.notify({
+            title: tr('cmd.fw_reload_failed_title', 'Firewall Reload Failed'),
+            message: (err && err.message) || tr('cmd.fw_reload_failed_msg', 'Could not reload firewall.'),
+            type: 'error'
+          });
         });
       }
     });
@@ -1294,7 +1327,7 @@
       text = String(text || '').trim();
       if (!text) return;
 
-      var label = $el.attr('data-q-copy-label') || 'Value';
+      var label = $el.attr('data-q-copy-label') || tr('common.value', 'Value');
       var preview = text.length > 26 ? text.slice(0, 22) + '...' : text;
 
       function flashCopiedState() {
@@ -1314,8 +1347,8 @@
           }, 1400));
         }
         Hive.ui.notify({
-          title: 'Copied to Clipboard',
-          message: label + ' (' + preview + ') copied.',
+          title: tr('shell.copied_title', 'Copied to Clipboard'),
+          message: tr('shell.copied_msg', { label: label, preview: preview }, '{label} ({preview}) copied.'),
           type: 'success',
           displayTime: 2200
         });
@@ -1343,8 +1376,8 @@
             flashCopiedState();
           } else {
             Hive.ui.notify({
-              title: 'Clipboard Unavailable',
-              message: 'Browser blocked clipboard access. Copy manually.',
+              title: tr('shell.clipboard_unavail_title', 'Clipboard Unavailable'),
+              message: tr('shell.clipboard_blocked_msg', 'Browser blocked clipboard access. Copy manually.'),
               type: 'warning',
               displayTime: 3000
             });
@@ -1354,8 +1387,8 @@
         flashCopiedState();
       } else {
         Hive.ui.notify({
-          title: 'Clipboard Unavailable',
-          message: 'Copy manually from the page.',
+          title: tr('shell.clipboard_unavail_title', 'Clipboard Unavailable'),
+          message: tr('shell.clipboard_manual_msg', 'Copy manually from the page.'),
           type: 'warning',
           displayTime: 3000
         });

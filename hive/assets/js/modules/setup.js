@@ -152,7 +152,7 @@
     if (stepIdx === 1) {
       var h = state.form.hostname;
       if (!h || h.indexOf('.') !== -1 || !(Hive.validators && Hive.validators.isHostname(h))) {
-        showStepError('Enter a valid single-label RFC hostname (letters, digits, hyphens; e.g. netbee).');
+        showStepError(tr('setup.err_hostname', 'Enter a valid single-label RFC hostname (letters, digits, hyphens; e.g. netbee).'));
         $('#q-wiz-hostname').trigger('focus');
         return false;
       }
@@ -162,35 +162,35 @@
     if (stepIdx === 2) {
       if (state.form.wanChoice === 'pppoe') {
         if (!state.form.pppoeUser) {
-          showStepError('Enter your ISP PPPoE username, or switch back to DHCP / Keep Current.');
+          showStepError(tr('setup.err_pppoe_user', 'Enter your ISP PPPoE username, or switch back to DHCP / Keep Current.'));
           $('#q-wiz-pppoe-user').trigger('focus');
           return false;
         }
         if (!state.form.pppoePass && !(state.initial.wan && state.initial.wan.pppoe_user)) {
-          showStepError('Enter your ISP PPPoE password.');
+          showStepError(tr('setup.err_pppoe_pass', 'Enter your ISP PPPoE password.'));
           $('#q-wiz-pppoe-pass').trigger('focus');
           return false;
         }
       } else if (state.form.wanChoice === 'static') {
         var v = Hive.validators || {};
         if (!v.isIPv4 || !v.isIPv4(state.form.staticIp)) {
-          showStepError('Enter a valid Static WAN IPv4 address (e.g. 198.51.100.10).');
+          showStepError(tr('setup.err_static_ip', 'Enter a valid Static WAN IPv4 address (e.g. 198.51.100.10).'));
           $('#q-wiz-static-ip').trigger('focus');
           return false;
         }
         if (!v.isIPv4(state.form.staticNetmask)) {
-          showStepError('Enter a valid IPv4 subnet mask (e.g. 255.255.255.0).');
+          showStepError(tr('setup.err_static_mask', 'Enter a valid IPv4 subnet mask (e.g. 255.255.255.0).'));
           $('#q-wiz-static-mask').trigger('focus');
           return false;
         }
         if (!v.isIPv4(state.form.staticGateway)) {
-          showStepError('Enter a valid Static WAN Gateway IPv4 address.');
+          showStepError(tr('setup.err_static_gw', 'Enter a valid Static WAN Gateway IPv4 address.'));
           $('#q-wiz-static-gw').trigger('focus');
           return false;
         }
       }
       if (state.form.wanChoice !== 'keep' && state.form.vlanEnabled && (!Number.isInteger(state.form.vlanId) || state.form.vlanId < 1 || state.form.vlanId > 4094)) {
-        showStepError('802.1Q VLAN ID must be an integer between 1 and 4094 (e.g. 35).');
+        showStepError(tr('setup.err_vlan_id', '802.1Q VLAN ID must be an integer between 1 and 4094 (e.g. 35).'));
         $('#q-wiz-vlan-id').trigger('focus');
         return false;
       }
@@ -228,15 +228,15 @@
     if (!wanIf) {
       $box.html(
         '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
-        '  <span class="ui mini label q-status-warning"><span class="q-status-dot is-warning"></span>No WAN Adapter</span>' +
-        '  <span class="q-text-secondary" style="font-size:12.5px;">Connect a USB 3.0 or PCIe Ethernet NIC (<code class="q-mono">' + esc(wanDev) + '</code>) for internet uplink.</span>' +
+        '  <span class="ui mini label q-status-warning"><span class="q-status-dot is-warning"></span>' + esc(tr('setup.wan_no_adapter', 'No WAN Adapter')) + '</span>' +
+        '  <span class="q-text-secondary" style="font-size:12.5px;">' + esc(tr('setup.wan_connect_nic', { dev: wanDev }, 'Connect a USB 3.0 or PCIe Ethernet NIC ({dev}) for internet uplink.')) + '</span>' +
         '</div>'
       );
       return;
     }
 
     var isUp = String(wanIf.operstate || '').toLowerCase() === 'up' || wanIf.link_detected === true || wanIf.carrier === true;
-    var ipTxt = extractIPv4FromIface(wanIf) || 'Awaiting lease';
+    var ipTxt = extractIPv4FromIface(wanIf) || tr('setup.wan_awaiting_lease', 'Awaiting lease');
     var speedTxt = wanIf.speed && wanIf.speed !== 'Unknown!' ? wanIf.speed : '';
     var curMode = String(wanCfg.mode || 'dhcp').toUpperCase();
 
@@ -244,7 +244,7 @@
       '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
       '  <span class="ui mini label ' + (isUp ? 'q-status-success' : 'q-status-warning') + '">' +
       '    <span class="q-status-dot ' + (isUp ? 'is-success' : 'is-warning') + '"></span>' +
-      '    ' + esc(wanDev) + (isUp ? ' Link Up' : ' Link Down') +
+      '    ' + esc(wanDev) + ' ' + esc(isUp ? tr('setup.wan_link_up', 'Link Up') : tr('setup.wan_link_down', 'Link Down')) +
       '  </span>' +
       '  <span class="q-mono" style="font-size:12.5px;color:var(--q-text);">' + esc(curMode) + ' · ' + esc(ipTxt) + (speedTxt ? (' · ' + esc(speedTxt)) : '') + '</span>' +
       '</div>' +
@@ -268,40 +268,42 @@
   function renderReviewSummary() {
     var pwDescHtml = state.form.newPass
       ? (state.form.syncRootSsh
-        ? 'New Admin Password + <code class="q-mono">root</code> SSH Sync'
-        : 'New Web Password <span class="q-text-warning">(root SSH remains default!)</span>')
-      : 'Keep Existing Password';
+        ? esc(tr('setup.review_pw_synced', 'New Admin Password + root SSH Sync'))
+        : (esc(tr('setup.review_pw_web_only', 'New Web Password')) + ' <span class="q-text-warning">(' + esc(tr('setup.review_pw_root_default_warn', 'root SSH remains default!')) + ')</span>'))
+      : esc(tr('setup.review_pw_keep', 'Keep Existing Password'));
 
-    var wanDesc = 'Keep Current (' + String((state.initial.wan && state.initial.wan.mode) || 'DHCP').toUpperCase() + ')';
+    var wanModeLabel = String((state.initial.wan && state.initial.wan.mode) || 'DHCP').toUpperCase();
+    var vlanSuffix = state.form.vlanEnabled ? (' · ' + tr('setup.review_vlan_tag', { id: state.form.vlanId }, 'VLAN {id}')) : '';
+    var wanDesc = tr('setup.review_wan_keep', { mode: wanModeLabel }, 'Keep Current ({mode})');
     if (state.form.wanChoice === 'dhcp') {
       wanDesc = ((state.initial.wan && state.initial.wan.ipv6_pd)
-        ? 'DHCP (Automatic IPv4 + IPv6-PD)'
-        : 'DHCP (Automatic IPv4)') + (state.form.vlanEnabled ? (' · VLAN ' + state.form.vlanId) : '');
+        ? tr('setup.review_wan_dhcp_v6', 'DHCP (Automatic IPv4 + IPv6-PD)')
+        : tr('setup.review_wan_dhcp', 'DHCP (Automatic IPv4)')) + vlanSuffix;
     } else if (state.form.wanChoice === 'pppoe') {
-      wanDesc = 'PPPoE (' + state.form.pppoeUser + ')' + (state.form.vlanEnabled ? (' · VLAN ' + state.form.vlanId) : '');
+      wanDesc = tr('setup.review_wan_pppoe', { user: state.form.pppoeUser }, 'PPPoE ({user})') + vlanSuffix;
     } else if (state.form.wanChoice === 'static') {
-      wanDesc = 'Static IPv4 (' + state.form.staticIp + ')' + (state.form.vlanEnabled ? (' · VLAN ' + state.form.vlanId) : '');
+      wanDesc = tr('setup.review_wan_static', { ip: state.form.staticIp }, 'Static IPv4 ({ip})') + vlanSuffix;
     }
 
     var shieldDesc = state.form.blockWanPing
-      ? 'Stealth WAN Active (Drop WAN Ping)'
-      : 'Standard ICMP Diagnostics Allowed';
+      ? tr('setup.review_shield_stealth', 'Stealth WAN Active (Drop WAN Ping)')
+      : tr('setup.review_shield_standard', 'Standard ICMP Diagnostics Allowed');
 
     $('#q-wiz-summary').html(
       '<div class="q-setup-summary-item">' +
-      '  <div class="q-setup-summary-k">Administrator Access</div>' +
+      '  <div class="q-setup-summary-k">' + esc(tr('setup.review_admin_access', 'Administrator Access')) + '</div>' +
       '  <div class="q-setup-summary-v">' + pwDescHtml + '</div>' +
       '</div>' +
       '<div class="q-setup-summary-item">' +
-      '  <div class="q-setup-summary-k">Appliance Identity &amp; Clock</div>' +
+      '  <div class="q-setup-summary-k">' + esc(tr('setup.review_identity_clock', 'Appliance Identity & Clock')) + '</div>' +
       '  <div class="q-setup-summary-v"><span class="q-mono">' + esc(state.form.hostname) + '</span> · ' + esc(state.form.timezone) + '</div>' +
       '</div>' +
       '<div class="q-setup-summary-item">' +
-      '  <div class="q-setup-summary-k">WAN Uplink Mode</div>' +
+      '  <div class="q-setup-summary-k">' + esc(tr('setup.review_wan_mode', 'WAN Uplink Mode')) + '</div>' +
       '  <div class="q-setup-summary-v">' + esc(wanDesc) + '</div>' +
       '</div>' +
       '<div class="q-setup-summary-item">' +
-      '  <div class="q-setup-summary-k">Perimeter Firewall</div>' +
+      '  <div class="q-setup-summary-k">' + esc(tr('setup.review_firewall', 'Perimeter Firewall')) + '</div>' +
       '  <div class="q-setup-summary-v">' + esc(shieldDesc) + '</div>' +
       '</div>'
     );
@@ -388,13 +390,13 @@
     if (!$row.length) return;
     var badge = '';
     if (status === 'running') {
-      badge = '<span class="ui mini label q-status-info">Applying...</span>';
+      badge = '<span class="ui mini label q-status-info">' + esc(tr('setup.task_applying', 'Applying...')) + '</span>';
     } else if (status === 'done') {
-      badge = '<span class="ui mini label q-status-success">' + esc(detail || 'Done') + '</span>';
+      badge = '<span class="ui mini label q-status-success">' + esc(detail || tr('setup.task_done', 'Done')) + '</span>';
     } else if (status === 'error') {
-      badge = '<span class="ui mini label q-status-danger">' + esc(detail || 'Failed') + '</span>';
+      badge = '<span class="ui mini label q-status-danger">' + esc(detail || tr('setup.task_failed', 'Failed')) + '</span>';
     } else {
-      badge = '<span class="ui mini label">Queued</span>';
+      badge = '<span class="ui mini label">' + esc(tr('setup.task_queued', 'Queued')) + '</span>';
     }
     $row.find('.q-wiz-task-badge').html(badge);
   }
@@ -410,7 +412,9 @@
     if (state.form.newPass) {
       tasks.push({
         id: 'password',
-        label: 'Update administrator password' + (state.form.syncRootSsh ? ' & sync root SSH' : ''),
+        label: state.form.syncRootSsh
+          ? tr('setup.task_pw_sync', 'Update administrator password & sync root SSH')
+          : tr('setup.task_pw_only', 'Update administrator password'),
         run: function () {
           return Hive.services.access.changeWebPassword({
             currentPassword: state.form.curPass,
@@ -439,8 +443,8 @@
             }
             if (res && res.ssh_warning) {
               Hive.ui.notify({
-                title: 'SSH Sync Warning',
-                message: 'Web password updated, but root SSH password sync reported: ' + res.ssh_warning,
+                title: tr('setup.ssh_sync_warn_title', 'SSH Sync Warning'),
+                message: tr('setup.ssh_sync_warn_msg', { warning: res.ssh_warning }, 'Web password updated, but root SSH password sync reported: {warning}'),
                 type: 'warning',
                 displayTime: 6500
               });
@@ -453,7 +457,7 @@
     if (state.form.hostname && state.form.hostname !== state.initial.hostname) {
       tasks.push({
         id: 'hostname',
-        label: 'Set appliance hostname (' + state.form.hostname + ')',
+        label: tr('setup.task_hostname', { hostname: state.form.hostname }, 'Set appliance hostname ({hostname})'),
         run: function () {
           return Hive.api.request('/system/hostname', {
             method: 'PUT',
@@ -466,7 +470,7 @@
     if (state.form.timezone && state.form.timezone !== state.initial.timezone) {
       tasks.push({
         id: 'timezone',
-        label: 'Configure local timezone (' + state.form.timezone + ')',
+        label: tr('setup.task_timezone', { tz: state.form.timezone }, 'Configure local timezone ({tz})'),
         run: function () {
           return Hive.api.request('/system/timezone', {
             method: 'PUT',
@@ -481,7 +485,9 @@
       armedRollback = true;
       tasks.push({
         id: 'stealth',
-        label: state.form.blockWanPing ? 'Enable Stealth WAN (drop WAN ping)' : 'Allow WAN ICMP ping',
+        label: state.form.blockWanPing
+          ? tr('setup.task_stealth_on', 'Enable Stealth WAN (drop WAN ping)')
+          : tr('setup.task_stealth_off', 'Allow WAN ICMP ping'),
         run: function () {
           return Hive.api.request('/firewall/toggles', {
             method: 'PATCH',
@@ -529,10 +535,16 @@
         pin_mac: curWan.pin_mac || ''
       };
       var wanTaskLabel = state.form.wanChoice === 'pppoe'
-        ? ('Configure WAN PPPoE' + (wanPayload.vlan_enabled ? (' (VLAN ' + wanPayload.vlan_id + ')') : ''))
+        ? (wanPayload.vlan_enabled
+          ? tr('setup.task_wan_pppoe_vlan', { vlan: wanPayload.vlan_id }, 'Configure WAN PPPoE (VLAN {vlan})')
+          : tr('setup.task_wan_pppoe', 'Configure WAN PPPoE'))
         : (state.form.wanChoice === 'static'
-          ? ('Configure Static WAN ' + wanPayload.static_ip + (wanPayload.vlan_enabled ? (' (VLAN ' + wanPayload.vlan_id + ')') : ''))
-          : ('Configure WAN Automatic DHCP' + (wanPayload.vlan_enabled ? (' (VLAN ' + wanPayload.vlan_id + ')') : '')));
+          ? (wanPayload.vlan_enabled
+            ? tr('setup.task_wan_static_vlan', { ip: wanPayload.static_ip, vlan: wanPayload.vlan_id }, 'Configure Static WAN {ip} (VLAN {vlan})')
+            : tr('setup.task_wan_static', { ip: wanPayload.static_ip }, 'Configure Static WAN {ip}'))
+          : (wanPayload.vlan_enabled
+            ? tr('setup.task_wan_dhcp_vlan', { vlan: wanPayload.vlan_id }, 'Configure WAN Automatic DHCP (VLAN {vlan})')
+            : tr('setup.task_wan_dhcp', 'Configure WAN Automatic DHCP')));
       tasks.push({
         id: 'wan',
         label: wanTaskLabel,
@@ -548,7 +560,7 @@
     if (armedRollback) {
       tasks.push({
         id: 'confirm',
-        label: 'Verify router connectivity & commit changes permanently',
+        label: tr('setup.task_confirm', 'Verify router connectivity & commit changes permanently'),
         run: function () {
           return Hive.api.request('/health', { method: 'GET' }).then(function () {
             return Hive.api.request('/system/confirm', { method: 'POST', body: {} });
@@ -576,7 +588,7 @@
         return (
           '<div class="q-setup-apply-row" id="q-wiz-task-' + esc(t.id) + '">' +
           '  <span>' + esc(t.label) + '</span>' +
-          '  <span class="q-wiz-task-badge"><span class="ui mini label">Queued</span></span>' +
+          '  <span class="q-wiz-task-badge"><span class="ui mini label">' + esc(tr('setup.task_queued', 'Queued')) + '</span></span>' +
           '</div>'
         );
       }).join('')
@@ -595,13 +607,13 @@
         return t.run()
           .then(function () {
             if (!state.$root || runToken !== state.mountToken) return;
-            setApplyTaskState(t.id, 'done', 'Applied');
+            setApplyTaskState(t.id, 'done', tr('setup.task_applied', 'Applied'));
           })
           .catch(function (err) {
             hadError = true;
             if (!state.$root || runToken !== state.mountToken) return;
-            setApplyTaskState(t.id, 'error', 'Error');
-            showStepError((err && err.message) || ('Failed step: ' + t.label));
+            setApplyTaskState(t.id, 'error', tr('setup.task_error', 'Error'));
+            showStepError((err && err.message) || tr('setup.task_failed_step', { label: t.label }, 'Failed step: {label}'));
           });
       });
     });
@@ -619,8 +631,8 @@
       state.mustChangePassword = false;
       goToStep(3);
       Hive.ui.notify({
-        title: 'NetBee OS Setup Complete',
-        message: 'Your router is secured and ready. Opening Hive Dashboard...',
+        title: tr('setup.complete_toast_title', 'NetBee OS Setup Complete'),
+        message: tr('setup.complete_toast_msg', 'Your router is secured and ready. Opening Hive Dashboard...'),
         type: 'success',
         displayTime: 3500
       });
@@ -666,6 +678,10 @@
 
   function renderWizardHtml() {
     var curLangCode = (Hive.i18n && Hive.i18n.getLang ? Hive.i18n.getLang() : 'en').toUpperCase();
+    var st = Hive.store ? Hive.store.getState() : {};
+    var lanIface = (st.lanConfig && st.lanConfig.interface) || 'eth0';
+    var lanIp = (st.lanConfig && st.lanConfig.ip) || '192.168.10.1';
+    var wanIface = (st.wanConfig && st.wanConfig.interface) || 'eth1';
     var stepButtons = getSteps().map(function (s, idx) {
       return (
         '<button type="button" class="q-setup-step' + (idx === 0 ? ' is-active' : '') + '" data-step="' + s.id + '"' + (idx > 0 ? ' disabled' : '') + '>' +
@@ -752,7 +768,7 @@
       '            </div>' +
       '            <div class="ui warning message" id="q-wiz-root-warn" style="margin-top:10px;margin-bottom:0;font-size:12.5px;" hidden>' +
       '              <i data-lucide="alert-triangle" class="q-icon q-icon-sm q-message-icon"></i>' +
-      '              <div class="q-message-body">Leaving this unchecked keeps Linux <code class="q-mono">root</code> SSH &amp; console on the factory password (<code class="q-mono">netbee</code>). Remember to update it or disable SSH in <strong>Users &amp; Access</strong>.</div>' +
+      '              <div class="q-message-body">' + esc(tr('setup.root_warn_msg', 'Leaving this unchecked keeps Linux root SSH & console on the factory password (netbee). Remember to update it or disable SSH in Users & Access.')) + '</div>' +
       '            </div>' +
       '          </div>' +
       '        </div>' +
@@ -779,17 +795,17 @@
       '                <div class="text">' + esc(state.form.timezone) + '</div>' +
       '                <div class="menu"><div class="item" data-value="UTC">UTC</div></div>' +
       '              </div>' +
-      '              <small class="q-text-muted" id="q-wiz-tz-hint">Loading installed timezones...</small>' +
+      '              <small class="q-text-muted" id="q-wiz-tz-hint">' + esc(tr('setup.tz_loading', 'Loading installed timezones...')) + '</small>' +
       '            </div>' +
       '          </div>' +
       '          <div class="q-setup-info-box" style="margin-bottom:0;flex-direction:column;align-items:flex-start;gap:6px;">' +
       '            <div style="display:flex;align-items:center;gap:10px;">' +
       '              <i data-lucide="network" class="q-icon q-icon-sm q-text-accent"></i>' +
-      '              <span style="font-size:12.5px;color:var(--q-text-secondary);"><strong>LAN (<code class="q-mono">' + esc((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.interface) || 'eth0') + '</code> port):</strong> <strong class="q-mono" style="color:var(--q-text);">' + esc(((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1')) + '/24</strong> — connect your PC, Ethernet switch, or Wi-Fi Access Point.</span>' +
+      '              <span style="font-size:12.5px;color:var(--q-text-secondary);"><strong>' + esc(tr('setup.lan_port_label', { iface: lanIface }, 'LAN ({iface} port):')) + '</strong> <strong class="q-mono" style="color:var(--q-text);">' + esc(lanIp) + '/24</strong> — ' + esc(tr('setup.lan_port_hint', 'connect your PC, Ethernet switch, or Wi-Fi Access Point.')) + '</span>' +
       '            </div>' +
       '            <div style="display:flex;align-items:center;gap:10px;">' +
       '              <i data-lucide="cable" class="q-icon q-icon-sm q-text-accent"></i>' +
-      '              <span style="font-size:12.5px;color:var(--q-text-secondary);"><strong>WAN (<code class="q-mono">' + esc((Hive.store && Hive.store.getState().wanConfig && Hive.store.getState().wanConfig.interface) || 'eth1') + '</code> uplink):</strong> connect your ISP cable modem or Fiber ONT.</span>' +
+      '              <span style="font-size:12.5px;color:var(--q-text-secondary);"><strong>' + esc(tr('setup.wan_port_label', { iface: wanIface }, 'WAN ({iface} uplink):')) + '</strong> ' + esc(tr('setup.wan_port_hint', 'connect your ISP cable modem or Fiber ONT.')) + '</span>' +
       '            </div>' +
       '          </div>' +
       '        </div>' +
@@ -812,7 +828,7 @@
       '            <div class="q-setup-mode-desc">' + esc(tr('setup.wan_dhcp_desc', 'Best for cable modems, bridged ISP routers, or standard Ethernet WAN links.')) + '</div>' +
       '          </button>' +
       '          <button type="button" class="q-setup-mode-card" data-wan-choice="pppoe" aria-pressed="false">' +
-      '            <div class="q-setup-mode-title"><span>' + esc(tr('setup.wan_pppoe_title', 'PPPoE / Fiber ONT')) + '</span><span class="ui mini label">Fiber / DSL</span></div>' +
+      '            <div class="q-setup-mode-title"><span>' + esc(tr('setup.wan_pppoe_title', 'PPPoE / Fiber ONT')) + '</span><span class="ui mini label">' + esc(tr('setup.wan_fiber_dsl', 'Fiber / DSL')) + '</span></div>' +
       '            <div class="q-setup-mode-desc">' + esc(tr('setup.wan_pppoe_desc', 'Direct Fiber ONT or bridged DSL login with ISP username/password and optional VLAN tag.')) + '</div>' +
       '          </button>' +
       '          <button type="button" class="q-setup-mode-card" data-wan-choice="static" aria-pressed="false">' +
@@ -821,41 +837,41 @@
       '          </button>' +
       '        </div>' +
       '        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px;">' +
-      '          <span class="q-text-muted" style="font-size:12px;">Quick ISP presets:</span>' +
-      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="dhcp" data-vlan="0">Cable / Standard DHCP</button>' +
-      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="pppoe" data-vlan="35">Fiber PPPoE (VLAN 35)</button>' +
-      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="dhcp" data-vlan="201">Fiber IPoE (VLAN 201)</button>' +
-      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="pppoe" data-vlan="101">UK Openreach (VLAN 101)</button>' +
-      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="pppoe" data-vlan="7">DE Telekom (VLAN 7)</button>' +
+      '          <span class="q-text-muted" style="font-size:12px;">' + esc(tr('setup.isp_presets_label', 'Quick ISP presets:')) + '</span>' +
+      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="dhcp" data-vlan="0">' + esc(tr('setup.preset_cable_dhcp', 'Cable / Standard DHCP')) + '</button>' +
+      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="pppoe" data-vlan="35">' + esc(tr('setup.preset_fiber_pppoe_35', 'Fiber PPPoE (VLAN 35)')) + '</button>' +
+      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="dhcp" data-vlan="201">' + esc(tr('setup.preset_fiber_ipoe_201', 'Fiber IPoE (VLAN 201)')) + '</button>' +
+      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="pppoe" data-vlan="101">' + esc(tr('setup.preset_uk_openreach', 'UK Openreach (VLAN 101)')) + '</button>' +
+      '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="pppoe" data-vlan="7">' + esc(tr('setup.preset_de_telekom', 'DE Telekom (VLAN 7)')) + '</button>' +
       '        </div>' +
       '        <div class="q-setup-subpanel ui form" id="q-wiz-pppoe-panel" hidden>' +
       '          <div class="two fields" style="margin-bottom:0;">' +
-      '            <div class="field"><label for="q-wiz-pppoe-user">ISP PPPoE Username</label><input id="q-wiz-pppoe-user" type="text" class="q-mono" placeholder="subscriber@isp.net"></div>' +
-      '            <div class="field"><label for="q-wiz-pppoe-pass">ISP PPPoE Password</label><input id="q-wiz-pppoe-pass" type="password" autocomplete="new-password" placeholder="ISP PPPoE password"></div>' +
+      '            <div class="field"><label for="q-wiz-pppoe-user">' + esc(tr('setup.pppoe_user_label', 'ISP PPPoE Username')) + '</label><input id="q-wiz-pppoe-user" type="text" class="q-mono" placeholder="' + esc(tr('setup.pppoe_user_placeholder', 'subscriber@isp.net')) + '"></div>' +
+      '            <div class="field"><label for="q-wiz-pppoe-pass">' + esc(tr('setup.pppoe_pass_label', 'ISP PPPoE Password')) + '</label><input id="q-wiz-pppoe-pass" type="password" autocomplete="new-password" placeholder="' + esc(tr('setup.pppoe_pass_placeholder', 'ISP PPPoE password')) + '"></div>' +
       '          </div>' +
       '        </div>' +
       '        <div class="q-setup-subpanel ui form" id="q-wiz-static-panel" hidden>' +
       '          <div class="three fields" style="margin-bottom:0;">' +
-      '            <div class="field"><label for="q-wiz-static-ip">WAN IPv4 Address</label><input id="q-wiz-static-ip" type="text" class="q-mono" placeholder="198.51.100.10"></div>' +
-      '            <div class="field"><label for="q-wiz-static-mask">Subnet Mask</label><input id="q-wiz-static-mask" type="text" class="q-mono" value="255.255.255.0"></div>' +
-      '            <div class="field"><label for="q-wiz-static-gw">Default Gateway</label><input id="q-wiz-static-gw" type="text" class="q-mono" placeholder="198.51.100.1"></div>' +
+      '            <div class="field"><label for="q-wiz-static-ip">' + esc(tr('setup.static_ip_label', 'WAN IPv4 Address')) + '</label><input id="q-wiz-static-ip" type="text" class="q-mono" placeholder="198.51.100.10"></div>' +
+      '            <div class="field"><label for="q-wiz-static-mask">' + esc(tr('setup.static_mask_label', 'Subnet Mask')) + '</label><input id="q-wiz-static-mask" type="text" class="q-mono" value="255.255.255.0"></div>' +
+      '            <div class="field"><label for="q-wiz-static-gw">' + esc(tr('setup.static_gw_label', 'Default Gateway')) + '</label><input id="q-wiz-static-gw" type="text" class="q-mono" placeholder="198.51.100.1"></div>' +
       '          </div>' +
       '        </div>' +
       '        <div class="q-setup-subpanel ui form" id="q-wiz-vlan-panel">' +
       '          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
-      '            <div class="ui toggle checkbox" id="q-wiz-vlan-en-chk"><input type="checkbox" id="q-wiz-vlan-en"><label for="q-wiz-vlan-en">Enable 802.1Q Fiber ONT VLAN Tagging (works with DHCP, PPPoE &amp; Static)</label></div>' +
-      '            <div class="field" id="q-wiz-vlan-id-wrap" style="margin:0;max-width:160px;" hidden><input id="q-wiz-vlan-id" type="number" class="q-mono" min="1" max="4094" value="35" placeholder="VLAN ID (e.g. 35)"></div>' +
+      '            <div class="ui toggle checkbox" id="q-wiz-vlan-en-chk"><input type="checkbox" id="q-wiz-vlan-en"><label for="q-wiz-vlan-en">' + esc(tr('setup.vlan_enable_label', 'Enable 802.1Q Fiber ONT VLAN Tagging (works with DHCP, PPPoE & Static)')) + '</label></div>' +
+      '            <div class="field" id="q-wiz-vlan-id-wrap" style="margin:0;max-width:160px;" hidden><input id="q-wiz-vlan-id" type="number" class="q-mono" min="1" max="4094" value="35" placeholder="' + esc(tr('setup.vlan_id_placeholder', 'VLAN ID (e.g. 35)')) + '"></div>' +
       '          </div>' +
       '        </div>' +
       '        <div class="q-setup-subpanel" style="margin-bottom:12px;">' +
       '          <div class="ui toggle checkbox" id="q-wiz-wanping-chk">' +
       '            <input type="checkbox" id="q-wiz-wanping">' +
-      '            <label for="q-wiz-wanping"><strong>Stealth WAN</strong> — Drop unsolicited external ICMP/ICMPv6 ping requests on WAN</label>' +
+      '            <label for="q-wiz-wanping"><strong>' + esc(tr('setup.stealth_wan_title', 'Stealth WAN')) + '</strong> — ' + esc(tr('setup.stealth_wan_desc', 'Drop unsolicited external ICMP/ICMPv6 ping requests on WAN')) + '</label>' +
       '          </div>' +
       '        </div>' +
       '        <div class="q-setup-info-box" style="margin-bottom:0;align-items:flex-start;gap:10px;">' +
       '          <i data-lucide="wifi-off" class="q-icon q-icon-sm q-text-accent" style="margin-top:2px;flex-shrink:0;"></i>' +
-      '          <span style="font-size:12.5px;color:var(--q-text-secondary);line-height:1.45;"><strong>Need Home Wi-Fi?</strong> Raspberry Pi 5 onboard Wi-Fi &amp; Bluetooth are disabled by design for dedicated wired routing and security. Plug any dedicated Access Point or existing Wi-Fi router (set to <strong>AP / Bridge Mode</strong>) into the LAN port (<code class="q-mono">' + esc((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.interface) || 'eth0') + '</code>) or a LAN switch.</span>' +
+      '          <span style="font-size:12.5px;color:var(--q-text-secondary);line-height:1.45;"><strong>' + esc(tr('setup.wifi_info_title', 'Need Home Wi-Fi?')) + '</strong> ' + esc(tr('setup.wifi_info_desc', { iface: lanIface }, 'Raspberry Pi 5 onboard Wi-Fi & Bluetooth are disabled by design for dedicated wired routing and security. Plug any dedicated Access Point or existing Wi-Fi router (set to AP / Bridge Mode) into the LAN port ({iface}) or a LAN switch.')) + '</span>' +
       '        </div>' +
       '      </div>' +
 
@@ -892,8 +908,8 @@
       '  </div>' +
 
       '  <div class="q-setup-footer-note">' +
-      '    <span class="q-mono">https://' + esc((Hive.store && Hive.store.getState().lanConfig && Hive.store.getState().lanConfig.ip) || '192.168.10.1') + ' · Local LAN-Only Web Interface</span>' +
-      '    <span>Need advanced port swap or static WAN? Configure anytime in <strong>Network → Interfaces</strong>.</span>' +
+      '    <span class="q-mono">https://' + esc(lanIp) + ' · ' + esc(tr('setup.footer_lan_only', 'Local LAN-Only Web Interface')) + '</span>' +
+      '    <span>' + esc(tr('setup.footer_advanced_hint', 'Need advanced port swap or static WAN? Configure anytime in Network → Interfaces.')) + '</span>' +
       '  </div>' +
       '</div>'
     );
@@ -944,8 +960,8 @@
         $('#q-wiz-tz-dd').dropdown('refresh').dropdown('set selected', preferred);
         $('#q-wiz-tz-hint').text(
           state.form.browserTzDetected
-            ? ('Pre-selected from your browser (' + browserTz + ').')
-            : ('Current device timezone: ' + current)
+            ? tr('setup.tz_browser_detected', { tz: browserTz }, 'Pre-selected from your browser ({tz}).')
+            : tr('setup.tz_current_device', { tz: current }, 'Current device timezone: {tz}')
         );
       }
 
@@ -960,7 +976,7 @@
           $('#q-wiz-keep-wan-card').attr('hidden', true);
         } else if (wanCfg.mode === 'static') {
           state.form.wanChoice = 'keep';
-          $('#q-wiz-keep-wan-badge').text('Static IP');
+          $('#q-wiz-keep-wan-badge').text(tr('setup.wan_static_ip_badge', 'Static IP'));
           $('#q-wiz-keep-wan-card').removeAttr('hidden');
         } else {
           state.form.wanChoice = 'dhcp';

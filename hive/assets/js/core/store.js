@@ -15,6 +15,16 @@
   // and expanded into concrete IPs/ports before submitting rules to netbeed.
   var ALIAS_STORAGE_KEY = 'hive.aliases.v2';
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+
+  function tn(k, count, params, fbOne, fbOther) {
+    if (Hive.i18n) return Hive.i18n.tn(k, count, params, fbOne, fbOther);
+    var tpl = Number(count || 0) === 1 ? (fbOne || fbOther || k) : (fbOther || fbOne || k);
+    return String(tpl).replace(/\{count\}/g, String(Number(count || 0)));
+  }
+
   function deepClone(obj) {
     if (obj === undefined || obj === null) return obj;
     return JSON.parse(JSON.stringify(obj));
@@ -110,7 +120,13 @@
         var baseShared = (opts.baseList || []).filter(function (x) { return Boolean(nextMap[x.id]); }).map(function (x) { return x.id; });
         var nextShared = (opts.nextList || []).filter(function (x) { return Boolean(baseMap[x.id]); }).map(function (x) { return x.id; });
         if (JSON.stringify(baseShared) !== JSON.stringify(nextShared)) {
-          push(opts.prefix + ':reorder', opts.module, 'REORDER', opts.orderSummary || 'Reordered evaluation priority', opts.orderDetail || 'Rule order differs from committed state');
+          push(
+            opts.prefix + ':reorder',
+            opts.module,
+            'REORDER',
+            opts.orderSummary || tr('store.reordered_priority', 'Reordered evaluation priority'),
+            opts.orderDetail || tr('store.reordered_detail', 'Rule order differs from committed state')
+          );
         }
       }
     }
@@ -119,10 +135,10 @@
     if (!equalKeys(base.lanConfig, next.lanConfig, ['interface', 'ip', 'netmask', 'mtu', 'pinMac'])) {
       push(
         'net:lan',
-        'Interfaces',
+        tr('store.mod_interfaces', 'Interfaces'),
         'EDIT',
-        'Updated LAN (' + next.lanConfig.interface + ') settings',
-        next.lanConfig.ip + ' / ' + next.lanConfig.netmask + ' · MTU ' + (next.lanConfig.mtu || 1500)
+        tr('store.diff_lan_summary', { iface: next.lanConfig.interface }, 'Updated LAN ({iface}) settings'),
+        tr('store.diff_lan_detail', { ip: next.lanConfig.ip, netmask: next.lanConfig.netmask, mtu: next.lanConfig.mtu || 1500 }, '{ip} / {netmask} · MTU {mtu}')
       );
     }
 
@@ -135,20 +151,25 @@
       var wanVlanActive = Boolean(next.wanConfig.vlanEnabled || next.wanConfig.mode === 'ont_vlan');
       push(
         'net:wan',
-        'Interfaces',
+        tr('store.mod_interfaces', 'Interfaces'),
         'EDIT',
-        'Updated WAN (' + next.wanConfig.interface + ') to ' + next.wanConfig.mode.toUpperCase(),
-        'MTU ' + next.wanConfig.mtu + (wanVlanActive ? ' · VLAN ' + next.wanConfig.vlanId : '')
+        tr('store.diff_wan_summary', { iface: next.wanConfig.interface, mode: next.wanConfig.mode.toUpperCase() }, 'Updated WAN ({iface}) to {mode}'),
+        wanVlanActive
+          ? tr('store.diff_wan_detail_vlan', { mtu: next.wanConfig.mtu, vlan: next.wanConfig.vlanId }, 'MTU {mtu} · VLAN {vlan}')
+          : tr('store.diff_wan_detail', { mtu: next.wanConfig.mtu }, 'MTU {mtu}')
       );
     }
 
     if (!equalKeys(base.ipv6Config, next.ipv6Config, ['radvdEnabled', 'ipv6Pd'])) {
       push(
         'net:ipv6',
-        'Interfaces',
+        tr('store.mod_interfaces', 'Interfaces'),
         'EDIT',
-        'Updated IPv6 SLAAC / Prefix Delegation',
-        'SLAAC (radvd): ' + (next.ipv6Config.radvdEnabled ? 'On' : 'Off') + ' · DHCPv6-PD: ' + (next.ipv6Config.ipv6Pd ? 'On' : 'Off')
+        tr('store.diff_ipv6_summary', 'Updated IPv6 SLAAC / Prefix Delegation'),
+        tr('store.diff_ipv6_detail', {
+          slaac: next.ipv6Config.radvdEnabled ? tr('common.on', 'On') : tr('common.off', 'Off'),
+          pd: next.ipv6Config.ipv6Pd ? tr('common.on', 'On') : tr('common.off', 'Off')
+        }, 'SLAAC (radvd): {slaac} · DHCPv6-PD: {pd}')
       );
     }
 
@@ -156,19 +177,21 @@
     if (!equalKeys(base.firewallConfig, next.firewallConfig, ['transparentDns', 'exposeWireguard', 'wireguardPort', 'flowOffload', 'blockWanPing'])) {
       push(
         'fw:toggles',
-        'Firewall',
+        tr('store.mod_firewall', 'Firewall'),
         'EDIT',
-        'Updated global firewall offload & service toggles',
-        'Flow Offload: ' + (next.firewallConfig.flowOffload ? 'On' : 'Off') +
-        ' · Transparent DNS: ' + (next.firewallConfig.transparentDns ? 'On' : 'Off') +
-        ' · Stealth WAN: ' + (next.firewallConfig.blockWanPing ? 'On' : 'Off') +
-        ' · WG WAN: ' + (next.firewallConfig.exposeWireguard ? 'Open' : 'Closed')
+        tr('store.diff_fw_toggles_summary', 'Updated global firewall offload & service toggles'),
+        tr('store.diff_fw_toggles_detail', {
+          offload: next.firewallConfig.flowOffload ? tr('common.on', 'On') : tr('common.off', 'Off'),
+          dns: next.firewallConfig.transparentDns ? tr('common.on', 'On') : tr('common.off', 'Off'),
+          stealth: next.firewallConfig.blockWanPing ? tr('common.on', 'On') : tr('common.off', 'Off'),
+          wg: next.firewallConfig.exposeWireguard ? tr('store.state_open', 'Open') : tr('store.state_closed', 'Closed')
+        }, 'Flow Offload: {offload} · Transparent DNS: {dns} · Stealth WAN: {stealth} · WG WAN: {wg}')
       );
     }
 
     diffCollection({
       prefix: 'fw',
-      module: 'Firewall',
+      module: tr('store.mod_firewall', 'Firewall'),
       baseList: base.firewallRules,
       nextList: next.firewallRules,
       keys: [
@@ -178,66 +201,90 @@
         'log', 'enabled', 'description', '_aliasRev'
       ],
       checkOrder: true,
-      orderSummary: 'Reordered firewall rule priority',
-      orderDetail: 'Updated top-to-bottom nftables rule evaluation sequence',
-      onAddSummary: function (r) { return 'Added ' + r.action.toUpperCase() + ' rule on ' + (r.chain || 'input').toUpperCase(); },
-      onToggleSummary: function (r) { return (r.enabled ? 'Enabled' : 'Disabled') + ' firewall rule ' + r.id; },
-      onEditSummary: function (r) { return 'Modified firewall rule ' + r.id; },
-      onDelSummary: function (r) { return 'Deleted firewall rule ' + r.id; },
-      onDetail: function (r) { return r.protocol + ' ' + r.source + ' -> ' + r.destination + ':' + (r.port || 'any'); }
+      orderSummary: tr('store.diff_fw_reorder_summary', 'Reordered firewall rule priority'),
+      orderDetail: tr('store.diff_fw_reorder_detail', 'Updated top-to-bottom nftables rule evaluation sequence'),
+      onAddSummary: function (r) { return tr('store.diff_fw_add', { action: r.action.toUpperCase(), chain: (r.chain || 'input').toUpperCase() }, 'Added {action} rule on {chain}'); },
+      onToggleSummary: function (r) {
+        return r.enabled
+          ? tr('store.diff_fw_enable', { id: r.id }, 'Enabled firewall rule {id}')
+          : tr('store.diff_fw_disable', { id: r.id }, 'Disabled firewall rule {id}');
+      },
+      onEditSummary: function (r) { return tr('store.diff_fw_edit', { id: r.id }, 'Modified firewall rule {id}'); },
+      onDelSummary: function (r) { return tr('store.diff_fw_del', { id: r.id }, 'Deleted firewall rule {id}'); },
+      onDetail: function (r) { return r.protocol + ' ' + r.source + ' -> ' + r.destination + ':' + (r.port || tr('store.any', 'any')); }
     });
 
     // 3. Static Routes
     diffCollection({
       prefix: 'rt',
-      module: 'Routing',
+      module: tr('store.mod_routing', 'Routing'),
       baseList: base.staticRoutes,
       nextList: next.staticRoutes,
       keys: ['destination', 'gateway', 'iface', 'metric', 'enabled', 'description'],
-      onAddSummary: function (r) { return 'Added static route ' + r.destination; },
-      onToggleSummary: function (r) { return (r.enabled ? 'Enabled' : 'Disabled') + ' static route ' + r.destination; },
-      onEditSummary: function (r) { return 'Updated static route ' + r.destination; },
-      onDelSummary: function (r) { return 'Removed static route ' + r.destination; },
-      onDetail: function (r) { return 'via ' + (r.gateway || 'direct') + ' dev ' + (r.iface || 'auto') + ' metric ' + (r.metric || 0); }
+      onAddSummary: function (r) { return tr('store.diff_rt_add', { dst: r.destination }, 'Added static route {dst}'); },
+      onToggleSummary: function (r) {
+        return r.enabled
+          ? tr('store.diff_rt_enable', { dst: r.destination }, 'Enabled static route {dst}')
+          : tr('store.diff_rt_disable', { dst: r.destination }, 'Disabled static route {dst}');
+      },
+      onEditSummary: function (r) { return tr('store.diff_rt_edit', { dst: r.destination }, 'Updated static route {dst}'); },
+      onDelSummary: function (r) { return tr('store.diff_rt_del', { dst: r.destination }, 'Removed static route {dst}'); },
+      onDetail: function (r) {
+        return tr('store.diff_rt_detail', {
+          gw: r.gateway || tr('store.direct', 'direct'),
+          iface: r.iface || tr('store.auto_lower', 'auto'),
+          metric: r.metric || 0
+        }, 'via {gw} dev {iface} metric {metric}');
+      }
     });
 
     // 4. DHCP Scope & Static Reservations
     diffCollection({
       prefix: 'dhcp-sc',
-      module: 'DHCP',
+      module: tr('store.mod_dhcp', 'DHCP'),
       baseList: base.dhcp.scopes,
       nextList: next.dhcp.scopes,
       keys: ['rangeStart', 'rangeEnd', 'leaseHours', 'enabled'],
-      onAddSummary: function (s) { return 'Added DHCP scope ' + s.iface; },
-      onToggleSummary: function (s) { return (s.enabled ? 'Enabled' : 'Disabled') + ' DHCP server on ' + s.iface; },
-      onEditSummary: function (s) { return 'Updated DHCP pool on ' + s.iface; },
-      onDelSummary: function (s) { return 'Removed DHCP scope ' + s.iface; },
-      onDetail: function (s) { return s.rangeStart + ' – ' + s.rangeEnd + ' · ' + s.leaseHours + 'h'; }
+      onAddSummary: function (s) { return tr('store.diff_dhcp_sc_add', { iface: s.iface }, 'Added DHCP scope {iface}'); },
+      onToggleSummary: function (s) {
+        return s.enabled
+          ? tr('store.diff_dhcp_sc_enable', { iface: s.iface }, 'Enabled DHCP server on {iface}')
+          : tr('store.diff_dhcp_sc_disable', { iface: s.iface }, 'Disabled DHCP server on {iface}');
+      },
+      onEditSummary: function (s) { return tr('store.diff_dhcp_sc_edit', { iface: s.iface }, 'Updated DHCP pool on {iface}'); },
+      onDelSummary: function (s) { return tr('store.diff_dhcp_sc_del', { iface: s.iface }, 'Removed DHCP scope {iface}'); },
+      onDetail: function (s) { return tr('store.diff_dhcp_sc_detail', { start: s.rangeStart, end: s.rangeEnd, hours: s.leaseHours }, '{start} – {end} · {hours}h'); }
     });
 
     diffCollection({
       prefix: 'dhcp-res',
-      module: 'DHCP',
+      module: tr('store.mod_dhcp', 'DHCP'),
       baseList: base.dhcp.reservations,
       nextList: next.dhcp.reservations,
       keys: ['hostname', 'ip', 'mac'],
-      onAddSummary: function (r) { return 'Added static DHCP lease ' + r.hostname; },
-      onEditSummary: function (r) { return 'Updated static DHCP lease ' + r.hostname; },
-      onDelSummary: function (r) { return 'Deleted static DHCP lease ' + r.hostname; },
+      onAddSummary: function (r) { return tr('store.diff_dhcp_res_add', { host: r.hostname }, 'Added static DHCP lease {host}'); },
+      onEditSummary: function (r) { return tr('store.diff_dhcp_res_edit', { host: r.hostname }, 'Updated static DHCP lease {host}'); },
+      onDelSummary: function (r) { return tr('store.diff_dhcp_res_del', { host: r.hostname }, 'Deleted static DHCP lease {host}'); },
       onDetail: function (r) { return r.mac + ' -> ' + r.ip; }
     });
 
     if (JSON.stringify((base.dhcp && base.dhcp.v6) || {}) !== JSON.stringify((next.dhcp && next.dhcp.v6) || {})) {
-      push('dhcp:v6', 'DHCP', 'EDIT', 'Updated DHCPv6 range settings', (next.dhcp.v6 && next.dhcp.v6.rangeStart) || 'DHCPv6 disabled');
+      push(
+        'dhcp:v6',
+        tr('store.mod_dhcp', 'DHCP'),
+        'EDIT',
+        tr('store.diff_dhcp_v6_summary', 'Updated DHCPv6 range settings'),
+        (next.dhcp.v6 && next.dhcp.v6.rangeStart) || tr('store.diff_dhcp_v6_disabled', 'DHCPv6 disabled')
+      );
     }
 
     if (JSON.stringify((base.dhcp && base.dhcp.options) || []) !== JSON.stringify((next.dhcp && next.dhcp.options) || [])) {
       push(
         'dhcp:options',
-        'DHCP',
+        tr('store.mod_dhcp', 'DHCP'),
         'EDIT',
-        'Updated custom DHCPv4 options',
-        ((next.dhcp && next.dhcp.options) || []).length + ' custom option(s)'
+        tr('store.diff_dhcp_opts_summary', 'Updated custom DHCPv4 options'),
+        tn('store.diff_dhcp_opts_detail', ((next.dhcp && next.dhcp.options) || []).length, null, '{count} custom option', '{count} custom options')
       );
     }
 
@@ -253,61 +300,80 @@
     ])) {
       push(
         'dns:settings',
-        'DNS',
+        tr('store.mod_dns', 'DNS'),
         'EDIT',
-        'Updated NetBee upstream DNS settings',
-        'Mode: ' + (next.dns.upstreamMode || 'load_balance') + ' · Upstreams: ' + next.dns.resolvers.join(', ')
+        tr('store.diff_dns_settings_summary', 'Updated NetBee upstream DNS settings'),
+        tr('store.diff_dns_settings_detail', {
+          mode: next.dns.upstreamMode || 'load_balance',
+          upstreams: next.dns.resolvers.join(', ')
+        }, 'Mode: {mode} · Upstreams: {upstreams}')
       );
     }
 
     diffCollection({
       prefix: 'dns-ov',
-      module: 'DNS',
+      module: tr('store.mod_dns', 'DNS'),
       baseList: base.dns.overrides,
       nextList: next.dns.overrides,
       keys: ['hostname', 'value'],
-      onAddSummary: function (o) { return 'Added DNS rewrite ' + o.hostname; },
-      onEditSummary: function (o) { return 'Updated DNS rewrite ' + o.hostname; },
-      onDelSummary: function (o) { return 'Removed DNS rewrite ' + o.hostname; },
+      onAddSummary: function (o) { return tr('store.diff_dns_ov_add', { host: o.hostname }, 'Added DNS rewrite {host}'); },
+      onEditSummary: function (o) { return tr('store.diff_dns_ov_edit', { host: o.hostname }, 'Updated DNS rewrite {host}'); },
+      onDelSummary: function (o) { return tr('store.diff_dns_ov_del', { host: o.hostname }, 'Removed DNS rewrite {host}'); },
       onDetail: function (o) { return o.hostname + ' -> ' + o.value; }
     });
 
     // 6. NAT Port Forwards
     diffCollection({
       prefix: 'nat-pf',
-      module: 'NAT',
+      module: tr('store.mod_nat', 'NAT'),
       baseList: base.nat.portForwards,
       nextList: next.nat.portForwards,
       keys: ['protocol', 'extPort', 'targetIp', 'targetPort', 'sourceCidr', 'natLoopback', 'enabled', 'description'],
-      onAddSummary: function (r) { return 'Added Port Forward ' + r.protocol + '/' + r.extPort; },
-      onToggleSummary: function (r) { return (r.enabled ? 'Enabled' : 'Disabled') + ' Port Forward ' + r.protocol + '/' + r.extPort; },
-      onEditSummary: function (r) { return 'Updated Port Forward ' + r.protocol + '/' + r.extPort; },
-      onDelSummary: function (r) { return 'Deleted Port Forward ' + r.protocol + '/' + r.extPort; },
-      onDetail: function (r) { return 'WAN:' + r.extPort + ' -> ' + r.targetIp + ':' + (r.targetPort || r.extPort) + (r.natLoopback ? ' · Loopback' : '') + (r.sourceCidr ? ' (from ' + r.sourceCidr + ')' : ''); }
+      onAddSummary: function (r) { return tr('store.diff_nat_pf_add', { proto: r.protocol, port: r.extPort }, 'Added Port Forward {proto}/{port}'); },
+      onToggleSummary: function (r) {
+        return r.enabled
+          ? tr('store.diff_nat_pf_enable', { proto: r.protocol, port: r.extPort }, 'Enabled Port Forward {proto}/{port}')
+          : tr('store.diff_nat_pf_disable', { proto: r.protocol, port: r.extPort }, 'Disabled Port Forward {proto}/{port}');
+      },
+      onEditSummary: function (r) { return tr('store.diff_nat_pf_edit', { proto: r.protocol, port: r.extPort }, 'Updated Port Forward {proto}/{port}'); },
+      onDelSummary: function (r) { return tr('store.diff_nat_pf_del', { proto: r.protocol, port: r.extPort }, 'Deleted Port Forward {proto}/{port}'); },
+      onDetail: function (r) {
+        return 'WAN:' + r.extPort + ' -> ' + r.targetIp + ':' + (r.targetPort || r.extPort) +
+          (r.natLoopback ? (' · ' + tr('store.diff_nat_loopback', 'Loopback')) : '') +
+          (r.sourceCidr ? (' ' + tr('store.diff_nat_from', { cidr: r.sourceCidr }, '(from {cidr})')) : '');
+      }
     });
 
     // 7. WireGuard Server & Peer Edits
     if (!equalKeys(base.vpn.wireguard, next.vpn.wireguard, ['enabled', 'tunnelSubnet', 'listenPort', 'endpointHost', 'dns'])) {
       push(
         'wg:server',
-        'VPN',
+        tr('store.mod_vpn', 'VPN'),
         'EDIT',
-        'Updated WireGuard server (wg0) settings',
-        (next.vpn.wireguard.enabled ? 'Enabled' : 'Disabled') + ' · ' + next.vpn.wireguard.tunnelSubnet + ' · UDP/' + next.vpn.wireguard.listenPort
+        tr('store.diff_wg_server_summary', 'Updated WireGuard server (wg0) settings'),
+        tr('store.diff_wg_server_detail', {
+          state: next.vpn.wireguard.enabled ? tr('common.enabled', 'Enabled') : tr('common.disabled', 'Disabled'),
+          subnet: next.vpn.wireguard.tunnelSubnet,
+          port: next.vpn.wireguard.listenPort
+        }, '{state} · {subnet} · UDP/{port}')
       );
     }
 
     diffCollection({
       prefix: 'wg-peer',
-      module: 'VPN',
+      module: tr('store.mod_vpn', 'VPN'),
       baseList: base.vpn.wireguard.peers,
       nextList: next.vpn.wireguard.peers,
       keys: ['name', 'allowedIps', 'enabled'],
-      onAddSummary: function (p) { return 'Added WireGuard peer ' + p.name; },
-      onToggleSummary: function (p) { return (p.enabled ? 'Enabled' : 'Disabled') + ' WireGuard peer ' + p.name; },
-      onEditSummary: function (p) { return 'Updated WireGuard peer ' + p.name; },
-      onDelSummary: function (p) { return 'Removed WireGuard peer ' + p.name; },
-      onDetail: function (p) { return 'AllowedIPs: ' + p.allowedIps; }
+      onAddSummary: function (p) { return tr('store.diff_wg_peer_add', { name: p.name }, 'Added WireGuard peer {name}'); },
+      onToggleSummary: function (p) {
+        return p.enabled
+          ? tr('store.diff_wg_peer_enable', { name: p.name }, 'Enabled WireGuard peer {name}')
+          : tr('store.diff_wg_peer_disable', { name: p.name }, 'Disabled WireGuard peer {name}');
+      },
+      onEditSummary: function (p) { return tr('store.diff_wg_peer_edit', { name: p.name }, 'Updated WireGuard peer {name}'); },
+      onDelSummary: function (p) { return tr('store.diff_wg_peer_del', { name: p.name }, 'Removed WireGuard peer {name}'); },
+      onDetail: function (p) { return tr('store.diff_wg_peer_detail', { ips: p.allowedIps }, 'AllowedIPs: {ips}'); }
     });
 
     // 8. SQM CAKE QoS
@@ -321,12 +387,19 @@
         var onlySqmToggle = base.sqm.enabled !== next.sqm.enabled && equalKeys(base.sqm, next.sqm, nonEnableSqm);
         push(
           'sqm:config',
-          'SQM',
+          tr('store.mod_sqm', 'SQM'),
           'EDIT',
           onlySqmToggle
-            ? (next.sqm.enabled ? 'Enabled' : 'Disabled') + ' SQM CAKE QoS on ' + next.sqm.iface
-            : 'Updated SQM CAKE QoS on ' + next.sqm.iface,
-          '↓' + next.sqm.downloadKbps + ' / ↑' + next.sqm.uploadKbps + ' kbit/s · ' + (next.sqm.diffserv || 'diffserv4') + ' · +' + next.sqm.overheadBytes + 'B'
+            ? (next.sqm.enabled
+              ? tr('store.diff_sqm_enable', { iface: next.sqm.iface }, 'Enabled SQM CAKE QoS on {iface}')
+              : tr('store.diff_sqm_disable', { iface: next.sqm.iface }, 'Disabled SQM CAKE QoS on {iface}'))
+            : tr('store.diff_sqm_edit', { iface: next.sqm.iface }, 'Updated SQM CAKE QoS on {iface}'),
+          tr('store.diff_sqm_detail', {
+            down: next.sqm.downloadKbps,
+            up: next.sqm.uploadKbps,
+            diffserv: next.sqm.diffserv || 'diffserv4',
+            overhead: next.sqm.overheadBytes
+          }, '↓{down} / ↑{up} kbit/s · {diffserv} · +{overhead}B')
         );
       }
     }
@@ -336,31 +409,42 @@
       if (!equalKeys(base.adblock, next.adblock, ['enabled', 'protectionPauseDuration', 'blockedServices', 'safeBrowsing', 'parental', 'safeSearch'])) {
         push(
           'adblock:policy',
-          'AdBlock',
+          tr('store.mod_adblock', 'AdBlock'),
           'EDIT',
-          'Updated Ad/Tracker Block, Family Safety & app blocks',
-          'Protection: ' + (next.adblock.enabled ? 'On' : 'Off') +
-            ' · SafeBrowsing: ' + (next.adblock.safeBrowsing ? 'On' : 'Off') +
-            ' · Parental: ' + (next.adblock.parental ? 'On' : 'Off') +
-            ' · SafeSearch: ' + (next.adblock.safeSearch && next.adblock.safeSearch.enabled ? 'On' : 'Off')
+          tr('store.diff_ab_policy_summary', 'Updated Ad/Tracker Block, Family Safety & app blocks'),
+          tr('store.diff_ab_policy_detail', {
+            protection: next.adblock.enabled ? tr('common.on', 'On') : tr('common.off', 'Off'),
+            sb: next.adblock.safeBrowsing ? tr('common.on', 'On') : tr('common.off', 'Off'),
+            parental: next.adblock.parental ? tr('common.on', 'On') : tr('common.off', 'Off'),
+            ss: (next.adblock.safeSearch && next.adblock.safeSearch.enabled) ? tr('common.on', 'On') : tr('common.off', 'Off')
+          }, 'Protection: {protection} · SafeBrowsing: {sb} · Parental: {parental} · SafeSearch: {ss}')
         );
       }
       if (base.adblock.filteringEnabled !== next.adblock.filteringEnabled || base.adblock.filteringInterval !== next.adblock.filteringInterval) {
         push(
           'adblock:filtering',
-          'AdBlock',
+          tr('store.mod_adblock', 'AdBlock'),
           'EDIT',
-          'Updated global DNS filtering settings',
-          'Filtering: ' + (next.adblock.filteringEnabled ? 'On' : 'Off') + ' · Filter update interval: ' + next.adblock.filteringInterval + 'h'
+          tr('store.diff_ab_filtering_summary', 'Updated global DNS filtering settings'),
+          tr('store.diff_ab_filtering_detail', {
+            filtering: next.adblock.filteringEnabled ? tr('common.on', 'On') : tr('common.off', 'Off'),
+            hours: next.adblock.filteringInterval
+          }, 'Filtering: {filtering} · Filter update interval: {hours}h')
         );
       }
       if (!sameJson(base.adblock.blockedServicesSchedule || {}, next.adblock.blockedServicesSchedule || {})) {
-        push('adblock:service-schedule', 'AdBlock', 'EDIT', 'Updated blocked-service schedule', 'Updated service blocking time schedule');
+        push(
+          'adblock:service-schedule',
+          tr('store.mod_adblock', 'AdBlock'),
+          'EDIT',
+          tr('store.diff_ab_schedule_summary', 'Updated blocked-service schedule'),
+          tr('store.diff_ab_schedule_detail', 'Updated service blocking time schedule')
+        );
       }
 
       diffCollection({
         prefix: 'ab-cli',
-        module: 'AdBlock',
+        module: tr('store.mod_adblock', 'AdBlock'),
         baseList: base.adblock.clients || [],
         nextList: next.adblock.clients || [],
         keys: [
@@ -370,51 +454,61 @@
           'upstreams', 'tags', 'safeSearch', 'ignoreQueryLog', 'ignoreStatistics',
           'upstreamsCacheEnabled', 'upstreamsCacheSize'
         ],
-        onAddSummary: function (c) { return 'Added DNS client policy ' + c.name; },
-        onEditSummary: function (c) { return 'Updated DNS client policy ' + c.name; },
-        onDelSummary: function (c) { return 'Deleted DNS client policy ' + c.name; },
+        onAddSummary: function (c) { return tr('store.diff_ab_cli_add', { name: c.name }, 'Added DNS client policy {name}'); },
+        onEditSummary: function (c) { return tr('store.diff_ab_cli_edit', { name: c.name }, 'Updated DNS client policy {name}'); },
+        onDelSummary: function (c) { return tr('store.diff_ab_cli_del', { name: c.name }, 'Deleted DNS client policy {name}'); },
         onDetail: function (c) { return (c.ids || []).join(', '); }
       });
 
       diffCollection({
         prefix: 'ab-feed',
-        module: 'AdBlock',
+        module: tr('store.mod_adblock', 'AdBlock'),
         baseList: base.adblock.feeds,
         nextList: next.adblock.feeds,
         keys: ['name', 'url', 'enabled', 'whitelist'],
-        onAddSummary: function (f) { return 'Added blocklist feed ' + f.name; },
-        onToggleSummary: function (f) { return (f.enabled ? 'Enabled' : 'Disabled') + ' blocklist ' + f.name; },
-        onEditSummary: function (f) { return 'Updated blocklist ' + f.name; },
-        onDelSummary: function (f) { return 'Removed blocklist ' + f.name; },
+        onAddSummary: function (f) { return tr('store.diff_ab_feed_add', { name: f.name }, 'Added blocklist feed {name}'); },
+        onToggleSummary: function (f) {
+          return f.enabled
+            ? tr('store.diff_ab_feed_enable', { name: f.name }, 'Enabled blocklist {name}')
+            : tr('store.diff_ab_feed_disable', { name: f.name }, 'Disabled blocklist {name}');
+        },
+        onEditSummary: function (f) { return tr('store.diff_ab_feed_edit', { name: f.name }, 'Updated blocklist {name}'); },
+        onDelSummary: function (f) { return tr('store.diff_ab_feed_del', { name: f.name }, 'Removed blocklist {name}'); },
         onDetail: function (f) { return f.url; }
       });
 
       diffCollection({
         prefix: 'ab-blk',
-        module: 'AdBlock',
+        module: tr('store.mod_adblock', 'AdBlock'),
         baseList: base.adblock.customBlocked,
         nextList: next.adblock.customBlocked,
         keys: ['domain'],
-        onAddSummary: function (r) { return 'Blocked domain ' + r.domain; },
-        onEditSummary: function (r) { return 'Updated blocked domain ' + r.domain; },
-        onDelSummary: function (r) { return 'Removed custom block ' + r.domain; },
-        onDetail: function () { return 'Custom DNS rule'; }
+        onAddSummary: function (r) { return tr('store.diff_ab_blk_add', { domain: r.domain }, 'Blocked domain {domain}'); },
+        onEditSummary: function (r) { return tr('store.diff_ab_blk_edit', { domain: r.domain }, 'Updated blocked domain {domain}'); },
+        onDelSummary: function (r) { return tr('store.diff_ab_blk_del', { domain: r.domain }, 'Removed custom block {domain}'); },
+        onDetail: function () { return tr('store.diff_ab_blk_detail', 'Custom DNS rule'); }
       });
 
       if (!sameJson(base.adblock.passthroughRules || [], next.adblock.passthroughRules || [])) {
-        push('adblock:advanced-rules', 'AdBlock', 'EDIT', 'Updated advanced DNS filtering rules', (next.adblock.passthroughRules || []).length + ' advanced rule(s)');
+        push(
+          'adblock:advanced-rules',
+          tr('store.mod_adblock', 'AdBlock'),
+          'EDIT',
+          tr('store.diff_ab_adv_summary', 'Updated advanced DNS filtering rules'),
+          tn('store.diff_ab_adv_detail', (next.adblock.passthroughRules || []).length, null, '{count} advanced rule', '{count} advanced rules')
+        );
       }
 
       diffCollection({
         prefix: 'ab-alw',
-        module: 'AdBlock',
+        module: tr('store.mod_adblock', 'AdBlock'),
         baseList: base.adblock.allowlist,
         nextList: next.adblock.allowlist,
         keys: ['domain'],
-        onAddSummary: function (r) { return 'Allowlisted domain ' + r.domain; },
-        onEditSummary: function (r) { return 'Updated allowlist ' + r.domain; },
-        onDelSummary: function (r) { return 'Removed allowlist entry ' + r.domain; },
-        onDetail: function () { return 'DNS exception rule'; }
+        onAddSummary: function (r) { return tr('store.diff_ab_alw_add', { domain: r.domain }, 'Allowlisted domain {domain}'); },
+        onEditSummary: function (r) { return tr('store.diff_ab_alw_edit', { domain: r.domain }, 'Updated allowlist {domain}'); },
+        onDelSummary: function (r) { return tr('store.diff_ab_alw_del', { domain: r.domain }, 'Removed allowlist entry {domain}'); },
+        onDetail: function () { return tr('store.diff_ab_alw_detail', 'DNS exception rule'); }
       });
     }
 
@@ -425,10 +519,13 @@
       if (hostChanged || genChanged) {
         push(
           'sys:general',
-          'Settings',
+          tr('store.mod_settings', 'Settings'),
           'EDIT',
-          'Updated hostname, timezone, or Chrony NTP settings',
-          (next.system ? next.system.hostname : 'netbee') + ' · TZ ' + next.general.timezone
+          tr('store.diff_general_summary', 'Updated hostname, timezone, or Chrony NTP settings'),
+          tr('store.diff_general_detail', {
+            host: next.system ? next.system.hostname : 'netbee',
+            tz: next.general.timezone
+          }, '{host} · TZ {tz}')
         );
       }
     }
@@ -438,10 +535,14 @@
       if (!equalKeys(base.access.ssh, next.access.ssh, ['passwordAuth', 'allowRootLogin', 'idleTimeout'])) {
         push(
           'access:ssh',
-          'Access',
+          tr('store.mod_access', 'Access'),
           'EDIT',
-          'Updated Dropbear SSH security policy',
-          'Password Auth: ' + (next.access.ssh.passwordAuth ? 'On' : 'Off') + ' · Root Login: ' + (next.access.ssh.allowRootLogin ? 'Allowed' : 'Disabled (-w)') + ' · Idle: ' + next.access.ssh.idleTimeout + 's'
+          tr('store.diff_ssh_summary', 'Updated Dropbear SSH security policy'),
+          tr('store.diff_ssh_detail', {
+            pwAuth: next.access.ssh.passwordAuth ? tr('common.on', 'On') : tr('common.off', 'Off'),
+            rootLogin: next.access.ssh.allowRootLogin ? tr('store.state_allowed', 'Allowed') : tr('store.state_disabled_w', 'Disabled (-w)'),
+            idle: next.access.ssh.idleTimeout
+          }, 'Password Auth: {pwAuth} · Root Login: {rootLogin} · Idle: {idle}s')
         );
       }
     }

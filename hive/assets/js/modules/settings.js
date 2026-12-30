@@ -99,26 +99,61 @@
     return parts.every(function (p) { return /^[0-9*,/-]+$/.test(p); });
   }
 
+  function cronActionDesc(action, fallbackDesc) {
+    switch (action) {
+      case 'custom_script': return tr('settings.cron_act_custom_script', 'Run a custom POSIX shell script');
+      case 'wan_reconnect': return tr('settings.cron_act_wan_reconnect', 'Reconnect WAN (renew DHCP or redial PPPoE/ONT)');
+      case 'firewall_reload': return tr('settings.cron_act_firewall_reload', 'Reload nftables firewall ruleset');
+      case 'sqm_start': return tr('settings.cron_act_sqm_start', 'Enable/restart SQM CAKE traffic shaping');
+      case 'sqm_stop': return tr('settings.cron_act_sqm_stop', 'Stop SQM CAKE and re-enable gigabit flow offload');
+      case 'logs_rotate': return tr('settings.cron_act_logs_rotate', 'Force immediate RAM syslog rotation');
+      case 'conntrack_flush': return tr('settings.cron_act_conntrack_flush', 'Flush active NAT/conntrack session table');
+      case 'service_restart': return tr('settings.cron_act_service_restart', 'Restart a specific managed service');
+      case 'reboot': return tr('settings.cron_act_reboot', 'Reboot the router cleanly');
+      default: return fallbackDesc || action;
+    }
+  }
+
+  function cronTemplateName(key) {
+    switch (key) {
+      case 'health': return tr('settings.cron_tpl_health_name', 'Log Router Temp & Memory');
+      case 'wol': return tr('settings.cron_tpl_wol_name', 'Scheduled Wake-on-LAN');
+      case 'webhook': return tr('settings.cron_tpl_webhook_name', 'HTTPS Heartbeat Ping');
+      case 'clean': return tr('settings.cron_tpl_clean_name', 'Custom Shell Task');
+      default: return '';
+    }
+  }
+
+  function svcActionLabel(act) {
+    switch (act) {
+      case 'start': return tr('settings.svc_act_start', 'Start');
+      case 'stop': return tr('settings.svc_act_stop', 'Stop');
+      case 'restart': return tr('settings.svc_act_restart', 'Restart');
+      case 'reload': return tr('settings.svc_act_reload', 'Reload');
+      default: return act ? (act.charAt(0).toUpperCase() + act.slice(1)) : '';
+    }
+  }
+
   function renderModalsHtml() {
     var esc = Hive.format.escapeHtml;
     var actions = (state.data && state.data.cron && state.data.cron.supportedActions) || [];
     if (!actions.length) {
       actions = [
-        { action: 'custom_script', description: 'Run a custom POSIX shell script', needs_target: false },
-        { action: 'wan_reconnect', description: 'Reconnect WAN (renew DHCP or redial PPPoE/ONT)', needs_target: false },
-        { action: 'firewall_reload', description: 'Reload nftables firewall ruleset', needs_target: false },
-        { action: 'sqm_start', description: 'Enable/restart SQM CAKE traffic shaping', needs_target: false },
-        { action: 'sqm_stop', description: 'Stop SQM CAKE and re-enable gigabit flow offload', needs_target: false },
-        { action: 'logs_rotate', description: 'Force immediate RAM syslog rotation', needs_target: false },
-        { action: 'conntrack_flush', description: 'Flush active NAT/conntrack session table', needs_target: false },
-        { action: 'service_restart', description: 'Restart a specific managed service', needs_target: true },
-        { action: 'reboot', description: 'Reboot the router cleanly', needs_target: false }
+        { action: 'custom_script', needs_target: false },
+        { action: 'wan_reconnect', needs_target: false },
+        { action: 'firewall_reload', needs_target: false },
+        { action: 'sqm_start', needs_target: false },
+        { action: 'sqm_stop', needs_target: false },
+        { action: 'logs_rotate', needs_target: false },
+        { action: 'conntrack_flush', needs_target: false },
+        { action: 'service_restart', needs_target: true },
+        { action: 'reboot', needs_target: false }
       ];
     }
 
     var actionMenu = actions
       .map(function (a) {
-        return '<div class="item" data-value="' + esc(a.action) + '"><span class="q-mono">' + esc(a.action) + '</span> — ' + esc(a.description) + '</div>';
+        return '<div class="item" data-value="' + esc(a.action) + '"><span class="q-mono">' + esc(a.action) + '</span> — ' + esc(cronActionDesc(a.action, a.description)) + '</div>';
       })
       .join('');
 
@@ -132,95 +167,95 @@
       // Scheduled Task (Cron) Modal
       '<div class="ui small modal" id="q-cron-modal" role="dialog" aria-labelledby="q-cron-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-cron-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span id="q-cron-heading">Add Scheduled Task</span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '    <span class="q-modal-header-title" id="q-cron-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span id="q-cron-heading">' + esc(tr('settings.cron_modal_add_title', 'Add Scheduled Task')) + '</span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
       '    <form class="ui form" id="q-cron-form" novalidate>' +
       '      <div class="field required" id="q-cron-name-field">' +
-      '        <label for="q-cron-name">Task Name</label>' +
-      '        <input id="q-cron-name" type="text" placeholder="Nightly PPPoE Reconnect">' +
-      '        <span class="q-field-error" id="q-cron-name-err" hidden>Enter a safe task name (1–64 chars).</span>' +
+      '        <label for="q-cron-name">' + esc(tr('settings.col_task_name', 'Task Name')) + '</label>' +
+      '        <input id="q-cron-name" type="text" placeholder="' + esc(tr('settings.cron_name_placeholder', 'Nightly PPPoE Reconnect')) + '">' +
+      '        <span class="q-field-error" id="q-cron-name-err" hidden>' + esc(tr('settings.cron_name_err', 'Enter a safe task name (1–64 chars).')) + '</span>' +
       '      </div>' +
       '      <div class="q-cron-builder">' +
       '        <div class="q-cron-builder-head">' +
-      '          <strong style="font-size:13px;color:var(--q-text);">Schedule Builder</strong>' +
+      '          <strong style="font-size:13px;color:var(--q-text);">' + esc(tr('settings.cron_builder_title', 'Schedule Builder')) + '</strong>' +
       '          <div style="display:flex;gap:5px;flex-wrap:wrap;">' +
-      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 4 * * *">Daily 04:00</button>' +
-      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 4 * * 0">Sun 04:00</button>' +
-      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="*/30 * * * *">Every 30m</button>' +
-      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 */6 * * *">Every 6h</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 4 * * *">' + esc(tr('settings.cron_preset_daily_04', 'Daily 04:00')) + '</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 4 * * 0">' + esc(tr('settings.cron_preset_sun_04', 'Sun 04:00')) + '</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="*/30 * * * *">' + esc(tr('settings.cron_preset_30m', 'Every 30m')) + '</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 */6 * * *">' + esc(tr('settings.cron_preset_6h', 'Every 6h')) + '</button>' +
       '          </div>' +
       '        </div>' +
       '        <div class="two fields" style="margin-bottom:8px;">' +
       '          <div class="field" style="margin-bottom:0;">' +
-      '            <label>Repeat Frequency</label>' +
+      '            <label>' + esc(tr('settings.cron_repeat_freq', 'Repeat Frequency')) + '</label>' +
       '            <div class="ui fluid selection dropdown" id="q-cron-freq-dd" data-q-manual-init>' +
-      '              <input type="hidden" id="q-cron-freq" value="daily"><i class="dropdown icon"></i><div class="text">Daily</div>' +
+      '              <input type="hidden" id="q-cron-freq" value="daily"><i class="dropdown icon"></i><div class="text">' + esc(tr('settings.cron_freq_daily', 'Daily')) + '</div>' +
       '              <div class="menu">' +
-      '                <div class="item" data-value="every_minutes">Every N Minutes</div>' +
-      '                <div class="item" data-value="hourly">Hourly</div>' +
-      '                <div class="item" data-value="every_hours">Every N Hours</div>' +
-      '                <div class="item" data-value="daily">Daily</div>' +
-      '                <div class="item" data-value="weekly">Weekly (Select Days)</div>' +
-      '                <div class="item" data-value="monthly">Monthly (Day of Month)</div>' +
-      '                <div class="item" data-value="custom">Custom Cron Expression</div>' +
+      '                <div class="item" data-value="every_minutes">' + esc(tr('settings.cron_freq_every_minutes', 'Every N Minutes')) + '</div>' +
+      '                <div class="item" data-value="hourly">' + esc(tr('settings.cron_freq_hourly', 'Hourly')) + '</div>' +
+      '                <div class="item" data-value="every_hours">' + esc(tr('settings.cron_freq_every_hours', 'Every N Hours')) + '</div>' +
+      '                <div class="item" data-value="daily">' + esc(tr('settings.cron_freq_daily', 'Daily')) + '</div>' +
+      '                <div class="item" data-value="weekly">' + esc(tr('settings.cron_freq_weekly', 'Weekly (Select Days)')) + '</div>' +
+      '                <div class="item" data-value="monthly">' + esc(tr('settings.cron_freq_monthly', 'Monthly (Day of Month)')) + '</div>' +
+      '                <div class="item" data-value="custom">' + esc(tr('settings.cron_freq_custom', 'Custom Cron Expression')) + '</div>' +
       '              </div>' +
       '            </div>' +
       '          </div>' +
       '          <div class="field" id="q-cron-time-wrap" style="margin-bottom:0;">' +
-      '            <label for="q-cron-time">Run Time (24h)</label>' +
+      '            <label for="q-cron-time">' + esc(tr('settings.cron_run_time', 'Run Time (24h)')) + '</label>' +
       '            <input id="q-cron-time" type="time" class="q-mono" value="04:00">' +
       '          </div>' +
       '          <div class="field" id="q-cron-min-int-wrap" style="margin-bottom:0;" hidden>' +
-      '            <label for="q-cron-min-int">Interval (Minutes, 1–59)</label>' +
+      '            <label for="q-cron-min-int">' + esc(tr('settings.cron_interval_min', 'Interval (Minutes, 1–59)')) + '</label>' +
       '            <input id="q-cron-min-int" type="number" class="q-mono" min="1" max="59" value="30">' +
       '          </div>' +
       '          <div class="field" id="q-cron-hr-int-wrap" style="margin-bottom:0;" hidden>' +
-      '            <label for="q-cron-hr-int">Every N Hours (1–23)</label>' +
+      '            <label for="q-cron-hr-int">' + esc(tr('settings.cron_every_hours', 'Every N Hours (1–23)')) + '</label>' +
       '            <input id="q-cron-hr-int" type="number" class="q-mono" min="1" max="23" value="6">' +
       '          </div>' +
       '          <div class="field" id="q-cron-at-min-wrap" style="margin-bottom:0;" hidden>' +
-      '            <label for="q-cron-at-min">At Minute (0–59)</label>' +
+      '            <label for="q-cron-at-min">' + esc(tr('settings.cron_at_minute', 'At Minute (0–59)')) + '</label>' +
       '            <input id="q-cron-at-min" type="number" class="q-mono" min="0" max="59" value="0">' +
       '          </div>' +
       '        </div>' +
       '        <div class="field" id="q-cron-days-wrap" style="margin-bottom:8px;" hidden>' +
-      '          <label>Days of Week</label>' +
+      '          <label>' + esc(tr('settings.cron_days_of_week', 'Days of Week')) + '</label>' +
       '          <div class="q-weekday-row" id="q-cron-weekdays">' +
-      '            <span class="q-weekday-chip" data-dow="1" tabindex="0" role="checkbox" aria-checked="false">Mon</span>' +
-      '            <span class="q-weekday-chip" data-dow="2" tabindex="0" role="checkbox" aria-checked="false">Tue</span>' +
-      '            <span class="q-weekday-chip" data-dow="3" tabindex="0" role="checkbox" aria-checked="false">Wed</span>' +
-      '            <span class="q-weekday-chip" data-dow="4" tabindex="0" role="checkbox" aria-checked="false">Thu</span>' +
-      '            <span class="q-weekday-chip" data-dow="5" tabindex="0" role="checkbox" aria-checked="false">Fri</span>' +
-      '            <span class="q-weekday-chip" data-dow="6" tabindex="0" role="checkbox" aria-checked="false">Sat</span>' +
-      '            <span class="q-weekday-chip is-active" data-dow="0" tabindex="0" role="checkbox" aria-checked="true">Sun</span>' +
+      '            <span class="q-weekday-chip" data-dow="1" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_mon', 'Mon')) + '</span>' +
+      '            <span class="q-weekday-chip" data-dow="2" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_tue', 'Tue')) + '</span>' +
+      '            <span class="q-weekday-chip" data-dow="3" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_wed', 'Wed')) + '</span>' +
+      '            <span class="q-weekday-chip" data-dow="4" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_thu', 'Thu')) + '</span>' +
+      '            <span class="q-weekday-chip" data-dow="5" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_fri', 'Fri')) + '</span>' +
+      '            <span class="q-weekday-chip" data-dow="6" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_sat', 'Sat')) + '</span>' +
+      '            <span class="q-weekday-chip is-active" data-dow="0" tabindex="0" role="checkbox" aria-checked="true">' + esc(tr('common.day_sun', 'Sun')) + '</span>' +
       '          </div>' +
       '        </div>' +
       '        <div class="field" id="q-cron-dom-wrap" style="margin-bottom:8px;" hidden>' +
-      '          <label for="q-cron-dom">Day of Month (1–28)</label>' +
+      '          <label for="q-cron-dom">' + esc(tr('settings.cron_day_of_month', 'Day of Month (1–28)')) + '</label>' +
       '          <input id="q-cron-dom" type="number" class="q-mono" min="1" max="28" value="1" style="max-width:140px;">' +
       '        </div>' +
       '        <div class="field required" id="q-cron-sched-field" style="margin-bottom:0;" hidden>' +
-      '          <label for="q-cron-sched">Custom 5-Field Cron (min hour dom mon dow)</label>' +
+      '          <label for="q-cron-sched">' + esc(tr('settings.cron_custom_expr_label', 'Custom 5-Field Cron (min hour dom mon dow)')) + '</label>' +
       '          <input id="q-cron-sched" type="text" class="q-mono" value="0 4 * * *" placeholder="0 4 * * *">' +
-      '          <span class="q-field-error" id="q-cron-sched-err" hidden>Enter a valid 5-field cron expression, e.g. 0 4 * * *.</span>' +
+      '          <span class="q-field-error" id="q-cron-sched-err" hidden>' + esc(tr('settings.cron_sched_err', 'Enter a valid 5-field cron expression, e.g. 0 4 * * *.')) + '</span>' +
       '        </div>' +
       '        <div class="q-cron-preview">' +
-      '          <span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="calendar-clock" class="q-icon q-icon-sm q-text-accent"></i><strong id="q-cron-preview-text">Every day at 04:00</strong></span>' +
+      '          <span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="calendar-clock" class="q-icon q-icon-sm q-text-accent"></i><strong id="q-cron-preview-text">' + esc(tr('settings.cron_desc_daily', { time: '04:00' }, 'Every day at {time}')) + '</strong></span>' +
       '          <code class="q-mono q-text-muted" id="q-cron-preview-expr">0 4 * * *</code>' +
       '        </div>' +
       '      </div>' +
       '      <div class="two fields">' +
       '        <div class="field">' +
-      '          <label>Task Action</label>' +
+      '          <label>' + esc(tr('settings.cron_task_action', 'Task Action')) + '</label>' +
       '          <div class="ui fluid selection dropdown" id="q-cron-action-dd" data-q-manual-init>' +
       '            <input type="hidden" id="q-cron-action" value="wan_reconnect"><i class="dropdown icon"></i><div class="text">wan_reconnect</div>' +
       '            <div class="menu">' + actionMenu + '</div>' +
       '          </div>' +
       '        </div>' +
       '        <div class="field" id="q-cron-target-wrap">' +
-      '          <label>Target Service (for service_restart)</label>' +
+      '          <label>' + esc(tr('settings.cron_target_service', 'Target Service (for service_restart)')) + '</label>' +
       '          <div class="ui fluid selection dropdown" id="q-cron-target-dd">' +
       '            <input type="hidden" id="q-cron-target" value="netbee-dnsd"><i class="dropdown icon"></i><div class="text">netbee-dnsd</div>' +
       '            <div class="menu">' + targetMenu + '</div>' +
@@ -229,26 +264,26 @@
       '      </div>' +
       '      <div class="field required" id="q-cron-script-wrap" hidden>' +
       '        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">' +
-      '          <label for="q-cron-script" style="margin:0;">Custom POSIX Shell Script (<span class="q-mono">/bin/sh</span>)</label>' +
+      '          <label for="q-cron-script" style="margin:0;">' + esc(tr('settings.cron_custom_script_label', 'Custom POSIX Shell Script')) + ' (<span class="q-mono">/bin/sh</span>)</label>' +
       '          <div style="display:flex;gap:5px;flex-wrap:wrap;">' +
-      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="health">Temp &amp; RAM Log</button>' +
-      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="wol">Wake-on-LAN</button>' +
-      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="webhook">HTTPS Ping</button>' +
-      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="clean">Blank Template</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="health">' + esc(tr('settings.cron_tpl_health', 'Temp & RAM Log')) + '</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="wol">' + esc(tr('settings.cron_tpl_wol', 'Wake-on-LAN')) + '</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="webhook">' + esc(tr('settings.cron_tpl_webhook', 'HTTPS Ping')) + '</button>' +
+      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="clean">' + esc(tr('settings.cron_tpl_clean', 'Blank Template')) + '</button>' +
       '          </div>' +
       '        </div>' +
       '        <textarea id="q-cron-script" rows="8" class="q-mono" spellcheck="false" placeholder="#!/bin/sh&#10;echo &quot;Hello from NetBee&quot;"></textarea>' +
-      '        <span class="q-field-error" id="q-cron-script-err" hidden>Enter a non-empty POSIX shell script (max 16 KB).</span>' +
-      '        <div class="q-field-hint">Validated automatically with <code>/bin/sh -n</code> on save, stored persistently in <code>/etc/netbee/scripts/</code>, and preserved across OTA upgrades &amp; backups.</div>' +
+      '        <span class="q-field-error" id="q-cron-script-err" hidden>' + esc(tr('settings.cron_script_err', 'Enter a non-empty POSIX shell script (max 16 KB).')) + '</span>' +
+      '        <div class="q-field-hint">' + esc(tr('settings.cron_script_hint', 'Validated automatically with /bin/sh -n on save, stored persistently in /etc/netbee/scripts/, and preserved across OTA upgrades & backups.')) + '</div>' +
       '      </div>' +
       '      <div class="field" style="margin-bottom:0;">' +
-      '        <div class="ui toggle checkbox" id="q-cron-enabled-chk"><input type="checkbox" id="q-cron-enabled" checked><label for="q-cron-enabled">Schedule enabled</label></div>' +
+      '        <div class="ui toggle checkbox" id="q-cron-enabled-chk"><input type="checkbox" id="q-cron-enabled" checked><label for="q-cron-enabled">' + esc(tr('settings.cron_enabled_label', 'Schedule enabled')) + '</label></div>' +
       '      </div>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
-      '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-cron-save-btn">Save Schedule</button>' +
+      '    <button type="button" class="ui secondary cancel button">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+      '    <button type="button" class="ui primary button" id="q-cron-save-btn">' + esc(tr('settings.cron_save_btn', 'Save Schedule')) + '</button>' +
       '  </div>' +
       '</div>'
     );
@@ -268,35 +303,57 @@
     $('#q-ddns-user-wrap').prop('hidden', p !== 'noip');
     $('#q-ddns-custom-wrap').prop('hidden', !isCustom);
     var tokenLbl = p === 'noip'
-      ? 'No-IP Password / Key'
+      ? tr('settings.ddns_token_noip', 'No-IP Password / Key')
       : (p === 'cloudflare'
-        ? 'Cloudflare API Token (Zone.DNS:Edit)'
-        : (isCustom ? 'Bearer Auth Token (Optional — Authorization Header)' : 'DuckDNS Account Token'));
+        ? tr('settings.ddns_token_cloudflare', 'Cloudflare API Token (Zone.DNS:Edit)')
+        : (isCustom
+          ? tr('settings.ddns_token_custom', 'Bearer Auth Token (Optional — Authorization Header)')
+          : tr('settings.ddns_token_duckdns', 'DuckDNS Account Token')));
     $('#q-ddns-token-label').text(tokenLbl);
   }
 
   function renderDdnsSection() {
     if (!state.$root) return;
+    var esc = Hive.format.escapeHtml;
     var dd = state.ddns || {};
     var cfg = dd.config || { enabled: false, provider: 'duckdns', hostname: '', username: '', zone_id: '', custom_url: '', interval_min: 15, has_token: false };
     var st = dd.status || { last_result: 'idle', last_ip: '', last_message: '', last_updated_at: '' };
 
-    var provMap = { duckdns: 'DuckDNS', cloudflare: 'Cloudflare', noip: 'No-IP', custom: 'Custom HTTPS' };
+    var provMap = {
+      duckdns: 'DuckDNS',
+      cloudflare: 'Cloudflare',
+      noip: 'No-IP',
+      custom: tr('settings.ddns_prov_custom_short', 'Custom HTTPS')
+    };
     var provLabel = provMap[cfg.provider] || cfg.provider || 'DuckDNS';
 
-    state.$root.find('#q-ddns-kpi-state').html(cfg.enabled ? '<span class="q-text-success">Active</span>' : '<span class="q-text-muted">Disabled</span>');
-    state.$root.find('#q-ddns-kpi-prov').text(provLabel + ' · Every ' + (cfg.interval_min || 15) + ' min');
+    state.$root.find('#q-ddns-kpi-state').html(
+      cfg.enabled
+        ? '<span class="q-text-success">' + esc(tr('common.active', 'Active')) + '</span>'
+        : '<span class="q-text-muted">' + esc(tr('common.disabled', 'Disabled')) + '</span>'
+    );
+    state.$root.find('#q-ddns-kpi-prov').text(
+      tr('settings.ddns_kpi_prov_interval', { provider: provLabel, minutes: cfg.interval_min || 15 }, '{provider} · Every {minutes} min')
+    );
     state.$root.find('#q-ddns-kpi-ip').text(st.last_ip || '—');
-    state.$root.find('#q-ddns-kpi-host').text(cfg.hostname || (cfg.provider === 'custom' ? 'Custom URL' : 'No hostname configured'));
+    state.$root.find('#q-ddns-kpi-host').text(
+      cfg.hostname || (cfg.provider === 'custom' ? tr('settings.ddns_custom_url_short', 'Custom URL') : tr('settings.ddns_no_hostname', 'No hostname configured'))
+    );
 
     var resCls = st.last_result === 'ok' || st.last_result === 'unchanged'
       ? 'q-text-success'
       : (st.last_result === 'error' ? 'q-text-danger' : 'q-text-muted');
     var resTxt = st.last_result === 'ok'
-      ? 'Updated'
-      : (st.last_result === 'unchanged' ? 'In Sync' : (st.last_result === 'error' ? 'Error' : 'Idle'));
-    state.$root.find('#q-ddns-kpi-result').html('<span class="' + resCls + '">' + resTxt + '</span>');
-    state.$root.find('#q-ddns-kpi-msg').text(st.last_message || (st.last_updated_at ? ('Last updated ' + st.last_updated_at) : 'Waiting for first sync'));
+      ? tr('settings.ddns_res_updated', 'Updated')
+      : (st.last_result === 'unchanged'
+        ? tr('settings.ddns_res_in_sync', 'In Sync')
+        : (st.last_result === 'error' ? tr('settings.ddns_res_error', 'Error') : tr('common.idle', 'Idle')));
+    state.$root.find('#q-ddns-kpi-result').html('<span class="' + resCls + '">' + esc(resTxt) + '</span>');
+    state.$root.find('#q-ddns-kpi-msg').text(
+      st.last_message || (st.last_updated_at
+        ? tr('settings.ddns_last_updated', { time: st.last_updated_at }, 'Last updated {time}')
+        : tr('settings.ddns_waiting_sync', 'Waiting for first sync'))
+    );
 
     var $ddForm = state.$root.find('#q-ddns-form');
     var ddEditing = $ddForm.length && $ddForm[0].contains(document.activeElement);
@@ -310,7 +367,9 @@
       $('#q-ddns-interval').val(cfg.interval_min || 15);
       $('#q-ddns-token')
         .val('')
-        .attr('placeholder', cfg.has_token ? 'Saved token on device — leave blank to keep' : 'Enter provider API token or password');
+        .attr('placeholder', cfg.has_token
+          ? tr('settings.ddns_token_saved_placeholder', 'Saved token on device — leave blank to keep')
+          : tr('settings.ddns_token_placeholder', 'Enter provider API token or password'));
       syncDdnsProviderFields(cfg.provider || 'duckdns');
     }
   }
@@ -361,7 +420,7 @@
       var isAct = lang.code === activeCode;
       var isBuiltin = Boolean(lang.built_in || lang.builtin || lang.code === 'en');
       var subMeta = isBuiltin
-        ? tr('i18n.default_offline_sub', 'Default · Built-in · Always available offline')
+        ? esc(tr('i18n.default_offline_sub', 'Default · Built-in · Always available offline'))
         : (esc(lang.name || lang.code) + (lang.version ? (' · v' + esc(lang.version)) : '') + (lang.bytes ? (' · ' + formatPackSize(lang.bytes)) : ''));
       var actionsHtml = isAct
         ? '<span class="ui mini label q-status-success"><span class="q-status-dot is-success"></span>' + esc(tr('common.active', 'Active')) + '</span>'
@@ -516,7 +575,7 @@
     }
     state.$root.find('#q-set-ntp-lan-subnet').text(lanSubnetLbl);
 
-    var trackingOut = (d.general && d.general.ntpTracking) || 'Chrony tracking telemetry unavailable in current environment.';
+    var trackingOut = (d.general && d.general.ntpTracking) || tr('settings.chrony_unavailable', 'Chrony tracking telemetry unavailable in current environment.');
     var sourcesOut = (d.general && d.general.ntpSources) ? ('\n\n' + d.general.ntpSources) : '';
     state.$root.find('#q-set-ntp-status').text(trackingOut + sourcesOut);
 
@@ -540,7 +599,7 @@
               } else if (running) {
                 cls = 'basic';
                 isDisabled = true;
-                tip = 'Service is already running';
+                tip = tr('settings.svc_tip_already_running', 'Service is already running');
               } else {
                 cls = 'primary';
               }
@@ -548,20 +607,20 @@
               cls = 'basic negative';
               if (!running && !isOneshot) {
                 isDisabled = true;
-                tip = 'Service is already stopped';
+                tip = tr('settings.svc_tip_already_stopped', 'Service is already stopped');
               }
             } else if (act === 'reload') {
               cls = 'secondary';
               if (!running && !isOneshot) {
                 isDisabled = true;
-                tip = 'Start service before reloading';
+                tip = tr('settings.svc_tip_start_before_reload', 'Start service before reloading');
               }
             } else if (act === 'restart') {
               cls = 'secondary';
             }
             var disAttr = isDisabled ? ' disabled aria-disabled="true"' : '';
             var tipAttr = tip ? ' title="' + esc(tip) + '"' : '';
-            return '<button type="button" class="ui mini ' + cls + ' button q-svc-op-btn" data-name="' + esc(svc.name) + '" data-action="' + esc(act) + '"' + disAttr + tipAttr + '>' + esc(act.charAt(0).toUpperCase() + act.slice(1)) + '</button>';
+            return '<button type="button" class="ui mini ' + cls + ' button q-svc-op-btn" data-name="' + esc(svc.name) + '" data-action="' + esc(act) + '"' + disAttr + tipAttr + '>' + esc(svcActionLabel(act)) + '</button>';
           })
           .join('');
 
@@ -569,38 +628,38 @@
         if (canToggleBoot) {
           bootCell =
             '<div class="ui fitted toggle checkbox q-svc-boot-toggle" data-name="' + esc(svc.name) + '">' +
-            '  <input type="checkbox"' + (autostart ? ' checked' : '') + ' aria-label="Toggle boot autostart for ' + esc(svc.name) + '"><label></label>' +
+            '  <input type="checkbox"' + (autostart ? ' checked' : '') + ' aria-label="' + esc(tr('settings.svc_boot_toggle_aria', { name: svc.name }, 'Toggle boot autostart for {name}')) + '"><label></label>' +
             '</div>';
         } else if (svc.initScript) {
-          bootCell = '<span class="ui mini label q-badge-square q-mono" title="Protected core system service">Core System</span>';
+          bootCell = '<span class="ui mini label q-badge-square q-mono" title="' + esc(tr('settings.svc_core_tip', 'Protected core system service')) + '">' + esc(tr('settings.svc_core_system', 'Core System')) + '</span>';
         } else {
-          bootCell = '<span class="q-text-muted q-mono" style="font-size:11.5px;">On-Demand</span>';
+          bootCell = '<span class="q-text-muted q-mono" style="font-size:11.5px;">' + esc(tr('settings.svc_on_demand', 'On-Demand')) + '</span>';
         }
 
-        var statusLabel = running ? 'running' : 'stopped';
+        var statusLabel = running ? tr('settings.svc_status_running', 'running') : tr('settings.svc_status_stopped', 'stopped');
         var statusCls = running ? 'q-status-success' : 'q-status-danger';
         var dotCls = running ? 'is-success' : 'is-danger';
         var pidCellHtml = '';
 
         if (kind === 'kernel') {
-          statusLabel = running ? 'active' : 'standby';
+          statusLabel = running ? tr('settings.svc_status_active', 'active') : tr('settings.svc_status_standby', 'standby');
           statusCls = running ? 'q-status-success' : '';
           dotCls = running ? 'is-success' : '';
-          pidCellHtml = '<span class="ui mini label q-badge-square q-mono" title="In-kernel subsystem">Kernel</span>';
+          pidCellHtml = '<span class="ui mini label q-badge-square q-mono" title="' + esc(tr('settings.svc_kernel_tip', 'In-kernel subsystem')) + '">' + esc(tr('settings.svc_kernel', 'Kernel')) + '</span>';
         } else if (kind === 'oneshot') {
-          statusLabel = running ? 'enabled' : 'disabled';
+          statusLabel = running ? tr('settings.svc_status_enabled', 'enabled') : tr('settings.svc_status_disabled', 'disabled');
           statusCls = running ? 'q-status-info' : '';
           dotCls = running ? 'is-info' : '';
-          pidCellHtml = '<span class="ui mini label q-badge-square q-mono" title="Boot startup script">Boot Hook</span>';
+          pidCellHtml = '<span class="ui mini label q-badge-square q-mono" title="' + esc(tr('settings.svc_boot_hook_tip', 'Boot startup script')) + '">' + esc(tr('settings.svc_boot_hook', 'Boot Hook')) + '</span>';
         } else {
-          var pidText = svc.pid && svc.pid !== '—' ? String(svc.pid) : (running ? 'Active' : '—');
+          var pidText = svc.pid && svc.pid !== '—' ? String(svc.pid) : (running ? tr('common.active', 'Active') : '—');
           pidCellHtml = '<span class="q-mono">' + esc(pidText) + '</span>';
         }
 
         return (
           '<tr>' +
           '  <td><strong class="q-mono">' + esc(svc.name) + '</strong><span class="q-rule-desc">' + esc(svc.description) + '</span></td>' +
-          '  <td><span class="ui label ' + statusCls + '"><span class="q-status-dot ' + dotCls + '"></span>' + statusLabel + '</span></td>' +
+          '  <td><span class="ui label ' + statusCls + '"><span class="q-status-dot ' + dotCls + '"></span>' + esc(statusLabel) + '</span></td>' +
           '  <td>' + bootCell + '</td>' +
           '  <td class="q-mono q-text-secondary">' + pidCellHtml + '</td>' +
           '  <td><div class="q-row-actions" style="flex-wrap:wrap;">' + btns + '</div></td>' +
@@ -608,7 +667,7 @@
         );
       })
       .join('');
-    state.$root.find('#q-set-daemons-tbody').html(rows || '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">No service telemetry reported.</td></tr>');
+    state.$root.find('#q-set-daemons-tbody').html(rows || '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">' + esc(tr('settings.daemons_empty', 'No service telemetry reported.')) + '</td></tr>');
     state.$root.find('#q-set-daemons-tbody .ui.checkbox').checkbox();
 
     var $rcEditor = state.$root.find('#q-rclocal-editor');
@@ -620,14 +679,14 @@
     var cron = d.cron || { crondRunning: false, systemJobs: [], jobs: [] };
     state.$root.find('#q-cron-daemon-badge')
       .attr('class', 'ui label q-mono ' + (cron.crondRunning ? 'q-status-success' : 'q-status-warning'))
-      .text(cron.crondRunning ? 'crond Running' : 'crond Standby');
+      .text(cron.crondRunning ? tr('settings.crond_running', 'crond Running') : tr('settings.crond_standby', 'crond Standby'));
 
     var cronRows = (cron.jobs || [])
       .map(function (j) {
         var isScript = j.action === 'custom_script';
-        var actDesc = isScript ? 'Custom Script' : (j.action + (j.target ? ' (' + j.target + ')' : ''));
+        var actDesc = isScript ? tr('settings.cron_custom_script', 'Custom Script') : (j.action + (j.target ? ' (' + j.target + ')' : ''));
         var scriptLines = isScript && j.script ? j.script.trim().split('\n').length : 0;
-        var actSub = isScript ? ('<span class="q-rule-desc q-mono">/bin/sh · ' + scriptLines + ' line' + (scriptLines === 1 ? '' : 's') + '</span>') : '';
+        var actSub = isScript ? ('<span class="q-rule-desc q-mono">/bin/sh · ' + esc(tn('settings.cron_script_lines', scriptLines, null, '{count} line', '{count} lines')) + '</span>') : '';
         var humanSched = describeCronExpr(j.schedule);
         var canRunNow = j.action !== 'reboot';
         return (
@@ -635,40 +694,53 @@
           '  <td><strong>' + esc(j.name) + '</strong><span class="q-rule-desc q-mono">' + esc(j.id) + '</span></td>' +
           '  <td><strong>' + esc(humanSched) + '</strong><span class="q-rule-desc q-mono">' + esc(j.schedule) + '</span></td>' +
           '  <td><span class="ui label q-badge-square q-mono' + (isScript ? ' q-status-info' : '') + '">' + esc(actDesc) + '</span>' + actSub + '</td>' +
-          '  <td><span class="ui label ' + (j.enabled ? 'q-status-success' : '') + '">' + (j.enabled ? 'Enabled' : 'Disabled') + '</span></td>' +
+          '  <td><span class="ui label ' + (j.enabled ? 'q-status-success' : '') + '">' + esc(j.enabled ? tr('common.enabled', 'Enabled') : tr('common.disabled', 'Disabled')) + '</span></td>' +
           '  <td><div class="q-row-actions">' +
-          (canRunNow ? '    <button type="button" class="ui mini icon button q-btn-ghost q-cron-run-btn" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '" title="Run task now" aria-label="Run scheduled task ' + esc(j.name) + ' now"><i data-lucide="play" class="q-icon q-icon-sm q-text-success"></i></button>' : '') +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-cron-edit-btn" data-id="' + esc(j.id) + '" title="Edit task" aria-label="Edit scheduled task ' + esc(j.name) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-cron-del-btn" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '" title="Delete task" aria-label="Delete scheduled task ' + esc(j.name) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
+          (canRunNow ? '    <button type="button" class="ui mini icon button q-btn-ghost q-cron-run-btn" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '" title="' + esc(tr('settings.cron_run_tip', 'Run task now')) + '" aria-label="' + esc(tr('settings.cron_run_aria', { name: j.name }, 'Run scheduled task {name} now')) + '"><i data-lucide="play" class="q-icon q-icon-sm q-text-success"></i></button>' : '') +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-cron-edit-btn" data-id="' + esc(j.id) + '" title="' + esc(tr('settings.cron_edit_tip', 'Edit task')) + '" aria-label="' + esc(tr('settings.cron_edit_aria', { name: j.name }, 'Edit scheduled task {name}')) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-cron-del-btn" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '" title="' + esc(tr('settings.cron_del_tip', 'Delete task')) + '" aria-label="' + esc(tr('settings.cron_del_aria', { name: j.name }, 'Delete scheduled task {name}')) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
           '  </div></td>' +
           '</tr>'
         );
       })
       .join('');
-    state.$root.find('#q-cron-tbody').html(cronRows || '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">No scheduled tasks yet. Click <strong>Add Task</strong> to schedule built-in router actions or your own shell scripts.</td></tr>');
+    state.$root.find('#q-cron-tbody').html(
+      cronRows ||
+      '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">' +
+      esc(tr('settings.cron_empty', { button: tr('settings.add_task', 'Add Task') }, 'No scheduled tasks yet. Click "{button}" to schedule built-in router actions or your own shell scripts.')) +
+      '</td></tr>'
+    );
 
     // Tab 4: Connectivity Watchdog (Watchcat)
     var wd = d.watchdog || {};
     var wdc = wd.config || { enabled: false, targets: ['1.1.1.1', '8.8.8.8'], intervalSec: 30, failThreshold: 6, action: 'wan_reconnect', rebootAfterChecks: 20 };
     var wds = wd.status || { online: true, consecutiveFailures: 0, recoveriesCount: 0 };
 
-    state.$root.find('#q-wd-kpi-state').html(wdc.enabled ? '<span class="q-text-success">Monitoring</span>' : '<span class="q-text-muted">Disabled</span>');
-    state.$root.find('#q-wd-kpi-intv').text('Every ' + (wdc.intervalSec || 30) + 's · Fail @ ' + (wdc.failThreshold || 6));
+    state.$root.find('#q-wd-kpi-state').html(
+      wdc.enabled
+        ? '<span class="q-text-success">' + esc(tr('settings.wd_state_monitoring', 'Monitoring')) + '</span>'
+        : '<span class="q-text-muted">' + esc(tr('common.disabled', 'Disabled')) + '</span>'
+    );
+    state.$root.find('#q-wd-kpi-intv').text(
+      tr('settings.wd_kpi_intv', { sec: wdc.intervalSec || 30, fail: wdc.failThreshold || 6 }, 'Every {sec}s · Fail @ {fail}')
+    );
     var hasProbed = Boolean(wds.lastTarget || wds.consecutiveFailures > 0 || wds.lastCheckAt);
     state.$root.find('#q-wd-kpi-health').html(
       !hasProbed && !wdc.enabled
-        ? '<span class="q-text-muted">Idle</span>'
+        ? '<span class="q-text-muted">' + esc(tr('common.idle', 'Idle')) + '</span>'
         : (wds.online !== false
-          ? '<span class="q-text-success">Online</span>'
-          : '<span class="q-text-danger">Unreachable</span>')
+          ? '<span class="q-text-success">' + esc(tr('common.online', 'Online')) + '</span>'
+          : '<span class="q-text-danger">' + esc(tr('settings.wd_unreachable', 'Unreachable')) + '</span>')
     );
     state.$root.find('#q-wd-kpi-probe').text(
       wds.lastTarget
         ? (wds.lastTarget + (wds.lastRttMs ? ' (' + Number(wds.lastRttMs).toFixed(1) + ' ms)' : ''))
-        : (wds.consecutiveFailures > 0 ? (wds.consecutiveFailures + ' failed checks') : 'Awaiting probe')
+        : (wds.consecutiveFailures > 0
+          ? tn('settings.wd_failed_checks', wds.consecutiveFailures, null, '{count} failed check', '{count} failed checks')
+          : tr('settings.wd_awaiting_probe', 'Awaiting probe'))
     );
     state.$root.find('#q-wd-kpi-rec').text(fmt.number(wds.recoveriesCount || 0));
-    state.$root.find('#q-wd-kpi-lastact').text(wds.lastAction || 'No recovery triggered');
+    state.$root.find('#q-wd-kpi-lastact').text(wds.lastAction || tr('settings.wd_no_recovery', 'No recovery triggered'));
 
     var $wdForm = state.$root.find('#q-wd-form');
     var wdEditing = $wdForm.length && $wdForm[0].contains(document.activeElement);
@@ -691,7 +763,9 @@
 
     // Tab 7: Kernel Sysctl & Packet Steering
     var sc = d.sysctl || {};
-    state.$root.find('#q-sc-ctcur').text('Active sessions: ' + fmt.number(sc.conntrackCount || 0));
+    state.$root.find('#q-sc-ctcur').text(
+      tr('settings.sysctl_active_sessions', { count: fmt.number(sc.conntrackCount || 0) }, 'Active sessions: {count}')
+    );
     var $scForm = state.$root.find('#q-sysctl-form');
     var scEditing = $scForm.length && $scForm[0].contains(document.activeElement);
     if (!scEditing) {
@@ -707,7 +781,19 @@
     if (Hive.icons) Hive.icons.render();
   }
 
-  var CRON_DOW_NAMES = { '0': 'Sun', '1': 'Mon', '2': 'Tue', '3': 'Wed', '4': 'Thu', '5': 'Fri', '6': 'Sat', '7': 'Sun' };
+  function cronDowName(d) {
+    switch (String(d)) {
+      case '0':
+      case '7': return tr('common.day_sun', 'Sun');
+      case '1': return tr('common.day_mon', 'Mon');
+      case '2': return tr('common.day_tue', 'Tue');
+      case '3': return tr('common.day_wed', 'Wed');
+      case '4': return tr('common.day_thu', 'Thu');
+      case '5': return tr('common.day_fri', 'Fri');
+      case '6': return tr('common.day_sat', 'Sat');
+      default: return String(d);
+    }
+  }
 
   function pad2(n) {
     var num = Math.max(0, Math.floor(Number(n) || 0));
@@ -716,32 +802,32 @@
 
   function describeCronExpr(expr) {
     var parts = String(expr || '').trim().split(/\s+/);
-    if (parts.length !== 5) return 'Custom cron schedule';
+    if (parts.length !== 5) return tr('settings.cron_desc_custom', 'Custom cron schedule');
     var m = parts[0], h = parts[1], dom = parts[2], mon = parts[3], dow = parts[4];
     var mInt = /^\d{1,2}$/.test(m) ? Number(m) : -1;
     var hInt = /^\d{1,2}$/.test(h) ? Number(h) : -1;
     if (/^\*\/\d+$/.test(m) && h === '*' && dom === '*' && mon === '*' && dow === '*') {
       var stepM = Number(m.slice(2));
-      return stepM === 1 ? 'Every minute' : ('Every ' + stepM + ' minutes');
+      return tn('settings.cron_desc_every_min', stepM, null, 'Every minute', 'Every {count} minutes');
     }
     if (mInt >= 0 && h === '*' && dom === '*' && mon === '*' && dow === '*') {
-      return 'Hourly at :' + pad2(mInt);
+      return tr('settings.cron_desc_hourly', { min: pad2(mInt) }, 'Hourly at :{min}');
     }
     if (mInt >= 0 && /^\*\/\d+$/.test(h) && dom === '*' && mon === '*' && dow === '*') {
       var stepH = Number(h.slice(2));
-      return 'Every ' + stepH + (stepH === 1 ? ' hour' : ' hours') + ' at :' + pad2(mInt);
+      return tn('settings.cron_desc_every_hours', stepH, { min: pad2(mInt) }, 'Every {count} hour at :{min}', 'Every {count} hours at :{min}');
     }
     if (mInt >= 0 && hInt >= 0 && dom === '*' && mon === '*' && dow === '*') {
-      return 'Every day at ' + pad2(hInt) + ':' + pad2(mInt);
+      return tr('settings.cron_desc_daily', { time: pad2(hInt) + ':' + pad2(mInt) }, 'Every day at {time}');
     }
     if (mInt >= 0 && hInt >= 0 && dom === '*' && mon === '*' && /^[0-7](,[0-7])*$/.test(dow)) {
-      var labels = dow.split(',').map(function (d) { return CRON_DOW_NAMES[d] || d; });
-      return 'Every ' + labels.join(', ') + ' at ' + pad2(hInt) + ':' + pad2(mInt);
+      var labels = dow.split(',').map(cronDowName);
+      return tr('settings.cron_desc_weekly', { days: labels.join(', '), time: pad2(hInt) + ':' + pad2(mInt) }, 'Every {days} at {time}');
     }
     if (mInt >= 0 && hInt >= 0 && /^\d{1,2}$/.test(dom) && mon === '*' && dow === '*') {
-      return 'Monthly on day ' + Number(dom) + ' at ' + pad2(hInt) + ':' + pad2(mInt);
+      return tr('settings.cron_desc_monthly', { day: Number(dom), time: pad2(hInt) + ':' + pad2(mInt) }, 'Monthly on day {day} at {time}');
     }
-    return 'Custom cron schedule';
+    return tr('settings.cron_desc_custom', 'Custom cron schedule');
   }
 
   function setCronDowChips(dows) {
@@ -870,7 +956,11 @@
     var jobs = (state.data && state.data.cron && state.data.cron.jobs) || [];
     var j = id ? jobs.find(function (x) { return x.id === id; }) : null;
 
-    $('#q-cron-heading').text(j ? 'Edit Scheduled Task (' + j.name + ')' : 'Add Scheduled Task');
+    $('#q-cron-heading').text(
+      j
+        ? tr('settings.cron_modal_edit_title', { name: j.name }, 'Edit Scheduled Task ({name})')
+        : tr('settings.cron_modal_add_title', 'Add Scheduled Task')
+    );
     $('#q-cron-name').val(j ? j.name : '');
     applyCronToBuilder(j ? j.schedule : '0 4 * * *');
     var act = j ? j.action : 'custom_script';
@@ -930,11 +1020,20 @@
     req
       .then(function () {
         $('#q-cron-modal').modal('hide');
-        Hive.ui.notify({ title: 'Scheduled Task Saved', message: 'Updated maintenance schedule and reloaded scheduler.', type: 'success' });
+        Hive.ui.notify({
+          title: tr('settings.cron_saved_title', 'Scheduled Task Saved'),
+          message: tr('settings.cron_saved_msg', 'Updated maintenance schedule and reloaded scheduler.'),
+          type: 'success'
+        });
         loadAndRender();
       })
       .catch(function (err) {
-        Hive.ui.notify({ title: 'Invalid Schedule', message: err.message || 'Failed to save cron job.', type: 'error', displayTime: 4500 });
+        Hive.ui.notify({
+          title: tr('settings.cron_invalid_title', 'Invalid Schedule'),
+          message: err.message || tr('settings.cron_save_err_msg', 'Failed to save cron job.'),
+          type: 'error',
+          displayTime: 4500
+        });
       })
       .finally(function () {
         $btn.removeClass('loading disabled');
@@ -951,18 +1050,25 @@
       .then(function (res) {
         if (state.$root) {
           if (runNow) {
-            state.$root.find('#q-rclocal-out').text((res && res.output) ? res.output : 'Script executed with exit code 0 (no stdout).').removeAttr('hidden');
+            state.$root.find('#q-rclocal-out').text((res && res.output) ? res.output : tr('settings.rclocal_no_stdout', 'Script executed with exit code 0 (no stdout).')).removeAttr('hidden');
           }
         }
         Hive.ui.notify({
-          title: runNow ? 'Startup Script Executed' : 'Startup Script Saved',
-          message: runNow ? 'Shell syntax verified and executed cleanly.' : 'Shell syntax verified and persisted for system boot.',
+          title: runNow ? tr('settings.rclocal_exec_title', 'Startup Script Executed') : tr('settings.rclocal_saved_title', 'Startup Script Saved'),
+          message: runNow
+            ? tr('settings.rclocal_exec_msg', 'Shell syntax verified and executed cleanly.')
+            : tr('settings.rclocal_saved_msg', 'Shell syntax verified and persisted for system boot.'),
           type: 'success'
         });
         loadAndRender();
       })
       .catch(function (err) {
-        Hive.ui.notify({ title: 'rc.local Error', message: err.message || 'Syntax check or execution failed.', type: 'error', displayTime: 5000 });
+        Hive.ui.notify({
+          title: tr('settings.rclocal_err_title', 'rc.local Error'),
+          message: err.message || tr('settings.rclocal_err_msg', 'Syntax check or execution failed.'),
+          type: 'error',
+          displayTime: 5000
+        });
       })
       .finally(function () {
         if (state.$root) $btn.removeClass('loading disabled');
@@ -1098,8 +1204,8 @@
         '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>' + esc(tr('settings.col_task_name', 'Task Name')) + '</th><th style="width:210px;">' + esc(tr('settings.col_schedule', 'Schedule')) + '</th><th>' + esc(tr('settings.col_action', 'Action')) + '</th><th style="width:100px;">' + esc(tr('common.status', 'Status')) + '</th><th style="width:118px;">' + esc(tr('common.actions', 'Actions')) + '</th></tr></thead><tbody id="q-cron-tbody"></tbody></table></div>' +
         '      <div id="q-cron-run-panel" style="margin-top:var(--q-space-4);padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);" hidden>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">' +
-        '          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong id="q-cron-run-title">Last Execution Output</strong><span class="ui mini label q-mono" id="q-cron-run-badge">—</span></div>' +
-        '          <button type="button" class="ui mini icon button q-btn-ghost" id="q-cron-run-close" aria-label="Hide output"><i data-lucide="x" class="q-icon q-icon-sm"></i></button>' +
+        '          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong id="q-cron-run-title">' + esc(tr('settings.cron_run_last_output', 'Last Execution Output')) + '</strong><span class="ui mini label q-mono" id="q-cron-run-badge">—</span></div>' +
+        '          <button type="button" class="ui mini icon button q-btn-ghost" id="q-cron-run-close" aria-label="' + esc(tr('settings.cron_run_hide_aria', 'Hide output')) + '"><i data-lucide="x" class="q-icon q-icon-sm"></i></button>' +
         '        </div>' +
         '        <pre class="q-code-block" id="q-cron-run-output" style="max-height:220px;margin:0;"></pre>' +
         '      </div>' +
@@ -1121,28 +1227,28 @@
         '      <form class="ui form" id="q-wd-form" novalidate>' +
         '        <div class="two fields">' +
         '          <div class="field required" id="q-wd-targets-field">' +
-        '            <label for="q-wd-targets">Probe Targets (1–8 Comma-Separated Hosts or IPs)</label>' +
+        '            <label for="q-wd-targets">' + esc(tr('settings.wd_targets_label', 'Probe Targets (1–8 Comma-Separated Hosts or IPs)')) + '</label>' +
         '            <input id="q-wd-targets" type="text" class="q-mono" value="1.1.1.1, 8.8.8.8" placeholder="1.1.1.1, 8.8.8.8">' +
-        '            <span class="q-field-error" id="q-wd-targets-err" hidden>Enter 1–8 valid IP addresses or hostnames.</span>' +
+        '            <span class="q-field-error" id="q-wd-targets-err" hidden>' + esc(tr('settings.wd_targets_err', 'Enter 1–8 valid IP addresses or hostnames.')) + '</span>' +
         '          </div>' +
         '          <div class="field">' +
-        '            <label>Recovery Escalation Policy</label>' +
+        '            <label>' + esc(tr('settings.wd_action_label', 'Recovery Escalation Policy')) + '</label>' +
         '            <div class="ui fluid selection dropdown" id="q-wd-action-dd" data-q-manual-init>' +
-        '              <input type="hidden" id="q-wd-action" value="wan_reconnect"><i class="dropdown icon"></i><div class="text">Reconnect WAN Uplink Only</div>' +
+        '              <input type="hidden" id="q-wd-action" value="wan_reconnect"><i class="dropdown icon"></i><div class="text">' + esc(tr('settings.wd_action_wan_short', 'Reconnect WAN Uplink Only')) + '</div>' +
         '              <div class="menu">' +
-        '                <div class="item" data-value="wan_reconnect">Reconnect WAN Uplink Only (DHCP renew / PPPoE redial)</div>' +
-        '                <div class="item" data-value="wan_and_reboot">Reconnect WAN first, then Reboot Router if still offline</div>' +
+        '                <div class="item" data-value="wan_reconnect">' + esc(tr('settings.wd_action_wan_reconnect', 'Reconnect WAN Uplink Only (DHCP renew / PPPoE redial)')) + '</div>' +
+        '                <div class="item" data-value="wan_and_reboot">' + esc(tr('settings.wd_action_wan_and_reboot', 'Reconnect WAN first, then Reboot Router if still offline')) + '</div>' +
         '              </div>' +
         '            </div>' +
         '          </div>' +
         '        </div>' +
         '        <div class="three fields">' +
-        '          <div class="field"><label for="q-wd-interval">Probe Interval (10 – 600 sec)</label><input id="q-wd-interval" type="number" class="q-mono" min="10" max="600" value="30"></div>' +
-        '          <div class="field"><label for="q-wd-fail">WAN Reconnect After Failures (1 – 60)</label><input id="q-wd-fail" type="number" class="q-mono" min="1" max="60" value="6"></div>' +
-        '          <div class="field"><label for="q-wd-reboot-after">Reboot After Failures (&gt; Reconnect Threshold)</label><input id="q-wd-reboot-after" type="number" class="q-mono" min="2" max="240" value="20"></div>' +
+        '          <div class="field"><label for="q-wd-interval">' + esc(tr('settings.wd_interval_label', 'Probe Interval (10 – 600 sec)')) + '</label><input id="q-wd-interval" type="number" class="q-mono" min="10" max="600" value="30"></div>' +
+        '          <div class="field"><label for="q-wd-fail">' + esc(tr('settings.wd_fail_label', 'WAN Reconnect After Failures (1 – 60)')) + '</label><input id="q-wd-fail" type="number" class="q-mono" min="1" max="60" value="6"></div>' +
+        '          <div class="field"><label for="q-wd-reboot-after">' + esc(tr('settings.wd_reboot_after_label', 'Reboot After Failures (> Reconnect Threshold)')) + '</label><input id="q-wd-reboot-after" type="number" class="q-mono" min="2" max="240" value="20"></div>' +
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
-        '          <div class="ui toggle checkbox" id="q-wd-enabled-chk"><input type="checkbox" id="q-wd-enabled"><label for="q-wd-enabled">Enable background connectivity watchdog</label></div>' +
+        '          <div class="ui toggle checkbox" id="q-wd-enabled-chk"><input type="checkbox" id="q-wd-enabled"><label for="q-wd-enabled">' + esc(tr('settings.wd_enabled_label', 'Enable background connectivity watchdog')) + '</label></div>' +
         '          <button type="submit" class="ui primary small button" id="q-wd-save-btn">' + esc(tr('settings.wd_save', 'Save & Apply Watchdog')) + '</button>' +
         '        </div>' +
         '      </form>' +
@@ -1164,46 +1270,46 @@
         '      <form class="ui form" id="q-ddns-form" novalidate>' +
         '        <div class="two fields">' +
         '          <div class="field">' +
-        '            <label>DDNS Provider</label>' +
+        '            <label>' + esc(tr('settings.ddns_provider_label', 'DDNS Provider')) + '</label>' +
         '            <div class="ui fluid selection dropdown" id="q-ddns-provider-dd" data-q-manual-init>' +
         '              <input type="hidden" id="q-ddns-provider" value="duckdns"><i class="dropdown icon"></i><div class="text">DuckDNS</div>' +
         '              <div class="menu">' +
-        '                <div class="item" data-value="duckdns">DuckDNS (Free &amp; Simple)</div>' +
-        '                <div class="item" data-value="cloudflare">Cloudflare DNS API</div>' +
-        '                <div class="item" data-value="noip">No-IP Dynamic DNS</div>' +
-        '                <div class="item" data-value="custom">Custom HTTPS Webhook URL</div>' +
+        '                <div class="item" data-value="duckdns">' + esc(tr('settings.ddns_prov_duckdns', 'DuckDNS (Free & Simple)')) + '</div>' +
+        '                <div class="item" data-value="cloudflare">' + esc(tr('settings.ddns_prov_cloudflare', 'Cloudflare DNS API')) + '</div>' +
+        '                <div class="item" data-value="noip">' + esc(tr('settings.ddns_prov_noip', 'No-IP Dynamic DNS')) + '</div>' +
+        '                <div class="item" data-value="custom">' + esc(tr('settings.ddns_prov_custom', 'Custom HTTPS Webhook URL')) + '</div>' +
         '              </div>' +
         '            </div>' +
         '          </div>' +
         '          <div class="field">' +
-        '            <label for="q-ddns-interval">Check Interval (5 – 1440 min)</label>' +
+        '            <label for="q-ddns-interval">' + esc(tr('settings.ddns_interval_label', 'Check Interval (5 – 1440 min)')) + '</label>' +
         '            <input id="q-ddns-interval" type="number" class="q-mono" min="5" max="1440" value="15">' +
         '          </div>' +
         '        </div>' +
         '        <div class="two fields">' +
         '          <div class="field" id="q-ddns-host-wrap">' +
-        '            <label for="q-ddns-hostname">DDNS Hostname / FQDN</label>' +
+        '            <label for="q-ddns-hostname">' + esc(tr('settings.ddns_hostname_label', 'DDNS Hostname / FQDN')) + '</label>' +
         '            <input id="q-ddns-hostname" type="text" class="q-mono" placeholder="myhome.duckdns.org">' +
         '          </div>' +
         '          <div class="field" id="q-ddns-token-wrap">' +
-        '            <label for="q-ddns-token" id="q-ddns-token-label">API Token / Password</label>' +
-        '            <input id="q-ddns-token" type="password" class="q-mono" autocomplete="new-password" placeholder="Enter provider API token or password">' +
+        '            <label for="q-ddns-token" id="q-ddns-token-label">' + esc(tr('settings.ddns_token_label', 'API Token / Password')) + '</label>' +
+        '            <input id="q-ddns-token" type="password" class="q-mono" autocomplete="new-password" placeholder="' + esc(tr('settings.ddns_token_placeholder', 'Enter provider API token or password')) + '">' +
         '          </div>' +
         '        </div>' +
         '        <div class="field" id="q-ddns-zone-wrap" hidden>' +
-        '          <label for="q-ddns-zone-id">Cloudflare Zone ID</label>' +
-        '          <input id="q-ddns-zone-id" type="text" class="q-mono" placeholder="32-character Cloudflare Zone ID">' +
+        '          <label for="q-ddns-zone-id">' + esc(tr('settings.ddns_zone_id_label', 'Cloudflare Zone ID')) + '</label>' +
+        '          <input id="q-ddns-zone-id" type="text" class="q-mono" placeholder="' + esc(tr('settings.ddns_zone_id_placeholder', '32-character Cloudflare Zone ID')) + '">' +
         '        </div>' +
         '        <div class="field" id="q-ddns-user-wrap" hidden>' +
-        '          <label for="q-ddns-username">No-IP Username / Email</label>' +
+        '          <label for="q-ddns-username">' + esc(tr('settings.ddns_username_label', 'No-IP Username / Email')) + '</label>' +
         '          <input id="q-ddns-username" type="text" class="q-mono" placeholder="user@example.com">' +
         '        </div>' +
         '        <div class="field" id="q-ddns-custom-wrap" hidden>' +
-        '          <label for="q-ddns-custom-url">Custom HTTPS Update URL (use <code>{ip}</code> placeholder)</label>' +
+        '          <label for="q-ddns-custom-url">' + esc(tr('settings.ddns_custom_url_label', 'Custom HTTPS Update URL (use {ip} placeholder)')) + '</label>' +
         '          <input id="q-ddns-custom-url" type="url" class="q-mono" placeholder="https://example.com/nic/update?myip={ip}&amp;token=SECRET">' +
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
-        '          <div class="ui toggle checkbox" id="q-ddns-enabled-chk"><input type="checkbox" id="q-ddns-enabled"><label for="q-ddns-enabled">Enable background Dynamic DNS updates</label></div>' +
+        '          <div class="ui toggle checkbox" id="q-ddns-enabled-chk"><input type="checkbox" id="q-ddns-enabled"><label for="q-ddns-enabled">' + esc(tr('settings.ddns_enabled_label', 'Enable background Dynamic DNS updates')) + '</label></div>' +
         '          <button type="submit" class="ui primary small button" id="q-ddns-save-btn">' + esc(tr('settings.ddns_save', 'Save & Apply DDNS')) + '</button>' +
         '        </div>' +
         '      </form>' +
@@ -1218,41 +1324,41 @@
         '      <form class="ui form" id="q-sysctl-form" novalidate>' +
         '        <div class="three fields">' +
         '          <div class="field">' +
-        '            <label for="q-sc-ctmax">Max Conntrack Entries (4096 – 1048576) <button type="button" class="q-help-tip" data-q-popup data-content="Maximum simultaneous stateful NAT/firewall connections tracked in RAM. 131072 is ideal for busy home gigabit networks." aria-label="Help: Max Conntrack Entries">?</button></label>' +
+        '            <label for="q-sc-ctmax">' + esc(tr('settings.sysctl_ctmax_label', 'Max Conntrack Entries (4096 – 1048576)')) + ' <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('settings.sysctl_ctmax_help', 'Maximum simultaneous stateful NAT/firewall connections tracked in RAM. 131072 is ideal for busy home gigabit networks.')) + '" aria-label="' + esc(tr('settings.sysctl_ctmax_help_aria', 'Help: Max Conntrack Entries')) + '">?</button></label>' +
         '            <input id="q-sc-ctmax" type="number" class="q-mono" min="4096" max="1048576" value="131072">' +
         '            <small class="q-text-muted q-mono" id="q-sc-ctcur"></small>' +
         '          </div>' +
         '          <div class="field">' +
-        '            <label>Reverse Path Filtering (rp_filter)</label>' +
+        '            <label>' + esc(tr('settings.sysctl_rpf_label', 'Reverse Path Filtering (rp_filter)')) + '</label>' +
         '            <div class="ui fluid selection dropdown" id="q-sc-rpf-dd">' +
-        '              <input type="hidden" id="q-sc-rpf" value="1"><i class="dropdown icon"></i><div class="text">Strict (1)</div>' +
+        '              <input type="hidden" id="q-sc-rpf" value="1"><i class="dropdown icon"></i><div class="text">' + esc(tr('settings.sysctl_rpf_strict_short', 'Strict (1)')) + '</div>' +
         '              <div class="menu">' +
-        '                <div class="item" data-value="1">1 — Strict (Recommended anti-spoofing)</div>' +
-        '                <div class="item" data-value="2">2 — Loose (Multi-WAN / asymmetric routes)</div>' +
-        '                <div class="item" data-value="0">0 — Disabled</div>' +
+        '                <div class="item" data-value="1">' + esc(tr('settings.sysctl_rpf_strict', '1 — Strict (Recommended anti-spoofing)')) + '</div>' +
+        '                <div class="item" data-value="2">' + esc(tr('settings.sysctl_rpf_loose', '2 — Loose (Multi-WAN / asymmetric routes)')) + '</div>' +
+        '                <div class="item" data-value="0">' + esc(tr('settings.sysctl_rpf_disabled', '0 — Disabled')) + '</div>' +
         '              </div>' +
         '            </div>' +
         '          </div>' +
         '          <div class="field">' +
-        '            <label>Packet Steering (RPS / RFS / XPS) <button type="button" class="q-help-tip" data-q-popup data-content="Spreads network packet processing across Raspberry Pi 5 CPU worker cores to keep throughput high and reduce latency spikes." aria-label="Help: Packet Steering">?</button></label>' +
+        '            <label>' + esc(tr('settings.sysctl_psteer_label', 'Packet Steering (RPS / RFS / XPS)')) + ' <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('settings.sysctl_psteer_help', 'Spreads network packet processing across Raspberry Pi 5 CPU worker cores to keep throughput high and reduce latency spikes.')) + '" aria-label="' + esc(tr('settings.sysctl_psteer_help_aria', 'Help: Packet Steering')) + '">?</button></label>' +
         '            <div class="ui fluid selection dropdown" id="q-sc-psteer-dd">' +
-        '              <input type="hidden" id="q-sc-psteer" value="enabled"><i class="dropdown icon"></i><div class="text">Worker Cores (CPU1..3)</div>' +
+        '              <input type="hidden" id="q-sc-psteer" value="enabled"><i class="dropdown icon"></i><div class="text">' + esc(tr('settings.sysctl_psteer_workers_short', 'Worker Cores (CPU1..3)')) + '</div>' +
         '              <div class="menu">' +
-        '                <div class="item" data-value="enabled">Worker Cores CPU1..N-1 (Recommended RPi 5)</div>' +
-        '                <div class="item" data-value="all_cpus">All CPU Cores CPU0..N-1 (Symmetric)</div>' +
-        '                <div class="item" data-value="disabled">Disabled (Hardware IRQ Queue Only)</div>' +
+        '                <div class="item" data-value="enabled">' + esc(tr('settings.sysctl_psteer_enabled', 'Worker Cores CPU1..N-1 (Recommended RPi 5)')) + '</div>' +
+        '                <div class="item" data-value="all_cpus">' + esc(tr('settings.sysctl_psteer_all', 'All CPU Cores CPU0..N-1 (Symmetric)')) + '</div>' +
+        '                <div class="item" data-value="disabled">' + esc(tr('settings.sysctl_psteer_disabled', 'Disabled (Hardware IRQ Queue Only)')) + '</div>' +
         '              </div>' +
         '            </div>' +
         '          </div>' +
         '        </div>' +
         '        <div class="two fields">' +
-        '          <div class="field"><div class="ui toggle checkbox" id="q-sc-syncookies-chk"><input type="checkbox" id="q-sc-syncookies"><label for="q-sc-syncookies">TCP SYN Cookies (SYN flood protection)</label></div></div>' +
-        '          <div class="field"><div class="ui toggle checkbox" id="q-sc-bcast-chk"><input type="checkbox" id="q-sc-bcast"><label for="q-sc-bcast">Ignore ICMP Broadcast Echoes (Smurf protection)</label></div></div>' +
+        '          <div class="field"><div class="ui toggle checkbox" id="q-sc-syncookies-chk"><input type="checkbox" id="q-sc-syncookies"><label for="q-sc-syncookies">' + esc(tr('settings.sysctl_syncookies_label', 'TCP SYN Cookies (SYN flood protection)')) + '</label></div></div>' +
+        '          <div class="field"><div class="ui toggle checkbox" id="q-sc-bcast-chk"><input type="checkbox" id="q-sc-bcast"><label for="q-sc-bcast">' + esc(tr('settings.sysctl_bcast_label', 'Ignore ICMP Broadcast Echoes (Smurf protection)')) + '</label></div></div>' +
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
         '          <div style="display:flex;gap:24px;flex-wrap:wrap;">' +
-        '            <div class="ui toggle disabled checkbox" id="q-sc-v4fwd-chk" title="Required for router LAN-to-WAN forwarding"><input type="checkbox" id="q-sc-v4fwd" checked disabled><label for="q-sc-v4fwd">IPv4 Packet Forwarding <span class="q-text-muted">(Required)</span></label></div>' +
-        '            <div class="ui toggle checkbox" id="q-sc-v6fwd-chk"><input type="checkbox" id="q-sc-v6fwd"><label for="q-sc-v6fwd">IPv6 Packet Forwarding <span class="q-text-muted">(requires IPv6 enabled in <a href="#/network/interfaces" style="text-decoration:underline;">Interfaces</a>)</span></label></div>' +
+        '            <div class="ui toggle disabled checkbox" id="q-sc-v4fwd-chk" title="' + esc(tr('settings.sysctl_v4fwd_tip', 'Required for router LAN-to-WAN forwarding')) + '"><input type="checkbox" id="q-sc-v4fwd" checked disabled><label for="q-sc-v4fwd">' + esc(tr('settings.sysctl_v4fwd_label', 'IPv4 Packet Forwarding')) + ' <span class="q-text-muted">(' + esc(tr('settings.sysctl_required', 'Required')) + ')</span></label></div>' +
+        '            <div class="ui toggle checkbox" id="q-sc-v6fwd-chk"><input type="checkbox" id="q-sc-v6fwd"><label for="q-sc-v6fwd">' + esc(tr('settings.sysctl_v6fwd_label', 'IPv6 Packet Forwarding')) + ' <span class="q-text-muted">(' + esc(tr('settings.sysctl_v6fwd_hint_prefix', 'requires IPv6 enabled in')) + ' <a href="#/network/interfaces" style="text-decoration:underline;">' + esc(tr('settings.sysctl_v6fwd_interfaces_link', 'Interfaces')) + '</a>)</span></label></div>' +
         '          </div>' +
         '          <button type="submit" class="ui primary small button" id="q-sc-save-btn">' + esc(tr('settings.sysctl_save', 'Apply Kernel Parameters')) + '</button>' +
         '        </div>' +
@@ -1272,8 +1378,8 @@
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
       Hive.ui.renderErrorState($container, {
-        title: 'Failed to Load General & Services',
-        message: (err && err.message) || 'Could not load system settings and daemon status.',
+        title: tr('settings.load_err_title', 'Failed to Load General & Services'),
+        message: (err && err.message) || tr('settings.load_err_msg', 'Could not load system settings and daemon status.'),
         onRetry: function () { mount($container); }
       });
     });
@@ -1370,16 +1476,29 @@
       var bTz = '';
       try { bTz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
       if (!bTz) {
-        Hive.ui.notify({ title: 'Timezone Unavailable', message: 'Browser did not report a local timezone.', type: 'warning' });
+        Hive.ui.notify({
+          title: tr('settings.tz_unavail_title', 'Timezone Unavailable'),
+          message: tr('settings.tz_unavail_msg', 'Browser did not report a local timezone.'),
+          type: 'warning'
+        });
         return;
       }
       var avail = (state.data && state.data.general && state.data.general.availableTimezones) || [];
       if (avail.length && avail.indexOf(bTz) === -1) {
-        Hive.ui.notify({ title: 'Timezone Not Installed', message: 'Browser timezone "' + bTz + '" is not installed on this device.', type: 'warning' });
+        Hive.ui.notify({
+          title: tr('settings.tz_not_installed_title', 'Timezone Not Installed'),
+          message: tr('settings.tz_not_installed_msg', { tz: bTz }, 'Browser timezone "{tz}" is not installed on this device.'),
+          type: 'warning'
+        });
         return;
       }
       $('#q-set-tz-dd').dropdown('set selected', bTz);
-      Hive.ui.notify({ title: 'Timezone Selected', message: 'Selected ' + bTz + ' — click Save Identity & NTP below.', type: 'info', displayTime: 3000 });
+      Hive.ui.notify({
+        title: tr('settings.tz_selected_title', 'Timezone Selected'),
+        message: tr('settings.tz_selected_msg', { tz: bTz }, 'Selected {tz} — click Save Identity & NTP below.'),
+        type: 'info',
+        displayTime: 3000
+      });
     });
 
     $container.on('submit.qSettings', '#q-set-general-form', function (e) {
@@ -1410,7 +1529,11 @@
       Hive.services.settings
         .updateGeneral({ hostname: hostname, timezone: timezone, ntpServers: ntpServers, ntpServeLan: serveLan })
         .then(function () {
-          Hive.ui.notify({ title: 'Identity & NTP Saved', message: hostname + ' (' + timezone + ') ready — click Apply Changes.', type: 'success' });
+          Hive.ui.notify({
+            title: tr('settings.general_saved_title', 'Identity & NTP Saved'),
+            message: tr('settings.general_saved_msg', { hostname: hostname, timezone: timezone }, '{hostname} ({timezone}) ready — click Apply Changes.'),
+            type: 'success'
+          });
         });
     });
 
@@ -1427,15 +1550,23 @@
         .toggleServiceAutostart(name, enable)
         .then(function () {
           Hive.ui.notify({
-            title: enable ? 'Boot Autostart Enabled' : 'Boot Autostart Disabled',
-            message: name + ' will ' + (enable ? 'start automatically' : 'stay disabled') + ' on future boots.',
+            title: enable
+              ? tr('settings.autostart_enabled_title', 'Boot Autostart Enabled')
+              : tr('settings.autostart_disabled_title', 'Boot Autostart Disabled'),
+            message: enable
+              ? tr('settings.autostart_enabled_msg', { name: name }, '{name} will start automatically on future boots.')
+              : tr('settings.autostart_disabled_msg', { name: name }, '{name} will stay disabled on future boots.'),
             type: enable ? 'success' : 'warning'
           });
           loadAndRender();
         })
         .catch(function (err) {
           $chk.checkbox(enable ? 'set unchecked' : 'set checked');
-          Hive.ui.notify({ title: 'Autostart Change Blocked', message: err.message || 'Could not update boot autostart.', type: 'error' });
+          Hive.ui.notify({
+            title: tr('settings.autostart_err_title', 'Autostart Change Blocked'),
+            message: err.message || tr('settings.autostart_err_msg', 'Could not update boot autostart.'),
+            type: 'error'
+          });
         });
     });
 
@@ -1457,11 +1588,19 @@
         Hive.services.settings
           .serviceAction(name, action)
           .then(function () {
-            Hive.ui.notify({ title: 'Service ' + action.toUpperCase(), message: name + ' executed ' + action + ' cleanly.', type: 'success' });
+            Hive.ui.notify({
+              title: tr('settings.svc_op_ok_title', { action: svcActionLabel(action) }, 'Service {action}'),
+              message: tr('settings.svc_op_ok_msg', { name: name, action: action }, '{name} executed {action} cleanly.'),
+              type: 'success'
+            });
             loadAndRender();
           })
           .catch(function (err) {
-            Hive.ui.notify({ title: 'Service Action Failed', message: err.message || ('Failed to ' + action + ' ' + name), type: 'error' });
+            Hive.ui.notify({
+              title: tr('settings.svc_op_err_title', 'Service Action Failed'),
+              message: err.message || tr('settings.svc_op_err_msg', { name: name, action: action }, 'Failed to {action} {name}'),
+              type: 'error'
+            });
           })
           .finally(function () {
             if (state.$root) $btn.removeClass('loading disabled');
@@ -1470,9 +1609,9 @@
 
       if (action === 'stop') {
         Hive.ui.confirm({
-          title: 'Stop System Service (' + name + ')?',
-          message: 'Stopping "' + name + '" immediately halts its daemon process on the live router until manually restarted.',
-          confirmText: 'Stop Service',
+          title: tr('settings.svc_stop_confirm_title', { name: name }, 'Stop System Service ({name})?'),
+          message: tr('settings.svc_stop_confirm_msg', { name: name }, 'Stopping "{name}" immediately halts its daemon process on the live router until manually restarted.'),
+          confirmText: tr('settings.svc_stop_confirm_btn', 'Stop Service'),
           danger: true,
           onConfirm: runServiceOp
         });
@@ -1480,9 +1619,9 @@
       }
       if (name === 'dropbear' && action === 'start') {
         Hive.ui.confirm({
-          title: 'Enable Dropbear SSH Server?',
-          message: 'Starting Dropbear SSH opens administrative shell access on LAN and WireGuard VPN (:22).',
-          confirmText: 'Start SSH',
+          title: tr('settings.ssh_start_confirm_title', 'Enable Dropbear SSH Server?'),
+          message: tr('settings.ssh_start_confirm_msg', 'Starting Dropbear SSH opens administrative shell access on LAN and WireGuard VPN (:22).'),
+          confirmText: tr('settings.ssh_start_confirm_btn', 'Start SSH'),
           danger: false,
           onConfirm: runServiceOp
         });
@@ -1510,21 +1649,26 @@
           var ok = Boolean(res && res.ok);
           var exitCode = res && res.exit_code !== undefined ? res.exit_code : (ok ? 0 : 1);
           var durMs = res && res.duration_ms !== undefined ? res.duration_ms : 0;
-          var out = (res && res.output) ? res.output : '(Completed with no stdout/stderr output)';
-          state.$root.find('#q-cron-run-title').text('Execution Output — ' + taskName);
+          var out = (res && res.output) ? res.output : tr('settings.cron_run_no_output', '(Completed with no stdout/stderr output)');
+          state.$root.find('#q-cron-run-title').text(tr('settings.cron_run_output_title', { name: taskName }, 'Execution Output — {name}'));
           state.$root.find('#q-cron-run-badge')
             .attr('class', 'ui mini label q-mono ' + (ok ? 'q-status-success' : 'q-status-danger'))
-            .text('Exit ' + exitCode + ' · ' + durMs + ' ms');
+            .text(tr('settings.cron_run_exit_badge', { code: exitCode, ms: durMs }, 'Exit {code} · {ms} ms'));
           state.$root.find('#q-cron-run-output').text(out);
           state.$root.find('#q-cron-run-panel').removeAttr('hidden');
           Hive.ui.notify({
-            title: ok ? 'Task Executed Successfully' : 'Task Returned Non-Zero Exit',
-            message: taskName + ' finished with exit code ' + exitCode + ' (' + durMs + ' ms).',
+            title: ok ? tr('settings.cron_run_ok_title', 'Task Executed Successfully') : tr('settings.cron_run_warn_title', 'Task Returned Non-Zero Exit'),
+            message: tr('settings.cron_run_done_msg', { name: taskName, code: exitCode, ms: durMs }, '{name} finished with exit code {code} ({ms} ms).'),
             type: ok ? 'success' : 'warning'
           });
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Task Execution Failed', message: (err && err.message) || 'Could not execute scheduled task.', type: 'error', displayTime: 4500 });
+          Hive.ui.notify({
+            title: tr('settings.cron_run_err_title', 'Task Execution Failed'),
+            message: (err && err.message) || tr('settings.cron_run_err_msg', 'Could not execute scheduled task.'),
+            type: 'error',
+            displayTime: 4500
+          });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -1534,19 +1678,27 @@
       var id = $(this).attr('data-id');
       var taskName = $(this).attr('data-name') || id;
       Hive.ui.confirm({
-        title: 'Delete Scheduled Task?',
-        message: 'Permanently remove scheduled task "' + taskName + '"?',
-        confirmText: 'Delete Task',
+        title: tr('settings.cron_del_confirm_title', 'Delete Scheduled Task?'),
+        message: tr('settings.cron_del_confirm_msg', { name: taskName }, 'Permanently remove scheduled task "{name}"?'),
+        confirmText: tr('settings.cron_del_confirm_btn', 'Delete Task'),
         danger: true,
         onConfirm: function () {
           Hive.services.settings
             .deleteCronJob(id)
             .then(function () {
-              Hive.ui.notify({ title: 'Scheduled Task Deleted', message: 'Removed "' + taskName + '" from maintenance schedules.', type: 'warning' });
+              Hive.ui.notify({
+                title: tr('settings.cron_deleted_title', 'Scheduled Task Deleted'),
+                message: tr('settings.cron_deleted_msg', { name: taskName }, 'Removed "{name}" from maintenance schedules.'),
+                type: 'warning'
+              });
               loadAndRender();
             })
             .catch(function (err) {
-              Hive.ui.notify({ title: 'Delete Failed', message: err.message || 'Could not remove task.', type: 'error' });
+              Hive.ui.notify({
+                title: tr('settings.cron_del_err_title', 'Delete Failed'),
+                message: err.message || tr('settings.cron_del_err_msg', 'Could not remove task.'),
+                type: 'error'
+              });
             });
         }
       });
@@ -1561,17 +1713,24 @@
         .probeWatchdog()
         .then(function (res) {
           var st = (res && res.status) || {};
+          var probeTarget = st.last_target || tr('settings.wd_probe_target_fallback', 'target');
           Hive.ui.notify({
-            title: st.online ? 'Watchdog Probe Succeeded' : 'Watchdog Probe Unreachable',
+            title: st.online ? tr('settings.wd_probe_ok_title', 'Watchdog Probe Succeeded') : tr('settings.wd_probe_fail_title', 'Watchdog Probe Unreachable'),
             message: st.online
-              ? ('Reached ' + (st.last_target || 'target') + (st.last_rtt_ms ? ' in ' + Number(st.last_rtt_ms).toFixed(1) + ' ms.' : '.'))
-              : 'All configured probe targets timed out.',
+              ? (st.last_rtt_ms
+                ? tr('settings.wd_probe_ok_rtt_msg', { target: probeTarget, rtt: Number(st.last_rtt_ms).toFixed(1) }, 'Reached {target} in {rtt} ms.')
+                : tr('settings.wd_probe_ok_msg', { target: probeTarget }, 'Reached {target}.'))
+              : tr('settings.wd_probe_fail_msg', 'All configured probe targets timed out.'),
             type: st.online ? 'success' : 'warning'
           });
           loadAndRender();
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Probe Failed', message: err.message || 'Could not run watchdog probe.', type: 'error' });
+          Hive.ui.notify({
+            title: tr('settings.wd_probe_err_title', 'Probe Failed'),
+            message: err.message || tr('settings.wd_probe_err_msg', 'Could not run watchdog probe.'),
+            type: 'error'
+          });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -1600,15 +1759,27 @@
         return;
       }
       if (!Number.isInteger(intervalSec) || intervalSec < 10 || intervalSec > 600) {
-        Hive.ui.notify({ title: 'Invalid Interval', message: 'Probe interval must be between 10 and 600 seconds.', type: 'error' });
+        Hive.ui.notify({
+          title: tr('settings.wd_invalid_intv_title', 'Invalid Interval'),
+          message: tr('settings.wd_invalid_intv_msg', 'Probe interval must be between 10 and 600 seconds.'),
+          type: 'error'
+        });
         return;
       }
       if (!Number.isInteger(failThreshold) || failThreshold < 1 || failThreshold > 60) {
-        Hive.ui.notify({ title: 'Invalid Threshold', message: 'Failure threshold must be between 1 and 60 checks.', type: 'error' });
+        Hive.ui.notify({
+          title: tr('settings.wd_invalid_fail_title', 'Invalid Threshold'),
+          message: tr('settings.wd_invalid_fail_msg', 'Failure threshold must be between 1 and 60 checks.'),
+          type: 'error'
+        });
         return;
       }
       if (action === 'wan_and_reboot' && (!Number.isInteger(rebootAfter) || rebootAfter <= failThreshold || rebootAfter > 240)) {
-        Hive.ui.notify({ title: 'Invalid Reboot Threshold', message: 'Reboot threshold must be greater than failure threshold (up to 240).', type: 'error' });
+        Hive.ui.notify({
+          title: tr('settings.wd_invalid_reboot_title', 'Invalid Reboot Threshold'),
+          message: tr('settings.wd_invalid_reboot_msg', 'Reboot threshold must be greater than failure threshold (up to 240).'),
+          type: 'error'
+        });
         return;
       }
 
@@ -1623,11 +1794,21 @@
           reboot_after_checks: action === 'wan_and_reboot' ? rebootAfter : Math.max(failThreshold + 10, rebootAfter || 20)
         })
         .then(function () {
-          Hive.ui.notify({ title: 'Watchdog Policy Saved', message: enabled ? 'Connectivity watchdog is now active.' : 'Connectivity watchdog disabled.', type: 'success' });
+          Hive.ui.notify({
+            title: tr('settings.wd_saved_title', 'Watchdog Policy Saved'),
+            message: enabled
+              ? tr('settings.wd_saved_active_msg', 'Connectivity watchdog is now active.')
+              : tr('settings.wd_saved_disabled_msg', 'Connectivity watchdog disabled.'),
+            type: 'success'
+          });
           loadAndRender();
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Watchdog Error', message: err.message || 'Could not save watchdog policy.', type: 'error' });
+          Hive.ui.notify({
+            title: tr('settings.wd_save_err_title', 'Watchdog Error'),
+            message: err.message || tr('settings.wd_save_err_msg', 'Could not save watchdog policy.'),
+            type: 'error'
+          });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -1644,14 +1825,22 @@
         .then(function (res) {
           var st = (res && res.status) || {};
           Hive.ui.notify({
-            title: st.last_result === 'error' ? 'DDNS Update Failed' : 'DDNS Synced',
-            message: st.last_message || (st.last_ip ? ('Published IP: ' + st.last_ip) : 'DDNS check completed.'),
+            title: st.last_result === 'error'
+              ? tr('settings.ddns_update_err_title', 'DDNS Update Failed')
+              : tr('settings.ddns_synced_title', 'DDNS Synced'),
+            message: st.last_message || (st.last_ip
+              ? tr('settings.ddns_published_ip_msg', { ip: st.last_ip }, 'Published IP: {ip}')
+              : tr('settings.ddns_check_done_msg', 'DDNS check completed.')),
             type: st.last_result === 'error' ? 'error' : 'success'
           });
           loadAndRender();
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'DDNS Update Failed', message: err.message || 'Could not trigger DDNS update.', type: 'error' });
+          Hive.ui.notify({
+            title: tr('settings.ddns_update_err_title', 'DDNS Update Failed'),
+            message: err.message || tr('settings.ddns_update_err_msg', 'Could not trigger DDNS update.'),
+            type: 'error'
+          });
           loadAndRender();
         })
         .finally(function () {
@@ -1664,7 +1853,11 @@
       var provider = $('#q-ddns-provider').val() || 'duckdns';
       var intervalMin = Number($('#q-ddns-interval').val() || 15);
       if (!Number.isInteger(intervalMin) || intervalMin < 5 || intervalMin > 1440) {
-        Hive.ui.notify({ title: 'Invalid Interval', message: 'Check interval must be between 5 and 1440 minutes.', type: 'error' });
+        Hive.ui.notify({
+          title: tr('settings.ddns_invalid_intv_title', 'Invalid Interval'),
+          message: tr('settings.ddns_invalid_intv_msg', 'Check interval must be between 5 and 1440 minutes.'),
+          type: 'error'
+        });
         return;
       }
       var payload = {
@@ -1681,28 +1874,48 @@
         var curHasToken = Boolean(state.ddns && state.ddns.config && state.ddns.config.has_token);
         if (provider === 'custom') {
           if (!payload.custom_url || !/^https?:\/\//i.test(payload.custom_url)) {
-            Hive.ui.notify({ title: 'Custom URL Required', message: 'Enter a valid HTTPS/HTTP webhook URL containing the {ip} placeholder.', type: 'error' });
+            Hive.ui.notify({
+              title: tr('settings.ddns_url_req_title', 'Custom URL Required'),
+              message: tr('settings.ddns_url_req_msg', 'Enter a valid HTTPS/HTTP webhook URL containing the {ip} placeholder.'),
+              type: 'error'
+            });
             $('#q-ddns-custom-url').trigger('focus');
             return;
           }
         } else {
           if (!payload.hostname) {
-            Hive.ui.notify({ title: 'Hostname Required', message: 'Enter your Dynamic DNS hostname / FQDN.', type: 'error' });
+            Hive.ui.notify({
+              title: tr('settings.ddns_host_req_title', 'Hostname Required'),
+              message: tr('settings.ddns_host_req_msg', 'Enter your Dynamic DNS hostname / FQDN.'),
+              type: 'error'
+            });
             $('#q-ddns-hostname').trigger('focus');
             return;
           }
           if (!payload.token && !curHasToken) {
-            Hive.ui.notify({ title: 'API Token Required', message: 'Enter your provider API token or password.', type: 'error' });
+            Hive.ui.notify({
+              title: tr('settings.ddns_token_req_title', 'API Token Required'),
+              message: tr('settings.ddns_token_req_msg', 'Enter your provider API token or password.'),
+              type: 'error'
+            });
             $('#q-ddns-token').trigger('focus');
             return;
           }
           if (provider === 'cloudflare' && !payload.zone_id) {
-            Hive.ui.notify({ title: 'Zone ID Required', message: 'Enter your 32-character Cloudflare Zone ID.', type: 'error' });
+            Hive.ui.notify({
+              title: tr('settings.ddns_zone_req_title', 'Zone ID Required'),
+              message: tr('settings.ddns_zone_req_msg', 'Enter your 32-character Cloudflare Zone ID.'),
+              type: 'error'
+            });
             $('#q-ddns-zone-id').trigger('focus');
             return;
           }
           if (provider === 'noip' && !payload.username) {
-            Hive.ui.notify({ title: 'Username Required', message: 'Enter your No-IP account username or email.', type: 'error' });
+            Hive.ui.notify({
+              title: tr('settings.ddns_user_req_title', 'Username Required'),
+              message: tr('settings.ddns_user_req_msg', 'Enter your No-IP account username or email.'),
+              type: 'error'
+            });
             $('#q-ddns-username').trigger('focus');
             return;
           }
@@ -1714,14 +1927,20 @@
         .then(function (res) {
           if (res && res.config) state.ddns = res;
           Hive.ui.notify({
-            title: 'DDNS Policy Saved',
-            message: payload.enabled ? ('Dynamic DNS (' + provider + ') is active.') : 'Dynamic DNS disabled.',
+            title: tr('settings.ddns_saved_title', 'DDNS Policy Saved'),
+            message: payload.enabled
+              ? tr('settings.ddns_saved_active_msg', { provider: provider }, 'Dynamic DNS ({provider}) is active.')
+              : tr('settings.ddns_saved_disabled_msg', 'Dynamic DNS disabled.'),
             type: 'success'
           });
           loadAndRender();
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'DDNS Error', message: err.message || 'Could not save DDNS settings.', type: 'error' });
+          Hive.ui.notify({
+            title: tr('settings.ddns_save_err_title', 'DDNS Error'),
+            message: err.message || tr('settings.ddns_save_err_msg', 'Could not save DDNS settings.'),
+            type: 'error'
+          });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -1734,7 +1953,11 @@
       e.preventDefault();
       var ctMax = Number($('#q-sc-ctmax').val() || 131072);
       if (!Number.isInteger(ctMax) || ctMax < 4096 || ctMax > 1048576) {
-        Hive.ui.notify({ title: 'Invalid Conntrack Max', message: 'Enter an integer between 4096 and 1048576.', type: 'error' });
+        Hive.ui.notify({
+          title: tr('settings.sysctl_invalid_ct_title', 'Invalid Conntrack Max'),
+          message: tr('settings.sysctl_invalid_ct_msg', 'Enter an integer between 4096 and 1048576.'),
+          type: 'error'
+        });
         return;
       }
       var payload = {
@@ -1753,11 +1976,19 @@
         Hive.services.settings
           .saveSysctl(payload)
           .then(function () {
-            Hive.ui.notify({ title: 'Kernel & Steering Applied', message: 'Kernel networking and multi-core packet steering parameters updated.', type: 'success' });
+            Hive.ui.notify({
+              title: tr('settings.sysctl_applied_title', 'Kernel & Steering Applied'),
+              message: tr('settings.sysctl_applied_msg', 'Kernel networking and multi-core packet steering parameters updated.'),
+              type: 'success'
+            });
             loadAndRender();
           })
           .catch(function (err) {
-            Hive.ui.notify({ title: 'Sysctl Error', message: err.message || 'Failed to apply sysctl parameters.', type: 'error' });
+            Hive.ui.notify({
+              title: tr('settings.sysctl_err_title', 'Sysctl Error'),
+              message: err.message || tr('settings.sysctl_err_msg', 'Failed to apply sysctl parameters.'),
+              type: 'error'
+            });
           })
           .finally(function () {
             if (state.$root) $btn.removeClass('loading disabled');
@@ -1766,9 +1997,9 @@
 
       if (!payload.ipv4_forwarding) {
         Hive.ui.confirm({
-          title: 'Disable IPv4 Routing?',
-          message: 'Turning off IPv4 Packet Forwarding immediately stops all home LAN devices from reaching the internet and persists across reboots. Are you sure?',
-          confirmText: 'Disable IPv4 Forwarding',
+          title: tr('settings.sysctl_v4_confirm_title', 'Disable IPv4 Routing?'),
+          message: tr('settings.sysctl_v4_confirm_msg', 'Turning off IPv4 Packet Forwarding immediately stops all home LAN devices from reaching the internet and persists across reboots. Are you sure?'),
+          confirmText: tr('settings.sysctl_v4_confirm_btn', 'Disable IPv4 Forwarding'),
           danger: true,
           onConfirm: submitSysctl
         });
@@ -1779,17 +2010,17 @@
 
     $container.on('click.qSettings', '#q-pwr-reboot-btn', function () {
       state.pendingPowerAction = 'reboot';
-      $('#q-power-heading').text('Reboot NetBee OS Router');
-      $('#q-power-desc').text('Active LAN/WAN sessions will pause briefly (~25 seconds) while the Raspberry Pi 5 restarts.');
-      $('#q-power-confirm-btn').text('Reboot Now');
+      $('#q-power-heading').text(tr('settings.power_reboot_title', 'Reboot NetBee OS Router'));
+      $('#q-power-desc').text(tr('settings.power_reboot_desc', 'Active LAN/WAN sessions will pause briefly (~25 seconds) while the Raspberry Pi 5 restarts.'));
+      $('#q-power-confirm-btn').text(tr('settings.power_reboot_btn', 'Reboot Now'));
       Hive.ui.openModal('#q-power-modal');
     });
 
     $container.on('click.qSettings', '#q-pwr-halt-btn', function () {
       state.pendingPowerAction = 'poweroff';
-      $('#q-power-heading').text('Power Off NetBee OS Router');
-      $('#q-power-desc').text('Warning: Halting the appliance shuts down all network routing and SSH/Web access until physical power is cycled.');
-      $('#q-power-confirm-btn').text('Power Off');
+      $('#q-power-heading').text(tr('settings.power_halt_title', 'Power Off NetBee OS Router'));
+      $('#q-power-desc').text(tr('settings.power_halt_desc', 'Warning: Halting the appliance shuts down all network routing and SSH/Web access until physical power is cycled.'));
+      $('#q-power-confirm-btn').text(tr('settings.power_halt_btn', 'Power Off'));
       Hive.ui.openModal('#q-power-modal');
     });
 
@@ -1802,7 +2033,7 @@
       if (!tpl) return;
       $('#q-cron-script').val(tpl.script);
       if (!$.trim($('#q-cron-name').val())) {
-        $('#q-cron-name').val(tpl.name);
+        $('#q-cron-name').val(cronTemplateName(tplKey) || tpl.name);
       }
       $('#q-cron-script-wrap').removeClass('error');
       $('#q-cron-script-err').attr('hidden', true);
@@ -1831,20 +2062,33 @@
       if (act === 'reboot') {
         Hive.services.settings.reboot().then(function () {
           Hive.ui.showReconnectOverlay({
-            title: 'Router Is Rebooting',
-            message: 'NetBee OS is restarting (~25 seconds). This page will automatically reconnect once the router is back online.',
+            title: tr('settings.power_rebooting_title', 'Router Is Rebooting'),
+            message: tr('settings.power_rebooting_msg', 'NetBee OS is restarting (~25 seconds). This page will automatically reconnect once the router is back online.'),
             targetUrl: window.location.origin + '/',
             waitBeforePollMs: 8000,
             maxWaitMs: 180000
           });
         }).catch(function (err) {
-          Hive.ui.notify({ title: 'Reboot Failed', message: (err && err.message) || 'Could not initiate reboot.', type: 'error' });
+          Hive.ui.notify({
+            title: tr('settings.power_reboot_err_title', 'Reboot Failed'),
+            message: (err && err.message) || tr('settings.power_reboot_err_msg', 'Could not initiate reboot.'),
+            type: 'error'
+          });
         });
       } else if (act === 'poweroff') {
         Hive.services.settings.poweroff().then(function () {
-          Hive.ui.notify({ title: 'Shutting Down', message: 'Router is powering off cleanly.', type: 'warning', displayTime: 6000 });
+          Hive.ui.notify({
+            title: tr('settings.power_halting_title', 'Shutting Down'),
+            message: tr('settings.power_halting_msg', 'Router is powering off cleanly.'),
+            type: 'warning',
+            displayTime: 6000
+          });
         }).catch(function (err) {
-          Hive.ui.notify({ title: 'Shutdown Failed', message: (err && err.message) || 'Could not initiate power off.', type: 'error' });
+          Hive.ui.notify({
+            title: tr('settings.power_halt_err_title', 'Shutdown Failed'),
+            message: (err && err.message) || tr('settings.power_halt_err_msg', 'Could not initiate power off.'),
+            type: 'error'
+          });
         });
       }
     });

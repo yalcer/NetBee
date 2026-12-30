@@ -728,7 +728,7 @@
       hydrateAuxiliaryKpis(token);
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
-      state.$root.html('<div class="ui negative message"><div class="header">Unable to Load System Overview</div><p>' + Hive.format.escapeHtml((err && err.message) || 'Failed to fetch router telemetry.') + '</p></div>');
+      state.$root.html('<div class="ui negative message"><div class="header">' + Hive.format.escapeHtml(tr('overview.load_err_title', 'Unable to Load System Overview')) + '</div><p>' + Hive.format.escapeHtml((err && err.message) || tr('overview.load_err_msg', 'Failed to fetch router telemetry.')) + '</p></div>');
     });
   }
 
