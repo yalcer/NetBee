@@ -13,12 +13,19 @@
 
 [ -f /run/netbee-boot-done ] || exit 0
 
-LOCK_DIR="/run/netbee-supervisor.lock"
-mkdir "$LOCK_DIR" 2>/dev/null || exit 0
-trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
+LOCK_FILE="/run/netbee-supervisor.lock"
+if command -v flock >/dev/null 2>&1; then
+	exec 9>"$LOCK_FILE"
+	flock -n 9 || exit 0
+else
+	LOCK_DIR="/run/netbee-supervisor.lock.d"
+	mkdir "$LOCK_DIR" 2>/dev/null || exit 0
+	trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
+fi
 
 is_pid_alive() {
 	pid="$1"
+	expected_comm="${2:-}"
 	case "$pid" in
 		""|*[!0-9]*) return 1 ;;
 	esac
@@ -26,6 +33,12 @@ is_pid_alive() {
 	# Treat zombie processes as dead
 	st="$(awk '{ if (match($0, /\) [A-Z]/)) print substr($0, RSTART+2, 1) }' "/proc/$pid/stat" 2>/dev/null || true)"
 	[ "$st" = "Z" ] || [ "$st" = "X" ] && return 1
+	if [ -n "$expected_comm" ] && [ -r "/proc/$pid/comm" ]; then
+		actual_comm="$(cat "/proc/$pid/comm" 2>/dev/null || true)"
+		# /proc/<pid>/comm is truncated to 15 chars by Linux (TASK_COMM_LEN-1)
+		exp15="$(printf '%s' "$expected_comm" | cut -c1-15)"
+		[ "$actual_comm" = "$exp15" ] || return 1
+	fi
 	kill -0 "$pid" 2>/dev/null
 }
 
@@ -34,24 +47,52 @@ check_and_revive() {
 	init_script="$2"
 	pidfile="$3"
 	proc_name="$4"
+	state_file="/run/netbee-supervisor.state.${name}"
 
 	# Skip if boot-disabled (renamed to K??*) or deliberately stopped (pidfile absent)
 	[ -x "$init_script" ] || return 0
-	[ -f "$pidfile" ] || return 0
+	[ -f "$pidfile" ] || { rm -f "$state_file" 2>/dev/null || true; return 0; }
 
 	pid="$(awk '{print $1; exit}' "$pidfile" 2>/dev/null || true)"
-	if is_pid_alive "$pid"; then
+	if is_pid_alive "$pid" "$proc_name"; then
+		rm -f "$state_file" 2>/dev/null || true
 		return 0
 	fi
 	# Do not double-start if another instance is already running under a different PID
 	if pidof "$proc_name" >/dev/null 2>&1; then
+		rm -f "$state_file" 2>/dev/null || true
 		return 0
 	fi
 
-	logger -t netbee-supervisor -p daemon.warn "Detected crashed critical daemon '${name}' (stale PID ${pid:-none}); restarting"
-	[ -x /usr/sbin/netbee-telemetry ] && \
-		/usr/sbin/netbee-telemetry record warn service daemon_crash_recovered \
-			"Auto-restarted crashed ${name} daemon" "service=${name}" "stale_pid=${pid:-none}" || true
+	# Exponential backoff on rapid crash-loops to protect microSD from unbounded telemetry writes
+	now="$(date +%s 2>/dev/null || echo 0)"
+	strikes=0
+	next_try=0
+	if [ -r "$state_file" ]; then
+		# shellcheck disable=SC1090
+		. "$state_file" 2>/dev/null || true
+	fi
+	if [ "$now" -gt 0 ] && [ "$next_try" -gt "$now" ]; then
+		return 0
+	fi
+	strikes=$((strikes + 1))
+	delay_min=1
+	case "$strikes" in
+		1) delay_min=1 ;;
+		2) delay_min=2 ;;
+		3) delay_min=4 ;;
+		4) delay_min=8 ;;
+		*) delay_min=16 ;;
+	esac
+	next_try=$((now + delay_min * 60))
+	printf 'strikes=%s\nnext_try=%s\n' "$strikes" "$next_try" > "$state_file" 2>/dev/null || true
+
+	logger -t netbee-supervisor -p daemon.warn "Detected crashed critical daemon '${name}' (stale PID ${pid:-none}, strike ${strikes}); restarting"
+	if [ "$strikes" -le 3 ] || [ $((strikes % 5)) -eq 0 ]; then
+		[ -x /usr/sbin/netbee-telemetry ] && \
+			/usr/sbin/netbee-telemetry record warn service daemon_crash_recovered \
+				"Auto-restarted crashed ${name} daemon" "service=${name}" "stale_pid=${pid:-none}" "strike=${strikes}" || true
+	fi
 
 	rm -f "$pidfile"
 	"$init_script" start >/dev/null 2>&1 || true

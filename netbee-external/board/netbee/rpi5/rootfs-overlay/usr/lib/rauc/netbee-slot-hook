@@ -86,28 +86,38 @@ merge_shadow_hashes() {
 	mv -f "$tmp_shadow" "$dst_shadow"
 }
 
+# Strictly allowlist safe hardware/router kernel command-line tuning tokens so
+# security-critical boot parameters (init=, nokaslr, mitigations=off, ro, rdinit=)
+# can never be injected via /etc/netbee/cmdline-extra across OTA updates.
+is_allowed_cmdline_extra() {
+	tok="$1"
+	printf '%s\n' "$tok" | grep -Eq '^[A-Za-z0-9_.,:=/-]+$' || return 1
+	case "$tok" in
+		usb-storage.quirks=*|usbhid.quirks=*|r8152.*|r8169.*|igc.*|igb.*|smsc95xx.*|macb.*|\
+		ipv6.disable=[01]|isolcpus=*|nohz_full=*|rcu_nocbs=*|irqaffinity=*|cma=*|\
+		pci=noaer|pci=nomsi|pci=pcie_bus_perf|pcie_aspm.policy=*|fsck.repair=yes)
+			return 0
+			;;
+		*)
+			return 1
+			;;
+	esac
+}
+
 case "$EVENT" in
 	slot-post-install)
 		[ -n "$SLOT_MNT" ] && [ -d "$SLOT_MNT" ] || exit 0
 
 		if [ "$SLOT_CLASS" = "boot" ]; then
-			# Preserve user-customized kernel parameters across RAUC's vfat reformat:
-			# If /etc/netbee/cmdline-extra exists, treat it as authoritative so removed options stay removed;
-			# otherwise scrape custom tokens after rauc.slot=* from live /proc/cmdline.
+			# Preserve strictly allowlisted user hardware tuning parameters across RAUC's vfat reformat.
 			extra_args=""
 			set -f
 			if [ -r /etc/netbee/cmdline-extra ]; then
 				for tok in $(sed 's/#.*//' /etc/netbee/cmdline-extra 2>/dev/null || true); do
-					case "$tok" in
-						""|root=*|rootwait|console=*|consoleblank=*|loglevel=*|net.ifnames=*|rauc.slot=*|pcie_aspm=*|usbcore.autosuspend=*|cpufreq.default_governor=*|nf_conntrack.hashsize=*)
-							continue
-							;;
-						*)
-							case " ${extra_args} " in
-								*" ${tok} "*) ;;
-								*) extra_args="${extra_args} ${tok}" ;;
-							esac
-							;;
+					is_allowed_cmdline_extra "$tok" || continue
+					case " ${extra_args} " in
+						*" ${tok} "*) ;;
+						*) extra_args="${extra_args} ${tok}" ;;
 					esac
 				done
 			else
@@ -119,16 +129,10 @@ case "$EVENT" in
 						esac
 						continue
 					fi
-					case "$tok" in
-						root=*|rootwait|console=*|consoleblank=*|loglevel=*|net.ifnames=*|rauc.slot=*|pcie_aspm=*|usbcore.autosuspend=*|cpufreq.default_governor=*|nf_conntrack.hashsize=*)
-							continue
-							;;
-						*)
-							case " ${extra_args} " in
-								*" ${tok} "*) ;;
-								*) extra_args="${extra_args} ${tok}" ;;
-							esac
-							;;
+					is_allowed_cmdline_extra "$tok" || continue
+					case " ${extra_args} " in
+						*" ${tok} "*) ;;
+						*) extra_args="${extra_args} ${tok}" ;;
 					esac
 				done
 			fi

@@ -62,9 +62,11 @@ fi
 
 echo "Stopping management & shaping services..."
 /etc/init.d/S90netbeed stop >/dev/null 2>&1 || true
+/etc/init.d/S86vnstatd stop >/dev/null 2>&1 || /etc/init.d/K86vnstatd stop >/dev/null 2>&1 || true
 /etc/init.d/S85netbee-dnsd stop >/dev/null 2>&1 || /etc/init.d/K85netbee-dnsd stop >/dev/null 2>&1 || true
 /etc/init.d/S84netbee-dhcpd stop >/dev/null 2>&1 || /etc/init.d/K84netbee-dhcpd stop >/dev/null 2>&1 || true
 /etc/init.d/S45sqm stop >/dev/null 2>&1 || /etc/init.d/K45sqm stop >/dev/null 2>&1 || true
+/etc/init.d/S44netbee-flowd stop >/dev/null 2>&1 || /etc/init.d/K44netbee-flowd stop >/dev/null 2>&1 || true
 ip link del wg0 >/dev/null 2>&1 || true
 ip link del wg1 >/dev/null 2>&1 || true
 
@@ -93,7 +95,7 @@ rm -f \
 	/etc/ppp/pap-secrets \
 	/etc/ppp/chap-secrets \
 	/root/.ssh/authorized_keys
-rm -rf /etc/wireguard/* /etc/netbee/scripts /var/lib/netbee-dns/* /var/lib/netbee-dhcp/* /var/lib/vnstat/* /data/telemetry /var/lib/netbee/telemetry 2>/dev/null || true
+rm -rf /etc/wireguard/* /etc/netbee/scripts /etc/netbee/.rollback /var/lib/netbee-dns/* /var/lib/netbee-dhcp/* /var/lib/vnstat/* /var/lib/vnstat/.[!.]* /data/telemetry /var/lib/netbee/telemetry 2>/dev/null || true
 rm -f /data/ota/*.raucb 2>/dev/null || true
 
 echo "Restoring hardened NetBee OS factory defaults..."
@@ -173,14 +175,21 @@ allow 10.66.66.0/24
 local stratum 10
 EOF
 
+if [ -f /usr/share/netbee/defaults/99-netbee-router.conf ]; then
+	cp -f /usr/share/netbee/defaults/99-netbee-router.conf /etc/sysctl.d/99-netbee-router.conf
+else
 cat > /etc/sysctl.d/99-netbee-router.conf <<'EOF'
 # NetBee OS - Router & Firewall Kernel Parameters
 kernel.panic = 3
 kernel.printk = 7 4 1 7
 kernel.kptr_restrict = 2
 kernel.dmesg_restrict = 1
+kernel.unprivileged_bpf_disabled = 1
+kernel.sysrq = 0
 fs.protected_hardlinks = 1
 fs.protected_symlinks = 1
+fs.protected_regular = 2
+fs.protected_fifos = 2
 fs.suid_dumpable = 0
 net.core.bpf_jit_enable = 1
 net.core.bpf_jit_harden = 2
@@ -188,7 +197,7 @@ net.core.default_qdisc = fq_codel
 net.ipv4.tcp_congestion_control = bbr
 net.core.netdev_max_backlog = 4096
 net.core.netdev_budget = 600
-net.core.netdev_budget_usecs = 8000
+net.core.netdev_budget_usecs = 4000
 net.ipv4.ip_forward = 1
 net.ipv4.ip_nonlocal_bind = 1
 net.ipv6.conf.all.forwarding = 1
@@ -199,6 +208,10 @@ net.ipv4.tcp_syncookies = 1
 net.ipv4.tcp_mtu_probing = 1
 net.ipv4.tcp_fin_timeout = 30
 net.ipv4.tcp_keepalive_time = 120
+net.ipv4.conf.all.arp_ignore = 1
+net.ipv4.conf.default.arp_ignore = 1
+net.ipv4.conf.all.arp_announce = 2
+net.ipv4.conf.default.arp_announce = 2
 net.ipv4.conf.all.accept_redirects = 0
 net.ipv4.conf.default.accept_redirects = 0
 net.ipv4.conf.all.send_redirects = 0
@@ -226,6 +239,7 @@ net.netfilter.nf_conntrack_udp_timeout_stream = 180
 net.core.rmem_max = 16777216
 net.core.wmem_max = 16777216
 EOF
+fi
 
 cat > /etc/nftables.vars <<'EOF'
 define LAN_IF = "eth0"
@@ -300,7 +314,8 @@ fi
 mkdir -p /etc/ppp/peers
 umask 077
 printf '# Secrets for authentication using PAP\n' > /etc/ppp/pap-secrets
-chmod 0600 /etc/ppp/pap-secrets
+printf '# Secrets for authentication using CHAP\n' > /etc/ppp/chap-secrets
+chmod 0600 /etc/ppp/pap-secrets /etc/ppp/chap-secrets
 cat > /etc/ppp/peers/wan-pppoe <<'EOF'
 # NetBee OS - Kernel-Mode PPPoE WAN Configuration
 plugin pppoe.so eth1
@@ -323,10 +338,16 @@ lcp-echo-adaptive
 EOF
 chmod 0644 /etc/ppp/peers/wan-pppoe
 
+if [ -f /usr/share/netbee/defaults/root ]; then
+	cp -f /usr/share/netbee/defaults/root /etc/cron/crontabs/root
+else
 cat > /etc/cron/crontabs/root <<'EOF'
 # Rotate RAM-backed logs hourly so /var/log tmpfs never fills (state in /run to protect microSD)
 0 * * * * /usr/sbin/logrotate -s /run/logrotate.status /etc/logrotate.conf >/dev/null 2>&1
+# Crash supervisor & OOM guard for critical daemons
+* * * * * /usr/sbin/netbee-supervisor >/dev/null 2>&1
 EOF
+fi
 chmod 0700 /etc/cron/crontabs 2>/dev/null || true
 chmod 0600 /etc/cron/crontabs/root
 

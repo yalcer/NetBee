@@ -175,3 +175,20 @@ done
 chmod 0600 "${TARGET_DIR}/etc/ppp/pap-secrets" 2>/dev/null || true
 chmod 0600 "${TARGET_DIR}/etc/ppp/chap-secrets" 2>/dev/null || true
 chmod 0600 "${TARGET_DIR}/etc/cron/crontabs/root" 2>/dev/null || true
+
+# Snapshot canonical factory defaults into /usr/share/netbee/defaults so
+# netbee-factory-reset never drifts behind hardened sysctl/crontab/network configs.
+mkdir -p "${TARGET_DIR}/usr/share/netbee/defaults"
+for rel in \
+	etc/sysctl.d/99-netbee-router.conf \
+	etc/cron/crontabs/root \
+	etc/dhcpcd.conf \
+	etc/network/interfaces \
+	etc/nftables.vars \
+	etc/nftables.d/05-ipv6-gate.nft \
+	etc/default/dropbear \
+	etc/ppp/peers/wan-pppoe; do
+	if [ -f "${TARGET_DIR}/${rel}" ]; then
+		cp -f "${TARGET_DIR}/${rel}" "${TARGET_DIR}/usr/share/netbee/defaults/$(basename "$rel")"
+	fi
+done

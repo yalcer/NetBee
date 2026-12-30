@@ -245,14 +245,21 @@ cmd_summary() {
 }
 
 cmd_export() {
-	out="${1:-/tmp/netbee-telemetry-$(date -u '+%Y%m%d-%H%M%S').tar.gz}"
-	if [ -L "$out" ]; then
-		echo "Error: Refusing to overwrite symlink: $out" >&2
-		exit 1
-	fi
 	umask 077
+	if [ -n "${1:-}" ]; then
+		out="$1"
+		if [ -L "$out" ] || [ -p "$out" ] || [ -d "$out" ]; then
+			echo "Error: Refusing to write to unsafe destination: $out" >&2
+			exit 1
+		fi
+	else
+		tmp_out="$(mktemp /tmp/netbee-telemetry-XXXXXX)"
+		out="${tmp_out}.tar.gz"
+		rm -f "$tmp_out"
+	fi
 	store="$(resolve_store)"
 	tmpd="$(mktemp -d /tmp/netbee-tel-export.XXXXXX)"
+	chmod 0700 "$tmpd"
 	trap 'rm -rf "$tmpd"' EXIT INT TERM
 	[ -f "$store" ] && cp -f "$store" "$tmpd/events.jsonl" 2>/dev/null || true
 	[ -f /data/rauc-last-fail.log ] && cp -f /data/rauc-last-fail.log "$tmpd/rauc-last-fail.log" 2>/dev/null || true
@@ -261,8 +268,10 @@ cmd_export() {
 	cat /proc/cmdline > "$tmpd/cmdline.txt" 2>/dev/null || true
 	dmesg 2>/dev/null | tail -n 200 > "$tmpd/dmesg-tail.log" || true
 	tail -n 200 /var/log/messages > "$tmpd/messages-tail.log" 2>/dev/null || true
-	tar -czf "$out" -C "$tmpd" .
-	chmod 0600 "$out" 2>/dev/null || true
+	archive_tmp="$(mktemp "$tmpd/bundle.XXXXXX")"
+	tar -czf "$archive_tmp" -C "$tmpd" --exclude="$(basename "$archive_tmp")" .
+	chmod 0600 "$archive_tmp" 2>/dev/null || true
+	mv -f "$archive_tmp" "$out"
 	echo "Exported local diagnostic bundle: $out"
 }
 
