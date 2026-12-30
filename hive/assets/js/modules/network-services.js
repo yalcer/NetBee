@@ -11,6 +11,13 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+  function tn(k, count, params, fbOne, fbOther) {
+    return Hive.i18n ? Hive.i18n.tn(k, count, params, fbOne, fbOther) : (count === 1 ? fbOne : fbOther);
+  }
+
   var state = {
     $root: null,
     mountToken: 0,
@@ -30,7 +37,11 @@
   }
 
   function notifyError(title, err) {
-    Hive.ui.notify({ title: title || 'Request Failed', message: (err && err.message) || String(err || 'Unexpected error.'), type: 'error' });
+    Hive.ui.notify({
+      title: title || tr('netsvc.err_request_failed', 'Request Failed'),
+      message: (err && err.message) || String(err || tr('netsvc.err_unexpected', 'Unexpected error.')),
+      type: 'error'
+    });
   }
 
   function decodeCertificateChain(value) {
@@ -159,15 +170,15 @@
   function renderDhcpInterfacesTable(list) {
     var esc = Hive.format.escapeHtml;
     if (!Array.isArray(list) || !list.length) {
-      return '<div class="q-text-muted">No DHCP-capable network interfaces reported by NetBee DHCP.</div>';
+      return '<div class="q-text-muted">' + esc(tr('netsvc.dhcp_ifaces_empty', 'No DHCP-capable network interfaces reported by NetBee DHCP.')) + '</div>';
     }
     var rows = list
       .map(function (item) {
         var v4 = Array.isArray(item.ipv4) && item.ipv4.length ? item.ipv4.join(', ') : '—';
         var v6 = Array.isArray(item.ipv6) && item.ipv6.length ? item.ipv6.join(', ') : '—';
         var badge = item.up
-          ? '<span class="ui mini label q-status-success">UP</span>'
-          : '<span class="ui mini label q-status-warning">DOWN</span>';
+          ? '<span class="ui mini label q-status-success">' + esc(tr('netsvc.iface_up', 'UP')) + '</span>'
+          : '<span class="ui mini label q-status-warning">' + esc(tr('netsvc.iface_down', 'DOWN')) + '</span>';
         var flagsText = item.flags ? ' <span class="q-text-muted q-mono" style="font-size:11px;">' + esc(item.flags) + '</span>' : '';
         return (
           '<tr>' +
@@ -185,7 +196,7 @@
     return (
       '<div class="q-table-wrap">' +
       '  <table class="ui compact striped table" style="margin:0;">' +
-      '    <thead><tr><th>Name</th><th>MAC</th><th>IPv4</th><th>IPv6</th><th>Gateway</th><th>State / Flags</th></tr></thead>' +
+      '    <thead><tr><th>' + esc(tr('netsvc.col_name', 'Name')) + '</th><th>MAC</th><th>IPv4</th><th>IPv6</th><th>' + esc(tr('netsvc.col_gateway', 'Gateway')) + '</th><th>' + esc(tr('netsvc.col_state_flags', 'State / Flags')) + '</th></tr></thead>' +
       '    <tbody>' + rows + '</tbody>' +
       '  </table>' +
       '</div>'
@@ -203,41 +214,41 @@
 
     function otherServerBadge(foundVal) {
       var norm = String(foundVal || '').toLowerCase();
-      if (norm === 'no' || norm === 'false') return '<span class="ui mini label q-status-success">No Other Server</span>';
-      if (norm === 'yes' || norm === 'true') return '<span class="ui mini label q-status-warning">Other Server Found</span>';
-      if (norm === 'error') return '<span class="ui mini label q-status-danger">Probe Error</span>';
-      return '<span class="ui mini label">' + esc(foundVal || 'Unknown') + '</span>';
+      if (norm === 'no' || norm === 'false') return '<span class="ui mini label q-status-success">' + esc(tr('netsvc.diag_no_other_server', 'No Other Server')) + '</span>';
+      if (norm === 'yes' || norm === 'true') return '<span class="ui mini label q-status-warning">' + esc(tr('netsvc.diag_other_server_found', 'Other Server Found')) + '</span>';
+      if (norm === 'error') return '<span class="ui mini label q-status-danger">' + esc(tr('netsvc.diag_probe_error', 'Probe Error')) + '</span>';
+      return '<span class="ui mini label">' + esc(foundVal || tr('common.unknown', 'Unknown')) + '</span>';
     }
 
     function staticIpBadge(staticVal) {
       var norm = String(staticVal || '').toLowerCase();
-      if (norm === 'yes' || norm === 'true') return '<span class="ui mini label q-status-success">Static IP</span>';
-      if (norm === 'no' || norm === 'false') return '<span class="ui mini label q-status-warning">Non-Static</span>';
-      if (norm === 'error') return '<span class="ui mini label q-status-danger">Check Error</span>';
-      return '<span class="ui mini label">' + esc(staticVal || 'Unknown') + '</span>';
+      if (norm === 'yes' || norm === 'true') return '<span class="ui mini label q-status-success">' + esc(tr('netsvc.diag_static_ip', 'Static IP')) + '</span>';
+      if (norm === 'no' || norm === 'false') return '<span class="ui mini label q-status-warning">' + esc(tr('netsvc.diag_non_static', 'Non-Static')) + '</span>';
+      if (norm === 'error') return '<span class="ui mini label q-status-danger">' + esc(tr('netsvc.diag_check_error', 'Check Error')) + '</span>';
+      return '<span class="ui mini label">' + esc(staticVal || tr('common.unknown', 'Unknown')) + '</span>';
     }
 
     return (
       '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">' +
-      '  <span class="q-text-secondary" style="font-size:12px;">Active DHCP probe completed on <strong class="q-mono">' + esc(iface) + '</strong></span>' +
+      '  <span class="q-text-secondary" style="font-size:12px;">' + esc(tr('netsvc.diag_probe_completed', { iface: iface }, 'Active DHCP probe completed on {iface}')) + '</span>' +
       '</div>' +
       '<div class="q-diag-cards">' +
       '  <div class="q-diag-card">' +
-      '    <div class="q-diag-card-head"><span class="q-diag-card-title">DHCPv4 Other Server</span>' + otherServerBadge(v4Other.found) + '</div>' +
-      (v4Other.error ? '<div class="q-text-danger" style="font-size:12px;">' + esc(v4Other.error) + '</div>' : '<div class="q-text-muted" style="font-size:12px;">' + (String(v4Other.found || '').toLowerCase() === 'yes' ? 'Another DHCPv4 server responded on this link.' : 'No conflicting DHCPv4 server detected.') + '</div>') +
+      '    <div class="q-diag-card-head"><span class="q-diag-card-title">' + esc(tr('netsvc.diag_v4_other_title', 'DHCPv4 Other Server')) + '</span>' + otherServerBadge(v4Other.found) + '</div>' +
+      (v4Other.error ? '<div class="q-text-danger" style="font-size:12px;">' + esc(v4Other.error) + '</div>' : '<div class="q-text-muted" style="font-size:12px;">' + esc(String(v4Other.found || '').toLowerCase() === 'yes' ? tr('netsvc.diag_v4_other_yes', 'Another DHCPv4 server responded on this link.') : tr('netsvc.diag_v4_other_no', 'No conflicting DHCPv4 server detected.')) + '</div>') +
       '  </div>' +
       '  <div class="q-diag-card">' +
-      '    <div class="q-diag-card-head"><span class="q-diag-card-title">Static IPv4 Status</span>' + staticIpBadge(v4Static.static) + '</div>' +
-      '    <div class="q-mono" style="font-size:12px;">' + esc(v4Static.ip || (String(v4Static.static || '').toLowerCase() === 'yes' ? 'Static IPv4 confirmed on interface' : 'No IPv4 reported')) + '</div>' +
+      '    <div class="q-diag-card-head"><span class="q-diag-card-title">' + esc(tr('netsvc.diag_v4_static_title', 'Static IPv4 Status')) + '</span>' + staticIpBadge(v4Static.static) + '</div>' +
+      '    <div class="q-mono" style="font-size:12px;">' + esc(v4Static.ip || (String(v4Static.static || '').toLowerCase() === 'yes' ? tr('netsvc.diag_v4_static_confirmed', 'Static IPv4 confirmed on interface') : tr('netsvc.diag_v4_none_reported', 'No IPv4 reported'))) + '</div>' +
       (v4Static.error ? '<div class="q-text-danger" style="font-size:12px;">' + esc(v4Static.error) + '</div>' : '') +
       '  </div>' +
       '  <div class="q-diag-card">' +
-      '    <div class="q-diag-card-head"><span class="q-diag-card-title">DHCPv6 Other Server</span>' + otherServerBadge(v6Other.found) + '</div>' +
-      (v6Other.error ? '<div class="q-text-danger" style="font-size:12px;">' + esc(v6Other.error) + '</div>' : '<div class="q-text-muted" style="font-size:12px;">' + (String(v6Other.found || '').toLowerCase() === 'yes' ? 'Another DHCPv6 server responded on this link.' : 'No conflicting DHCPv6 server detected.') + '</div>') +
+      '    <div class="q-diag-card-head"><span class="q-diag-card-title">' + esc(tr('netsvc.diag_v6_other_title', 'DHCPv6 Other Server')) + '</span>' + otherServerBadge(v6Other.found) + '</div>' +
+      (v6Other.error ? '<div class="q-text-danger" style="font-size:12px;">' + esc(v6Other.error) + '</div>' : '<div class="q-text-muted" style="font-size:12px;">' + esc(String(v6Other.found || '').toLowerCase() === 'yes' ? tr('netsvc.diag_v6_other_yes', 'Another DHCPv6 server responded on this link.') : tr('netsvc.diag_v6_other_no', 'No conflicting DHCPv6 server detected.')) + '</div>') +
       '  </div>' +
       '</div>' +
       '<details style="margin-top:10px;">' +
-      '  <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">Raw diagnostic JSON</summary>' +
+      '  <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">' + esc(tr('netsvc.diag_raw_json', 'Raw diagnostic JSON')) + '</summary>' +
       '  <pre class="q-mono" style="white-space:pre-wrap;margin:8px 0 0;font-size:12px;color:var(--q-text-secondary);">' + esc(JSON.stringify(response, null, 2)) + '</pre>' +
       '</details>'
     );
@@ -251,7 +262,7 @@
     }
     var keys = Object.keys(map);
     if (!keys.length) {
-      return '<div class="q-text-muted">No upstream test results returned.</div>';
+      return '<div class="q-text-muted">' + esc(tr('netsvc.dns_test_empty', 'No upstream test results returned.')) + '</div>';
     }
     var okCount = 0;
     var rows = keys
@@ -264,21 +275,22 @@
           '  <span class="q-mono">' + esc(server) + '</span>' +
           '  <span style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
           (isOk
-            ? '<span class="ui mini label q-status-success">OK</span>'
-            : '<span class="ui mini label q-status-danger">Failed</span><span class="q-text-danger" style="font-size:12px;">' + esc(val || 'Unreachable') + '</span>') +
+            ? '<span class="ui mini label q-status-success">' + esc(tr('netsvc.status_ok', 'OK')) + '</span>'
+            : '<span class="ui mini label q-status-danger">' + esc(tr('netsvc.status_failed', 'Failed')) + '</span><span class="q-text-danger" style="font-size:12px;">' + esc(val || tr('netsvc.status_unreachable', 'Unreachable')) + '</span>') +
           '  </span>' +
           '</div>'
         );
       })
       .join('');
 
+    var reachableLabel = esc(tr('netsvc.dns_test_reachable', { ok: okCount, total: keys.length }, '{ok} / {total} Reachable'));
     var summaryBadge = okCount === keys.length
-      ? '<span class="ui mini label q-status-success">' + okCount + ' / ' + keys.length + ' Reachable</span>'
-      : '<span class="ui mini label q-status-warning">' + okCount + ' / ' + keys.length + ' Reachable</span>';
+      ? '<span class="ui mini label q-status-success">' + reachableLabel + '</span>'
+      : '<span class="ui mini label q-status-warning">' + reachableLabel + '</span>';
 
     return (
       '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">' +
-      '  <span class="q-text-secondary" style="font-size:12px;font-weight:600;">Upstream Connectivity Check</span>' +
+      '  <span class="q-text-secondary" style="font-size:12px;font-weight:600;">' + esc(tr('netsvc.dns_test_title', 'Upstream Connectivity Check')) + '</span>' +
       summaryBadge +
       '</div>' +
       rows
@@ -290,22 +302,22 @@
     var data = response && typeof response === 'object' ? response : {};
     var valid = data.valid_cert !== false && data.valid_key !== false && data.valid_pair !== false && !data.warning_validation;
     var badge = valid
-      ? '<span class="ui mini label q-status-success">' + (validate ? 'Valid Configuration' : 'Saved') + '</span>'
-      : '<span class="ui mini label q-status-warning">Check Warnings</span>';
+      ? '<span class="ui mini label q-status-success">' + esc(validate ? tr('netsvc.enc_valid_config', 'Valid Configuration') : tr('netsvc.enc_saved', 'Saved')) + '</span>'
+      : '<span class="ui mini label q-status-warning">' + esc(tr('netsvc.enc_check_warnings', 'Check Warnings')) + '</span>';
     var details = [];
-    if (data.subject) details.push('Subject: ' + data.subject);
-    if (data.issuer) details.push('Issuer: ' + data.issuer);
-    if (data.not_after) details.push('Expires: ' + data.not_after);
-    if (data.warning_validation) details.push('Warning: ' + data.warning_validation);
+    if (data.subject) details.push(tr('netsvc.enc_subject', { value: data.subject }, 'Subject: {value}'));
+    if (data.issuer) details.push(tr('netsvc.enc_issuer', { value: data.issuer }, 'Issuer: {value}'));
+    if (data.not_after) details.push(tr('netsvc.enc_expires', { value: data.not_after }, 'Expires: {value}'));
+    if (data.warning_validation) details.push(tr('netsvc.enc_warning', { value: data.warning_validation }, 'Warning: {value}'));
 
     return (
       '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
-      '  <span class="q-text-secondary" style="font-size:12px;">' + (validate ? 'Encryption validation result' : 'Encryption settings saved') + '</span>' +
+      '  <span class="q-text-secondary" style="font-size:12px;">' + esc(validate ? tr('netsvc.enc_validation_result', 'Encryption validation result') : tr('netsvc.enc_settings_saved', 'Encryption settings saved')) + '</span>' +
       badge +
       '</div>' +
       (details.length ? '<div class="q-mono q-text-secondary" style="font-size:12px;margin-top:6px;">' + esc(details.join(' · ')) + '</div>' : '') +
       '<details style="margin-top:8px;">' +
-      '  <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">Raw response JSON</summary>' +
+      '  <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">' + esc(tr('netsvc.raw_response_json', 'Raw response JSON')) + '</summary>' +
       '  <pre class="q-mono" style="white-space:pre-wrap;margin:8px 0 0;font-size:12px;color:var(--q-text-secondary);">' + esc(JSON.stringify(response, null, 2)) + '</pre>' +
       '</details>'
     );
@@ -331,77 +343,78 @@
   }
 
   function renderModalsHtml() {
+    var esc = Hive.format.escapeHtml;
     return (
       '<div class="ui small modal" id="q-scope-modal" role="dialog" aria-labelledby="q-scope-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-scope-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>Edit LAN DHCP Pool <span class="q-mono" id="q-sc-dev"></span></span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '    <span class="q-modal-header-title" id="q-scope-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>' + esc(tr('netsvc.modal_scope_title', 'Edit LAN DHCP Pool')) + ' <span class="q-mono" id="q-sc-dev"></span></span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
       '    <form class="ui form" id="q-scope-form" novalidate>' +
       '      <div class="two fields">' +
-      '        <div class="field required" id="q-sc-start-field"><label for="q-sc-start">Pool Start IP</label><input id="q-sc-start" type="text" class="q-mono"><span class="q-field-error" id="q-sc-start-err" hidden>Enter a valid IPv4 address.</span></div>' +
-      '        <div class="field required" id="q-sc-end-field"><label for="q-sc-end">Pool End IP</label><input id="q-sc-end" type="text" class="q-mono"><span class="q-field-error" id="q-sc-end-err" hidden>Enter a valid IPv4 address.</span></div>' +
+      '        <div class="field required" id="q-sc-start-field"><label for="q-sc-start">' + esc(tr('netsvc.field_pool_start', 'Pool Start IP')) + '</label><input id="q-sc-start" type="text" class="q-mono"><span class="q-field-error" id="q-sc-start-err" hidden>' + esc(tr('netsvc.err_invalid_ipv4', 'Enter a valid IPv4 address.')) + '</span></div>' +
+      '        <div class="field required" id="q-sc-end-field"><label for="q-sc-end">' + esc(tr('netsvc.field_pool_end', 'Pool End IP')) + '</label><input id="q-sc-end" type="text" class="q-mono"><span class="q-field-error" id="q-sc-end-err" hidden>' + esc(tr('netsvc.err_invalid_ipv4', 'Enter a valid IPv4 address.')) + '</span></div>' +
       '      </div>' +
       '      <div class="two fields">' +
-      '        <div class="field"><label for="q-sc-lease">DHCPv4 Lease Duration</label><input id="q-sc-lease" type="number" class="q-mono" min="1" max="720" value="24"><div class="q-field-hint">Hours (1–720).</div></div>' +
-      '        <div class="field" id="q-sc-v6-start-field"><label for="q-sc-v6-start">DHCPv6 Range Start</label><input id="q-sc-v6-start" type="text" class="q-mono" placeholder="fd00::100"><div class="q-field-hint">Leave empty to disable DHCPv6.</div><span class="q-field-error" id="q-sc-v6-start-err" hidden>Enter a valid IPv6 address or leave empty to disable DHCPv6.</span></div>' +
+      '        <div class="field"><label for="q-sc-lease">' + esc(tr('netsvc.field_v4_lease', 'DHCPv4 Lease Duration')) + '</label><input id="q-sc-lease" type="number" class="q-mono" min="1" max="720" value="24"><div class="q-field-hint">' + esc(tr('netsvc.hint_hours_range', 'Hours (1–720).')) + '</div></div>' +
+      '        <div class="field" id="q-sc-v6-start-field"><label for="q-sc-v6-start">' + esc(tr('netsvc.field_v6_start', 'DHCPv6 Range Start')) + '</label><input id="q-sc-v6-start" type="text" class="q-mono" placeholder="fd00::100"><div class="q-field-hint">' + esc(tr('netsvc.hint_v6_start', 'Leave empty to disable DHCPv6.')) + '</div><span class="q-field-error" id="q-sc-v6-start-err" hidden>' + esc(tr('netsvc.err_invalid_v6_start', 'Enter a valid IPv6 address or leave empty to disable DHCPv6.')) + '</span></div>' +
       '      </div>' +
-      '      <div class="field"><label for="q-sc-v6-lease">DHCPv6 Lease Duration</label><input id="q-sc-v6-lease" type="number" class="q-mono" min="1" max="720" value="24"><div class="q-field-hint">Hours (1–720).</div></div>' +
+      '      <div class="field"><label for="q-sc-v6-lease">' + esc(tr('netsvc.field_v6_lease', 'DHCPv6 Lease Duration')) + '</label><input id="q-sc-v6-lease" type="number" class="q-mono" min="1" max="720" value="24"><div class="q-field-hint">' + esc(tr('netsvc.hint_hours_range', 'Hours (1–720).')) + '</div></div>' +
       '      <div class="field" id="q-sc-opts-field">' +
-      '        <label for="q-sc-opts">Custom DHCPv4 Options</label>' +
+      '        <label for="q-sc-opts">' + esc(tr('netsvc.field_custom_opts', 'Custom DHCPv4 Options')) + '</label>' +
       '        <textarea id="q-sc-opts" rows="3" class="q-mono" placeholder="42 ip 192.168.10.1&#10;6 ips 192.168.10.1,1.1.1.1&#10;66 text 192.168.10.50"></textarea>' +
-      '        <div class="q-field-hint">One per line: <code>&lt;code 1-254&gt; &lt;ip|ips|text|hex&gt; &lt;value&gt;</code></div>' +
+      '        <div class="q-field-hint">' + esc(tr('netsvc.hint_custom_opts', 'One per line:')) + ' <code>&lt;code 1-254&gt; &lt;ip|ips|text|hex&gt; &lt;value&gt;</code></div>' +
       '        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">' +
-      '          <button type="button" class="ui mini basic button q-dhcp-opt-preset" data-opt="42 ip {LAN_IP}">+ Opt 42 NTP (Router)</button>' +
-      '          <button type="button" class="ui mini basic button q-dhcp-opt-preset" data-opt="6 ips {LAN_IP},1.1.1.1">+ Opt 6 DNS List</button>' +
-      '          <button type="button" class="ui mini basic button q-dhcp-opt-preset" data-opt="66 text {LAN_IP}">+ Opt 66 TFTP Server</button>' +
+      '          <button type="button" class="ui mini basic button q-dhcp-opt-preset" data-opt="42 ip {LAN_IP}">' + esc(tr('netsvc.opt_preset_ntp', '+ Opt 42 NTP (Router)')) + '</button>' +
+      '          <button type="button" class="ui mini basic button q-dhcp-opt-preset" data-opt="6 ips {LAN_IP},1.1.1.1">' + esc(tr('netsvc.opt_preset_dns', '+ Opt 6 DNS List')) + '</button>' +
+      '          <button type="button" class="ui mini basic button q-dhcp-opt-preset" data-opt="66 text {LAN_IP}">' + esc(tr('netsvc.opt_preset_tftp', '+ Opt 66 TFTP Server')) + '</button>' +
       '        </div>' +
-      '        <span class="q-field-error" id="q-sc-opts-err" hidden>Each line must match "&lt;1-254&gt; &lt;ip|ips|text|hex&gt; &lt;value&gt;".</span>' +
+      '        <span class="q-field-error" id="q-sc-opts-err" hidden>' + esc(tr('netsvc.err_invalid_opts', 'Each line must match "<1-254> <ip|ips|text|hex> <value>".')) + '</span>' +
       '      </div>' +
-      '      <div class="field" style="margin-bottom:0;"><div class="ui toggle checkbox" id="q-sc-enabled-chk"><input type="checkbox" id="q-sc-enabled"><label for="q-sc-enabled">Enable LAN DHCPv4 Server</label></div></div>' +
+      '      <div class="field" style="margin-bottom:0;"><div class="ui toggle checkbox" id="q-sc-enabled-chk"><input type="checkbox" id="q-sc-enabled"><label for="q-sc-enabled">' + esc(tr('netsvc.field_enable_dhcp', 'Enable LAN DHCPv4 Server')) + '</label></div></div>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
-      '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-sc-save-btn">Save DHCP Pool</button>' +
+      '    <button type="button" class="ui secondary cancel button">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+      '    <button type="button" class="ui primary button" id="q-sc-save-btn">' + esc(tr('netsvc.btn_save_pool', 'Save DHCP Pool')) + '</button>' +
       '  </div>' +
       '</div>' +
 
       '<div class="ui small modal" id="q-res-modal" role="dialog" aria-labelledby="q-res-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-res-title"><i data-lucide="pin" class="q-icon q-text-accent"></i><span id="q-res-heading">Add Static DHCP Lease</span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '    <span class="q-modal-header-title" id="q-res-title"><i data-lucide="pin" class="q-icon q-text-accent"></i><span id="q-res-heading">' + esc(tr('netsvc.modal_res_add_title', 'Add Static DHCP Lease')) + '</span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
       '    <form class="ui form" id="q-res-form" novalidate>' +
-      '      <div class="field required" id="q-res-host-field"><label for="q-res-host">Client Hostname</label><input id="q-res-host" type="text" class="q-mono" placeholder="nas-01"><span class="q-field-error" id="q-res-host-err" hidden>Enter a valid hostname.</span></div>' +
+      '      <div class="field required" id="q-res-host-field"><label for="q-res-host">' + esc(tr('netsvc.field_client_hostname', 'Client Hostname')) + '</label><input id="q-res-host" type="text" class="q-mono" placeholder="nas-01"><span class="q-field-error" id="q-res-host-err" hidden>' + esc(tr('netsvc.err_invalid_hostname', 'Enter a valid hostname.')) + '</span></div>' +
       '      <div class="two fields" style="margin-bottom:0;">' +
-      '        <div class="field required" id="q-res-mac-field"><label for="q-res-mac">MAC Address</label><input id="q-res-mac" type="text" class="q-mono" placeholder="02:11:22:33:44:55"><span class="q-field-error" id="q-res-mac-err" hidden>Enter a valid MAC (AA:BB:CC:DD:EE:FF).</span></div>' +
-      '        <div class="field required" id="q-res-ip-field"><label for="q-res-ip">Pinned IPv4 Address</label><input id="q-res-ip" type="text" class="q-mono" placeholder="192.168.10.20"><span class="q-field-error" id="q-res-ip-err" hidden>Enter a valid IPv4 address.</span></div>' +
+      '        <div class="field required" id="q-res-mac-field"><label for="q-res-mac">' + esc(tr('netsvc.field_mac_addr', 'MAC Address')) + '</label><input id="q-res-mac" type="text" class="q-mono" placeholder="02:11:22:33:44:55"><span class="q-field-error" id="q-res-mac-err" hidden>' + esc(tr('netsvc.err_invalid_mac', 'Enter a valid MAC (AA:BB:CC:DD:EE:FF).')) + '</span></div>' +
+      '        <div class="field required" id="q-res-ip-field"><label for="q-res-ip">' + esc(tr('netsvc.field_pinned_ip', 'Pinned IPv4 Address')) + '</label><input id="q-res-ip" type="text" class="q-mono" placeholder="192.168.10.20"><span class="q-field-error" id="q-res-ip-err" hidden>' + esc(tr('netsvc.err_invalid_ipv4', 'Enter a valid IPv4 address.')) + '</span></div>' +
       '      </div>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
-      '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-res-save-btn">Save Static Lease</button>' +
+      '    <button type="button" class="ui secondary cancel button">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+      '    <button type="button" class="ui primary button" id="q-res-save-btn">' + esc(tr('netsvc.btn_save_res', 'Save Static Lease')) + '</button>' +
       '  </div>' +
       '</div>' +
 
       '<div class="ui small modal" id="q-dns-ov-modal" role="dialog" aria-labelledby="q-dns-ov-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-dns-ov-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span id="q-dns-ov-heading">Add DNS Rewrite</span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '    <span class="q-modal-header-title" id="q-dns-ov-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span id="q-dns-ov-heading">' + esc(tr('netsvc.modal_dns_add_title', 'Add DNS Rewrite')) + '</span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
       '    <form class="ui form" id="q-dns-ov-form" novalidate>' +
-      '      <div class="field required" id="q-dns-host-field"><label for="q-dns-host">Domain / FQDN</label><input id="q-dns-host" type="text" class="q-mono" placeholder="homeassistant.lan"><div class="q-field-hint">Exact domain or wildcard (e.g. <code>*.lan</code>).</div><span class="q-field-error" id="q-dns-host-err" hidden>Enter a valid hostname or domain.</span></div>' +
-      '      <div class="field required" id="q-dns-val-field" style="margin-bottom:0;"><label for="q-dns-val">Answer</label><input id="q-dns-val" type="text" class="q-mono" placeholder="192.168.10.25"><div class="q-field-hint">IPv4, IPv6, or CNAME target hostname.</div><span class="q-field-error" id="q-dns-val-err" hidden>Enter a valid IP address or target domain.</span></div>' +
+      '      <div class="field required" id="q-dns-host-field"><label for="q-dns-host">' + esc(tr('netsvc.field_domain_fqdn', 'Domain / FQDN')) + '</label><input id="q-dns-host" type="text" class="q-mono" placeholder="homeassistant.lan"><div class="q-field-hint">' + esc(tr('netsvc.hint_domain_fqdn', 'Exact domain or wildcard (e.g. *.lan).')) + '</div><span class="q-field-error" id="q-dns-host-err" hidden>' + esc(tr('netsvc.err_invalid_domain', 'Enter a valid hostname or domain.')) + '</span></div>' +
+      '      <div class="field required" id="q-dns-val-field" style="margin-bottom:0;"><label for="q-dns-val">' + esc(tr('netsvc.field_answer', 'Answer')) + '</label><input id="q-dns-val" type="text" class="q-mono" placeholder="192.168.10.25"><div class="q-field-hint">' + esc(tr('netsvc.hint_answer', 'IPv4, IPv6, or CNAME target hostname.')) + '</div><span class="q-field-error" id="q-dns-val-err" hidden>' + esc(tr('netsvc.err_invalid_answer', 'Enter a valid IP address or target domain.')) + '</span></div>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
-      '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-dns-ov-save-btn">Save Rewrite</button>' +
+      '    <button type="button" class="ui secondary cancel button">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+      '    <button type="button" class="ui primary button" id="q-dns-ov-save-btn">' + esc(tr('netsvc.btn_save_rewrite', 'Save Rewrite')) + '</button>' +
       '  </div>' +
       '</div>'
     );
@@ -424,21 +437,23 @@
         var used = leases.length;
         var pct = used > 0 ? Math.min(100, Math.max(2, Math.round((used / Math.max(1, sc.poolSize)) * 100))) : 0;
         var dhcpOpts = state.dhcp.options || [];
-        var optsSummary = dhcpOpts.length ? dhcpOpts.join(' · ') : 'Default (Router DNS + Gateway)';
+        var optsSummary = dhcpOpts.length ? dhcpOpts.join(' · ') : tr('netsvc.opts_default_summary', 'Default (Router DNS + Gateway)');
         var dhcpV6 = state.dhcp.v6 || {};
-        var v6Summary = dhcpV6.rangeStart ? dhcpV6.rangeStart + ' · Lease ' + (dhcpV6.leaseHours || 24) + 'h' : 'Disabled';
+        var v6Summary = dhcpV6.rangeStart
+          ? tr('netsvc.v6_summary', { start: dhcpV6.rangeStart, hours: dhcpV6.leaseHours || 24 }, '{start} · Lease {hours}h')
+          : tr('common.disabled', 'Disabled');
         return (
           '<div class="q-card">' +
           '  <div class="q-iface-card-top">' +
-          '    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="q-iface-dev q-mono">' + esc(sc.iface) + '</span> <span class="ui label q-net-lan q-badge-square q-mono">LAN</span> <span class="ui label ' + (sc.enabled ? 'q-status-success' : '') + '">' + (sc.enabled ? 'DHCP Active' : 'Disabled') + '</span></div>' +
-          '    <button type="button" class="ui mini secondary button q-sc-edit-btn" data-id="' + esc(sc.id) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i><span>Edit Pool &amp; Options</span></button>' +
+          '    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="q-iface-dev q-mono">' + esc(sc.iface) + '</span> <span class="ui label q-net-lan q-badge-square q-mono">LAN</span> <span class="ui label ' + (sc.enabled ? 'q-status-success' : '') + '">' + esc(sc.enabled ? tr('netsvc.dhcp_active', 'DHCP Active') : tr('common.disabled', 'Disabled')) + '</span></div>' +
+          '    <button type="button" class="ui mini secondary button q-sc-edit-btn" data-id="' + esc(sc.id) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_edit_pool', 'Edit Pool & Options')) + '</span></button>' +
           '  </div>' +
           '  <div class="q-kv-list" style="margin-bottom:10px;">' +
-          '    <div class="q-kv-row"><span class="q-kv-label">Pool Range</span><span class="q-kv-value q-mono">' + esc(sc.rangeStart + ' – ' + sc.rangeEnd) + '</span></div>' +
-          '    <div class="q-kv-row"><span class="q-kv-label">Gateway / DNS</span><span class="q-kv-value q-mono">' + esc(sc.gatewayIp || sc.dnsServer) + ' · Lease ' + esc(String(sc.leaseHours)) + 'h</span></div>' +
-          '    <div class="q-kv-row"><span class="q-kv-label">Custom DHCP Options</span><span class="q-kv-value q-mono">' + esc(optsSummary) + '</span></div>' +
-          '    <div class="q-kv-row"><span class="q-kv-label">DHCPv6 Pool</span><span class="q-kv-value q-mono">' + esc(v6Summary) + '</span></div>' +
-          '    <div class="q-kv-row"><span class="q-kv-label">Active Leases</span><span class="q-kv-value q-mono">' + used + ' / ' + sc.poolSize + '</span></div>' +
+          '    <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('netsvc.kv_pool_range', 'Pool Range')) + '</span><span class="q-kv-value q-mono">' + esc(sc.rangeStart + ' – ' + sc.rangeEnd) + '</span></div>' +
+          '    <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('netsvc.kv_gateway_dns', 'Gateway / DNS')) + '</span><span class="q-kv-value q-mono">' + esc(tr('netsvc.gw_lease_summary', { gw: sc.gatewayIp || sc.dnsServer, hours: sc.leaseHours }, '{gw} · Lease {hours}h')) + '</span></div>' +
+          '    <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('netsvc.kv_custom_opts', 'Custom DHCP Options')) + '</span><span class="q-kv-value q-mono">' + esc(optsSummary) + '</span></div>' +
+          '    <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('netsvc.kv_v6_pool', 'DHCPv6 Pool')) + '</span><span class="q-kv-value q-mono">' + esc(v6Summary) + '</span></div>' +
+          '    <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('netsvc.kv_active_leases', 'Active Leases')) + '</span><span class="q-kv-value q-mono">' + used + ' / ' + sc.poolSize + '</span></div>' +
           '  </div>' +
           '  <div class="ui tiny ' + (sc.enabled ? 'success' : '') + ' progress" data-percent="' + pct + '"><div class="bar" style="width:' + pct + '%;min-width:0;' + (pct === 0 ? 'display:none;' : '') + '"></div></div>' +
           '</div>'
@@ -463,17 +478,17 @@
               '  <td class="q-mono q-text-secondary">' + esc(l.mac) + '</td>' +
               '  <td>' + esc(l.hostname) + '</td>' +
               '  <td><span class="ui label q-net-lan q-badge-square q-mono">' + esc(l.iface) + '</span></td>' +
-              '  <td class="q-mono q-text-muted">' + esc(l.expires || 'Active') + '</td>' +
+              '  <td class="q-mono q-text-muted">' + esc(l.expires || tr('common.active', 'Active')) + '</td>' +
               '  <td>' +
               (pinned
-                ? '<span class="ui label q-status-success">Pinned</span>'
-                : '<button type="button" class="ui mini secondary button q-promote-lease-btn" data-id="' + esc(l.id) + '"><i data-lucide="pin" class="q-icon q-icon-sm"></i><span>Pin Static</span></button>') +
+                ? '<span class="ui label q-status-success">' + esc(tr('netsvc.badge_pinned', 'Pinned')) + '</span>'
+                : '<button type="button" class="ui mini secondary button q-promote-lease-btn" data-id="' + esc(l.id) + '"><i data-lucide="pin" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_pin_static', 'Pin Static')) + '</span></button>') +
               '  </td>' +
               '</tr>'
             );
           })
           .join('')
-      : '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-text-muted);">No active dynamic DHCP leases.</td></tr>';
+      : '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-text-muted);">' + esc(tr('netsvc.leases_empty', 'No active dynamic DHCP leases.')) + '</td></tr>';
     state.$root.find('#q-dhcp-leases-tbody').html(leaseRows);
 
     var resRows = reservations
@@ -485,15 +500,15 @@
           '  <td class="q-mono q-text-secondary">' + esc(r.mac) + '</td>' +
           '  <td><span class="ui label q-badge-square q-mono">' + esc(r.iface) + '</span></td>' +
           '  <td><div class="q-row-actions">' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-res-wol-btn" data-mac="' + esc(r.mac) + '" data-iface="' + esc(r.iface) + '" title="Send Wake-on-LAN Magic Packet" aria-label="Wake ' + esc(r.hostname) + '"><i data-lucide="zap" class="q-icon q-icon-sm q-text-accent"></i></button>' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-res-edit-btn" data-id="' + esc(r.id) + '" aria-label="Edit static lease ' + esc(r.hostname) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-res-del-btn" data-id="' + esc(r.id) + '" aria-label="Delete static lease ' + esc(r.hostname) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-res-wol-btn" data-mac="' + esc(r.mac) + '" data-iface="' + esc(r.iface) + '" title="' + esc(tr('netsvc.wol_tooltip', 'Send Wake-on-LAN Magic Packet')) + '" aria-label="' + esc(tr('netsvc.aria_wake_host', { host: r.hostname }, 'Wake {host}')) + '"><i data-lucide="zap" class="q-icon q-icon-sm q-text-accent"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-res-edit-btn" data-id="' + esc(r.id) + '" aria-label="' + esc(tr('netsvc.aria_edit_res', { host: r.hostname }, 'Edit static lease {host}')) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-res-del-btn" data-id="' + esc(r.id) + '" aria-label="' + esc(tr('netsvc.aria_del_res', { host: r.hostname }, 'Delete static lease {host}')) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
           '  </div></td>' +
           '</tr>'
         );
       })
       .join('');
-    state.$root.find('#q-dhcp-res-tbody').html(resRows || '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">No static MAC reservations configured.</td></tr>');
+    state.$root.find('#q-dhcp-res-tbody').html(resRows || '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">' + esc(tr('netsvc.res_empty', 'No static MAC reservations configured.')) + '</td></tr>');
 
     var $dnsForm = state.$root.find('#q-dns-settings-form');
     var dnsEditing = $dnsForm.length && $dnsForm[0].contains(document.activeElement);
@@ -522,7 +537,8 @@
       state.$root.find('#q-dns-edns-custom-chk').checkbox(state.dns.ednsCsUseCustom ? 'set checked' : 'set unchecked');
       state.$root.find('#q-dns-edns-custom-ip').val(state.dns.ednsCsCustomIp || '');
       state.$root.find('#q-dns-local-ptr').val((state.dns.localPtrUpstreams || []).join('\n'));
-      state.$root.find('#q-dns-local-ptr-defaults').text('Default private PTR resolvers: ' + ((state.dns.defaultLocalPtrUpstreams || []).join(', ') || 'NetBee DNS defaults'));
+      var defaultPtrs = (state.dns.defaultLocalPtrUpstreams || []).join(', ') || tr('netsvc.dns_netbee_defaults', 'NetBee DNS defaults');
+      state.$root.find('#q-dns-local-ptr-defaults').text(tr('netsvc.dns_local_ptr_defaults', { resolvers: defaultPtrs }, 'Default private PTR resolvers: {resolvers}'));
       state.$root.find('#q-dns-upstream-file').val(state.dns.upstreamDnsFile || '');
       state.$root.find('#q-dns-sec-chk').checkbox(state.dns.dnssecEnabled ? 'set checked' : 'set unchecked');
       state.$root.find('#q-dns-optcache-chk').checkbox(state.dns.cacheOptimistic !== false ? 'set checked' : 'set unchecked');
@@ -566,14 +582,14 @@
           '  <td><span class="ui label q-net-lan q-badge-square q-mono">' + esc(ov.type) + '</span></td>' +
           '  <td class="q-mono">' + esc(ov.value) + '</td>' +
           '  <td><div class="q-row-actions">' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-dns-edit-btn" data-id="' + esc(ov.id) + '" aria-label="Edit DNS rewrite ' + esc(ov.hostname) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-dns-del-btn" data-id="' + esc(ov.id) + '" aria-label="Delete DNS rewrite ' + esc(ov.hostname) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-dns-edit-btn" data-id="' + esc(ov.id) + '" aria-label="' + esc(tr('netsvc.aria_edit_dns', { host: ov.hostname }, 'Edit DNS rewrite {host}')) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-dns-del-btn" data-id="' + esc(ov.id) + '" aria-label="' + esc(tr('netsvc.aria_del_dns', { host: ov.hostname }, 'Delete DNS rewrite {host}')) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
           '  </div></td>' +
           '</tr>'
         );
       })
       .join('');
-    state.$root.find('#q-dns-ov-tbody').html(ovRows || '<tr><td colspan="4" style="text-align:center;padding:24px;color:var(--q-text-muted);">No local DNS rewrites configured.</td></tr>');
+    state.$root.find('#q-dns-ov-tbody').html(ovRows || '<tr><td colspan="4" style="text-align:center;padding:24px;color:var(--q-text-muted);">' + esc(tr('netsvc.dns_rewrites_empty', 'No local DNS rewrites configured.')) + '</td></tr>');
 
     if (Hive.icons) Hive.icons.render();
   }
@@ -611,8 +627,8 @@
 
     var ok = true;
     $('#q-sc-start-field, #q-sc-end-field, #q-sc-v6-start-field, #q-sc-opts-field').removeClass('error');
-    $('#q-sc-start-err').text('Enter a valid IPv4 address.').attr('hidden', true);
-    $('#q-sc-end-err').text('Enter a valid IPv4 address.').attr('hidden', true);
+    $('#q-sc-start-err').text(tr('netsvc.err_invalid_ipv4', 'Enter a valid IPv4 address.')).attr('hidden', true);
+    $('#q-sc-end-err').text(tr('netsvc.err_invalid_ipv4', 'Enter a valid IPv4 address.')).attr('hidden', true);
     $('#q-sc-v6-start-err').attr('hidden', true);
     $('#q-sc-opts-err').attr('hidden', true);
 
@@ -630,7 +646,7 @@
     }
     if (ok && v.ipv4ToInt(rangeStart) > v.ipv4ToInt(rangeEnd)) {
       $('#q-sc-end-field').addClass('error');
-      $('#q-sc-end-err').text('End IP must be >= Start IP.').removeAttr('hidden');
+      $('#q-sc-end-err').text(tr('netsvc.err_end_before_start', 'End IP must be >= Start IP.')).removeAttr('hidden');
       ok = false;
     }
     if (ok && Hive.store) {
@@ -645,15 +661,15 @@
         var gwInt = v.ipv4ToInt(lanIp);
         if (((sInt & maskInt) >>> 0) !== netInt) {
           $('#q-sc-start-field').addClass('error');
-          $('#q-sc-start-err').text('Start IP must belong to LAN subnet (' + lanIp + '/' + lanMask + ').').removeAttr('hidden');
+          $('#q-sc-start-err').text(tr('netsvc.err_start_outside_lan', { ip: lanIp, mask: lanMask }, 'Start IP must belong to LAN subnet ({ip}/{mask}).')).removeAttr('hidden');
           ok = false;
         } else if (((eInt & maskInt) >>> 0) !== netInt) {
           $('#q-sc-end-field').addClass('error');
-          $('#q-sc-end-err').text('End IP must belong to LAN subnet (' + lanIp + '/' + lanMask + ').').removeAttr('hidden');
+          $('#q-sc-end-err').text(tr('netsvc.err_end_outside_lan', { ip: lanIp, mask: lanMask }, 'End IP must belong to LAN subnet ({ip}/{mask}).')).removeAttr('hidden');
           ok = false;
         } else if (gwInt >= sInt && gwInt <= eInt) {
           $('#q-sc-start-field').addClass('error');
-          $('#q-sc-start-err').text('Pool range cannot include the router LAN IP (' + lanIp + ').').removeAttr('hidden');
+          $('#q-sc-start-err').text(tr('netsvc.err_pool_includes_gw', { ip: lanIp }, 'Pool range cannot include the router LAN IP ({ip}).')).removeAttr('hidden');
           ok = false;
         }
       }
@@ -662,15 +678,15 @@
 
     Hive.services.dhcpDns.updateScope(state.editingScopeId, { rangeStart: rangeStart, rangeEnd: rangeEnd, leaseHours: leaseHours, v6RangeStart: v6RangeStart, v6LeaseHours: v6LeaseHours, options: optLines, enabled: enabled }).then(function () {
       $('#q-scope-modal').modal('hide');
-      Hive.ui.notify({ title: 'DHCP Pool Saved', message: 'Click Apply Changes to update LAN DHCP pool & options.', type: 'info' });
-    }).catch(function (err) { notifyError('DHCP Pool Save Failed', err); });
+      Hive.ui.notify({ title: tr('netsvc.toast_pool_saved_title', 'DHCP Pool Saved'), message: tr('netsvc.toast_pool_saved_msg', 'Click Apply Changes to update LAN DHCP pool & options.'), type: 'info' });
+    }).catch(function (err) { notifyError(tr('netsvc.err_pool_save_failed', 'DHCP Pool Save Failed'), err); });
   }
 
   function openResModal(id) {
     state.editingResId = id || null;
     var reservations = (state.dhcp && state.dhcp.reservations) || [];
     var r = id ? reservations.find(function (x) { return x.id === id; }) : null;
-    $('#q-res-heading').text(r ? 'Edit Static DHCP Lease' : 'Add Static DHCP Lease');
+    $('#q-res-heading').text(r ? tr('netsvc.modal_res_edit_title', 'Edit Static DHCP Lease') : tr('netsvc.modal_res_add_title', 'Add Static DHCP Lease'));
     $('#q-res-host').val(r ? r.hostname : '');
     $('#q-res-mac').val(r ? r.mac : '');
     $('#q-res-ip').val(r ? r.ip : '');
@@ -687,9 +703,9 @@
 
     var ok = true;
     $('#q-res-host-field, #q-res-mac-field, #q-res-ip-field').removeClass('error');
-    $('#q-res-host-err').text('Enter a valid hostname.').attr('hidden', true);
-    $('#q-res-mac-err').text('Enter a valid MAC (AA:BB:CC:DD:EE:FF).').attr('hidden', true);
-    $('#q-res-ip-err').text('Enter a valid IPv4 address.').attr('hidden', true);
+    $('#q-res-host-err').text(tr('netsvc.err_invalid_hostname', 'Enter a valid hostname.')).attr('hidden', true);
+    $('#q-res-mac-err').text(tr('netsvc.err_invalid_mac', 'Enter a valid MAC (AA:BB:CC:DD:EE:FF).')).attr('hidden', true);
+    $('#q-res-ip-err').text(tr('netsvc.err_invalid_ipv4', 'Enter a valid IPv4 address.')).attr('hidden', true);
     if (!v.isHostname(hostname)) { $('#q-res-host-field').addClass('error'); $('#q-res-host-err').removeAttr('hidden'); ok = false; }
     if (!v.isMAC(mac)) { $('#q-res-mac-field').addClass('error'); $('#q-res-mac-err').removeAttr('hidden'); ok = false; }
     if (!v.isIPv4(ip)) { $('#q-res-ip-field').addClass('error'); $('#q-res-ip-err').removeAttr('hidden'); ok = false; }
@@ -698,12 +714,12 @@
       var dupIp = state.dhcp.reservations.some(function (r) { return r.id !== state.editingResId && r.ip === ip; });
       if (dupMac) {
         $('#q-res-mac-field').addClass('error');
-        $('#q-res-mac-err').text('This MAC address already has a static reservation.').removeAttr('hidden');
+        $('#q-res-mac-err').text(tr('netsvc.err_dup_mac', 'This MAC address already has a static reservation.')).removeAttr('hidden');
         ok = false;
       }
       if (dupIp) {
         $('#q-res-ip-field').addClass('error');
-        $('#q-res-ip-err').text('This IPv4 address is already assigned to another reservation.').removeAttr('hidden');
+        $('#q-res-ip-err').text(tr('netsvc.err_dup_ip', 'This IPv4 address is already assigned to another reservation.')).removeAttr('hidden');
         ok = false;
       }
     }
@@ -712,15 +728,15 @@
     Hive.services.dhcpDns.saveReservation({ id: state.editingResId, hostname: hostname, mac: mac, ip: ip }).then(function () {
       $('#q-res-modal').modal('hide');
       $('#q-svc-tabs-ctx .ui.secondary.pointing.menu .item[data-tab="reservations"]').tab('change tab', 'reservations');
-      Hive.ui.notify({ title: 'Static Lease Saved', message: hostname + ' (' + ip + ') ready — click Apply Changes.', type: 'success' });
-    }).catch(function (err) { notifyError('Static Lease Save Failed', err); });
+      Hive.ui.notify({ title: tr('netsvc.toast_res_saved_title', 'Static Lease Saved'), message: tr('netsvc.toast_res_saved_msg', { host: hostname, ip: ip }, '{host} ({ip}) ready — click Apply Changes.'), type: 'success' });
+    }).catch(function (err) { notifyError(tr('netsvc.err_res_save_failed', 'Static Lease Save Failed'), err); });
   }
 
   function openDnsOvModal(id) {
     state.editingDnsId = id || null;
     var overrides = (state.dns && state.dns.overrides) || [];
     var ov = id ? overrides.find(function (x) { return x.id === id; }) : null;
-    $('#q-dns-ov-heading').text(ov ? 'Edit DNS Rewrite' : 'Add DNS Rewrite');
+    $('#q-dns-ov-heading').text(ov ? tr('netsvc.modal_dns_edit_title', 'Edit DNS Rewrite') : tr('netsvc.modal_dns_add_title', 'Add DNS Rewrite'));
     $('#q-dns-host').val(ov ? ov.hostname : '');
     $('#q-dns-val').val(ov ? ov.value : '');
     $('#q-dns-host-field, #q-dns-val-field').removeClass('error');
@@ -742,7 +758,7 @@
     if (!validRewriteHost) { $('#q-dns-host-field').addClass('error'); $('#q-dns-host-err').removeAttr('hidden'); ok = false; }
     if (!v.isIPv4(value) && !v.isIPv6(value) && !v.isHostname(value)) {
       $('#q-dns-val-field').addClass('error');
-      $('#q-dns-val-err').text('Enter a valid IPv4, IPv6, or hostname target.').removeAttr('hidden');
+      $('#q-dns-val-err').text(tr('netsvc.err_invalid_dns_target', 'Enter a valid IPv4, IPv6, or hostname target.')).removeAttr('hidden');
       ok = false;
     }
     if (ok && state.dns && Array.isArray(state.dns.overrides)) {
@@ -753,7 +769,7 @@
       });
       if (dupRewrite) {
         $('#q-dns-val-field').addClass('error');
-        $('#q-dns-val-err').text('An identical rewrite rule already exists.').removeAttr('hidden');
+        $('#q-dns-val-err').text(tr('netsvc.err_dup_rewrite', 'An identical rewrite rule already exists.')).removeAttr('hidden');
         ok = false;
       }
     }
@@ -766,8 +782,8 @@
       if (rewritesEl && typeof rewritesEl.scrollIntoView === 'function') {
         rewritesEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
-      Hive.ui.notify({ title: 'DNS Rewrite Saved', message: hostname + ' -> ' + value + ' (click Apply Changes).', type: 'success' });
-    }).catch(function (err) { notifyError('DNS Rewrite Save Failed', err); });
+      Hive.ui.notify({ title: tr('netsvc.toast_dns_saved_title', 'DNS Rewrite Saved'), message: tr('netsvc.toast_dns_saved_msg', { host: hostname, value: value }, '{host} -> {value} (click Apply Changes).'), type: 'success' });
+    }).catch(function (err) { notifyError(tr('netsvc.err_dns_save_failed', 'DNS Rewrite Save Failed'), err); });
   }
 
   function loadAndRender() {
@@ -779,7 +795,7 @@
       state.interfaces = data.interfaces;
       renderActiveTab();
     }).catch(function (err) {
-      if (state.$root && token === state.mountToken) notifyError('DHCP & DNS Refresh Failed', err);
+      if (state.$root && token === state.mountToken) notifyError(tr('netsvc.err_refresh_failed', 'DHCP & DNS Refresh Failed'), err);
     });
   }
 
@@ -795,21 +811,22 @@
       state.dhcp = data.dhcp;
       state.dns = data.dns;
       state.interfaces = data.interfaces;
+      var esc = Hive.format.escapeHtml;
 
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
-        '    <h1 class="q-page-title">DHCP &amp; DNS Services</h1>' +
-        '    <p class="q-page-subtitle">Manage LAN DHCP leases, static IP reservations, encrypted upstream DNS, and local rewrites.</p>' +
+        '    <h1 class="q-page-title">' + esc(tr('netsvc.page_title', 'DHCP & DNS Services')) + '</h1>' +
+        '    <p class="q-page-subtitle">' + esc(tr('netsvc.page_subtitle', 'Manage LAN DHCP leases, static IP reservations, encrypted upstream DNS, and local rewrites.')) + '</p>' +
         '  </div>' +
         '</div>' +
 
         '<div id="q-svc-tabs-ctx">' +
         '  <div class="q-zone-tabs-bar">' +
         '    <div class="ui secondary pointing menu" data-tab-context="#q-svc-tabs-ctx">' +
-        '      <a class="item active" data-tab="leases">LAN DHCP Pool &amp; Leases <span class="ui label q-mono" data-svc-count="leases">0</span></a>' +
-        '      <a class="item" data-tab="reservations">Static Leases <span class="ui label q-mono" data-svc-count="reservations">0</span></a>' +
-        '      <a class="item" data-tab="dns">Upstream DNS &amp; Rewrites <span class="ui label q-mono" data-svc-count="dns">0</span></a>' +
+        '      <a class="item active" data-tab="leases">' + esc(tr('netsvc.tab_leases', 'LAN DHCP Pool & Leases')) + ' <span class="ui label q-mono" data-svc-count="leases">0</span></a>' +
+        '      <a class="item" data-tab="reservations">' + esc(tr('netsvc.tab_reservations', 'Static Leases')) + ' <span class="ui label q-mono" data-svc-count="reservations">0</span></a>' +
+        '      <a class="item" data-tab="dns">' + esc(tr('netsvc.tab_dns', 'Upstream DNS & Rewrites')) + ' <span class="ui label q-mono" data-svc-count="dns">0</span></a>' +
         '    </div>' +
         '  </div>' +
 
@@ -818,16 +835,16 @@
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '      <div class="q-toolbar">' +
         '        <div class="q-toolbar-left">' +
-        '          <h2 class="q-card-title" style="margin-right:12px;">Active DHCP Leases</h2>' +
-        '          <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-lease-search" aria-label="Filter active DHCP leases" placeholder="Filter IP, MAC, hostname..."></div>' +
+        '          <h2 class="q-card-title" style="margin-right:12px;">' + esc(tr('netsvc.leases_title', 'Active DHCP Leases')) + '</h2>' +
+        '          <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-lease-search" aria-label="' + esc(tr('netsvc.leases_filter_aria', 'Filter active DHCP leases')) + '" placeholder="' + esc(tr('netsvc.leases_filter_placeholder', 'Filter IP, MAC, hostname...')) + '"></div>' +
         '        </div>' +
         '        <div class="q-toolbar-right">' +
-        '          <button type="button" class="ui mini secondary button" id="q-dhcp-leases-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Leases</span></button>' +
+        '          <button type="button" class="ui mini secondary button" id="q-dhcp-leases-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_refresh_leases', 'Refresh Leases')) + '</span></button>' +
         '        </div>' +
         '      </div>' +
         '      <div class="q-table-wrap">' +
         '        <table class="ui selectable striped table">' +
-        '          <thead><tr><th>IPv4 Address</th><th>MAC Address</th><th>Hostname</th><th>Interface</th><th>Expires</th><th style="width:128px;">Static</th></tr></thead>' +
+        '          <thead><tr><th>' + esc(tr('netsvc.col_ipv4_addr', 'IPv4 Address')) + '</th><th>' + esc(tr('netsvc.col_mac_addr', 'MAC Address')) + '</th><th>' + esc(tr('netsvc.col_hostname', 'Hostname')) + '</th><th>' + esc(tr('common.interface', 'Interface')) + '</th><th>' + esc(tr('netsvc.col_expires', 'Expires')) + '</th><th style="width:128px;">' + esc(tr('common.static', 'Static')) + '</th></tr></thead>' +
         '          <tbody id="q-dhcp-leases-tbody"></tbody>' +
         '        </table>' +
         '      </div>' +
@@ -835,33 +852,33 @@
         '    <div class="q-card">' +
         '      <div class="q-collapsible-toggle-bar">' +
         '        <div>' +
-        '          <h2 class="q-card-title"><i data-lucide="wrench" class="q-icon q-text-accent"></i><span>Advanced DHCP Diagnostics &amp; Recovery</span></h2>' +
-        '          <p class="q-card-subtitle">Probe interfaces for rogue DHCP servers, inspect raw interface capabilities, or reset DHCP leases.</p>' +
+        '          <h2 class="q-card-title"><i data-lucide="wrench" class="q-icon q-text-accent"></i><span>' + esc(tr('netsvc.diag_card_title', 'Advanced DHCP Diagnostics & Recovery')) + '</span></h2>' +
+        '          <p class="q-card-subtitle">' + esc(tr('netsvc.diag_card_subtitle', 'Probe interfaces for rogue DHCP servers, inspect raw interface capabilities, or reset DHCP leases.')) + '</p>' +
         '        </div>' +
-        '        <button type="button" class="ui secondary small button q-adv-toggle-btn" id="q-dhcp-diag-toggle" data-target="#q-dhcp-diag-body" data-show-label="Show DHCP Diagnostics" data-hide-label="Hide DHCP Diagnostics" aria-expanded="false">' +
-        '          <i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>Show DHCP Diagnostics</span>' +
+        '        <button type="button" class="ui secondary small button q-adv-toggle-btn" id="q-dhcp-diag-toggle" data-target="#q-dhcp-diag-body" data-show-label="' + esc(tr('netsvc.diag_show_btn', 'Show DHCP Diagnostics')) + '" data-hide-label="' + esc(tr('netsvc.diag_hide_btn', 'Hide DHCP Diagnostics')) + '" aria-expanded="false">' +
+        '          <i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.diag_show_btn', 'Show DHCP Diagnostics')) + '</span>' +
         '        </button>' +
         '      </div>' +
         '      <div class="q-collapsible-body" id="q-dhcp-diag-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
         '        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:var(--q-space-3);">' +
-        '          <button type="button" class="ui mini secondary button" id="q-dhcp-ifaces-btn"><i data-lucide="network" class="q-icon q-icon-sm"></i><span>List Interfaces</span></button>' +
-        '          <button type="button" class="ui mini secondary button" id="q-dhcp-find-btn"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>Find Active DHCP</span></button>' +
-        '          <button type="button" class="ui mini basic negative button" id="q-dhcp-reset-leases-btn">Reset Leases</button>' +
-        '          <button type="button" class="ui mini basic negative button" id="q-dhcp-reset-btn">Reset DHCP Config</button>' +
+        '          <button type="button" class="ui mini secondary button" id="q-dhcp-ifaces-btn"><i data-lucide="network" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_list_ifaces', 'List Interfaces')) + '</span></button>' +
+        '          <button type="button" class="ui mini secondary button" id="q-dhcp-find-btn"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_find_dhcp', 'Find Active DHCP')) + '</span></button>' +
+        '          <button type="button" class="ui mini basic negative button" id="q-dhcp-reset-leases-btn">' + esc(tr('netsvc.btn_reset_leases', 'Reset Leases')) + '</button>' +
+        '          <button type="button" class="ui mini basic negative button" id="q-dhcp-reset-btn">' + esc(tr('netsvc.btn_reset_dhcp_cfg', 'Reset DHCP Config')) + '</button>' +
         '        </div>' +
         '        <div class="ui form">' +
         '          <div class="field" style="max-width:420px;">' +
-        '            <label for="q-dhcp-iface">Network Interface</label>' +
+        '            <label for="q-dhcp-iface">' + esc(tr('netsvc.field_net_iface', 'Network Interface')) + '</label>' +
         '            <div class="ui fluid selection dropdown" id="q-dhcp-iface-dd" data-q-manual-init>' +
         '              <input type="hidden" id="q-dhcp-iface" value="">' +
         '              <i class="dropdown icon"></i>' +
-        '              <div class="default text">Select interface</div>' +
+        '              <div class="default text">' + esc(tr('netsvc.select_iface_placeholder', 'Select interface')) + '</div>' +
         '              <div class="menu"></div>' +
         '            </div>' +
-        '            <div class="q-field-hint">Select the interface to probe for active DHCPv4/DHCPv6 servers.</div>' +
+        '            <div class="q-field-hint">' + esc(tr('netsvc.hint_probe_iface', 'Select the interface to probe for active DHCPv4/DHCPv6 servers.')) + '</div>' +
         '          </div>' +
         '          <div id="q-dhcp-diagnostic-result" class="q-diag-result-box">' +
-        '            <span class="q-text-muted" style="font-size:13px;">No diagnostic run yet. Click List Interfaces or Find Active DHCP to inspect.</span>' +
+        '            <span class="q-text-muted" style="font-size:13px;">' + esc(tr('netsvc.diag_empty_hint', 'No diagnostic run yet. Click List Interfaces or Find Active DHCP to inspect.')) + '</span>' +
         '          </div>' +
         '        </div>' +
         '      </div>' +
@@ -871,12 +888,12 @@
         '  <div class="ui tab q-tab-plain" data-tab="reservations">' +
         '    <div class="q-card">' +
         '      <div class="q-card-header">' +
-        '        <div><h2 class="q-card-title">Static MAC Reservations</h2><p class="q-card-subtitle">Deterministic IPv4 address bindings assigned by client hardware MAC address.</p></div>' +
-        '        <button type="button" class="ui primary small button" id="q-add-res-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Static Lease</span></button>' +
+        '        <div><h2 class="q-card-title">' + esc(tr('netsvc.res_card_title', 'Static MAC Reservations')) + '</h2><p class="q-card-subtitle">' + esc(tr('netsvc.res_card_subtitle', 'Deterministic IPv4 address bindings assigned by client hardware MAC address.')) + '</p></div>' +
+        '        <button type="button" class="ui primary small button" id="q-add-res-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_add_res', 'Add Static Lease')) + '</span></button>' +
         '      </div>' +
         '      <div class="q-table-wrap">' +
         '        <table class="ui selectable striped table">' +
-        '          <thead><tr><th>Hostname</th><th>Pinned IPv4</th><th>MAC Address</th><th>Interface</th><th style="width:86px;">Edit</th></tr></thead>' +
+        '          <thead><tr><th>' + esc(tr('netsvc.col_hostname', 'Hostname')) + '</th><th>' + esc(tr('netsvc.col_pinned_ipv4', 'Pinned IPv4')) + '</th><th>' + esc(tr('netsvc.col_mac_addr', 'MAC Address')) + '</th><th>' + esc(tr('common.interface', 'Interface')) + '</th><th style="width:86px;">' + esc(tr('common.edit', 'Edit')) + '</th></tr></thead>' +
         '          <tbody id="q-dhcp-res-tbody"></tbody>' +
         '        </table>' +
         '      </div>' +
@@ -889,58 +906,58 @@
         '      <div class="q-dns-section-head">' +
         '        <span class="q-dns-section-icon" aria-hidden="true"><i data-lucide="server" class="q-icon q-icon-sm"></i></span>' +
         '        <div>' +
-        '          <h2 class="q-dns-section-title">Upstream Resolvers &amp; Core Policy</h2>' +
-        '          <p class="q-dns-section-desc">Primary DNS upstreams, caching behavior, blocking responses, rate limiting, and advanced resolver tuning.</p>' +
+        '          <h2 class="q-dns-section-title">' + esc(tr('netsvc.dns_sec_resolvers_title', 'Upstream Resolvers & Core Policy')) + '</h2>' +
+        '          <p class="q-dns-section-desc">' + esc(tr('netsvc.dns_sec_resolvers_desc', 'Primary DNS upstreams, caching behavior, blocking responses, rate limiting, and advanced resolver tuning.')) + '</p>' +
         '        </div>' +
         '      </div>' +
         '      <form class="ui form" id="q-dns-settings-form" novalidate>' +
 
         '        <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '          <div class="q-card-header">' +
-        '            <div><h2 class="q-card-title">Resolvers &amp; Upstreams</h2><p class="q-card-subtitle">Encrypted and plain upstream resolvers, query strategy, fallback, and bootstrap IPs.</p></div>' +
+        '            <div><h2 class="q-card-title">' + esc(tr('netsvc.dns_upstreams_card_title', 'Resolvers & Upstreams')) + '</h2><p class="q-card-subtitle">' + esc(tr('netsvc.dns_upstreams_card_subtitle', 'Encrypted and plain upstream resolvers, query strategy, fallback, and bootstrap IPs.')) + '</p></div>' +
         '            <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-        '              <button type="button" class="ui secondary small button" id="q-dns-test-upstreams-btn"><i data-lucide="activity" class="q-icon q-icon-sm"></i><span>Test Upstreams</span></button>' +
-        '              <button type="button" class="ui secondary small button" id="q-clear-dns-cache-btn"><i data-lucide="eraser" class="q-icon q-icon-sm"></i><span>Clear DNS Cache</span></button>' +
+        '              <button type="button" class="ui secondary small button" id="q-dns-test-upstreams-btn"><i data-lucide="activity" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_test_upstreams', 'Test Upstreams')) + '</span></button>' +
+        '              <button type="button" class="ui secondary small button" id="q-clear-dns-cache-btn"><i data-lucide="eraser" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_clear_cache', 'Clear DNS Cache')) + '</span></button>' +
         '            </div>' +
         '          </div>' +
         '          <div style="margin-bottom:var(--q-space-3);">' +
-        '            <div class="q-field-hint" style="margin-top:0;margin-bottom:6px;">Quick Encrypted DNS Presets (DoH / DoT):</div>' +
+        '            <div class="q-field-hint" style="margin-top:0;margin-bottom:6px;">' + esc(tr('netsvc.dns_presets_label', 'Quick Encrypted DNS Presets (DoH / DoT):')) + '</div>' +
         '            <div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="cloudflare"><i data-lucide="lock" class="q-icon q-icon-sm"></i><span>Cloudflare DoH</span></button>' +
-        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="quad9"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i><span>Quad9 (Malware Block)</span></button>' +
-        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="google"><i data-lucide="globe" class="q-icon q-icon-sm"></i><span>Google DoH</span></button>' +
-        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="mullvad"><i data-lucide="shield" class="q-icon q-icon-sm"></i><span>Mullvad DNS</span></button>' +
-        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="cloudflare-family"><i data-lucide="users" class="q-icon q-icon-sm"></i><span>Cloudflare Family</span></button>' +
+        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="cloudflare"><i data-lucide="lock" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.preset_btn_cloudflare', 'Cloudflare DoH')) + '</span></button>' +
+        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="quad9"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.preset_btn_quad9', 'Quad9 (Malware Block)')) + '</span></button>' +
+        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="google"><i data-lucide="globe" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.preset_btn_google', 'Google DoH')) + '</span></button>' +
+        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="mullvad"><i data-lucide="shield" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.preset_btn_mullvad', 'Mullvad DNS')) + '</span></button>' +
+        '              <button type="button" class="ui mini secondary button q-dns-preset-btn" data-preset="cloudflare-family"><i data-lucide="users" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.preset_btn_cloudflare_family', 'Cloudflare Family')) + '</span></button>' +
         '            </div>' +
         '          </div>' +
         '          <div class="two fields">' +
         '            <div class="field">' +
-        '              <label for="q-dns-upstreams">Upstream DNS Servers</label>' +
+        '              <label for="q-dns-upstreams">' + esc(tr('netsvc.field_upstreams', 'Upstream DNS Servers')) + '</label>' +
         '              <textarea id="q-dns-upstreams" rows="5" class="q-mono" placeholder="tls://1.1.1.1&#10;https://dns.quad9.net/dns-query"></textarea>' +
-        '              <div class="q-field-hint">One per line. Supports IP, <code>tls://</code>, <code>https://</code>, and domain-scoped <code>[/lan/]192.168.10.2</code>.</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_upstreams', 'One per line. Supports IP, tls://, https://, and domain-scoped [/lan/]192.168.10.2.')) + '</div>' +
         '            </div>' +
         '            <div class="field">' +
-        '              <label>Upstream Query Mode</label>' +
+        '              <label>' + esc(tr('netsvc.field_query_mode', 'Upstream Query Mode')) + '</label>' +
         '              <div class="ui fluid selection dropdown" id="q-dns-mode-dd">' +
         '                <input type="hidden" id="q-dns-mode" value="load_balance">' +
         '                <i class="dropdown icon"></i>' +
-        '                <div class="text">Load Balance (Weighted RTT)</div>' +
+        '                <div class="text">' + esc(tr('netsvc.mode_load_balance', 'Load Balance (Weighted RTT)')) + '</div>' +
         '                <div class="menu">' +
-        '                  <div class="item" data-value="load_balance">Load Balance (Weighted RTT)</div>' +
-        '                  <div class="item" data-value="parallel">Parallel Queries (Lowest Latency)</div>' +
-        '                  <div class="item" data-value="fastest_addr">Fastest IP Address (Probe A/AAAA)</div>' +
+        '                  <div class="item" data-value="load_balance">' + esc(tr('netsvc.mode_load_balance', 'Load Balance (Weighted RTT)')) + '</div>' +
+        '                  <div class="item" data-value="parallel">' + esc(tr('netsvc.mode_parallel', 'Parallel Queries (Lowest Latency)')) + '</div>' +
+        '                  <div class="item" data-value="fastest_addr">' + esc(tr('netsvc.mode_fastest_addr', 'Fastest IP Address (Probe A/AAAA)')) + '</div>' +
         '                </div>' +
         '              </div>' +
-        '              <div class="q-field-hint">Controls how queries are dispatched across multiple upstreams.</div>' +
-        '              <label for="q-dns-bootstrap" style="margin-top:12px;">Bootstrap DNS Servers</label>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_query_mode', 'Controls how queries are dispatched across multiple upstreams.')) + '</div>' +
+        '              <label for="q-dns-bootstrap" style="margin-top:12px;">' + esc(tr('netsvc.field_bootstrap', 'Bootstrap DNS Servers')) + '</label>' +
         '              <input id="q-dns-bootstrap" type="text" class="q-mono" placeholder="1.1.1.1, 9.9.9.9">' +
-        '              <div class="q-field-hint">Comma-separated plain IPs used to resolve DoH/DoT hostnames.</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_bootstrap', 'Comma-separated plain IPs used to resolve DoH/DoT hostnames.')) + '</div>' +
         '            </div>' +
         '          </div>' +
         '          <div class="field" style="margin-bottom:0;">' +
-        '            <label for="q-dns-fallback">Fallback DNS Servers</label>' +
+        '            <label for="q-dns-fallback">' + esc(tr('netsvc.field_fallback', 'Fallback DNS Servers')) + '</label>' +
         '            <textarea id="q-dns-fallback" rows="2" class="q-mono" placeholder="tls://1.1.1.1&#10;https://dns.quad9.net/dns-query"></textarea>' +
-        '            <div class="q-field-hint">Optional backup resolvers queried only when all primary upstreams fail.</div>' +
+        '            <div class="q-field-hint">' + esc(tr('netsvc.hint_fallback', 'Optional backup resolvers queried only when all primary upstreams fail.')) + '</div>' +
         '          </div>' +
         '          <div id="q-dns-upstream-test-result" class="q-upstream-test-list" hidden></div>' +
         '        </div>' +
@@ -948,144 +965,144 @@
         '        <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '          <div class="q-collapsible-toggle-bar">' +
         '            <div>' +
-        '              <h2 class="q-card-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>Advanced DNS Cache, Rate Limit &amp; Resolver Tuning</span></h2>' +
-        '              <p class="q-card-subtitle">Cache size/TTL bounds, DNSSEC, blocking response mode, per-client rate limiting, EDNS Client Subnet, and local PTR.</p>' +
+        '              <h2 class="q-card-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>' + esc(tr('netsvc.dns_tuning_title', 'Advanced DNS Cache, Rate Limit & Resolver Tuning')) + '</span></h2>' +
+        '              <p class="q-card-subtitle">' + esc(tr('netsvc.dns_tuning_subtitle', 'Cache size/TTL bounds, DNSSEC, blocking response mode, per-client rate limiting, EDNS Client Subnet, and local PTR.')) + '</p>' +
         '            </div>' +
-        '            <button type="button" class="ui secondary small button q-adv-toggle-btn" id="q-dns-tuning-toggle" data-target="#q-dns-tuning-body" data-show-label="Show Advanced DNS Settings" data-hide-label="Hide Advanced DNS Settings" aria-expanded="false">' +
-        '              <i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>Show Advanced DNS Settings</span>' +
+        '            <button type="button" class="ui secondary small button q-adv-toggle-btn" id="q-dns-tuning-toggle" data-target="#q-dns-tuning-body" data-show-label="' + esc(tr('netsvc.dns_tuning_show_btn', 'Show Advanced DNS Settings')) + '" data-hide-label="' + esc(tr('netsvc.dns_tuning_hide_btn', 'Hide Advanced DNS Settings')) + '" aria-expanded="false">' +
+        '              <i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.dns_tuning_show_btn', 'Show Advanced DNS Settings')) + '</span>' +
         '            </button>' +
         '          </div>' +
         '          <div class="q-collapsible-body" id="q-dns-tuning-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
 
         '        <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '          <div class="q-card-header">' +
-        '            <div><h2 class="q-card-title">Cache &amp; Performance</h2><p class="q-card-subtitle">In-memory response caching, TTL bounds, DNSSEC validation, and resolver timeout.</p></div>' +
-        '            <div class="ui toggle checkbox" id="q-dns-cache-enabled-chk"><input type="checkbox" id="q-dns-cache-enabled"><label for="q-dns-cache-enabled">Enable DNS Cache</label></div>' +
+        '            <div><h2 class="q-card-title">' + esc(tr('netsvc.dns_cache_title', 'Cache & Performance')) + '</h2><p class="q-card-subtitle">' + esc(tr('netsvc.dns_cache_subtitle', 'In-memory response caching, TTL bounds, DNSSEC validation, and resolver timeout.')) + '</p></div>' +
+        '            <div class="ui toggle checkbox" id="q-dns-cache-enabled-chk"><input type="checkbox" id="q-dns-cache-enabled"><label for="q-dns-cache-enabled">' + esc(tr('netsvc.field_cache_enabled', 'Enable DNS Cache')) + '</label></div>' +
         '          </div>' +
         '          <div class="four fields">' +
         '            <div class="field">' +
-        '              <label for="q-dns-cache">Cache Size (MB)</label>' +
+        '              <label for="q-dns-cache">' + esc(tr('netsvc.field_cache_size', 'Cache Size (MB)')) + '</label>' +
         '              <input id="q-dns-cache" type="number" class="q-mono" min="0" max="64" step="1">' +
-        '              <div class="q-field-hint">RAM cache in Megabytes (max 64 MB).</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_cache_size', 'RAM cache in Megabytes (max 64 MB).')) + '</div>' +
         '            </div>' +
         '            <div class="field">' +
-        '              <label for="q-dns-cache-ttl-min">Cache TTL Min</label>' +
+        '              <label for="q-dns-cache-ttl-min">' + esc(tr('netsvc.field_cache_ttl_min', 'Cache TTL Min')) + '</label>' +
         '              <input id="q-dns-cache-ttl-min" type="number" min="0" class="q-mono">' +
-        '              <div class="q-field-hint">Seconds (0 = respect upstream).</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_cache_ttl_min', 'Seconds (0 = respect upstream).')) + '</div>' +
         '            </div>' +
         '            <div class="field">' +
-        '              <label for="q-dns-cache-ttl-max">Cache TTL Max</label>' +
+        '              <label for="q-dns-cache-ttl-max">' + esc(tr('netsvc.field_cache_ttl_max', 'Cache TTL Max')) + '</label>' +
         '              <input id="q-dns-cache-ttl-max" type="number" min="0" class="q-mono">' +
-        '              <div class="q-field-hint">Seconds (0 = no override).</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_cache_ttl_max', 'Seconds (0 = no override).')) + '</div>' +
         '            </div>' +
         '            <div class="field">' +
-        '              <label for="q-dns-upstream-timeout">Upstream Timeout</label>' +
+        '              <label for="q-dns-upstream-timeout">' + esc(tr('netsvc.field_upstream_timeout', 'Upstream Timeout')) + '</label>' +
         '              <input id="q-dns-upstream-timeout" type="number" min="1" class="q-mono" value="10">' +
-        '              <div class="q-field-hint">Seconds before failing over.</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_upstream_timeout', 'Seconds before failing over.')) + '</div>' +
         '            </div>' +
         '          </div>' +
         '          <div class="three fields" style="margin-bottom:0;">' +
-        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-optcache-chk"><input type="checkbox" id="q-dns-optcache" checked><label for="q-dns-optcache">Optimistic Caching</label></div><div class="q-field-hint">Serve expired entries while refreshing in background.</div></div>' +
-        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-sec-chk"><input type="checkbox" id="q-dns-sec"><label for="q-dns-sec">DNSSEC Validation</label></div><div class="q-field-hint">Request and validate DNSSEC signatures.</div></div>' +
-        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-disable-ipv6-chk"><input type="checkbox" id="q-dns-disable-ipv6"><label for="q-dns-disable-ipv6">Disable IPv6 Answers</label></div><div class="q-field-hint">Drop AAAA responses for IPv4-only networks.</div></div>' +
+        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-optcache-chk"><input type="checkbox" id="q-dns-optcache" checked><label for="q-dns-optcache">' + esc(tr('netsvc.field_opt_cache', 'Optimistic Caching')) + '</label></div><div class="q-field-hint">' + esc(tr('netsvc.hint_opt_cache', 'Serve expired entries while refreshing in background.')) + '</div></div>' +
+        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-sec-chk"><input type="checkbox" id="q-dns-sec"><label for="q-dns-sec">' + esc(tr('netsvc.field_dnssec', 'DNSSEC Validation')) + '</label></div><div class="q-field-hint">' + esc(tr('netsvc.hint_dnssec', 'Request and validate DNSSEC signatures.')) + '</div></div>' +
+        '            <div class="field"><div class="ui toggle checkbox" id="q-dns-disable-ipv6-chk"><input type="checkbox" id="q-dns-disable-ipv6"><label for="q-dns-disable-ipv6">' + esc(tr('netsvc.field_disable_ipv6', 'Disable IPv6 Answers')) + '</label></div><div class="q-field-hint">' + esc(tr('netsvc.hint_disable_ipv6', 'Drop AAAA responses for IPv4-only networks.')) + '</div></div>' +
         '          </div>' +
         '        </div>' +
 
         '        <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '          <div class="q-card-header">' +
-        '            <div><h2 class="q-card-title">Blocking &amp; Rate Limiting</h2><p class="q-card-subtitle">Control how blocked domains respond and throttle abusive per-client query floods.</p></div>' +
+        '            <div><h2 class="q-card-title">' + esc(tr('netsvc.dns_blocking_title', 'Blocking & Rate Limiting')) + '</h2><p class="q-card-subtitle">' + esc(tr('netsvc.dns_blocking_subtitle', 'Control how blocked domains respond and throttle abusive per-client query floods.')) + '</p></div>' +
         '          </div>' +
         '          <div class="two fields">' +
         '            <div class="field">' +
-        '              <label>Blocking Mode</label>' +
+        '              <label>' + esc(tr('netsvc.field_blocking_mode', 'Blocking Mode')) + '</label>' +
         '              <div class="ui fluid selection dropdown" id="q-dns-blocking-mode-dd">' +
         '                <input type="hidden" id="q-dns-blocking-mode" value="default">' +
         '                <i class="dropdown icon"></i>' +
-        '                <div class="text">Default</div>' +
+        '                <div class="text">' + esc(tr('common.default', 'Default')) + '</div>' +
         '                <div class="menu">' +
-        '                  <div class="item" data-value="default">Default (Recommended — Null IP / Rule-Specific)</div>' +
-        '                  <div class="item" data-value="refused">REFUSED (Reject Query)</div>' +
-        '                  <div class="item" data-value="nxdomain">NXDOMAIN (Domain Does Not Exist)</div>' +
-        '                  <div class="item" data-value="null_ip">Null IP (Always Return 0.0.0.0 / ::)</div>' +
-        '                  <div class="item" data-value="custom_ip">Custom IP Address</div>' +
+        '                  <div class="item" data-value="default">' + esc(tr('netsvc.block_mode_default', 'Default (Recommended — Null IP / Rule-Specific)')) + '</div>' +
+        '                  <div class="item" data-value="refused">' + esc(tr('netsvc.block_mode_refused', 'REFUSED (Reject Query)')) + '</div>' +
+        '                  <div class="item" data-value="nxdomain">' + esc(tr('netsvc.block_mode_nxdomain', 'NXDOMAIN (Domain Does Not Exist)')) + '</div>' +
+        '                  <div class="item" data-value="null_ip">' + esc(tr('netsvc.block_mode_null_ip', 'Null IP (Always Return 0.0.0.0 / ::)')) + '</div>' +
+        '                  <div class="item" data-value="custom_ip">' + esc(tr('netsvc.block_mode_custom_ip', 'Custom IP Address')) + '</div>' +
         '                </div>' +
         '              </div>' +
-        '              <div class="q-field-hint">DNS response returned when a domain matches a blocklist.</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_blocking_mode', 'DNS response returned when a domain matches a blocklist.')) + '</div>' +
         '            </div>' +
         '            <div class="field">' +
-        '              <label for="q-dns-blocked-ttl">Blocked Response TTL</label>' +
+        '              <label for="q-dns-blocked-ttl">' + esc(tr('netsvc.field_blocked_ttl', 'Blocked Response TTL')) + '</label>' +
         '              <input id="q-dns-blocked-ttl" type="number" min="0" class="q-mono" value="0">' +
-        '              <div class="q-field-hint">Seconds clients cache blocked answers (0 = default).</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_blocked_ttl', 'Seconds clients cache blocked answers (0 = default).')) + '</div>' +
         '            </div>' +
         '          </div>' +
         '          <div class="two fields" id="q-dns-custom-block-fields" hidden>' +
         '            <div class="field">' +
-        '              <label for="q-dns-blocking-ipv4">Custom Blocking IPv4</label>' +
+        '              <label for="q-dns-blocking-ipv4">' + esc(tr('netsvc.field_custom_block_v4', 'Custom Blocking IPv4')) + '</label>' +
         '              <input id="q-dns-blocking-ipv4" type="text" class="q-mono" placeholder="0.0.0.0">' +
-        '              <div class="q-field-hint">Returned for blocked A queries in Custom IP mode.</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_custom_block_v4', 'Returned for blocked A queries in Custom IP mode.')) + '</div>' +
         '            </div>' +
         '            <div class="field">' +
-        '              <label for="q-dns-blocking-ipv6">Custom Blocking IPv6</label>' +
+        '              <label for="q-dns-blocking-ipv6">' + esc(tr('netsvc.field_custom_block_v6', 'Custom Blocking IPv6')) + '</label>' +
         '              <input id="q-dns-blocking-ipv6" type="text" class="q-mono" placeholder="::">' +
-        '              <div class="q-field-hint">Returned for blocked AAAA queries in Custom IP mode.</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_custom_block_v6', 'Returned for blocked AAAA queries in Custom IP mode.')) + '</div>' +
         '            </div>' +
         '          </div>' +
         '          <div class="three fields">' +
         '            <div class="field">' +
-        '              <label for="q-dns-ratelimit">Rate Limit</label>' +
+        '              <label for="q-dns-ratelimit">' + esc(tr('netsvc.field_ratelimit', 'Rate Limit')) + '</label>' +
         '              <input id="q-dns-ratelimit" type="number" class="q-mono" min="0" max="10000" value="0">' +
-        '              <div class="q-field-hint">Requests/sec per client (0 = unlimited).</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_ratelimit', 'Requests/sec per client (0 = unlimited).')) + '</div>' +
         '            </div>' +
         '            <div class="field">' +
-        '              <label for="q-dns-ratelimit-v4-prefix">IPv4 Subnet Prefix</label>' +
+        '              <label for="q-dns-ratelimit-v4-prefix">' + esc(tr('netsvc.field_rl_v4_prefix', 'IPv4 Subnet Prefix')) + '</label>' +
         '              <input id="q-dns-ratelimit-v4-prefix" type="number" min="0" max="32" class="q-mono">' +
-        '              <div class="q-field-hint">Mask length (0–32, default 24).</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_rl_v4_prefix', 'Mask length (0–32, default 24).')) + '</div>' +
         '            </div>' +
         '            <div class="field">' +
-        '              <label for="q-dns-ratelimit-v6-prefix">IPv6 Subnet Prefix</label>' +
+        '              <label for="q-dns-ratelimit-v6-prefix">' + esc(tr('netsvc.field_rl_v6_prefix', 'IPv6 Subnet Prefix')) + '</label>' +
         '              <input id="q-dns-ratelimit-v6-prefix" type="number" min="0" max="128" class="q-mono">' +
-        '              <div class="q-field-hint">Mask length (0–128, default 56).</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_rl_v6_prefix', 'Mask length (0–128, default 56).')) + '</div>' +
         '            </div>' +
         '          </div>' +
         '          <div class="field" style="margin-bottom:0;">' +
-        '            <label for="q-dns-ratelimit-whitelist">Rate-Limit Whitelist</label>' +
+        '            <label for="q-dns-ratelimit-whitelist">' + esc(tr('netsvc.field_rl_whitelist', 'Rate-Limit Whitelist')) + '</label>' +
         '            <textarea id="q-dns-ratelimit-whitelist" rows="2" class="q-mono" placeholder="192.168.10.10"></textarea>' +
-        '            <div class="q-field-hint">Client IPv4/IPv6 addresses exempt from rate limiting (one per line).</div>' +
+        '            <div class="q-field-hint">' + esc(tr('netsvc.hint_rl_whitelist', 'Client IPv4/IPv6 addresses exempt from rate limiting (one per line).')) + '</div>' +
         '          </div>' +
         '        </div>' +
 
         '        <details class="q-dns-advanced-details">' +
         '          <summary>' +
         '            <div>' +
-        '              <h2 class="q-card-title" style="margin:0;">Advanced Resolver Tuning</h2>' +
-        '              <p class="q-card-subtitle" style="margin:2px 0 0;">EDNS Client Subnet (ECS), private reverse DNS (PTR), client hostname resolution, and external upstream file.</p>' +
+        '              <h2 class="q-card-title" style="margin:0;">' + esc(tr('netsvc.dns_adv_tuning_title', 'Advanced Resolver Tuning')) + '</h2>' +
+        '              <p class="q-card-subtitle" style="margin:2px 0 0;">' + esc(tr('netsvc.dns_adv_tuning_subtitle', 'EDNS Client Subnet (ECS), private reverse DNS (PTR), client hostname resolution, and external upstream file.')) + '</p>' +
         '            </div>' +
         '            <span class="q-dns-details-chevron" aria-hidden="true"><i data-lucide="chevron-down" class="q-icon q-icon-sm"></i></span>' +
         '          </summary>' +
         '          <div class="q-dns-advanced-body">' +
         '            <div class="two fields">' +
-        '              <div class="field"><div class="ui toggle checkbox" id="q-dns-edns-chk"><input type="checkbox" id="q-dns-edns"><label for="q-dns-edns">EDNS Client Subnet (ECS)</label></div><div class="q-field-hint">Forward client subnet hint to upstream resolvers for CDN geo-routing.</div></div>' +
-        '              <div class="field"><div class="ui toggle checkbox" id="q-dns-edns-custom-chk"><input type="checkbox" id="q-dns-edns-custom"><label for="q-dns-edns-custom">Use Custom ECS Address</label></div><div class="q-field-hint">Send a fixed public IP instead of the client subnet.</div></div>' +
+        '              <div class="field"><div class="ui toggle checkbox" id="q-dns-edns-chk"><input type="checkbox" id="q-dns-edns"><label for="q-dns-edns">' + esc(tr('netsvc.field_edns', 'EDNS Client Subnet (ECS)')) + '</label></div><div class="q-field-hint">' + esc(tr('netsvc.hint_edns', 'Forward client subnet hint to upstream resolvers for CDN geo-routing.')) + '</div></div>' +
+        '              <div class="field"><div class="ui toggle checkbox" id="q-dns-edns-custom-chk"><input type="checkbox" id="q-dns-edns-custom"><label for="q-dns-edns-custom">' + esc(tr('netsvc.field_edns_custom', 'Use Custom ECS Address')) + '</label></div><div class="q-field-hint">' + esc(tr('netsvc.hint_edns_custom', 'Send a fixed public IP instead of the client subnet.')) + '</div></div>' +
         '            </div>' +
         '            <div class="field" id="q-dns-edns-custom-ip-wrap" style="max-width:360px;" hidden>' +
-        '              <label for="q-dns-edns-custom-ip">Custom ECS IP</label>' +
+        '              <label for="q-dns-edns-custom-ip">' + esc(tr('netsvc.field_edns_custom_ip', 'Custom ECS IP')) + '</label>' +
         '              <input id="q-dns-edns-custom-ip" type="text" class="q-mono" placeholder="203.0.113.1">' +
-        '              <div class="q-field-hint">IPv4 or IPv6 address advertised in EDNS Client Subnet option.</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_edns_custom_ip', 'IPv4 or IPv6 address advertised in EDNS Client Subnet option.')) + '</div>' +
         '            </div>' +
         '            <div class="two fields">' +
-        '              <div class="field"><div class="ui toggle checkbox" id="q-dns-private-ptr-chk"><input type="checkbox" id="q-dns-private-ptr"><label for="q-dns-private-ptr">Use Private Reverse DNS Resolvers</label></div><div class="q-field-hint">Query local PTR servers for RFC1918 reverse lookups.</div></div>' +
-        '              <div class="field"><div class="ui toggle checkbox" id="q-dns-resolve-clients-chk"><input type="checkbox" id="q-dns-resolve-clients"><label for="q-dns-resolve-clients">Resolve Client Hostnames</label></div><div class="q-field-hint">Perform rDNS lookups to label LAN clients in query logs.</div></div>' +
+        '              <div class="field"><div class="ui toggle checkbox" id="q-dns-private-ptr-chk"><input type="checkbox" id="q-dns-private-ptr"><label for="q-dns-private-ptr">' + esc(tr('netsvc.field_private_ptr', 'Use Private Reverse DNS Resolvers')) + '</label></div><div class="q-field-hint">' + esc(tr('netsvc.hint_private_ptr', 'Query local PTR servers for RFC1918 reverse lookups.')) + '</div></div>' +
+        '              <div class="field"><div class="ui toggle checkbox" id="q-dns-resolve-clients-chk"><input type="checkbox" id="q-dns-resolve-clients"><label for="q-dns-resolve-clients">' + esc(tr('netsvc.field_resolve_clients', 'Resolve Client Hostnames')) + '</label></div><div class="q-field-hint">' + esc(tr('netsvc.hint_resolve_clients', 'Perform rDNS lookups to label LAN clients in query logs.')) + '</div></div>' +
         '            </div>' +
         '            <div class="two fields" style="margin-bottom:0;">' +
         '              <div class="field">' +
-        '                <label for="q-dns-local-ptr">Local PTR Upstreams</label>' +
+        '                <label for="q-dns-local-ptr">' + esc(tr('netsvc.field_local_ptr', 'Local PTR Upstreams')) + '</label>' +
         '                <textarea id="q-dns-local-ptr" rows="3" class="q-mono"></textarea>' +
         '                <div id="q-dns-local-ptr-defaults" class="q-field-hint"></div>' +
         '              </div>' +
         '              <div class="field">' +
-        '                <label for="q-dns-upstream-file">Upstream DNS File Path</label>' +
+        '                <label for="q-dns-upstream-file">' + esc(tr('netsvc.field_upstream_file', 'Upstream DNS File Path')) + '</label>' +
         '                <input id="q-dns-upstream-file" type="text" class="q-mono" autocomplete="off" placeholder="/etc/netbee/upstreams.txt">' +
-        '                <div class="q-field-hint">Optional server-side file path overriding the upstream list above.</div>' +
+        '                <div class="q-field-hint">' + esc(tr('netsvc.hint_upstream_file', 'Optional server-side file path overriding the upstream list above.')) + '</div>' +
         '              </div>' +
         '            </div>' +
         '          </div>' +
@@ -1094,8 +1111,8 @@
         '        </div>' +
 
         '        <div class="q-dns-stage-bar">' +
-        '          <span class="q-text-secondary" style="font-size:12.5px;">Changes to Resolvers, Cache, Blocking, and Advanced Tuning are staged together until you click Apply.</span>' +
-        '          <button type="submit" class="ui primary button"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Save DNS Settings</span></button>' +
+        '          <span class="q-text-secondary" style="font-size:12.5px;">' + esc(tr('netsvc.dns_stage_note', 'Changes to Resolvers, Cache, Blocking, and Advanced Tuning are staged together until you click Apply.')) + '</span>' +
+        '          <button type="submit" class="ui primary button"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_save_dns', 'Save DNS Settings')) + '</span></button>' +
         '        </div>' +
         '      </form>' +
         '    </section>' +
@@ -1104,21 +1121,21 @@
         '      <div class="q-dns-section-head">' +
         '        <span class="q-dns-section-icon" aria-hidden="true"><i data-lucide="globe" class="q-icon q-icon-sm"></i></span>' +
         '        <div>' +
-        '          <h2 class="q-dns-section-title">Local DNS Rewrites</h2>' +
-        '          <p class="q-dns-section-desc">Authoritative split-horizon domain overrides for internal LAN and WireGuard services.</p>' +
+        '          <h2 class="q-dns-section-title">' + esc(tr('netsvc.dns_rewrites_sec_title', 'Local DNS Rewrites')) + '</h2>' +
+        '          <p class="q-dns-section-desc">' + esc(tr('netsvc.dns_rewrites_sec_desc', 'Authoritative split-horizon domain overrides for internal LAN and WireGuard services.')) + '</p>' +
         '        </div>' +
         '      </div>' +
         '      <div class="q-card">' +
         '        <div class="q-card-header">' +
-        '          <div><h2 class="q-card-title">Configured Domain Rewrites</h2><p class="q-card-subtitle">Return fixed IPv4, IPv6, or CNAME targets before querying upstream DNS.</p></div>' +
+        '          <div><h2 class="q-card-title">' + esc(tr('netsvc.dns_rewrites_card_title', 'Configured Domain Rewrites')) + '</h2><p class="q-card-subtitle">' + esc(tr('netsvc.dns_rewrites_card_subtitle', 'Return fixed IPv4, IPv6, or CNAME targets before querying upstream DNS.')) + '</p></div>' +
         '          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">' +
-        '            <div class="ui toggle checkbox" id="q-dns-rewrites-enabled-chk"><input type="checkbox" id="q-dns-rewrites-enabled"><label for="q-dns-rewrites-enabled">Rewrites Enabled</label></div>' +
-        '            <button type="button" class="ui primary small button" id="q-add-dns-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add DNS Rewrite</span></button>' +
+        '            <div class="ui toggle checkbox" id="q-dns-rewrites-enabled-chk"><input type="checkbox" id="q-dns-rewrites-enabled"><label for="q-dns-rewrites-enabled">' + esc(tr('netsvc.field_rewrites_enabled', 'Rewrites Enabled')) + '</label></div>' +
+        '            <button type="button" class="ui primary small button" id="q-add-dns-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_add_rewrite', 'Add DNS Rewrite')) + '</span></button>' +
         '          </div>' +
         '        </div>' +
         '        <div class="q-table-wrap">' +
         '          <table class="ui selectable striped table">' +
-        '            <thead><tr><th>Domain / FQDN</th><th>Type</th><th>Answer</th><th style="width:86px;">Edit</th></tr></thead>' +
+        '            <thead><tr><th>' + esc(tr('netsvc.field_domain_fqdn', 'Domain / FQDN')) + '</th><th>' + esc(tr('common.type', 'Type')) + '</th><th>' + esc(tr('netsvc.field_answer', 'Answer')) + '</th><th style="width:86px;">' + esc(tr('common.edit', 'Edit')) + '</th></tr></thead>' +
         '            <tbody id="q-dns-ov-tbody"></tbody>' +
         '          </table>' +
         '        </div>' +
@@ -1128,11 +1145,11 @@
         '    <div class="q-card" style="margin-top:var(--q-space-4);">' +
         '      <div class="q-collapsible-toggle-bar">' +
         '        <div>' +
-        '          <h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Advanced DNS Access Control &amp; Encrypted Listeners (DoH / DoT)</span></h2>' +
-        '          <p class="q-card-subtitle">Configure per-client allow/deny DNS ACLs, router-hosted DoH/DoT TLS certificates, and Apple mobileconfig profiles.</p>' +
+        '          <h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>' + esc(tr('netsvc.dns_adv_sec_title', 'Advanced DNS Access Control & Encrypted Listeners (DoH / DoT)')) + '</span></h2>' +
+        '          <p class="q-card-subtitle">' + esc(tr('netsvc.dns_adv_sec_subtitle', 'Configure per-client allow/deny DNS ACLs, router-hosted DoH/DoT TLS certificates, and Apple mobileconfig profiles.')) + '</p>' +
         '        </div>' +
-        '        <button type="button" class="ui secondary small button q-adv-toggle-btn" id="q-dns-adv-sec-toggle" data-target="#q-dns-adv-sec-body" data-show-label="Show Access &amp; Encryption" data-hide-label="Hide Access &amp; Encryption" aria-expanded="false">' +
-        '          <i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>Show Access &amp; Encryption</span>' +
+        '        <button type="button" class="ui secondary small button q-adv-toggle-btn" id="q-dns-adv-sec-toggle" data-target="#q-dns-adv-sec-body" data-show-label="' + esc(tr('netsvc.dns_adv_sec_show_btn', 'Show Access & Encryption')) + '" data-hide-label="' + esc(tr('netsvc.dns_adv_sec_hide_btn', 'Hide Access & Encryption')) + '" aria-expanded="false">' +
+        '          <i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.dns_adv_sec_show_btn', 'Show Access & Encryption')) + '</span>' +
         '        </button>' +
         '      </div>' +
         '      <div class="q-collapsible-body" id="q-dns-adv-sec-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
@@ -1141,31 +1158,31 @@
         '      <div class="q-dns-section-head">' +
         '        <span class="q-dns-section-icon" aria-hidden="true"><i data-lucide="lock" class="q-icon q-icon-sm"></i></span>' +
         '        <div>' +
-        '          <h2 class="q-dns-section-title">Access Control</h2>' +
-        '          <p class="q-dns-section-desc">Allow or refuse DNS queries by client IP, CIDR, ClientID, or disallowed domain.</p>' +
+        '          <h2 class="q-dns-section-title">' + esc(tr('netsvc.dns_access_sec_title', 'Access Control')) + '</h2>' +
+        '          <p class="q-dns-section-desc">' + esc(tr('netsvc.dns_access_sec_desc', 'Allow or refuse DNS queries by client IP, CIDR, ClientID, or disallowed domain.')) + '</p>' +
         '        </div>' +
         '      </div>' +
         '      <div class="q-card">' +
         '        <div class="q-card-header">' +
-        '          <div><h2 class="q-card-title">DNS Client &amp; Host Access Lists</h2><p class="q-card-subtitle">Restrict resolver access and drop disallowed domains before upstream lookup. Saved immediately.</p></div>' +
-        '          <button type="button" class="ui small primary button" id="q-dns-access-save">Save Access Lists</button>' +
+        '          <div><h2 class="q-card-title">' + esc(tr('netsvc.dns_access_card_title', 'DNS Client & Host Access Lists')) + '</h2><p class="q-card-subtitle">' + esc(tr('netsvc.dns_access_card_subtitle', 'Restrict resolver access and drop disallowed domains before upstream lookup. Saved immediately.')) + '</p></div>' +
+        '          <button type="button" class="ui small primary button" id="q-dns-access-save">' + esc(tr('netsvc.btn_save_access', 'Save Access Lists')) + '</button>' +
         '        </div>' +
         '        <div class="ui form" id="q-dns-access-form">' +
         '          <div class="three fields" style="margin-bottom:0;">' +
         '            <div class="field">' +
-        '              <label for="q-dns-access-allow">Allowed Clients</label>' +
+        '              <label for="q-dns-access-allow">' + esc(tr('netsvc.field_allowed_clients', 'Allowed Clients')) + '</label>' +
         '              <textarea id="q-dns-access-allow" rows="5" class="q-mono" placeholder="192.168.10.0/24"></textarea>' +
-        '              <div class="q-field-hint">One IP, CIDR, or ClientID per line. Leave empty to allow all.</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_allowed_clients', 'One IP, CIDR, or ClientID per line. Leave empty to allow all.')) + '</div>' +
         '            </div>' +
         '            <div class="field">' +
-        '              <label for="q-dns-access-deny">Disallowed Clients</label>' +
+        '              <label for="q-dns-access-deny">' + esc(tr('netsvc.field_disallowed_clients', 'Disallowed Clients')) + '</label>' +
         '              <textarea id="q-dns-access-deny" rows="5" class="q-mono"></textarea>' +
-        '              <div class="q-field-hint">Clients explicitly refused by the DNS server.</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_disallowed_clients', 'Clients explicitly refused by the DNS server.')) + '</div>' +
         '            </div>' +
         '            <div class="field">' +
-        '              <label for="q-dns-access-blocked">Disallowed Domains / Hosts</label>' +
+        '              <label for="q-dns-access-blocked">' + esc(tr('netsvc.field_disallowed_domains', 'Disallowed Domains / Hosts')) + '</label>' +
         '              <textarea id="q-dns-access-blocked" rows="5" class="q-mono" placeholder="example.com"></textarea>' +
-        '              <div class="q-field-hint">Domains or DNS filter rules dropped before upstream lookup.</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_disallowed_domains', 'Domains or DNS filter rules dropped before upstream lookup.')) + '</div>' +
         '            </div>' +
         '          </div>' +
         '        </div>' +
@@ -1176,53 +1193,53 @@
         '      <div class="q-dns-section-head">' +
         '        <span class="q-dns-section-icon" aria-hidden="true"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i></span>' +
         '        <div>' +
-        '          <h2 class="q-dns-section-title">Encrypted DNS &amp; Client Profiles</h2>' +
-        '          <p class="q-dns-section-desc">Serve DNS-over-HTTPS (DoH) and DNS-over-TLS (DoT) endpoints with TLS certificates and generate Apple device profiles.</p>' +
+        '          <h2 class="q-dns-section-title">' + esc(tr('netsvc.dns_enc_sec_title', 'Encrypted DNS & Client Profiles')) + '</h2>' +
+        '          <p class="q-dns-section-desc">' + esc(tr('netsvc.dns_enc_sec_desc', 'Serve DNS-over-HTTPS (DoH) and DNS-over-TLS (DoT) endpoints with TLS certificates and generate Apple device profiles.')) + '</p>' +
         '        </div>' +
         '      </div>' +
         '      <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '        <div class="q-card-header">' +
-        '          <div><h2 class="q-card-title">Encrypted DNS Listeners</h2><p class="q-card-subtitle">Configure DoH and DoT listeners with TLS certificates. Saved immediately.</p></div>' +
+        '          <div><h2 class="q-card-title">' + esc(tr('netsvc.dns_enc_card_title', 'Encrypted DNS Listeners')) + '</h2><p class="q-card-subtitle">' + esc(tr('netsvc.dns_enc_card_subtitle', 'Configure DoH and DoT listeners with TLS certificates. Saved immediately.')) + '</p></div>' +
         '          <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-        '            <button type="button" class="ui mini secondary button" id="q-dns-encryption-validate">Validate</button>' +
-        '            <button type="button" class="ui mini primary button" id="q-dns-encryption-save">Save Encryption</button>' +
+        '            <button type="button" class="ui mini secondary button" id="q-dns-encryption-validate">' + esc(tr('netsvc.btn_validate', 'Validate')) + '</button>' +
+        '            <button type="button" class="ui mini primary button" id="q-dns-encryption-save">' + esc(tr('netsvc.btn_save_encryption', 'Save Encryption')) + '</button>' +
         '          </div>' +
         '        </div>' +
         '        <div class="ui form" id="q-dns-encryption-form">' +
         '          <div class="two fields">' +
         '            <div class="field">' +
-        '              <div class="ui toggle checkbox" id="q-dns-en-enabled-chk" style="margin-top:6px;"><input type="checkbox" id="q-dns-en-enabled"><label for="q-dns-en-enabled">Enable Encrypted DNS</label></div>' +
-        '              <div class="q-field-hint">Serve DNS-over-HTTPS (DoH) and DNS-over-TLS (DoT) listeners.</div>' +
+        '              <div class="ui toggle checkbox" id="q-dns-en-enabled-chk" style="margin-top:6px;"><input type="checkbox" id="q-dns-en-enabled"><label for="q-dns-en-enabled">' + esc(tr('netsvc.field_enc_enabled', 'Enable Encrypted DNS')) + '</label></div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_enc_enabled', 'Serve DNS-over-HTTPS (DoH) and DNS-over-TLS (DoT) listeners.')) + '</div>' +
         '            </div>' +
         '            <div class="field">' +
-        '              <label for="q-dns-en-server">Server Name</label>' +
+        '              <label for="q-dns-en-server">' + esc(tr('netsvc.field_server_name', 'Server Name')) + '</label>' +
         '              <input id="q-dns-en-server" type="text" class="q-mono" placeholder="dns.example.net">' +
-        '              <div class="q-field-hint">FQDN matching the TLS certificate SAN/CN.</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_server_name', 'FQDN matching the TLS certificate SAN/CN.')) + '</div>' +
         '            </div>' +
         '          </div>' +
         '          <div class="two fields">' +
-        '            <div class="field"><label for="q-dns-en-https-port">HTTPS (DoH) Port</label><input id="q-dns-en-https-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">0 disables; avoid 443 (used by Hive).</div></div>' +
-        '            <div class="field"><label for="q-dns-en-dot-port">DoT Port</label><input id="q-dns-en-dot-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">Default 853.</div></div>' +
+        '            <div class="field"><label for="q-dns-en-https-port">' + esc(tr('netsvc.field_https_port', 'HTTPS (DoH) Port')) + '</label><input id="q-dns-en-https-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">' + esc(tr('netsvc.hint_https_port', '0 disables; avoid 443 (used by Hive).')) + '</div></div>' +
+        '            <div class="field"><label for="q-dns-en-dot-port">' + esc(tr('netsvc.field_dot_port', 'DoT Port')) + '</label><input id="q-dns-en-dot-port" type="number" class="q-mono" min="0" max="65535"><div class="q-field-hint">' + esc(tr('netsvc.hint_dot_port', 'Default 853.')) + '</div></div>' +
         '          </div>' +
         '          <div class="field">' +
-        '            <div class="ui toggle checkbox" id="q-dns-en-plain-chk"><input type="checkbox" id="q-dns-en-plain"><label for="q-dns-en-plain">Allow Plain DNS (Port 53)</label></div>' +
+        '            <div class="ui toggle checkbox" id="q-dns-en-plain-chk"><input type="checkbox" id="q-dns-en-plain"><label for="q-dns-en-plain">' + esc(tr('netsvc.field_plain_dns', 'Allow Plain DNS (Port 53)')) + '</label></div>' +
         '          </div>' +
-        '          <div id="q-dns-en-disabled-note" class="q-field-hint" style="margin-top:4px;">Enable Encrypted DNS above to configure TLS certificate paths, PEM chains, and private keys.</div>' +
+        '          <div id="q-dns-en-disabled-note" class="q-field-hint" style="margin-top:4px;">' + esc(tr('netsvc.enc_disabled_note', 'Enable Encrypted DNS above to configure TLS certificate paths, PEM chains, and private keys.')) + '</div>' +
         '          <div id="q-dns-en-cert-fields" hidden>' +
         '            <div class="two fields">' +
-        '              <div class="field"><label for="q-dns-en-cert-path">Certificate Path</label><input id="q-dns-en-cert-path" type="text" class="q-mono" autocomplete="off"><div class="q-field-hint">Path on router filesystem.</div></div>' +
-        '              <div class="field"><label for="q-dns-en-key-path">Private Key Path</label><input id="q-dns-en-key-path" type="text" class="q-mono" autocomplete="off"><div class="q-field-hint">Path on router filesystem.</div></div>' +
+        '              <div class="field"><label for="q-dns-en-cert-path">' + esc(tr('netsvc.field_cert_path', 'Certificate Path')) + '</label><input id="q-dns-en-cert-path" type="text" class="q-mono" autocomplete="off"><div class="q-field-hint">' + esc(tr('netsvc.hint_router_path', 'Path on router filesystem.')) + '</div></div>' +
+        '              <div class="field"><label for="q-dns-en-key-path">' + esc(tr('netsvc.field_key_path', 'Private Key Path')) + '</label><input id="q-dns-en-key-path" type="text" class="q-mono" autocomplete="off"><div class="q-field-hint">' + esc(tr('netsvc.hint_router_path', 'Path on router filesystem.')) + '</div></div>' +
         '            </div>' +
         '            <div class="two fields" style="margin-bottom:0;">' +
         '              <div class="field">' +
-        '                <label for="q-dns-en-cert-chain">Certificate Chain PEM</label>' +
+        '                <label for="q-dns-en-cert-chain">' + esc(tr('netsvc.field_cert_chain', 'Certificate Chain PEM')) + '</label>' +
         '                <textarea id="q-dns-en-cert-chain" rows="4" class="q-mono" placeholder="-----BEGIN CERTIFICATE-----"></textarea>' +
-        '                <div class="q-field-hint">Inline PEM certificate chain (alternative to file path).</div>' +
+        '                <div class="q-field-hint">' + esc(tr('netsvc.hint_cert_chain', 'Inline PEM certificate chain (alternative to file path).')) + '</div>' +
         '              </div>' +
         '              <div class="field">' +
-        '                <label for="q-dns-en-private-key">Private Key PEM</label>' +
-        '                <textarea id="q-dns-en-private-key" rows="4" class="q-mono" autocomplete="off" placeholder="Paste only when adding or replacing the key"></textarea>' +
-        '                <div class="q-field-hint">Never returned by netbeed. Leave blank to keep the saved key.</div>' +
+        '                <label for="q-dns-en-private-key">' + esc(tr('netsvc.field_priv_key', 'Private Key PEM')) + '</label>' +
+        '                <textarea id="q-dns-en-private-key" rows="4" class="q-mono" autocomplete="off" placeholder="' + esc(tr('netsvc.placeholder_priv_key', 'Paste only when adding or replacing the key')) + '"></textarea>' +
+        '                <div class="q-field-hint">' + esc(tr('netsvc.hint_priv_key', 'Never returned by netbeed. Leave blank to keep the saved key.')) + '</div>' +
         '              </div>' +
         '            </div>' +
         '          </div>' +
@@ -1232,23 +1249,23 @@
 
         '      <div class="q-card">' +
         '        <div class="q-card-header">' +
-        '          <div><h2 class="q-card-title">Apple DNS Configuration Profiles</h2><p class="q-card-subtitle">Download signed-ready <code>.mobileconfig</code> profiles for iOS, iPadOS, and macOS clients.</p></div>' +
+        '          <div><h2 class="q-card-title">' + esc(tr('netsvc.dns_mobile_title', 'Apple DNS Configuration Profiles')) + '</h2><p class="q-card-subtitle">' + esc(tr('netsvc.dns_mobile_subtitle', 'Download signed-ready .mobileconfig profiles for iOS, iPadOS, and macOS clients.')) + '</p></div>' +
         '        </div>' +
         '        <div class="ui form" id="q-dns-mobile-config">' +
         '          <div class="three fields" style="margin-bottom:0;">' +
         '            <div class="field">' +
-        '              <label for="q-dns-mobile-host">DNS Hostname</label>' +
+        '              <label for="q-dns-mobile-host">' + esc(tr('netsvc.field_mobile_host', 'DNS Hostname')) + '</label>' +
         '              <input id="q-dns-mobile-host" type="text" class="q-mono" placeholder="dns.example.net">' +
-        '              <div class="q-field-hint">Public or LAN FQDN serving DoH/DoT.</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_mobile_host', 'Public or LAN FQDN serving DoH/DoT.')) + '</div>' +
         '            </div>' +
         '            <div class="field">' +
-        '              <label for="q-dns-mobile-client">Client ID</label>' +
+        '              <label for="q-dns-mobile-client">' + esc(tr('netsvc.field_mobile_client', 'Client ID')) + '</label>' +
         '              <input id="q-dns-mobile-client" type="text" class="q-mono" placeholder="family-phone">' +
-        '              <div class="q-field-hint">Optional per-device identifier.</div>' +
+        '              <div class="q-field-hint">' + esc(tr('netsvc.hint_mobile_client', 'Optional per-device identifier.')) + '</div>' +
         '            </div>' +
         '            <div class="field" style="display:flex;align-items:center;gap:8px;padding-top:22px;flex-wrap:wrap;">' +
-        '              <button type="button" class="ui small secondary button" id="q-dns-mobile-doh"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>DoH Profile</span></button>' +
-        '              <button type="button" class="ui small secondary button" id="q-dns-mobile-dot"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>DoT Profile</span></button>' +
+        '              <button type="button" class="ui small secondary button" id="q-dns-mobile-doh"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_doh_profile', 'DoH Profile')) + '</span></button>' +
+        '              <button type="button" class="ui small secondary button" id="q-dns-mobile-dot"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_dot_profile', 'DoT Profile')) + '</span></button>' +
         '            </div>' +
         '          </div>' +
         '        </div>' +
@@ -1279,8 +1296,8 @@
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
       Hive.ui.renderErrorState($container, {
-        title: 'Failed to Load DHCP & DNS Services',
-        message: (err && err.message) || 'Could not load DHCP leases and upstream DNS configuration.',
+        title: tr('netsvc.err_load_title', 'Failed to Load DHCP & DNS Services'),
+        message: (err && err.message) || tr('netsvc.err_load_msg', 'Could not load DHCP leases and upstream DNS configuration.'),
         onRetry: function () { mount($container); }
       });
     });
@@ -1297,7 +1314,7 @@
       var willShow = $body.is('[hidden]');
       $body.prop('hidden', !willShow);
       $btn.attr('aria-expanded', String(willShow));
-      $btn.find('span').text(willShow ? ($btn.attr('data-hide-label') || 'Hide Advanced Settings') : ($btn.attr('data-show-label') || 'Show Advanced Settings'));
+      $btn.find('span').text(willShow ? ($btn.attr('data-hide-label') || tr('netsvc.adv_hide_fallback', 'Hide Advanced Settings')) : ($btn.attr('data-show-label') || tr('netsvc.adv_show_fallback', 'Show Advanced Settings')));
     });
 
     $container.on('input.qDhcpDns', '#q-lease-search', function () {
@@ -1312,7 +1329,7 @@
         state.dhcp = dhcp;
         renderActiveTab();
       }).catch(function (err) {
-        notifyError('Lease Refresh Failed', err);
+        notifyError(tr('netsvc.err_lease_refresh', 'Lease Refresh Failed'), err);
       }).finally(function () {
         if (state.$root) $btn.removeClass('loading disabled');
       });
@@ -1326,7 +1343,7 @@
         populateDhcpInterfaceDropdown(resolved, true);
         state.$root.find('#q-dhcp-diagnostic-result').html(renderDhcpInterfacesTable(resolved));
       }).catch(function (err) {
-        notifyError('Interface Discovery Failed', err);
+        notifyError(tr('netsvc.err_iface_discovery', 'Interface Discovery Failed'), err);
       }).finally(function () {
         if (state.$root) $btn.removeClass('loading disabled');
       });
@@ -1335,16 +1352,16 @@
     $container.on('click.qDhcpDns', '#q-dhcp-find-btn', function () {
       var iface = $.trim(state.$root.find('#q-dhcp-iface').val());
       if (!iface) {
-        Hive.ui.notify({ title: 'Interface Required', message: 'Select a network interface before probing for active DHCP servers.', type: 'warning' });
+        Hive.ui.notify({ title: tr('netsvc.toast_iface_req_title', 'Interface Required'), message: tr('netsvc.toast_iface_req_msg', 'Select a network interface before probing for active DHCP servers.'), type: 'warning' });
         return;
       }
       var $btn = $(this).addClass('loading disabled');
       Hive.services.dhcpDns.findActiveDhcp(iface).then(function (response) {
         if (!state.$root) return;
         state.$root.find('#q-dhcp-diagnostic-result').html(renderDhcpFindResult(iface, response));
-        Hive.ui.notify({ title: 'DHCP Diagnostic Complete', message: 'Active DHCP probe finished on ' + iface + '.', type: 'info' });
+        Hive.ui.notify({ title: tr('netsvc.toast_diag_done_title', 'DHCP Diagnostic Complete'), message: tr('netsvc.toast_diag_done_msg', { iface: iface }, 'Active DHCP probe finished on {iface}.'), type: 'info' });
       }).catch(function (err) {
-        notifyError('DHCP Discovery Failed', err);
+        notifyError(tr('netsvc.err_dhcp_discovery', 'DHCP Discovery Failed'), err);
       }).finally(function () {
         if (state.$root) $btn.removeClass('loading disabled');
       });
@@ -1354,11 +1371,11 @@
       var $btn = $(this);
       var resetLeases = $btn.is('#q-dhcp-reset-leases-btn');
       Hive.ui.confirm({
-        title: resetLeases ? 'Reset DHCP Leases?' : 'Reset DHCP Configuration?',
+        title: resetLeases ? tr('netsvc.confirm_reset_leases_title', 'Reset DHCP Leases?') : tr('netsvc.confirm_reset_dhcp_title', 'Reset DHCP Configuration?'),
         message: resetLeases
-          ? 'Remove all current dynamic DHCP leases? This does not delete static reservations.'
-          : 'Restore default LAN DHCP pool (.100–.200, 12h lease) for your active LAN subnet and clear custom DHCPv4 options?',
-        confirmText: resetLeases ? 'Reset Leases' : 'Reset DHCP',
+          ? tr('netsvc.confirm_reset_leases_msg', 'Remove all current dynamic DHCP leases? This does not delete static reservations.')
+          : tr('netsvc.confirm_reset_dhcp_msg', 'Restore default LAN DHCP pool (.100–.200, 12h lease) for your active LAN subnet and clear custom DHCPv4 options?'),
+        confirmText: resetLeases ? tr('netsvc.btn_reset_leases', 'Reset Leases') : tr('netsvc.btn_reset_dhcp', 'Reset DHCP'),
         danger: true,
         onConfirm: function () {
           $btn.addClass('loading disabled');
@@ -1366,15 +1383,15 @@
           request.then(function (response) {
             if (!state.$root) return;
             var esc = Hive.format.escapeHtml;
-            var summary = resetLeases ? 'Dynamic DHCP leases were cleared.' : 'DHCP configuration was reset to defaults.';
+            var summary = resetLeases ? tr('netsvc.reset_leases_done', 'Dynamic DHCP leases were cleared.') : tr('netsvc.reset_dhcp_done', 'DHCP configuration was reset to defaults.');
             state.$root.find('#q-dhcp-diagnostic-result').html(
               '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
               '  <span>' + esc(summary) + '</span>' +
-              '  <span class="ui mini label q-status-success">Completed</span>' +
+              '  <span class="ui mini label q-status-success">' + esc(tr('netsvc.status_completed', 'Completed')) + '</span>' +
               '</div>' +
-              (response ? '<details style="margin-top:8px;"><summary class="q-text-muted" style="cursor:pointer;font-size:12px;">Raw response JSON</summary><pre class="q-mono" style="white-space:pre-wrap;margin:8px 0 0;font-size:12px;color:var(--q-text-secondary);">' + esc(JSON.stringify(response, null, 2)) + '</pre></details>' : '')
+              (response ? '<details style="margin-top:8px;"><summary class="q-text-muted" style="cursor:pointer;font-size:12px;">' + esc(tr('netsvc.raw_response_json', 'Raw response JSON')) + '</summary><pre class="q-mono" style="white-space:pre-wrap;margin:8px 0 0;font-size:12px;color:var(--q-text-secondary);">' + esc(JSON.stringify(response, null, 2)) + '</pre></details>' : '')
             );
-            Hive.ui.notify({ title: resetLeases ? 'DHCP Leases Reset' : 'DHCP Configuration Reset', message: summary, type: 'success' });
+            Hive.ui.notify({ title: resetLeases ? tr('netsvc.toast_leases_reset_title', 'DHCP Leases Reset') : tr('netsvc.toast_dhcp_reset_title', 'DHCP Configuration Reset'), message: summary, type: 'success' });
             return Hive.services.dhcpDns.getOverview().then(function (data) {
               if (!state.$root) return;
               state.dhcp = data.dhcp;
@@ -1383,7 +1400,7 @@
               renderActiveTab();
             });
           }).catch(function (err) {
-            notifyError(resetLeases ? 'Lease Reset Failed' : 'DHCP Reset Failed', err);
+            notifyError(resetLeases ? tr('netsvc.err_lease_reset', 'Lease Reset Failed') : tr('netsvc.err_dhcp_reset', 'DHCP Reset Failed'), err);
           }).finally(function () {
             if (state.$root) $btn.removeClass('loading disabled');
           });
@@ -1398,25 +1415,25 @@
       var fallbackDns = String(state.$root.find('#q-dns-fallback').val() || '').split('\n').map(function (line) { return $.trim(line); }).filter(Boolean);
       if (!upstreams.length || !upstreams.every(validUpstreamResolver) || !fallbackDns.every(validUpstreamResolver)) {
         $btn.removeClass('loading disabled');
-        Hive.ui.notify({ title: 'Invalid Upstreams', message: 'Enter valid upstream and fallback resolvers before testing.', type: 'error' });
+        Hive.ui.notify({ title: tr('netsvc.err_invalid_upstreams_title', 'Invalid Upstreams'), message: tr('netsvc.err_invalid_upstreams_test', 'Enter valid upstream and fallback resolvers before testing.'), type: 'error' });
         return;
       }
       if (bootstrapDns.length && !bootstrapDns.every(validBootstrapResolver)) {
         $btn.removeClass('loading disabled');
-        Hive.ui.notify({ title: 'Invalid Bootstrap DNS', message: 'Bootstrap servers must be plain IPv4/IPv6 addresses.', type: 'error' });
+        Hive.ui.notify({ title: tr('netsvc.err_invalid_bootstrap_title', 'Invalid Bootstrap DNS'), message: tr('netsvc.err_invalid_bootstrap_msg', 'Bootstrap servers must be plain IPv4/IPv6 addresses.'), type: 'error' });
         return;
       }
       var privateUpstreams = String(state.$root.find('#q-dns-local-ptr').val() || '').split('\n').map(function (line) { return $.trim(line); }).filter(Boolean);
       if (!privateUpstreams.every(validUpstreamResolver)) {
         $btn.removeClass('loading disabled');
-        Hive.ui.notify({ title: 'Invalid Local PTR Upstream', message: 'Each local PTR resolver must be a valid upstream address.', type: 'error' });
+        Hive.ui.notify({ title: tr('netsvc.err_invalid_ptr_title', 'Invalid Local PTR Upstream'), message: tr('netsvc.err_invalid_ptr_msg', 'Each local PTR resolver must be a valid upstream address.'), type: 'error' });
         return;
       }
       Hive.services.dhcpDns.testUpstreams({ upstream_dns: upstreams, bootstrap_dns: bootstrapDns, fallback_dns: fallbackDns, private_upstream: privateUpstreams }).then(function (response) {
         if (!state.$root) return;
         state.$root.find('#q-dns-upstream-test-result').html(renderUpstreamTestResults(response)).prop('hidden', false);
       }).catch(function (err) {
-        notifyError('Upstream Test Failed', err);
+        notifyError(tr('netsvc.err_upstream_test', 'Upstream Test Failed'), err);
       }).finally(function () {
         if (state.$root) $btn.removeClass('loading disabled');
       });
@@ -1444,7 +1461,7 @@
         if (certPem) config.certificate_chain = window.btoa(certPem);
         if (privateKeyPem) config.private_key = window.btoa(privateKeyPem);
       } catch (encodeErr) {
-        notifyError('Invalid PEM Text', encodeErr);
+        notifyError(tr('netsvc.err_invalid_pem', 'Invalid PEM Text'), encodeErr);
         return;
       }
       $btn.addClass('loading disabled');
@@ -1458,12 +1475,12 @@
           delete savedConfig.private_key;
           state.dns.encryption = savedConfig;
           state.$root.find('#q-dns-en-private-key').val('');
-          Hive.ui.notify({ title: 'DNS Encryption Saved', message: 'Encrypted DNS listener settings were saved.', type: 'success' });
+          Hive.ui.notify({ title: tr('netsvc.toast_enc_saved_title', 'DNS Encryption Saved'), message: tr('netsvc.toast_enc_saved_msg', 'Encrypted DNS listener settings were saved.'), type: 'success' });
         } else {
-          Hive.ui.notify({ title: 'DNS Encryption Validated', message: 'Validation completed.', type: 'success' });
+          Hive.ui.notify({ title: tr('netsvc.toast_enc_valid_title', 'DNS Encryption Validated'), message: tr('netsvc.toast_enc_valid_msg', 'Validation completed.'), type: 'success' });
         }
       }).catch(function (err) {
-        notifyError(validate ? 'Encryption Validation Failed' : 'Encryption Save Failed', err);
+        notifyError(validate ? tr('netsvc.err_enc_validate', 'Encryption Validation Failed') : tr('netsvc.err_enc_save', 'Encryption Save Failed'), err);
       }).finally(function () {
         if (state.$root) $btn.removeClass('loading disabled');
       });
@@ -1476,13 +1493,13 @@
       var clientId = $.trim(state.$root.find('#q-dns-mobile-client').val());
       if (!host) {
         $btn.removeClass('loading disabled');
-        notifyError('DNS Hostname Required', new Error('Enter the public hostname configured for encrypted DNS.'));
+        notifyError(tr('netsvc.err_dns_host_req_title', 'DNS Hostname Required'), new Error(tr('netsvc.err_dns_host_req_msg', 'Enter the public hostname configured for encrypted DNS.')));
         return;
       }
       Hive.services.dhcpDns.downloadMobileConfig(protocol, host, clientId).then(function (filename) {
-        Hive.ui.notify({ title: 'DNS Profile Downloaded', message: filename + ' was generated by NetBee DNS.', type: 'success' });
+        Hive.ui.notify({ title: tr('netsvc.toast_profile_dl_title', 'DNS Profile Downloaded'), message: tr('netsvc.toast_profile_dl_msg', { filename: filename }, '{filename} was generated by NetBee DNS.'), type: 'success' });
       }).catch(function (err) {
-        notifyError('DNS Profile Download Failed', err);
+        notifyError(tr('netsvc.err_profile_dl', 'DNS Profile Download Failed'), err);
       }).finally(function () {
         if (state.$root) $btn.removeClass('loading disabled');
       });
@@ -1494,9 +1511,9 @@
       var config = { allowed_clients: lines('#q-dns-access-allow'), disallowed_clients: lines('#q-dns-access-deny'), blocked_hosts: lines('#q-dns-access-blocked') };
       Hive.services.dhcpDns.saveDnsAccess(config).then(function () {
         state.dns.access = config;
-        Hive.ui.notify({ title: 'DNS Access Lists Saved', message: 'Client allow/deny and blocked host lists were saved.', type: 'success' });
+        Hive.ui.notify({ title: tr('netsvc.toast_access_saved_title', 'DNS Access Lists Saved'), message: tr('netsvc.toast_access_saved_msg', 'Client allow/deny and blocked host lists were saved.'), type: 'success' });
       }).catch(function (err) {
-        notifyError('DNS Access Save Failed', err);
+        notifyError(tr('netsvc.err_access_save', 'DNS Access Save Failed'), err);
       }).finally(function () {
         if (state.$root) $btn.removeClass('loading disabled');
       });
@@ -1506,12 +1523,16 @@
       var enabled = this.checked;
       Hive.services.dhcpDns.saveRewriteSettings(enabled).then(function () {
         state.dns.rewritesEnabled = enabled;
-        Hive.ui.notify({ title: 'DNS Rewrite Setting Saved', message: 'Local rewrites ' + (enabled ? 'enabled.' : 'disabled.'), type: 'success' });
+        Hive.ui.notify({
+          title: tr('netsvc.toast_rewrite_toggle_title', 'DNS Rewrite Setting Saved'),
+          message: enabled ? tr('netsvc.toast_rewrites_enabled', 'Local rewrites enabled.') : tr('netsvc.toast_rewrites_disabled', 'Local rewrites disabled.'),
+          type: 'success'
+        });
       }).catch(function (err) {
         if (state.$root) {
           state.$root.find('#q-dns-rewrites-enabled-chk').checkbox(state.dns.rewritesEnabled ? 'set checked' : 'set unchecked');
         }
-        notifyError('Rewrite Setting Save Failed', err);
+        notifyError(tr('netsvc.err_rewrite_toggle', 'Rewrite Setting Save Failed'), err);
       });
     });
 
@@ -1520,10 +1541,10 @@
       Hive.services.dhcpDns
         .clearCache()
         .then(function () {
-          Hive.ui.notify({ title: 'DNS Cache Cleared', message: 'Flushed NetBee DNS resolver cache.', type: 'success' });
+          Hive.ui.notify({ title: tr('netsvc.toast_cache_cleared_title', 'DNS Cache Cleared'), message: tr('netsvc.toast_cache_cleared_msg', 'Flushed NetBee DNS resolver cache.'), type: 'success' });
         })
         .catch(function (err) {
-          notifyError('Clear Failed', err);
+          notifyError(tr('netsvc.err_clear_failed', 'Clear Failed'), err);
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -1538,22 +1559,22 @@
 
     $container.on('click.qDhcpDns', '.q-promote-lease-btn', function () {
       Hive.services.dhcpDns.promoteLease($(this).attr('data-id')).then(function (res) {
-        if (res.ok) Hive.ui.notify({ title: 'Static Lease Saved', message: res.hostname + ' (' + res.ip + ') pinned — click Apply Changes.', type: 'success' });
-        else Hive.ui.notify({ title: 'Notice', message: res.reason, type: 'warning' });
-      }).catch(function (err) { notifyError('Lease Promotion Failed', err); });
+        if (res.ok) Hive.ui.notify({ title: tr('netsvc.toast_res_saved_title', 'Static Lease Saved'), message: tr('netsvc.toast_lease_pinned_msg', { host: res.hostname, ip: res.ip }, '{host} ({ip}) pinned — click Apply Changes.'), type: 'success' });
+        else Hive.ui.notify({ title: tr('netsvc.toast_notice', 'Notice'), message: res.reason, type: 'warning' });
+      }).catch(function (err) { notifyError(tr('netsvc.err_lease_promote', 'Lease Promotion Failed'), err); });
     });
 
     $container.on('click.qDhcpDns', '.q-res-del-btn', function () {
       var id = $(this).attr('data-id');
       Hive.ui.confirm({
-        title: 'Delete Static Lease?',
-        message: 'Queue static DHCP reservation "' + id + '" for removal? Changes apply when you click Apply Changes.',
-        confirmText: 'Queue Removal',
+        title: tr('netsvc.confirm_del_res_title', 'Delete Static Lease?'),
+        message: tr('netsvc.confirm_del_res_msg', { id: id }, 'Queue static DHCP reservation "{id}" for removal? Changes apply when you click Apply Changes.'),
+        confirmText: tr('netsvc.btn_queue_removal', 'Queue Removal'),
         danger: true,
         onConfirm: function () {
           Hive.services.dhcpDns.deleteReservation(id).then(function () {
-            Hive.ui.notify({ title: 'Static Lease Removed', message: 'Queued for deletion — click Apply Changes below.', type: 'warning' });
-          }).catch(function (err) { notifyError('Static Lease Removal Failed', err); });
+            Hive.ui.notify({ title: tr('netsvc.toast_res_removed_title', 'Static Lease Removed'), message: tr('netsvc.toast_queued_del_msg', 'Queued for deletion — click Apply Changes below.'), type: 'warning' });
+          }).catch(function (err) { notifyError(tr('netsvc.err_res_del', 'Static Lease Removal Failed'), err); });
         }
       });
     });
@@ -1567,10 +1588,10 @@
       Hive.services.diagnostics
         .wakeOnLan(mac, iface, 9)
         .then(function () {
-          Hive.ui.notify({ title: 'Magic Packet Sent', message: 'Sent Wake-on-LAN frame to ' + mac + '.', type: 'success' });
+          Hive.ui.notify({ title: tr('netsvc.toast_wol_sent_title', 'Magic Packet Sent'), message: tr('netsvc.toast_wol_sent_msg', { mac: mac }, 'Sent Wake-on-LAN frame to {mac}.'), type: 'success' });
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Wake-on-LAN Failed', message: (err && err.message) || 'Could not transmit Magic Packet.', type: 'error' });
+          Hive.ui.notify({ title: tr('netsvc.err_wol_title', 'Wake-on-LAN Failed'), message: (err && err.message) || tr('netsvc.err_wol_msg', 'Could not transmit Magic Packet.'), type: 'error' });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -1580,41 +1601,41 @@
     $container.on('click.qDhcpDns', '.q-dns-del-btn', function () {
       var id = $(this).attr('data-id');
       Hive.ui.confirm({
-        title: 'Delete DNS Rewrite?',
-        message: 'Queue local DNS rewrite "' + id + '" for removal? Changes apply when you click Apply Changes.',
-        confirmText: 'Queue Removal',
+        title: tr('netsvc.confirm_del_dns_title', 'Delete DNS Rewrite?'),
+        message: tr('netsvc.confirm_del_dns_msg', { id: id }, 'Queue local DNS rewrite "{id}" for removal? Changes apply when you click Apply Changes.'),
+        confirmText: tr('netsvc.btn_queue_removal', 'Queue Removal'),
         danger: true,
         onConfirm: function () {
           Hive.services.dhcpDns.deleteDnsOverride(id).then(function () {
-            Hive.ui.notify({ title: 'DNS Rewrite Removed', message: 'Queued for deletion — click Apply Changes below.', type: 'warning' });
-          }).catch(function (err) { notifyError('DNS Rewrite Removal Failed', err); });
+            Hive.ui.notify({ title: tr('netsvc.toast_dns_removed_title', 'DNS Rewrite Removed'), message: tr('netsvc.toast_queued_del_msg', 'Queued for deletion — click Apply Changes below.'), type: 'warning' });
+          }).catch(function (err) { notifyError(tr('netsvc.err_dns_del', 'DNS Rewrite Removal Failed'), err); });
         }
       });
     });
 
     var DNS_UPSTREAM_PRESETS = {
       cloudflare: {
-        label: 'Cloudflare Encrypted DNS (DoH)',
+        label: tr('netsvc.preset_cloudflare_label', 'Cloudflare Encrypted DNS (DoH)'),
         upstreams: ['https://1.1.1.1/dns-query', 'https://1.0.0.1/dns-query'],
         bootstrap: '1.1.1.1, 1.0.0.1'
       },
       quad9: {
-        label: 'Quad9 Malware-Blocking DNS (DoH/DoT)',
+        label: tr('netsvc.preset_quad9_label', 'Quad9 Malware-Blocking DNS (DoH/DoT)'),
         upstreams: ['https://dns.quad9.net/dns-query', 'tls://dns.quad9.net'],
         bootstrap: '9.9.9.9, 149.112.112.112'
       },
       google: {
-        label: 'Google Public DNS (DoH/DoT)',
+        label: tr('netsvc.preset_google_label', 'Google Public DNS (DoH/DoT)'),
         upstreams: ['https://dns.google/dns-query', 'tls://dns.google'],
         bootstrap: '8.8.8.8, 8.8.4.4'
       },
       mullvad: {
-        label: 'Mullvad DNS (DoH/DoT)',
+        label: tr('netsvc.preset_mullvad_label', 'Mullvad DNS (DoH/DoT)'),
         upstreams: ['https://dns.mullvad.net/dns-query', 'tls://dns.mullvad.net'],
         bootstrap: '194.242.2.2, 1.1.1.1'
       },
       'cloudflare-family': {
-        label: 'Cloudflare for Families (Malware + Adult Filter)',
+        label: tr('netsvc.preset_cloudflare_family_label', 'Cloudflare for Families (Malware + Adult Filter)'),
         upstreams: ['https://family.cloudflare-dns.com/dns-query'],
         bootstrap: '1.1.1.3, 1.0.0.3'
       }
@@ -1629,8 +1650,8 @@
       state.$root.find('.q-dns-preset-btn').removeClass('active');
       $(this).addClass('active');
       Hive.ui.notify({
-        title: preset.label + ' Loaded',
-        message: 'Click "Save DNS Settings" below and then Apply Changes to activate these resolvers.',
+        title: tr('netsvc.toast_preset_loaded_title', { label: preset.label }, '{label} Loaded'),
+        message: tr('netsvc.toast_preset_loaded_msg', 'Click "Save DNS Settings" below and then Apply Changes to activate these resolvers.'),
         type: 'info',
         displayTime: 3200
       });
@@ -1645,7 +1666,7 @@
         .filter(Boolean);
       var upstreamDnsFile = $.trim($('#q-dns-upstream-file').val());
       if ((!lines.length && !upstreamDnsFile) || !lines.every(validUpstreamResolver)) {
-        Hive.ui.notify({ title: 'Invalid Upstream', message: 'Provide valid IPv4/IPv6 or tls:///https:// upstream resolvers (or specify an upstream file).', type: 'error' });
+        Hive.ui.notify({ title: tr('netsvc.err_invalid_upstream_title', 'Invalid Upstream'), message: tr('netsvc.err_invalid_upstream_msg', 'Provide valid IPv4/IPv6 or tls:///https:// upstream resolvers (or specify an upstream file).'), type: 'error' });
         return;
       }
       var bootServers = String($('#q-dns-bootstrap').val() || '')
@@ -1653,19 +1674,19 @@
         .map(function (s) { return $.trim(s); })
         .filter(Boolean);
       if (bootServers.length && !bootServers.every(validBootstrapResolver)) {
-        Hive.ui.notify({ title: 'Invalid Bootstrap DNS', message: 'Bootstrap DNS entries must be plain IPv4/IPv6 addresses.', type: 'error' });
+        Hive.ui.notify({ title: tr('netsvc.err_invalid_bootstrap_title', 'Invalid Bootstrap DNS'), message: tr('netsvc.err_invalid_bootstrap_entries', 'Bootstrap DNS entries must be plain IPv4/IPv6 addresses.'), type: 'error' });
         return;
       }
       var fallbackServers = String($('#q-dns-fallback').val() || '').split('\n').map(function (s) { return $.trim(s); }).filter(Boolean);
       if (!fallbackServers.every(validUpstreamResolver)) {
-        Hive.ui.notify({ title: 'Invalid Fallback DNS', message: 'Provide valid resolver addresses or tls:// or https:// endpoints.', type: 'error' });
+        Hive.ui.notify({ title: tr('netsvc.err_invalid_fallback_title', 'Invalid Fallback DNS'), message: tr('netsvc.err_invalid_fallback_msg', 'Provide valid resolver addresses or tls:// or https:// endpoints.'), type: 'error' });
         return;
       }
       var blockingMode = $('#q-dns-blocking-mode').val() || 'default';
       var blockingIpv4 = $.trim($('#q-dns-blocking-ipv4').val());
       var blockingIpv6 = $.trim($('#q-dns-blocking-ipv6').val());
       if (blockingMode === 'custom_ip' && (!v.isIPv4(blockingIpv4) || !v.isIPv6(blockingIpv6))) {
-        Hive.ui.notify({ title: 'Invalid Custom Block Address', message: 'Custom IP mode requires both a valid IPv4 and a valid IPv6 address.', type: 'error' });
+        Hive.ui.notify({ title: tr('netsvc.err_invalid_custom_block_title', 'Invalid Custom Block Address'), message: tr('netsvc.err_invalid_custom_block_msg', 'Custom IP mode requires both a valid IPv4 and a valid IPv6 address.'), type: 'error' });
         return;
       }
       var cacheRaw = $.trim($('#q-dns-cache').val());
@@ -1687,23 +1708,23 @@
       var customEcsIp = $.trim($('#q-dns-edns-custom-ip').val());
       var localPtrUpstreams = String($('#q-dns-local-ptr').val() || '').split('\n').map(function (line) { return $.trim(line); }).filter(Boolean);
       if (!Number.isInteger(ratelimitSubnetLenIpv4) || ratelimitSubnetLenIpv4 < 0 || ratelimitSubnetLenIpv4 > 32 || !Number.isInteger(ratelimitSubnetLenIpv6) || ratelimitSubnetLenIpv6 < 0 || ratelimitSubnetLenIpv6 > 128) {
-        Hive.ui.notify({ title: 'Invalid Rate-Limit Subnet', message: 'IPv4 prefix must be 0–32 and IPv6 prefix 0–128.', type: 'error' });
+        Hive.ui.notify({ title: tr('netsvc.err_invalid_rl_subnet_title', 'Invalid Rate-Limit Subnet'), message: tr('netsvc.err_invalid_rl_subnet_msg', 'IPv4 prefix must be 0–32 and IPv6 prefix 0–128.'), type: 'error' });
         return;
       }
       if (!Number.isInteger(upstreamTimeout) || upstreamTimeout < 1 || (cacheEnabled && cacheSize <= 0) || (cacheTtlMin > 0 && cacheTtlMax > 0 && cacheTtlMin > cacheTtlMax)) {
-        Hive.ui.notify({ title: 'Invalid DNS Cache or Timeout', message: 'Enable cache requires a positive cache size, TTL maximum must not be below minimum, and upstream timeout must be at least 1 second.', type: 'error' });
+        Hive.ui.notify({ title: tr('netsvc.err_invalid_cache_title', 'Invalid DNS Cache or Timeout'), message: tr('netsvc.err_invalid_cache_msg', 'Enable cache requires a positive cache size, TTL maximum must not be below minimum, and upstream timeout must be at least 1 second.'), type: 'error' });
         return;
       }
       if (!ratelimitWhitelist.every(function (ip) { return v.isIPv4(ip) || v.isIPv6(ip); })) {
-        Hive.ui.notify({ title: 'Invalid Rate-Limit Whitelist', message: 'Rate-limit exclusions must be valid IPv4 or IPv6 addresses.', type: 'error' });
+        Hive.ui.notify({ title: tr('netsvc.err_invalid_rl_wl_title', 'Invalid Rate-Limit Whitelist'), message: tr('netsvc.err_invalid_rl_wl_msg', 'Rate-limit exclusions must be valid IPv4 or IPv6 addresses.'), type: 'error' });
         return;
       }
       if (customEcs && !v.isIPv4(customEcsIp) && !v.isIPv6(customEcsIp)) {
-        Hive.ui.notify({ title: 'Invalid EDNS Client Subnet', message: 'Custom ECS requires a valid IPv4 or IPv6 address.', type: 'error' });
+        Hive.ui.notify({ title: tr('netsvc.err_invalid_ecs_title', 'Invalid EDNS Client Subnet'), message: tr('netsvc.err_invalid_ecs_msg', 'Custom ECS requires a valid IPv4 or IPv6 address.'), type: 'error' });
         return;
       }
       if (!localPtrUpstreams.every(validUpstreamResolver)) {
-        Hive.ui.notify({ title: 'Invalid Local PTR Upstream', message: 'Each local PTR resolver must be a valid upstream address.', type: 'error' });
+        Hive.ui.notify({ title: tr('netsvc.err_invalid_ptr_title', 'Invalid Local PTR Upstream'), message: tr('netsvc.err_invalid_ptr_msg', 'Each local PTR resolver must be a valid upstream address.'), type: 'error' });
         return;
       }
       Hive.services.dhcpDns
@@ -1737,9 +1758,9 @@
           cacheSize: cacheSize
         })
         .then(function () {
-          Hive.ui.notify({ title: 'DNS Settings Saved', message: 'Click Apply Changes below to activate updated DNS settings.', type: 'success' });
+          Hive.ui.notify({ title: tr('netsvc.toast_dns_settings_saved_title', 'DNS Settings Saved'), message: tr('netsvc.toast_dns_settings_saved_msg', 'Click Apply Changes below to activate updated DNS settings.'), type: 'success' });
         }).catch(function (err) {
-          notifyError('DNS Settings Failed', err);
+          notifyError(tr('netsvc.err_dns_settings_failed', 'DNS Settings Failed'), err);
         });
     });
 

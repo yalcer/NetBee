@@ -11,6 +11,13 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+  function tn(k, count, params, fbOne, fbOther) {
+    return Hive.i18n ? Hive.i18n.tn(k, count, params, fbOne, fbOther) : (count === 1 ? fbOne : fbOther);
+  }
+
   var state = {
     $root: null,
     mountToken: 0,
@@ -54,16 +61,16 @@
           stopOtaPolling();
           if (job && job.state === 'completed') {
             Hive.ui.notify({
-              title: 'OTA Update Installed',
-              message: job.message || 'Inactive slot flashed. Reboot to boot into the updated image.',
+              title: tr('firmware.ota_installed_title', 'OTA Update Installed'),
+              message: job.message || tr('firmware.ota_installed_msg', 'Inactive slot flashed. Reboot to boot into the updated image.'),
               type: 'success',
               displayTime: 6000
             });
             refreshOtaStatus();
           } else if (job && job.state === 'failed') {
             Hive.ui.notify({
-              title: 'OTA Update Failed',
-              message: job.error || job.message || 'System update installation failed.',
+              title: tr('firmware.ota_failed_title', 'OTA Update Failed'),
+              message: job.error || job.message || tr('firmware.ota_failed_msg', 'System update installation failed.'),
               type: 'error',
               displayTime: 6000
             });
@@ -106,10 +113,10 @@
   }
 
   function diskPartitionLabel(mount) {
-    if (mount === '/var/log') return 'Logs (RAM)';
-    if (mount === '/data') return 'Persistent Data (/data)';
-    if (mount === '/boot') return 'Boot (/boot)';
-    if (mount === '/') return 'System (/)';
+    if (mount === '/var/log') return tr('firmware.disk_logs', 'Logs (RAM)');
+    if (mount === '/data') return tr('firmware.disk_data', 'Persistent Data (/data)');
+    if (mount === '/boot') return tr('firmware.disk_boot', 'Boot (/boot)');
+    if (mount === '/') return tr('firmware.disk_system', 'System (/)');
     return mount;
   }
 
@@ -123,28 +130,29 @@
     var isInstalling = state.otaUploading || job.state === 'installing';
     var hasPendingReboot = Boolean(ota.pending_tryboot || job.reboot_required);
     var targetRebootSlot = ota.pending_tryboot || job.target_slot || '';
+    var nextSlotLabel = targetRebootSlot || tr('firmware.slot_next', 'Next');
 
     var modeBadge = ota.ab_mode
-      ? '<span class="ui mini label q-status-success q-mono">Slot ' + esc(ota.booted_slot || 'A') + ' Active</span>'
+      ? '<span class="ui mini label q-status-success q-mono">' + esc(tr('firmware.slot_active_badge', { slot: ota.booted_slot || 'A' }, 'Slot {slot} Active')) + '</span>'
       : ota.available
-      ? '<span class="ui mini label q-status-info q-mono">Single Disk</span>'
-      : '<span class="ui mini label q-badge-square q-mono">Unavailable</span>';
+      ? '<span class="ui mini label q-status-info q-mono">' + esc(tr('firmware.single_disk', 'Single Disk')) + '</span>'
+      : '<span class="ui mini label q-badge-square q-mono">' + esc(tr('firmware.unavailable', 'Unavailable')) + '</span>';
     state.$root.find('#q-ota-mode-badge').html(modeBadge);
 
     var notices = [];
     if (!ota.available) {
-      notices.push('<div class="ui info message q-fw-notice"><div class="q-message-body"><p>OTA service is not available in this image.</p></div></div>');
+      notices.push('<div class="ui info message q-fw-notice"><div class="q-message-body"><p>' + esc(tr('firmware.ota_unavailable_msg', 'OTA service is not available in this image.')) + '</p></div></div>');
     } else if (!ota.ab_mode) {
-      notices.push('<div class="ui info message q-fw-notice"><div class="q-message-body"><p>Running in single-disk mode. A/B slot installation requires the dual-slot SD image; bundle verification remains available.</p></div></div>');
+      notices.push('<div class="ui info message q-fw-notice"><div class="q-message-body"><p>' + esc(tr('firmware.ota_single_disk_msg', 'Running in single-disk mode. A/B slot installation requires the dual-slot SD image; bundle verification remains available.')) + '</p></div></div>');
     }
     if (ota.available && !ota.keyring_present) {
-      notices.push('<div class="ui warning message q-fw-notice"><div class="q-message-body"><p>OTA signing keyring is not configured. Signed bundle installation is disabled.</p></div></div>');
+      notices.push('<div class="ui warning message q-fw-notice"><div class="q-message-body"><p>' + esc(tr('firmware.ota_no_keyring_msg', 'OTA signing keyring is not configured. Signed bundle installation is disabled.')) + '</p></div></div>');
     }
     if (hasPendingReboot) {
       notices.push(
         '<div class="ui positive message q-fw-notice" style="align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
-        '  <div class="q-message-body"><div class="header">Update Ready</div><p>Slot <strong>' + esc(targetRebootSlot || 'Next') + '</strong> is staged. Reboot to activate with automatic rollback protection.</p></div>' +
-        '  <button type="button" class="ui small primary button" id="q-ota-reboot-btn"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i><span>Reboot to Slot ' + esc(targetRebootSlot || 'Next') + '</span></button>' +
+        '  <div class="q-message-body"><div class="header">' + esc(tr('firmware.update_ready_title', 'Update Ready')) + '</div><p>' + esc(tr('firmware.update_ready_msg', { slot: nextSlotLabel }, 'Slot {slot} is staged. Reboot to activate with automatic rollback protection.')) + '</p></div>' +
+        '  <button type="button" class="ui small primary button" id="q-ota-reboot-btn"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_reboot_to_slot', { slot: nextSlotLabel }, 'Reboot to Slot {slot}')) + '</span></button>' +
         '</div>'
       );
     }
@@ -157,10 +165,10 @@
         var isBooted = sl.state === 'booted' || (ota.booted_slot && sl.bootname === ota.booted_slot);
         var isPending = Boolean(ota.pending_tryboot && sl.bootname === ota.pending_tryboot);
         var stateLabel = isBooted
-          ? '<span class="ui mini label q-status-success">Active</span>'
+          ? '<span class="ui mini label q-status-success">' + esc(tr('common.active', 'Active')) + '</span>'
           : isPending
-          ? '<span class="ui mini label q-status-warning">Staged</span>'
-          : '<span class="ui mini label q-badge-square">Standby</span>';
+          ? '<span class="ui mini label q-status-warning">' + esc(tr('firmware.slot_staged', 'Staged')) + '</span>'
+          : '<span class="ui mini label q-badge-square">' + esc(tr('firmware.slot_standby', 'Standby')) + '</span>';
         var healthCls = isPending
           ? 'q-status-info'
           : sl.boot_status === 'bad'
@@ -169,25 +177,25 @@
           ? 'q-status-success'
           : 'q-status-info';
         var healthText = isPending
-          ? 'Pending Boot'
+          ? tr('firmware.health_pending_boot', 'Pending Boot')
           : sl.boot_status === 'good'
-          ? 'Good'
+          ? tr('firmware.health_good', 'Good')
           : sl.boot_status === 'bad'
-          ? 'Failed'
-          : 'Unknown';
+          ? tr('firmware.health_failed', 'Failed')
+          : tr('common.unknown', 'Unknown');
         var verStr = sl.bundle_version || (isBooted && ota.os && ota.os.version ? ota.os.version : '—');
         var updatedStr = sl.installed_timestamp && sl.installed_timestamp.indexOf('1970-01-01') !== 0
           ? sl.installed_timestamp
-          : (sl.installed_timestamp ? 'Installed (pre-NTP)' : 'Factory Image');
+          : (sl.installed_timestamp ? tr('firmware.installed_pre_ntp', 'Installed (pre-NTP)') : tr('firmware.factory_image', 'Factory Image'));
         return (
           '<div class="q-ota-slot-card' + (isBooted ? ' is-booted' : '') + '">' +
           '  <div class="q-ota-slot-head">' +
-          '    <strong class="q-mono" style="font-size:13.5px;">Slot ' + esc(sl.bootname || sl.name) + '</strong>' +
+          '    <strong class="q-mono" style="font-size:13.5px;">' + esc(tr('firmware.slot_name', { slot: sl.bootname || sl.name }, 'Slot {slot}')) + '</strong>' +
           '    <div style="display:flex;gap:6px;flex-wrap:wrap;">' + stateLabel + '<span class="ui mini label ' + healthCls + '">' + esc(healthText) + '</span></div>' +
           '  </div>' +
           '  <div class="q-kv-list">' +
-          '    <div class="q-kv-row"><span class="q-kv-label">Version</span><span class="q-kv-value q-mono">' + esc(verStr) + '</span></div>' +
-          '    <div class="q-kv-row"><span class="q-kv-label">Updated</span><span class="q-kv-value q-mono">' + esc(updatedStr) + '</span></div>' +
+          '    <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('firmware.label_version', 'Version')) + '</span><span class="q-kv-value q-mono">' + esc(verStr) + '</span></div>' +
+          '    <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('firmware.label_updated', 'Updated')) + '</span><span class="q-kv-value q-mono">' + esc(updatedStr) + '</span></div>' +
           '  </div>' +
           '</div>'
         );
@@ -205,22 +213,22 @@
         compatMismatch = Boolean(inf.compatible && ota.compatible && inf.compatible !== ota.compatible);
         inspectHtml =
           '<div class="q-kv-list" style="margin-top:8px;">' +
-          '  <div class="q-kv-row"><span class="q-kv-label">Version</span><span class="q-kv-value q-mono">' + esc(inf.version || '—') + (inf.build ? ' <span class="q-text-muted">(' + esc(inf.build) + ')</span>' : '') + '</span></div>' +
-          '  <div class="q-kv-row"><span class="q-kv-label">Compatible</span><span class="q-kv-value q-mono">' + esc(inf.compatible || '—') + (compatMismatch ? ' <span class="ui mini label q-status-danger">Mismatch</span>' : '') + '</span></div>' +
-          '  <div class="q-kv-row"><span class="q-kv-label">Signature</span><span class="q-kv-value">' + (state.otaInspectInfo.verified ? '<span class="ui mini label q-status-success">Verified</span>' : '<span class="ui mini label q-status-warning">Unverified</span>') + '</span></div>' +
+          '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('firmware.label_version', 'Version')) + '</span><span class="q-kv-value q-mono">' + esc(inf.version || '—') + (inf.build ? ' <span class="q-text-muted">(' + esc(inf.build) + ')</span>' : '') + '</span></div>' +
+          '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('firmware.label_compatible', 'Compatible')) + '</span><span class="q-kv-value q-mono">' + esc(inf.compatible || '—') + (compatMismatch ? ' <span class="ui mini label q-status-danger">' + esc(tr('firmware.compat_mismatch', 'Mismatch')) + '</span>' : '') + '</span></div>' +
+          '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('firmware.label_signature', 'Signature')) + '</span><span class="q-kv-value">' + (state.otaInspectInfo.verified ? '<span class="ui mini label q-status-success">' + esc(tr('firmware.sig_verified', 'Verified')) + '</span>' : '<span class="ui mini label q-status-warning">' + esc(tr('firmware.sig_unverified', 'Unverified')) + '</span>') + '</span></div>' +
           '</div>';
       }
       var canInstallFile = !isInstalling && !compatMismatch && Boolean(ota.available && ota.ab_mode && ota.keyring_present);
       var installDisabledTitle = compatMismatch
-        ? 'Bundle hardware compatibility does not match this device'
-        : 'Requires A/B SD image and verification keyring';
+        ? tr('firmware.compat_mismatch_tip', 'Bundle hardware compatibility does not match this device')
+        : tr('firmware.requires_ab_keyring_tip', 'Requires A/B SD image and verification keyring');
       $fileInfo
         .html(
           '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
           '  <span class="q-mono" style="font-size:12px;"><strong>' + esc(f.name) + '</strong> (' + esc(formatBytesShort(f.size)) + ')</span>' +
           '  <div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-          '    <button type="button" class="ui mini secondary button" id="q-ota-inspect-btn"' + (isInstalling ? ' disabled' : '') + '><i data-lucide="shield-check" class="q-icon q-icon-sm"></i><span>Verify</span></button>' +
-          '    <button type="button" class="ui mini primary button" id="q-ota-install-file-btn"' + (!canInstallFile ? ' disabled title="' + esc(installDisabledTitle) + '"' : '') + '><i data-lucide="rocket" class="q-icon q-icon-sm"></i><span>Install</span></button>' +
+          '    <button type="button" class="ui mini secondary button" id="q-ota-inspect-btn"' + (isInstalling ? ' disabled' : '') + '><i data-lucide="shield-check" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_verify', 'Verify')) + '</span></button>' +
+          '    <button type="button" class="ui mini primary button" id="q-ota-install-file-btn"' + (!canInstallFile ? ' disabled title="' + esc(installDisabledTitle) + '"' : '') + '><i data-lucide="rocket" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_install', 'Install')) + '</span></button>' +
           '  </div>' +
           '</div>' +
           inspectHtml
@@ -235,8 +243,10 @@
       var pct = state.otaUploading ? state.otaUploadPct : Math.max(0, Math.min(100, Number(job.percent || 0)));
       var barCls = state.otaUploading ? 'info' : (job.state === 'failed' ? 'error' : job.state === 'completed' ? 'success' : 'info');
       var statusText = state.otaUploading
-        ? ('Phase 1/2: Uploading bundle (' + pct + '%)...')
-        : (job.state === 'installing' ? ('Phase 2/2: ' + (job.message || 'Flashing standby slot...')) : (job.message || ('State: ' + job.state)));
+        ? tr('firmware.ota_phase_upload', { pct: pct }, 'Phase 1/2: Uploading bundle ({pct}%)...')
+        : (job.state === 'installing'
+            ? tr('firmware.ota_phase_flash', { msg: job.message || tr('firmware.ota_flashing_standby', 'Flashing standby slot...') }, 'Phase 2/2: {msg}')
+            : (job.message || tr('firmware.ota_state_label', { state: job.state }, 'State: {state}')));
       var logLines = state.otaUploading
         ? statusText
         : (Array.isArray(job.logs) && job.logs.length ? job.logs.join('\n') : statusText);
@@ -257,7 +267,7 @@
             '  <div class="ui small progress" id="q-ota-prog-bar-wrap" style="margin-bottom:10px;"><div class="bar" id="q-ota-prog-bar"></div></div>' +
             '  <div class="q-ota-log-toggle-row">' +
             '    <button type="button" class="ui mini secondary button" id="q-ota-logs-toggle-btn" aria-expanded="false">' +
-            '      <i data-lucide="terminal" class="q-icon q-icon-sm"></i><span id="q-ota-logs-toggle-label">Show Logs</span>' +
+            '      <i data-lucide="terminal" class="q-icon q-icon-sm"></i><span id="q-ota-logs-toggle-label">' + esc(tr('firmware.btn_show_logs', 'Show Logs')) + '</span>' +
             '    </button>' +
             '  </div>' +
             '  <pre class="q-code-block q-ota-log-term" id="q-ota-log-pre" hidden></pre>' +
@@ -278,7 +288,7 @@
 
       var $toggleBtn = $progWrap.find('#q-ota-logs-toggle-btn');
       $toggleBtn.attr('aria-expanded', state.otaLogsOpen ? 'true' : 'false');
-      $progWrap.find('#q-ota-logs-toggle-label').text(state.otaLogsOpen ? 'Hide Logs' : 'Show Logs');
+      $progWrap.find('#q-ota-logs-toggle-label').text(state.otaLogsOpen ? tr('firmware.btn_hide_logs', 'Hide Logs') : tr('firmware.btn_show_logs', 'Show Logs'));
 
       var $pre = $progWrap.find('#q-ota-log-pre');
       var preEl = $pre[0];
@@ -300,13 +310,13 @@
     var $rbBtn = state.$root.find('#q-ota-rollback-btn');
     $rbBtn.prop('disabled', !canRollback);
     if (standbySlot && standbySlot.bootname) {
-      $rbBtn.find('span').text('Switch to Slot ' + standbySlot.bootname);
+      $rbBtn.find('span').text(tr('firmware.btn_switch_to_slot', { slot: standbySlot.bootname }, 'Switch to Slot {slot}'));
     }
     var $mgBtn = state.$root.find('#q-ota-mark-good-btn');
     $mgBtn
       .prop('disabled', !ota.available || !ota.ab_mode || isInstalling || bootedAlreadyGood)
-      .attr('title', bootedAlreadyGood ? 'Booted slot is already confirmed Good' : 'Mark booted slot as Good');
-    $mgBtn.find('span').text(bootedAlreadyGood ? 'Slot Confirmed' : 'Confirm Slot');
+      .attr('title', bootedAlreadyGood ? tr('firmware.slot_already_good_tip', 'Booted slot is already confirmed Good') : tr('firmware.mark_good_tip', 'Mark booted slot as Good'));
+    $mgBtn.find('span').text(bootedAlreadyGood ? tr('firmware.btn_slot_confirmed', 'Slot Confirmed') : tr('firmware.btn_confirm_slot', 'Confirm Slot'));
     var canOtaUpload = Boolean(!isInstalling && ota.available && ota.ab_mode);
     state.$root.find('#q-ota-select-file-btn').prop('disabled', !canOtaUpload).toggleClass('disabled', !canOtaUpload);
     state.$root.find('#q-ota-install-url-btn').prop('disabled', isInstalling || !ota.available || !ota.ab_mode || !ota.keyring_present);
@@ -315,6 +325,7 @@
 
   function renderBackupFilesList() {
     if (!state.$root) return;
+    var esc = Hive.format.escapeHtml;
     var $wrap = state.$root.find('#q-fw-backup-files-wrap');
     var $inspectBtn = state.$root.find('#q-fw-backup-inspect-btn');
     var isOpen = Boolean(state.backupFilesOpen && state.backupFiles);
@@ -324,8 +335,8 @@
         .attr('aria-expanded', isOpen ? 'true' : 'false')
         .html(
           isOpen
-            ? '<i data-lucide="eye-off" class="q-icon q-icon-sm"></i><span>Hide Files</span>'
-            : '<i data-lucide="file-search" class="q-icon q-icon-sm"></i><span>View Files</span>'
+            ? '<i data-lucide="eye-off" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_hide_files', 'Hide Files')) + '</span>'
+            : '<i data-lucide="file-search" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_view_files', 'View Files')) + '</span>'
         );
       if (Hive.icons) Hive.icons.render($inspectBtn[0]);
     }
@@ -333,7 +344,6 @@
       $wrap.attr('hidden', true);
       return;
     }
-    var esc = Hive.format.escapeHtml;
     var files = state.backupFiles.files || [];
     var rows = files.length
       ? files
@@ -346,13 +356,13 @@
             );
           })
           .join('')
-      : '<tr><td colspan="2" class="q-text-muted" style="text-align:center;padding:12px;">No configuration files found.</td></tr>';
+      : '<tr><td colspan="2" class="q-text-muted" style="text-align:center;padding:12px;">' + esc(tr('firmware.backup_files_empty', 'No configuration files found.')) + '</td></tr>';
 
     $wrap
       .html(
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:var(--q-space-3);font-size:12px;">' +
-        '  <span class="q-text-secondary"><strong class="q-mono">' + files.length + ' files</strong> · <span class="q-mono">' + esc(formatBytesShort(state.backupFiles.total_bytes || 0)) + '</span></span>' +
-        '  <button type="button" class="ui mini button q-btn-ghost" id="q-fw-backup-hide-btn">Hide</button>' +
+        '  <span class="q-text-secondary"><strong class="q-mono">' + esc(tn('firmware.backup_files_count', files.length, null, '{count} file', '{count} files')) + '</strong> · <span class="q-mono">' + esc(formatBytesShort(state.backupFiles.total_bytes || 0)) + '</span></span>' +
+        '  <button type="button" class="ui mini button q-btn-ghost" id="q-fw-backup-hide-btn">' + esc(tr('firmware.btn_hide', 'Hide')) + '</button>' +
         '</div>' +
         '<div class="q-backup-files-box">' +
         '  <table class="ui very compact striped table" style="border:0;margin:0;"><tbody>' + rows + '</tbody></table>' +
@@ -368,16 +378,16 @@
     var fmt = Hive.format;
     var esc = fmt.escapeHtml;
 
-    var slotVal = ota.ab_mode ? ('Slot ' + (ota.booted_slot || 'A')) : 'Single Disk';
+    var slotVal = ota.ab_mode ? tr('firmware.slot_name', { slot: ota.booted_slot || 'A' }, 'Slot {slot}') : tr('firmware.single_disk', 'Single Disk');
     var slotSub = ota.pending_tryboot
-      ? ('Slot ' + ota.pending_tryboot + ' staged')
-      : (ota.ab_mode ? 'A/B rollback armed' : 'Standard layout');
+      ? tr('firmware.slot_staged_sub', { slot: ota.pending_tryboot }, 'Slot {slot} staged')
+      : (ota.ab_mode ? tr('firmware.ab_rollback_armed', 'A/B rollback armed') : tr('firmware.standard_layout', 'Standard layout'));
 
     state.$root.find('#q-fw-kpis').html(
-      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">OS Version</span><span class="ui mini label q-status-success">Active</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(sys.firmware || 'NetBee OS') + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.model || 'Raspberry Pi 5') + '</span></div></div>' +
-      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Boot Slot</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(slotVal) + '</div><div class="q-kpi-sub"><span>' + esc(slotSub) + '</span></div></div>' +
-      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Kernel</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(sys.kernel || 'Linux aarch64') + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.arch || 'aarch64') + '</span></div></div>' +
-      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Uptime</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(fmt.uptime(sys.uptimeSeconds || 0)) + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.fqdn || 'netbee.lan') + '</span></div></div>'
+      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('firmware.kpi_os_version', 'OS Version')) + '</span><span class="ui mini label q-status-success">' + esc(tr('common.active', 'Active')) + '</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(sys.firmware || 'NetBee OS') + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.model || 'Raspberry Pi 5') + '</span></div></div>' +
+      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('firmware.kpi_boot_slot', 'Boot Slot')) + '</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(slotVal) + '</div><div class="q-kpi-sub"><span>' + esc(slotSub) + '</span></div></div>' +
+      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('firmware.kpi_kernel', 'Kernel')) + '</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(sys.kernel || 'Linux aarch64') + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.arch || 'aarch64') + '</span></div></div>' +
+      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('firmware.kpi_uptime', 'Uptime')) + '</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(fmt.uptime(sys.uptimeSeconds || 0)) + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.fqdn || 'netbee.lan') + '</span></div></div>'
     );
 
     var disks = Array.isArray(sys.disks) && sys.disks.length
@@ -443,12 +453,13 @@
       state.ota = data.ota;
       state.otaJob = (data.ota && data.ota.job) || null;
       if (state.otaJob && state.otaJob.state === 'installing') startOtaPolling();
+      var esc = Hive.format.escapeHtml;
 
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
-        '    <h1 class="q-page-title">Firmware &amp; Backup</h1>' +
-        '    <p class="q-page-subtitle">Firmware updates, configuration backup, storage health, and appliance reset.</p>' +
+        '    <h1 class="q-page-title">' + esc(tr('firmware.title', 'Firmware & Backup')) + '</h1>' +
+        '    <p class="q-page-subtitle">' + esc(tr('firmware.subtitle', 'Firmware updates, configuration backup, storage health, and appliance reset.')) + '</p>' +
         '  </div>' +
         '</div>' +
 
@@ -457,36 +468,36 @@
         '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '  <div class="q-card-header">' +
         '    <div>' +
-        '      <h2 class="q-card-title"><i data-lucide="refresh-cw" class="q-icon q-text-accent"></i><span>Firmware Update</span></h2>' +
-        '      <p class="q-card-subtitle">Install signed <code>.raucb</code> updates to the standby slot with automatic rollback on failure.</p>' +
+        '      <h2 class="q-card-title"><i data-lucide="refresh-cw" class="q-icon q-text-accent"></i><span>' + esc(tr('firmware.ota_title', 'Firmware Update')) + '</span></h2>' +
+        '      <p class="q-card-subtitle">' + esc(tr('firmware.ota_subtitle', 'Install signed .raucb updates to the standby slot with automatic rollback on failure.')) + '</p>' +
         '    </div>' +
         '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
         '      <span id="q-ota-mode-badge"></span>' +
-        '      <button type="button" class="ui mini secondary button" id="q-ota-rollback-btn" title="Switch to the standby system slot on next safe reboot"><i data-lucide="arrow-left-right" class="q-icon q-icon-sm"></i><span>Switch Slot</span></button>' +
-        '      <button type="button" class="ui mini secondary button" id="q-ota-mark-good-btn" title="Confirm active system slot as healthy"><i data-lucide="check-circle" class="q-icon q-icon-sm"></i><span>Confirm Slot</span></button>' +
-        '      <button type="button" class="ui mini basic button" id="q-ota-refresh-btn" aria-label="Refresh OTA status"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
+        '      <button type="button" class="ui mini secondary button" id="q-ota-rollback-btn" title="' + esc(tr('firmware.switch_slot_tip', 'Switch to the standby system slot on next safe reboot')) + '"><i data-lucide="arrow-left-right" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_switch_slot', 'Switch Slot')) + '</span></button>' +
+        '      <button type="button" class="ui mini secondary button" id="q-ota-mark-good-btn" title="' + esc(tr('firmware.confirm_slot_tip', 'Confirm active system slot as healthy')) + '"><i data-lucide="check-circle" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_confirm_slot', 'Confirm Slot')) + '</span></button>' +
+        '      <button type="button" class="ui mini basic button" id="q-ota-refresh-btn" aria-label="' + esc(tr('firmware.refresh_ota_aria', 'Refresh OTA status')) + '"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('common.refresh', 'Refresh')) + '</span></button>' +
         '    </div>' +
         '  </div>' +
         '  <div id="q-ota-notices"></div>' +
         (!window.localStorage.getItem('netbee_last_backup_at')
-          ? '<div class="ui info message q-fw-notice" id="q-ota-backup-nudge" style="margin-bottom:var(--q-space-3);"><i data-lucide="archive" class="q-icon q-message-icon"></i><div class="q-message-body"><p><strong>Tip before updating:</strong> Download an encrypted <code>.nbak</code> configuration backup below before flashing a new firmware bundle.</p></div></div>'
+          ? '<div class="ui info message q-fw-notice" id="q-ota-backup-nudge" style="margin-bottom:var(--q-space-3);"><i data-lucide="archive" class="q-icon q-message-icon"></i><div class="q-message-body"><p><strong>' + esc(tr('firmware.backup_nudge_lead', 'Tip before updating:')) + '</strong> ' + esc(tr('firmware.backup_nudge_msg', 'Download an encrypted .nbak configuration backup below before flashing a new firmware bundle.')) + '</p></div></div>'
           : '') +
         '  <div class="q-ota-slots-grid" id="q-ota-slots" style="margin-bottom:var(--q-space-4);"></div>' +
         '  <div class="q-fw-subgrid">' +
         '    <div class="q-fw-subpanel">' +
-        '      <div class="q-fw-subpanel-title">Upload Bundle (<code>.raucb</code>)</div>' +
-        '      <p class="q-text-muted q-fw-subpanel-desc">Verify and install a local firmware update file.</p>' +
+        '      <div class="q-fw-subpanel-title">' + esc(tr('firmware.upload_bundle_title', 'Upload Bundle (.raucb)')) + '</div>' +
+        '      <p class="q-text-muted q-fw-subpanel-desc">' + esc(tr('firmware.upload_bundle_desc', 'Verify and install a local firmware update file.')) + '</p>' +
         '      <input type="file" id="q-ota-file-input" accept=".raucb,application/octet-stream" hidden>' +
-        '      <div class="q-fw-subpanel-actions"><button type="button" class="ui small secondary button" id="q-ota-select-file-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>Select File</span></button></div>' +
+        '      <div class="q-fw-subpanel-actions"><button type="button" class="ui small secondary button" id="q-ota-select-file-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_select_file', 'Select File')) + '</span></button></div>' +
         '      <div id="q-ota-file-summary" class="q-diag-result-box" style="margin-top:10px;" hidden></div>' +
         '    </div>' +
         '    <div class="q-fw-subpanel">' +
-        '      <div class="q-fw-subpanel-title">Install from URL</div>' +
-        '      <p class="q-text-muted q-fw-subpanel-desc">Download and install directly from a trusted HTTPS link (plain HTTP triggers a warning).</p>' +
+        '      <div class="q-fw-subpanel-title">' + esc(tr('firmware.install_url_title', 'Install from URL')) + '</div>' +
+        '      <p class="q-text-muted q-fw-subpanel-desc">' + esc(tr('firmware.install_url_desc', 'Download and install directly from a trusted HTTPS link (plain HTTP triggers a warning).')) + '</p>' +
         '      <form class="ui form" id="q-ota-url-form" style="margin-top:auto;" novalidate>' +
         '        <div class="ui action fluid input">' +
-        '          <input type="url" id="q-ota-url-input" aria-label="Firmware bundle URL" class="q-mono" placeholder="https://releases.example.com/netbee-os.raucb">' +
-        '          <button type="submit" class="ui small primary button" id="q-ota-install-url-btn">Install</button>' +
+        '          <input type="url" id="q-ota-url-input" aria-label="' + esc(tr('firmware.url_input_aria', 'Firmware bundle URL')) + '" class="q-mono" placeholder="https://releases.example.com/netbee-os.raucb">' +
+        '          <button type="submit" class="ui small primary button" id="q-ota-install-url-btn">' + esc(tr('firmware.btn_install', 'Install')) + '</button>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
@@ -497,34 +508,34 @@
         '<div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '  <div class="q-card-header">' +
         '    <div>' +
-        '      <h2 class="q-card-title"><i data-lucide="archive" class="q-icon q-text-accent"></i><span>Configuration Backup &amp; Restore</span></h2>' +
-        '      <p class="q-card-subtitle">Export or restore router, firewall, VPN, DNS, and access settings as a <code>.tar.gz</code> or AES-256-GCM encrypted <code>.nbak</code> archive.</p>' +
+        '      <h2 class="q-card-title"><i data-lucide="archive" class="q-icon q-text-accent"></i><span>' + esc(tr('firmware.backup_title', 'Configuration Backup & Restore')) + '</span></h2>' +
+        '      <p class="q-card-subtitle">' + esc(tr('firmware.backup_subtitle', 'Export or restore router, firewall, VPN, DNS, and access settings as a .tar.gz or AES-256-GCM encrypted .nbak archive.')) + '</p>' +
         '    </div>' +
         '  </div>' +
         '  <div class="ui warning message q-fw-notice" style="margin-bottom:var(--q-space-3);">' +
         '    <i data-lucide="shield-alert" class="q-icon q-message-icon"></i>' +
-        '    <div class="q-message-body"><p>Backups contain WireGuard private keys, PPPoE credentials, TLS keys, and admin hashes. Enter an encryption passphrase below before storing backups on shared drives or cloud storage.</p></div>' +
+        '    <div class="q-message-body"><p>' + esc(tr('firmware.backup_secret_warn', 'Backups contain WireGuard private keys, PPPoE credentials, TLS keys, and admin hashes. Enter an encryption passphrase below before storing backups on shared drives or cloud storage.')) + '</p></div>' +
         '  </div>' +
         '  <div class="q-fw-subgrid">' +
         '    <div class="q-fw-subpanel">' +
-        '      <div class="q-fw-subpanel-title">Export Backup</div>' +
-        '      <p class="q-text-muted q-fw-subpanel-desc">Leave blank for plain <code>.tar.gz</code>, or enter &amp; confirm an 8+ character passphrase for AES-256-GCM <code>.nbak</code>.</p>' +
+        '      <div class="q-fw-subpanel-title">' + esc(tr('firmware.export_backup_title', 'Export Backup')) + '</div>' +
+        '      <p class="q-text-muted q-fw-subpanel-desc">' + esc(tr('firmware.export_backup_desc', 'Leave blank for plain .tar.gz, or enter & confirm an 8+ character passphrase for AES-256-GCM .nbak.')) + '</p>' +
         '      <div class="ui fluid input" style="margin-bottom:8px;">' +
-        '        <input type="password" id="q-fw-backup-pass" aria-label="Optional backup encryption passphrase" autocomplete="new-password" placeholder="Optional encryption passphrase (min 8 chars)">' +
+        '        <input type="password" id="q-fw-backup-pass" aria-label="' + esc(tr('firmware.backup_pass_aria', 'Optional backup encryption passphrase')) + '" autocomplete="new-password" placeholder="' + esc(tr('firmware.backup_pass_placeholder', 'Optional encryption passphrase (min 8 chars)')) + '">' +
         '      </div>' +
-        '      <div class="ui fluid input" id="q-fw-backup-pass2-wrap" hidden style="margin-bottom:10px;"><input type="password" id="q-fw-backup-pass2" aria-label="Confirm backup encryption passphrase" autocomplete="new-password" placeholder="Confirm encryption passphrase"></div>' +
+        '      <div class="ui fluid input" id="q-fw-backup-pass2-wrap" hidden style="margin-bottom:10px;"><input type="password" id="q-fw-backup-pass2" aria-label="' + esc(tr('firmware.backup_pass2_aria', 'Confirm backup encryption passphrase')) + '" autocomplete="new-password" placeholder="' + esc(tr('firmware.backup_pass2_placeholder', 'Confirm encryption passphrase')) + '"></div>' +
         '      <div class="q-fw-subpanel-actions">' +
-        '        <button type="button" class="ui small primary button" id="q-fw-backup-dl-btn"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Download Backup</span></button>' +
-        '        <button type="button" class="ui small basic button" id="q-fw-backup-inspect-btn" aria-expanded="false"><i data-lucide="file-search" class="q-icon q-icon-sm"></i><span>View Files</span></button>' +
+        '        <button type="button" class="ui small primary button" id="q-fw-backup-dl-btn"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_download_backup', 'Download Backup')) + '</span></button>' +
+        '        <button type="button" class="ui small basic button" id="q-fw-backup-inspect-btn" aria-expanded="false"><i data-lucide="file-search" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_view_files', 'View Files')) + '</span></button>' +
         '      </div>' +
         '    </div>' +
         '    <div class="q-fw-subpanel">' +
-        '      <div class="q-fw-subpanel-title">Restore Backup</div>' +
-        '      <p class="q-text-muted q-fw-subpanel-desc">Upload a saved <code>.tar.gz</code> or encrypted <code>.nbak</code> archive to restore and reload services.</p>' +
-        '      <div class="q-fw-restore-meta"><i data-lucide="file-archive" class="q-icon q-icon-sm"></i><span>Accepts <code>.tar.gz</code> &amp; encrypted <code>.nbak</code> (max 16 MB)</span></div>' +
+        '      <div class="q-fw-subpanel-title">' + esc(tr('firmware.restore_backup_title', 'Restore Backup')) + '</div>' +
+        '      <p class="q-text-muted q-fw-subpanel-desc">' + esc(tr('firmware.restore_backup_desc', 'Upload a saved .tar.gz or encrypted .nbak archive to restore and reload services.')) + '</p>' +
+        '      <div class="q-fw-restore-meta"><i data-lucide="file-archive" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.restore_accepts_meta', 'Accepts .tar.gz & encrypted .nbak (max 16 MB)')) + '</span></div>' +
         '      <input type="file" id="q-fw-restore-input" accept=".tar.gz,.tgz,.nbak,application/gzip,application/x-gzip,application/octet-stream" hidden>' +
         '      <div class="q-fw-subpanel-actions">' +
-        '        <button type="button" class="ui small secondary button" id="q-fw-restore-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>Select Archive</span></button>' +
+        '        <button type="button" class="ui small secondary button" id="q-fw-restore-btn"><i data-lucide="upload" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_select_archive', 'Select Archive')) + '</span></button>' +
         '      </div>' +
         '    </div>' +
         '  </div>' +
@@ -535,8 +546,8 @@
         '  <div class="q-card">' +
         '    <div class="q-card-header">' +
         '      <div>' +
-        '        <h2 class="q-card-title"><i data-lucide="hard-drive" class="q-icon q-text-accent"></i><span>Storage</span></h2>' +
-        '        <p class="q-card-subtitle">Active partition usage and RAM log volume.</p>' +
+        '        <h2 class="q-card-title"><i data-lucide="hard-drive" class="q-icon q-text-accent"></i><span>' + esc(tr('firmware.storage_title', 'Storage')) + '</span></h2>' +
+        '        <p class="q-card-subtitle">' + esc(tr('firmware.storage_subtitle', 'Active partition usage and RAM log volume.')) + '</p>' +
         '      </div>' +
         '    </div>' +
         '    <div id="q-fw-disks"></div>' +
@@ -546,16 +557,16 @@
         '    <div class="q-card-header">' +
         '      <div>' +
         '        <h2 class="q-card-title"><i data-lucide="scale" class="q-icon q-text-accent"></i><span>NetBee OS &amp; Hive</span></h2>' +
-        '        <p class="q-card-subtitle">Open-source license &amp; third-party software notices.</p>' +
+        '        <p class="q-card-subtitle">' + esc(tr('firmware.license_subtitle', 'Open-source license & third-party software notices.')) + '</p>' +
         '      </div>' +
         '      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
         '        <span class="ui mini label q-mono">AGPL-3.0-only</span>' +
-        '        <a class="ui mini secondary button" href="https://github.com/yalcer/NetBee" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" class="q-icon q-icon-sm"></i><span>Source Code</span></a>' +
+        '        <a class="ui mini secondary button" href="https://github.com/yalcer/NetBee" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_source_code', 'Source Code')) + '</span></a>' +
         '      </div>' +
         '    </div>' +
         '    <div class="q-fw-license-body">' +
-        '      <div class="q-fw-license-heading">Third-Party Open-Source Notices</div>' +
-        '      <p class="q-text-secondary">Copyright &copy; 2026 Y.A.C. (yalcer) &mdash; Licensed under GNU AGPL-3.0-only (provided WITHOUT WARRANTY; Section 13 source available via GitHub above). Includes NetBee DNS/DHCP &amp; Flow daemons (AGPL-3.0-only), Blocked Service Icons (GPL-3.0-only), Linux Kernel &amp; BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), and Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0). Full texts: <code class="q-mono">/usr/share/licenses/netbee/</code>.</p>' +
+        '      <div class="q-fw-license-heading">' + esc(tr('firmware.third_party_notices', 'Third-Party Open-Source Notices')) + '</div>' +
+        '      <p class="q-text-secondary">' + esc(tr('firmware.license_body', 'Copyright © 2026 Y.A.C. (yalcer) — Licensed under GNU AGPL-3.0-only (provided WITHOUT WARRANTY; Section 13 source available via GitHub above). Includes NetBee DNS/DHCP & Flow daemons (AGPL-3.0-only), Blocked Service Icons (GPL-3.0-only), Linux Kernel & BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), and Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0). Full texts: /usr/share/licenses/netbee/.')) + '</p>' +
         '    </div>' +
         '  </div>' +
         '</div>' +
@@ -563,13 +574,13 @@
         '<div class="q-card q-fw-power-bar">' +
         '  <div class="q-fw-power-row">' +
         '    <div>' +
-        '      <h2 class="q-card-title"><i data-lucide="power" class="q-icon q-text-danger"></i><span>Device Power &amp; Factory Reset</span></h2>' +
-        '      <p class="q-card-subtitle">Restart or shut down the router cleanly, or erase custom settings to restore factory defaults.</p>' +
+        '      <h2 class="q-card-title"><i data-lucide="power" class="q-icon q-text-danger"></i><span>' + esc(tr('firmware.power_title', 'Device Power & Factory Reset')) + '</span></h2>' +
+        '      <p class="q-card-subtitle">' + esc(tr('firmware.power_subtitle', 'Restart or shut down the router cleanly, or erase custom settings to restore factory defaults.')) + '</p>' +
         '    </div>' +
         '    <div class="q-fw-power-actions">' +
-        '      <button type="button" class="ui small secondary button" id="q-fw-reboot-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Reboot Router</span></button>' +
-        '      <button type="button" class="ui small basic button" id="q-fw-poweroff-btn"><i data-lucide="power" class="q-icon q-icon-sm q-text-danger"></i><span>Power Off</span></button>' +
-        '      <button type="button" class="ui small basic negative button" id="q-fw-factory-reset-btn"><i data-lucide="alert-octagon" class="q-icon q-icon-sm"></i><span>Factory Reset...</span></button>' +
+        '      <button type="button" class="ui small secondary button" id="q-fw-reboot-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_reboot_router', 'Reboot Router')) + '</span></button>' +
+        '      <button type="button" class="ui small basic button" id="q-fw-poweroff-btn"><i data-lucide="power" class="q-icon q-icon-sm q-text-danger"></i><span>' + esc(tr('firmware.btn_power_off', 'Power Off')) + '</span></button>' +
+        '      <button type="button" class="ui small basic negative button" id="q-fw-factory-reset-btn"><i data-lucide="alert-octagon" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.btn_factory_reset', 'Factory Reset...')) + '</span></button>' +
         '    </div>' +
         '  </div>' +
         '</div>' +
@@ -577,43 +588,43 @@
         // Restore Confirmation Modal
         '<div class="ui mini modal" id="q-restore-confirm-modal" role="dialog" aria-labelledby="q-rest-title">' +
         '  <div class="header">' +
-        '    <span class="q-modal-header-title" id="q-rest-title"><i data-lucide="alert-triangle" class="q-icon q-text-warning"></i><span>Restore Backup Archive?</span></span>' +
+        '    <span class="q-modal-header-title" id="q-rest-title"><i data-lucide="alert-triangle" class="q-icon q-text-warning"></i><span>' + esc(tr('firmware.restore_modal_title', 'Restore Backup Archive?')) + '</span></span>' +
         '  </div>' +
         '  <div class="content">' +
-        '    <p>Overwrite active router configuration with <strong class="q-mono" id="q-rest-filename"></strong>? After restoring, sign back in and reboot the router so all restored network, firewall, and DNS/DHCP settings take effect.</p>' +
+        '    <p>' + esc(tr('firmware.restore_modal_prefix', 'Overwrite active router configuration with')) + ' <strong class="q-mono" id="q-rest-filename"></strong>? ' + esc(tr('firmware.restore_modal_suffix', 'After restoring, sign back in and reboot the router so all restored network, firewall, and DNS/DHCP settings take effect.')) + '</p>' +
         '    <div class="ui form" id="q-rest-pass-wrap" style="margin-top:10px;" hidden>' +
-        '      <div class="field" style="margin-bottom:8px;"><label for="q-rest-pass">Decryption Passphrase</label><input id="q-rest-pass" type="password" autocomplete="current-password" placeholder="Enter passphrase used when exporting"></div>' +
+        '      <div class="field" style="margin-bottom:8px;"><label for="q-rest-pass">' + esc(tr('firmware.decrypt_pass_label', 'Decryption Passphrase')) + '</label><input id="q-rest-pass" type="password" autocomplete="current-password" placeholder="' + esc(tr('firmware.decrypt_pass_placeholder', 'Enter passphrase used when exporting')) + '"></div>' +
         '    </div>' +
-        '    <div class="ui toggle checkbox" id="q-rest-reboot-chk" style="margin-top:10px;"><input type="checkbox" id="q-rest-reboot" checked><label for="q-rest-reboot">Reboot router automatically after restore</label></div>' +
+        '    <div class="ui toggle checkbox" id="q-rest-reboot-chk" style="margin-top:10px;"><input type="checkbox" id="q-rest-reboot" checked><label for="q-rest-reboot">' + esc(tr('firmware.restore_auto_reboot', 'Reboot router automatically after restore')) + '</label></div>' +
         '  </div>' +
         '  <div class="actions">' +
-        '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-        '    <button type="button" class="ui primary button" id="q-rest-confirm-btn">Restore Now</button>' +
+        '    <button type="button" class="ui secondary cancel button">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+        '    <button type="button" class="ui primary button" id="q-rest-confirm-btn">' + esc(tr('firmware.btn_restore_now', 'Restore Now')) + '</button>' +
         '  </div>' +
         '</div>' +
 
         // Factory Reset Confirmation Modal
         '<div class="ui small modal" id="q-factory-reset-modal" role="dialog" aria-labelledby="q-fr-title">' +
         '  <div class="header">' +
-        '    <span class="q-modal-header-title" id="q-fr-title"><i data-lucide="alert-octagon" class="q-icon q-text-danger"></i><span>Confirm Factory Reset</span></span>' +
-        '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+        '    <span class="q-modal-header-title" id="q-fr-title"><i data-lucide="alert-octagon" class="q-icon q-text-danger"></i><span>' + esc(tr('firmware.fr_modal_title', 'Confirm Factory Reset')) + '</span></span>' +
+        '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
         '  </div>' +
         '  <div class="content">' +
-        '    <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">This permanently erases custom firewall rules, WireGuard keys/peers, PPPoE credentials, DHCP static leases, cron schedules, and custom TLS/SSH settings. Download a backup archive first if needed.</p>' +
+        '    <p class="q-text-secondary" style="margin-bottom:var(--q-space-3);">' + esc(tr('firmware.fr_modal_warn', 'This permanently erases custom firewall rules, WireGuard keys/peers, PPPoE credentials, DHCP static leases, cron schedules, and custom TLS/SSH settings. Download a backup archive first if needed.')) + '</p>' +
         '    <form class="ui form" id="q-fr-form" novalidate>' +
         '      <div class="field required" id="q-fr-confirm-field">' +
-        '        <label for="q-fr-confirm-input">Type <code class="q-mono">RESET</code> to confirm</label>' +
+        '        <label for="q-fr-confirm-input">' + esc(tr('firmware.fr_type_reset_label', 'Type RESET to confirm')) + '</label>' +
         '        <input id="q-fr-confirm-input" type="text" class="q-mono" autocomplete="off" placeholder="RESET">' +
-        '        <span class="q-field-error" id="q-fr-confirm-err" hidden>Type RESET in uppercase to authorize factory reset.</span>' +
+        '        <span class="q-field-error" id="q-fr-confirm-err" hidden>' + esc(tr('firmware.fr_type_reset_err', 'Type RESET in uppercase to authorize factory reset.')) + '</span>' +
         '      </div>' +
         '      <div class="field" style="margin-bottom:0;">' +
-        '        <div class="ui toggle checkbox" id="q-fr-reboot-chk"><input type="checkbox" id="q-fr-reboot" checked><label for="q-fr-reboot">Reboot appliance automatically after restoring factory defaults</label></div>' +
+        '        <div class="ui toggle checkbox" id="q-fr-reboot-chk"><input type="checkbox" id="q-fr-reboot" checked><label for="q-fr-reboot">' + esc(tr('firmware.fr_auto_reboot', 'Reboot appliance automatically after restoring factory defaults')) + '</label></div>' +
         '      </div>' +
         '    </form>' +
         '  </div>' +
         '  <div class="actions">' +
-        '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-        '    <button type="button" class="ui negative button" id="q-fr-exec-btn">Erase &amp; Factory Reset</button>' +
+        '    <button type="button" class="ui secondary cancel button">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+        '    <button type="button" class="ui negative button" id="q-fr-exec-btn">' + esc(tr('firmware.btn_erase_factory_reset', 'Erase & Factory Reset')) + '</button>' +
         '  </div>' +
         '</div>';
 
@@ -624,8 +635,8 @@
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
       Hive.ui.renderErrorState($container, {
-        title: 'Failed to Load Firmware & Backup',
-        message: (err && err.message) || 'Could not load system firmware and backup telemetry.',
+        title: tr('firmware.load_err_title', 'Failed to Load Firmware & Backup'),
+        message: (err && err.message) || tr('firmware.load_err_msg', 'Could not load system firmware and backup telemetry.'),
         onRetry: function () { mount($container); }
       });
     });
@@ -648,11 +659,11 @@
       Hive.services.firmware
         .markOtaGood()
         .then(function () {
-          Hive.ui.notify({ title: 'Slot Confirmed Good', message: 'Active system slot is permanently confirmed as primary.', type: 'success' });
+          Hive.ui.notify({ title: tr('firmware.slot_good_title', 'Slot Confirmed Good'), message: tr('firmware.slot_good_msg', 'Active system slot is permanently confirmed as primary.'), type: 'success' });
           return refreshOtaStatus();
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Slot Confirmation Failed', message: (err && err.message) || 'Could not confirm active slot.', type: 'error' });
+          Hive.ui.notify({ title: tr('firmware.slot_good_err_title', 'Slot Confirmation Failed'), message: (err && err.message) || tr('firmware.slot_good_err_msg', 'Could not confirm active slot.'), type: 'error' });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -662,11 +673,11 @@
     $container.on('click.qFirmware', '#q-ota-rollback-btn', function () {
       var slots = (state.ota && Array.isArray(state.ota.slots)) ? state.ota.slots : [];
       var standby = slots.find(function (s) { return s.class === 'rootfs' && s.state !== 'booted'; });
-      var targetName = (standby && standby.bootname) || 'standby';
+      var targetName = (standby && standby.bootname) || tr('firmware.slot_standby_lower', 'standby');
       Hive.ui.confirm({
-        title: 'Switch to Slot ' + targetName + '?',
-        message: 'Switch to standby Slot ' + targetName + ' on next reboot? Your current slot remains intact as an automatic fallback if boot fails.',
-        confirmText: 'Stage Slot ' + targetName,
+        title: tr('firmware.rollback_confirm_title', { slot: targetName }, 'Switch to Slot {slot}?'),
+        message: tr('firmware.rollback_confirm_msg', { slot: targetName }, 'Switch to standby Slot {slot} on next reboot? Your current slot remains intact as an automatic fallback if boot fails.'),
+        confirmText: tr('firmware.rollback_confirm_btn', { slot: targetName }, 'Stage Slot {slot}'),
         danger: false,
         onConfirm: function () {
           if (!state.$root) return;
@@ -675,14 +686,14 @@
             .rollbackOta()
             .then(function (res) {
               Hive.ui.notify({
-                title: 'Standby Slot Staged',
-                message: (res && res.message) || ('Slot ' + targetName + ' staged for next safe reboot.'),
+                title: tr('firmware.rollback_staged_title', 'Standby Slot Staged'),
+                message: (res && res.message) || tr('firmware.rollback_staged_msg', { slot: targetName }, 'Slot {slot} staged for next safe reboot.'),
                 type: 'success'
               });
               return refreshOtaStatus();
             })
             .catch(function (err) {
-              Hive.ui.notify({ title: 'Slot Switch Failed', message: (err && err.message) || 'Could not stage standby slot.', type: 'error' });
+              Hive.ui.notify({ title: tr('firmware.rollback_failed_title', 'Slot Switch Failed'), message: (err && err.message) || tr('firmware.rollback_failed_msg', 'Could not stage standby slot.'), type: 'error' });
             })
             .finally(function () {
               if (state.$root) $btn.removeClass('loading disabled');
@@ -699,7 +710,7 @@
       var file = this.files && this.files[0];
       if (!file) return;
       if (file.size > 350 * 1024 * 1024) {
-        Hive.ui.notify({ title: 'Bundle Too Large', message: 'OTA bundle exceeds 350 MB limit.', type: 'error' });
+        Hive.ui.notify({ title: tr('firmware.bundle_too_large_title', 'Bundle Too Large'), message: tr('firmware.bundle_too_large_msg', 'OTA bundle exceeds 350 MB limit.'), type: 'error' });
         return;
       }
       state.otaSelectedFile = file;
@@ -721,24 +732,24 @@
           var isCompatMismatch = Boolean(inf.compatible && devCompat && inf.compatible !== devCompat);
           if (isCompatMismatch) {
             Hive.ui.notify({
-              title: 'Incompatible Hardware Bundle',
-              message: 'Bundle targets "' + inf.compatible + '" but this router requires "' + devCompat + '". Installation is blocked.',
+              title: tr('firmware.incompat_bundle_title', 'Incompatible Hardware Bundle'),
+              message: tr('firmware.incompat_bundle_msg', { target: inf.compatible, required: devCompat }, 'Bundle targets "{target}" but this router requires "{required}". Installation is blocked.'),
               type: 'error',
               displayTime: 7000
             });
           } else if (res && res.verified === false) {
             Hive.ui.notify({
-              title: 'Manifest Inspected (Unverified Signature)',
-              message: 'Read manifest for ' + (inf.version || state.otaSelectedFile.name) + ', but no trusted keyring was present to verify its cryptographic signature.',
+              title: tr('firmware.manifest_unverified_title', 'Manifest Inspected (Unverified Signature)'),
+              message: tr('firmware.manifest_unverified_msg', { name: inf.version || state.otaSelectedFile.name }, 'Read manifest for {name}, but no trusted keyring was present to verify its cryptographic signature.'),
               type: 'warning',
               displayTime: 6500
             });
           } else {
-            Hive.ui.notify({ title: 'Bundle Verified', message: 'Verified signed update package for ' + (inf.version || state.otaSelectedFile.name) + '.', type: 'success' });
+            Hive.ui.notify({ title: tr('firmware.bundle_verified_title', 'Bundle Verified'), message: tr('firmware.bundle_verified_msg', { name: inf.version || state.otaSelectedFile.name }, 'Verified signed update package for {name}.'), type: 'success' });
           }
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Bundle Verification Failed', message: (err && err.message) || 'Invalid or untrusted update package.', type: 'error', displayTime: 6500 });
+          Hive.ui.notify({ title: tr('firmware.bundle_verify_err_title', 'Bundle Verification Failed'), message: (err && err.message) || tr('firmware.bundle_verify_err_msg', 'Invalid or untrusted update package.'), type: 'error', displayTime: 6500 });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -749,9 +760,9 @@
       if (!state.otaSelectedFile || state.otaUploading) return;
       var file = state.otaSelectedFile;
       Hive.ui.confirm({
-        title: 'Install System Update Bundle?',
-        message: 'Flash "' + file.name + '" to the inactive A/B slot? Your running router remains online during flashing and all persistent /data settings are preserved.',
-        confirmText: 'Flash Inactive Slot',
+        title: tr('firmware.install_bundle_confirm_title', 'Install System Update Bundle?'),
+        message: tr('firmware.install_bundle_confirm_msg', { name: file.name }, 'Flash "{name}" to the inactive A/B slot? Your running router remains online during flashing and all persistent /data settings are preserved.'),
+        confirmText: tr('firmware.btn_flash_inactive', 'Flash Inactive Slot'),
         danger: false,
         onConfirm: function () {
           state.otaUploading = true;
@@ -779,7 +790,7 @@
               if (!state.$root) return;
               state.otaUploading = false;
               renderOtaSection();
-              Hive.ui.notify({ title: 'Update Install Rejected', message: (err && err.message) || 'Failed to upload or start system update.', type: 'error', displayTime: 6500 });
+              Hive.ui.notify({ title: tr('firmware.install_rejected_title', 'Update Install Rejected'), message: (err && err.message) || tr('firmware.install_rejected_msg', 'Failed to upload or start system update.'), type: 'error', displayTime: 6500 });
             });
         }
       });
@@ -789,14 +800,16 @@
       e.preventDefault();
       var url = $.trim(state.$root.find('#q-ota-url-input').val());
       if (!Hive.validators || !Hive.validators.isHttpUrl(url)) {
-        Hive.ui.notify({ title: 'Invalid OTA URL', message: 'Enter a valid http:// or https:// URL to a signed .raucb bundle.', type: 'error' });
+        Hive.ui.notify({ title: tr('firmware.invalid_url_title', 'Invalid OTA URL'), message: tr('firmware.invalid_url_msg', 'Enter a valid http:// or https:// URL to a signed .raucb bundle.'), type: 'error' });
         return;
       }
       var isPlainHttp = /^http:\/\//i.test(url);
       Hive.ui.confirm({
-        title: isPlainHttp ? 'Install OTA Update Over Unencrypted HTTP?' : 'Install OTA Update from URL?',
-        message: (isPlainHttp ? 'Warning: This URL uses unencrypted http:// instead of https://. Although RAUC verifies cryptographic signatures, HTTPS is strongly recommended. Proceed with ' : 'Download, verify signature, and flash ') + url + ' into the inactive A/B slot?',
-        confirmText: isPlainHttp ? 'Proceed Over HTTP' : 'Start OTA Install',
+        title: isPlainHttp ? tr('firmware.install_http_confirm_title', 'Install OTA Update Over Unencrypted HTTP?') : tr('firmware.install_url_confirm_title', 'Install OTA Update from URL?'),
+        message: isPlainHttp
+          ? tr('firmware.install_http_confirm_msg', { url: url }, 'Warning: This URL uses unencrypted http:// instead of https://. Although RAUC verifies cryptographic signatures, HTTPS is strongly recommended. Proceed with {url} into the inactive A/B slot?')
+          : tr('firmware.install_url_confirm_msg', { url: url }, 'Download, verify signature, and flash {url} into the inactive A/B slot?'),
+        confirmText: isPlainHttp ? tr('firmware.btn_proceed_http', 'Proceed Over HTTP') : tr('firmware.btn_start_ota', 'Start OTA Install'),
         danger: false,
         onConfirm: function () {
           if (!state.$root) return;
@@ -810,7 +823,7 @@
               startOtaPolling();
             })
             .catch(function (err) {
-              Hive.ui.notify({ title: 'Update Install Failed', message: (err && err.message) || 'Could not start remote update download.', type: 'error', displayTime: 6500 });
+              Hive.ui.notify({ title: tr('firmware.install_url_err_title', 'Update Install Failed'), message: (err && err.message) || tr('firmware.install_url_err_msg', 'Could not start remote update download.'), type: 'error', displayTime: 6500 });
             })
             .finally(function () {
               if (state.$root) $btn.removeClass('loading disabled');
@@ -821,9 +834,9 @@
 
     $container.on('click.qFirmware', '#q-ota-reboot-btn', function () {
       Hive.ui.confirm({
-        title: 'Reboot Into Updated Slot?',
-        message: 'Reboot NetBee OS into the newly installed system slot? If the new version fails to start cleanly, the router automatically rolls back to the previous slot.',
-        confirmText: 'Reboot Now',
+        title: tr('firmware.ota_reboot_confirm_title', 'Reboot Into Updated Slot?'),
+        message: tr('firmware.ota_reboot_confirm_msg', 'Reboot NetBee OS into the newly installed system slot? If the new version fails to start cleanly, the router automatically rolls back to the previous slot.'),
+        confirmText: tr('firmware.btn_reboot_now', 'Reboot Now'),
         danger: false,
         onConfirm: function () {
           if (!state.$root) return;
@@ -832,8 +845,8 @@
             .rebootOta()
             .then(function (res) {
               Hive.ui.showReconnectOverlay({
-                title: 'Rebooting Into Updated Slot (' + ((res && res.mode) || 'tryboot') + ')',
-                message: (res && res.message) || 'NetBee OS is booting into the updated A/B firmware slot. If startup fails, it automatically rolls back to the previous slot.',
+                title: tr('firmware.ota_rebooting_title', { mode: (res && res.mode) || 'tryboot' }, 'Rebooting Into Updated Slot ({mode})'),
+                message: (res && res.message) || tr('firmware.ota_rebooting_msg', 'NetBee OS is booting into the updated A/B firmware slot. If startup fails, it automatically rolls back to the previous slot.'),
                 targetUrl: window.location.origin + '/',
                 waitBeforePollMs: 10000,
                 maxWaitMs: 240000
@@ -841,7 +854,7 @@
             })
             .catch(function (err) {
               if (state.$root) $btn.removeClass('loading disabled');
-              Hive.ui.notify({ title: 'Reboot Failed', message: (err && err.message) || 'Could not trigger OTA reboot.', type: 'error' });
+              Hive.ui.notify({ title: tr('firmware.reboot_failed_title', 'Reboot Failed'), message: (err && err.message) || tr('firmware.ota_reboot_err_msg', 'Could not trigger OTA reboot.'), type: 'error' });
             });
         }
       });
@@ -859,11 +872,11 @@
       var pass = String(state.$root.find('#q-fw-backup-pass').val() || '');
       var pass2 = String(state.$root.find('#q-fw-backup-pass2').val() || '');
       if (pass && pass.length < 8) {
-        Hive.ui.notify({ title: 'Passphrase Too Short', message: 'Use at least 8 characters for backup encryption, or leave blank for plain .tar.gz.', type: 'error' });
+        Hive.ui.notify({ title: tr('firmware.pass_short_title', 'Passphrase Too Short'), message: tr('firmware.pass_short_msg', 'Use at least 8 characters for backup encryption, or leave blank for plain .tar.gz.'), type: 'error' });
         return;
       }
       if (pass && pass !== pass2) {
-        Hive.ui.notify({ title: 'Passphrase Mismatch', message: 'Confirm backup passphrase does not match. Re-enter both fields carefully.', type: 'error' });
+        Hive.ui.notify({ title: tr('firmware.pass_mismatch_title', 'Passphrase Mismatch'), message: tr('firmware.pass_mismatch_msg', 'Confirm backup passphrase does not match. Re-enter both fields carefully.'), type: 'error' });
         return;
       }
       function executeDownload() {
@@ -879,10 +892,10 @@
               state.$root.find('#q-fw-backup-pass, #q-fw-backup-pass2').val('');
               state.$root.find('#q-fw-backup-pass2-wrap').prop('hidden', true);
             }
-            Hive.ui.notify({ title: pass ? 'Encrypted Backup Downloaded' : 'Backup Downloaded', message: 'Saved ' + (res.filename || fallbackName) + '.', type: 'success' });
+            Hive.ui.notify({ title: pass ? tr('firmware.backup_enc_dl_title', 'Encrypted Backup Downloaded') : tr('firmware.backup_dl_title', 'Backup Downloaded'), message: tr('firmware.backup_saved_msg', { file: res.filename || fallbackName }, 'Saved {file}.'), type: 'success' });
           })
           .catch(function (err) {
-            Hive.ui.notify({ title: 'Backup Export Failed', message: (err && err.message) || 'Could not generate configuration archive.', type: 'error' });
+            Hive.ui.notify({ title: tr('firmware.backup_export_err_title', 'Backup Export Failed'), message: (err && err.message) || tr('firmware.backup_export_err_msg', 'Could not generate configuration archive.'), type: 'error' });
           })
           .finally(function () {
             if (state.$root) $btn.removeClass('loading disabled');
@@ -890,9 +903,9 @@
       }
       if (!pass) {
         Hive.ui.confirm({
-          title: 'Download Unencrypted Backup?',
-          message: 'No passphrase was entered. Plain .tar.gz archives contain WireGuard private keys, PPPoE passwords, and TLS keys in plaintext. Set an 8+ character passphrase for AES-256-GCM .nbak encryption before uploading to cloud storage.',
-          confirmText: 'Download Unencrypted (.tar.gz)',
+          title: tr('firmware.unenc_confirm_title', 'Download Unencrypted Backup?'),
+          message: tr('firmware.unenc_confirm_msg', 'No passphrase was entered. Plain .tar.gz archives contain WireGuard private keys, PPPoE passwords, and TLS keys in plaintext. Set an 8+ character passphrase for AES-256-GCM .nbak encryption before uploading to cloud storage.'),
+          confirmText: tr('firmware.btn_dl_unencrypted', 'Download Unencrypted (.tar.gz)'),
           danger: true,
           onConfirm: executeDownload
         });
@@ -919,7 +932,7 @@
           renderBackupFilesList();
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Inspection Failed', message: err.message || 'Could not read backup file manifest.', type: 'error' });
+          Hive.ui.notify({ title: tr('firmware.inspect_err_title', 'Inspection Failed'), message: err.message || tr('firmware.inspect_err_msg', 'Could not read backup file manifest.'), type: 'error' });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -955,7 +968,7 @@
       var file = this.files && this.files[0];
       if (!file) return;
       if (file.size > 16 * 1024 * 1024) {
-        Hive.ui.notify({ title: 'Archive Too Large', message: 'Backup archive exceeds 16 MB limit.', type: 'error' });
+        Hive.ui.notify({ title: tr('firmware.archive_too_large_title', 'Archive Too Large'), message: tr('firmware.archive_too_large_msg', 'Backup archive exceeds 16 MB limit.'), type: 'error' });
         return;
       }
       file.arrayBuffer().then(function (buf) {
@@ -981,7 +994,7 @@
       if (!state.pendingRestoreBuffer) return;
       var pass = String($('#q-rest-pass').val() || '');
       if (!$('#q-rest-pass-wrap').prop('hidden') && !pass) {
-        Hive.ui.notify({ title: 'Passphrase Required', message: 'Enter the decryption passphrase for this encrypted .nbak archive.', type: 'error' });
+        Hive.ui.notify({ title: tr('firmware.pass_req_title', 'Passphrase Required'), message: tr('firmware.pass_req_msg', 'Enter the decryption passphrase for this encrypted .nbak archive.'), type: 'error' });
         return;
       }
       var $btn = $(this);
@@ -995,8 +1008,8 @@
           $('#q-restore-confirm-modal').modal('hide');
           if (autoReboot) {
             Hive.ui.notify({
-              title: 'Backup Restored — Rebooting',
-              message: 'Configuration archive restored. Rebooting router now so all restored network, firewall, and DNS settings take effect...',
+              title: tr('firmware.restored_rebooting_title', 'Backup Restored — Rebooting'),
+              message: tr('firmware.restored_rebooting_msg', 'Configuration archive restored. Rebooting router now so all restored network, firewall, and DNS settings take effect...'),
               type: 'success',
               displayTime: 6500
             });
@@ -1008,8 +1021,8 @@
             return;
           }
           Hive.ui.notify({
-            title: 'Backup Restored',
-            message: 'Configuration archive restored. Sign back in and reboot the router to activate all restored network and firewall settings.',
+            title: tr('firmware.restored_title', 'Backup Restored'),
+            message: tr('firmware.restored_msg', 'Configuration archive restored. Sign back in and reboot the router to activate all restored network and firewall settings.'),
             type: 'success',
             displayTime: 6500
           });
@@ -1025,7 +1038,7 @@
           }
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Restore Rejected', message: err.message || 'Invalid backup archive or passphrase.', type: 'error', displayTime: 6000 });
+          Hive.ui.notify({ title: tr('firmware.restore_rejected_title', 'Restore Rejected'), message: err.message || tr('firmware.restore_rejected_msg', 'Invalid backup archive or passphrase.'), type: 'error', displayTime: 6000 });
         })
         .finally(function () {
           $btn.removeClass('loading disabled');
@@ -1053,17 +1066,17 @@
           $('#q-factory-reset-modal').modal('hide');
           if (Hive.store && Hive.store.discardStaged) Hive.store.discardStaged();
           Hive.ui.showReconnectOverlay({
-            title: reboot ? 'Factory Reset & Rebooting' : 'Factory Reset Applied',
+            title: reboot ? tr('firmware.fr_rebooting_title', 'Factory Reset & Rebooting') : tr('firmware.fr_applied_title', 'Factory Reset Applied'),
             message: reboot
-              ? ((res && res.message) || 'Restoring factory defaults and rebooting. Sign in at https://192.168.10.1 with admin / netbee once back online.')
-              : 'Services and TLS certificate are restarting with factory defaults. Sign in at https://192.168.10.1 with admin / netbee once back online.',
+              ? ((res && res.message) || tr('firmware.fr_rebooting_msg', 'Restoring factory defaults and rebooting. Sign in at https://192.168.10.1 with admin / netbee once back online.'))
+              : tr('firmware.fr_restarting_msg', 'Services and TLS certificate are restarting with factory defaults. Sign in at https://192.168.10.1 with admin / netbee once back online.'),
             targetUrl: 'https://192.168.10.1/',
             waitBeforePollMs: reboot ? 10000 : 4000,
             maxWaitMs: 180000
           });
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Factory Reset Failed', message: err.message || 'Could not execute factory reset.', type: 'error' });
+          Hive.ui.notify({ title: tr('firmware.fr_failed_title', 'Factory Reset Failed'), message: err.message || tr('firmware.fr_failed_msg', 'Could not execute factory reset.'), type: 'error' });
         })
         .finally(function () {
           $btn.removeClass('loading disabled');

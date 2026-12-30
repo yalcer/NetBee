@@ -11,6 +11,13 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+  function tn(k, count, params, fbOne, fbOther) {
+    return Hive.i18n ? Hive.i18n.tn(k, count, params, fbOne, fbOther) : (count === 1 ? fbOne : fbOther);
+  }
+
   var state = {
     $root: null,
     mountToken: 0,
@@ -32,55 +39,56 @@
   }
 
   function renderModalsHtml() {
+    var esc = Hive.format.escapeHtml;
     return (
       // Set OS Account Password Modal (root / netbee)
       '<div class="ui mini modal" id="q-os-pw-modal" role="dialog" aria-labelledby="q-ospw-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-ospw-title"><i data-lucide="lock-keyhole" class="q-icon q-text-accent"></i><span>Set SSH / Console Password: <span class="q-mono" id="q-ospw-user"></span></span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '    <span class="q-modal-header-title" id="q-ospw-title"><i data-lucide="lock-keyhole" class="q-icon q-text-accent"></i><span>' + esc(tr('access.os_pw_modal_title', 'Set SSH / Console Password:')) + ' <span class="q-mono" id="q-ospw-user"></span></span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
       '    <form class="ui form" id="q-ospw-form" novalidate>' +
       '      <div class="field required" id="q-ospw-p1-field">' +
-      '        <label for="q-ospw-p1">New UNIX Password (min 8 characters)</label>' +
-      '        <input id="q-ospw-p1" type="password" autocomplete="new-password" placeholder="Minimum 8 characters">' +
-      '        <span class="q-field-error" id="q-ospw-err" hidden>Password must be 8–128 characters and match confirmation.</span>' +
+      '        <label for="q-ospw-p1">' + esc(tr('access.os_pw_new_label', 'New UNIX Password (min 8 characters)')) + '</label>' +
+      '        <input id="q-ospw-p1" type="password" autocomplete="new-password" placeholder="' + esc(tr('access.pw_min_placeholder', 'Minimum 8 characters')) + '">' +
+      '        <span class="q-field-error" id="q-ospw-err" hidden>' + esc(tr('access.os_pw_err', 'Password must be 8–128 characters and match confirmation.')) + '</span>' +
       '      </div>' +
       '      <div class="field required" style="margin-bottom:0;">' +
-      '        <label for="q-ospw-p2">Confirm Password</label>' +
-      '        <input id="q-ospw-p2" type="password" autocomplete="new-password" placeholder="Repeat password">' +
+      '        <label for="q-ospw-p2">' + esc(tr('access.os_pw_confirm_label', 'Confirm Password')) + '</label>' +
+      '        <input id="q-ospw-p2" type="password" autocomplete="new-password" placeholder="' + esc(tr('access.pw_repeat_placeholder', 'Repeat password')) + '">' +
       '      </div>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
-      '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-ospw-save-btn">Update OS Password</button>' +
+      '    <button type="button" class="ui secondary cancel button">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+      '    <button type="button" class="ui primary button" id="q-ospw-save-btn">' + esc(tr('access.os_pw_save_btn', 'Update OS Password')) + '</button>' +
       '  </div>' +
       '</div>' +
 
       // Authorize SSH Public Key Modal
       '<div class="ui small modal" id="q-ssh-modal" role="dialog" aria-labelledby="q-ssh-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-ssh-title"><i data-lucide="key-round" class="q-icon q-text-accent"></i><span>Authorize SSH Public Key</span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '    <span class="q-modal-header-title" id="q-ssh-title"><i data-lucide="key-round" class="q-icon q-text-accent"></i><span>' + esc(tr('access.ssh_modal_title', 'Authorize SSH Public Key')) + '</span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
       '    <form class="ui form" id="q-ssh-form" novalidate>' +
       '      <input type="hidden" id="q-ssh-owner" value="root">' +
       '      <div class="field">' +
-      '        <label>Target Account</label>' +
+      '        <label>' + esc(tr('access.ssh_target_account', 'Target Account')) + '</label>' +
       '        <div class="q-mono" style="padding:8px 10px;border-radius:var(--q-radius-sm);border:1px solid var(--q-border-subtle);background:var(--q-elevated);font-size:12.5px;">root <span class="q-text-muted">— /root/.ssh/authorized_keys</span></div>' +
       '      </div>' +
       '      <div class="field required" id="q-ssh-key-field" style="margin-bottom:0;">' +
-      '        <label for="q-ssh-key">OpenSSH Public Key (ssh-ed25519 / ecdsa / ssh-rsa)</label>' +
+      '        <label for="q-ssh-key">' + esc(tr('access.ssh_pubkey_label', 'OpenSSH Public Key (ssh-ed25519 / ecdsa / ssh-rsa)')) + '</label>' +
       '        <textarea id="q-ssh-key" rows="3" class="q-mono" placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... admin@workstation"></textarea>' +
-      '        <span class="q-field-error" id="q-ssh-key-err" hidden>Paste a valid single-line OpenSSH public key.</span>' +
+      '        <span class="q-field-error" id="q-ssh-key-err" hidden>' + esc(tr('access.ssh_pubkey_err', 'Paste a valid single-line OpenSSH public key.')) + '</span>' +
       '      </div>' +
       '    </form>' +
       '  </div>' +
       '  <div class="actions">' +
-      '    <button type="button" class="ui secondary cancel button">Cancel</button>' +
-      '    <button type="button" class="ui primary button" id="q-ssh-save-btn">Add Authorized Key</button>' +
+      '    <button type="button" class="ui secondary cancel button">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+      '    <button type="button" class="ui primary button" id="q-ssh-save-btn">' + esc(tr('access.ssh_add_key_btn', 'Add Authorized Key')) + '</button>' +
       '  </div>' +
       '</div>'
     );
@@ -96,7 +104,7 @@
     state.syncingSshSvc = false;
     state.$root.find('#q-ssh-svc-badge')
       .attr('class', 'ui label ' + (sshRunning ? 'q-status-success' : 'q-badge-square'))
-      .text(sshRunning ? 'SSH Running' : 'SSH Stopped');
+      .text(sshRunning ? tr('access.ssh_running', 'SSH Running') : tr('access.ssh_stopped', 'SSH Stopped'));
   }
 
   function renderTables() {
@@ -127,9 +135,9 @@
         '  <td><strong class="q-mono">' + esc(u.username) + '</strong><span class="q-rule-desc q-mono">UID ' + Number(u.uid || 0) + ':' + Number(u.gid || 0) + ' · ' + esc(u.home) + '</span></td>' +
         '  <td><span class="ui label ' + roleCls + ' q-badge-square">' + esc(u.role || 'service') + '</span></td>' +
         '  <td class="q-mono q-text-secondary">' + esc(u.shell || '/sbin/nologin') + '<span class="q-rule-desc">' + esc((u.groups || []).join(', ') || '—') + '</span></td>' +
-        '  <td class="q-mono">' + (canSetPw ? (Number(u.ssh_keys_count || 0) + ' keys') : '<span class="q-text-muted">Isolated</span>') + '</td>' +
-        '  <td>' + (u.login_enabled ? '<span class="ui label q-status-success">Interactive</span>' : '<span class="ui label q-badge-square">Locked Daemon</span>') + '</td>' +
-        '  <td>' + (canSetPw ? '<button type="button" class="ui mini secondary button q-os-pw-btn" data-user="' + esc(u.username) + '">Set Password</button>' : '<span class="q-text-muted" style="font-size:11px;">System</span>') + '</td>' +
+        '  <td class="q-mono">' + (canSetPw ? esc(tn('access.ssh_keys_count', Number(u.ssh_keys_count || 0), null, '{count} key', '{count} keys')) : '<span class="q-text-muted">' + esc(tr('access.isolated', 'Isolated')) + '</span>') + '</td>' +
+        '  <td>' + (u.login_enabled ? '<span class="ui label q-status-success">' + esc(tr('access.posture_interactive', 'Interactive')) + '</span>' : '<span class="ui label q-badge-square">' + esc(tr('access.posture_locked_daemon', 'Locked Daemon')) + '</span>') + '</td>' +
+        '  <td>' + (canSetPw ? '<button type="button" class="ui mini secondary button q-os-pw-btn" data-user="' + esc(u.username) + '">' + esc(tr('access.btn_set_password', 'Set Password')) + '</button>' : '<span class="q-text-muted" style="font-size:11px;">' + esc(tr('access.system_account', 'System')) + '</span>') + '</td>' +
         '</tr>'
       );
     }
@@ -164,8 +172,8 @@
           '<tr>' +
           '  <td><span class="ui label ' + ownerCls + ' q-badge-square q-mono">' + esc(k.owner) + '</span></td>' +
           '  <td><strong class="q-mono">' + esc(k.label) + '</strong><span class="q-rule-desc q-mono">' + esc(k.type) + '</span></td>' +
-          '  <td><div class="q-key-copy-row"><span class="q-mono q-text-secondary">' + esc(shortBody) + '</span><button type="button" class="ui mini icon button q-btn-ghost" data-q-copy="' + esc(k.publicKey) + '" data-q-copy-label="SSH public key" title="Copy full public key" aria-label="Copy SSH public key ' + esc(k.label) + '"><i data-lucide="copy" class="q-icon q-icon-sm"></i></button></div></td>' +
-          '  <td><button type="button" class="ui mini icon button q-btn-ghost q-ssh-del-btn" data-owner="' + esc(k.owner) + '" data-index="' + k.index + '" data-label="' + esc(k.label) + '" title="Revoke SSH key" aria-label="Revoke SSH key ' + esc(k.label) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button></td>' +
+          '  <td><div class="q-key-copy-row"><span class="q-mono q-text-secondary">' + esc(shortBody) + '</span><button type="button" class="ui mini icon button q-btn-ghost" data-q-copy="' + esc(k.publicKey) + '" data-q-copy-label="' + esc(tr('access.copy_ssh_key_label', 'SSH public key')) + '" title="' + esc(tr('access.copy_ssh_key_title', 'Copy full public key')) + '" aria-label="' + esc(tr('access.copy_ssh_key_aria', { label: k.label }, 'Copy SSH public key {label}')) + '"><i data-lucide="copy" class="q-icon q-icon-sm"></i></button></div></td>' +
+          '  <td><button type="button" class="ui mini icon button q-btn-ghost q-ssh-del-btn" data-owner="' + esc(k.owner) + '" data-index="' + k.index + '" data-label="' + esc(k.label) + '" title="' + esc(tr('access.revoke_ssh_key_title', 'Revoke SSH key')) + '" aria-label="' + esc(tr('access.revoke_ssh_key_aria', { label: k.label }, 'Revoke SSH key {label}')) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button></td>' +
           '</tr>'
         );
       })
@@ -174,9 +182,9 @@
     $sshTbody.html(keyRows || Hive.ui.renderEmptyRow({
       colspan: 4,
       icon: 'key-round',
-      title: 'No SSH public keys authorized yet',
-      message: 'Add an Ed25519 or RSA key for passwordless admin login before disabling SSH password authentication.',
-      ctaLabel: 'Add SSH Key',
+      title: tr('access.ssh_empty_title', 'No SSH public keys authorized yet'),
+      message: tr('access.ssh_empty_msg', 'Add an Ed25519 or RSA key for passwordless admin login before disabling SSH password authentication.'),
+      ctaLabel: tr('access.btn_add_ssh_key', 'Add SSH Key'),
       ctaTrigger: '#q-open-ssh-btn'
     }));
     if (Hive.icons) Hive.icons.render(state.$root[0]);
@@ -185,13 +193,13 @@
     var sanList = [].concat(tls.dnsNames || [], tls.ipAddresses || []);
     state.$root.find('#q-tls-badge')
       .attr('class', 'ui label q-mono ' + (tls.autoSelfSigned ? 'q-status-info' : 'q-status-success'))
-      .text(tls.autoSelfSigned ? (tls.caPresent ? 'Per-Device Local CA (ECDSA)' : 'Auto Self-Signed ECDSA') : 'Custom X.509 Certificate');
+      .text(tls.autoSelfSigned ? (tls.caPresent ? tr('access.tls_local_ca', 'Per-Device Local CA (ECDSA)') : tr('access.tls_auto_self_signed', 'Auto Self-Signed ECDSA')) : tr('access.tls_custom_cert', 'Custom X.509 Certificate'));
 
     state.$root.find('#q-tls-meta').html(
-      '<div class="q-kv-row"><span class="q-kv-label">Subject</span><span class="q-kv-value q-mono">' + esc(tls.subject || 'CN=netbee.lan') + '</span></div>' +
-      '<div class="q-kv-row"><span class="q-kv-label">Issuer</span><span class="q-kv-value q-mono">' + esc(tls.issuer || 'NetBee OS Local Root CA') + '</span></div>' +
-      '<div class="q-kv-row"><span class="q-kv-label">Valid From → Until</span><span class="q-kv-value q-mono">' + esc(tls.notBefore || '—') + ' → ' + esc(tls.notAfter || '—') + '</span></div>' +
-      '<div class="q-kv-row"><span class="q-kv-label">SAN (DNS &amp; IPs)</span><span class="q-kv-value q-mono">' + esc(sanList.join(', ') || 'netbee.lan, 192.168.10.1') + '</span></div>'
+      '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('access.tls_subject', 'Subject')) + '</span><span class="q-kv-value q-mono">' + esc(tls.subject || 'CN=netbee.lan') + '</span></div>' +
+      '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('access.tls_issuer', 'Issuer')) + '</span><span class="q-kv-value q-mono">' + esc(tls.issuer || 'NetBee OS Local Root CA') + '</span></div>' +
+      '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('access.tls_validity', 'Valid From → Until')) + '</span><span class="q-kv-value q-mono">' + esc(tls.notBefore || '—') + ' → ' + esc(tls.notAfter || '—') + '</span></div>' +
+      '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('access.tls_san', 'SAN (DNS & IPs)')) + '</span><span class="q-kv-value q-mono">' + esc(sanList.join(', ') || 'netbee.lan, 192.168.10.1') + '</span></div>'
     );
     $('#q-tls-reset-btn').toggle(!tls.autoSelfSigned);
 
@@ -232,21 +240,22 @@
     initLoad.then(function (data) {
       if (!state.$root || token !== state.mountToken) return;
       state.access = data;
+      var esc = Hive.format.escapeHtml;
 
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
-        '    <h1 class="q-page-title">Users &amp; Access</h1>' +
-        '    <p class="q-page-subtitle">Web administrator credentials, local system accounts, SSH access policies &amp; authorized keys, and HTTPS TLS certificates.</p>' +
+        '    <h1 class="q-page-title">' + esc(tr('access.title', 'Users & Access')) + '</h1>' +
+        '    <p class="q-page-subtitle">' + esc(tr('access.subtitle', 'Web administrator credentials, local system accounts, SSH access policies & authorized keys, and HTTPS TLS certificates.')) + '</p>' +
         '  </div>' +
         '</div>' +
 
         '<div id="q-acc-tabs-ctx">' +
         '  <div class="q-zone-tabs-bar">' +
         '    <div class="ui secondary pointing menu" data-tab-context="#q-acc-tabs-ctx">' +
-        '      <a class="item active" data-tab="accounts">Passwords &amp; OS Accounts <span class="ui label q-mono" data-acc-count="users">0</span></a>' +
-        '      <a class="item" data-tab="ssh">SSH Access &amp; Keys <span class="ui label q-mono" data-acc-count="keys">0</span></a>' +
-        '      <a class="item" data-tab="tls">HTTPS / TLS Certificate</a>' +
+        '      <a class="item active" data-tab="accounts">' + esc(tr('access.tab_accounts', 'Passwords & OS Accounts')) + ' <span class="ui label q-mono" data-acc-count="users">0</span></a>' +
+        '      <a class="item" data-tab="ssh">' + esc(tr('access.tab_ssh', 'SSH Access & Keys')) + ' <span class="ui label q-mono" data-acc-count="keys">0</span></a>' +
+        '      <a class="item" data-tab="tls">' + esc(tr('access.tab_tls', 'HTTPS / TLS Certificate')) + '</a>' +
         '    </div>' +
         '  </div>' +
 
@@ -254,37 +263,37 @@
         '  <div class="ui tab active q-tab-plain" data-tab="accounts">' +
         '    <div class="ui negative message" id="q-acc-root-default-alert" style="margin-bottom:var(--q-space-4);align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;" hidden>' +
         '      <div style="display:flex;align-items:flex-start;gap:10px;"><i data-lucide="shield-alert" class="q-icon q-message-icon"></i>' +
-        '      <div class="q-message-body"><div class="header">Default <code class="q-mono">root</code> SSH &amp; Console Password Still Active</div><p>Linux <code class="q-mono">root</code> still uses the factory default password (<code class="q-mono">netbee</code>). Update it below or disable SSH on the next tab.</p></div></div>' +
-        '      <button type="button" class="ui mini negative button q-os-pw-btn" data-user="root">Set Root Password Now</button>' +
+        '      <div class="q-message-body"><div class="header">' + esc(tr('access.root_default_title', 'Default root SSH & Console Password Still Active')) + '</div><p>' + esc(tr('access.root_default_msg', 'Linux root still uses the factory default password (netbee). Update it below or disable SSH on the next tab.')) + '</p></div></div>' +
+        '      <button type="button" class="ui mini negative button q-os-pw-btn" data-user="root">' + esc(tr('access.btn_set_root_pw_now', 'Set Root Password Now')) + '</button>' +
         '    </div>' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Change Web Control Plane Password (<code>admin</code>)</span></h2><p class="q-card-subtitle">Protected with salted cryptographic hashing. Optionally synchronize with the local <code>root</code> SSH &amp; console password.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>' + esc(tr('access.web_pw_title', 'Change Web Control Plane Password (admin)')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('access.web_pw_subtitle', 'Protected with salted cryptographic hashing. Optionally synchronize with the local root SSH & console password.')) + '</p></div></div>' +
         '      <form class="ui form" id="q-web-pw-form" novalidate>' +
         '        <div class="three fields">' +
-        '          <div class="field required"><label for="q-wpw-cur">Current Web Password</label><input id="q-wpw-cur" type="password" autocomplete="current-password" placeholder="Enter current password"></div>' +
-        '          <div class="field required"><label for="q-wpw-new">New Password (min 8 chars)</label><input id="q-wpw-new" type="password" autocomplete="new-password" placeholder="Minimum 8 characters"></div>' +
-        '          <div class="field required"><label for="q-wpw-cfm">Confirm New Password</label><input id="q-wpw-cfm" type="password" autocomplete="new-password" placeholder="Repeat new password"></div>' +
+        '          <div class="field required"><label for="q-wpw-cur">' + esc(tr('access.web_pw_current', 'Current Web Password')) + '</label><input id="q-wpw-cur" type="password" autocomplete="current-password" placeholder="' + esc(tr('access.web_pw_current_placeholder', 'Enter current password')) + '"></div>' +
+        '          <div class="field required"><label for="q-wpw-new">' + esc(tr('access.web_pw_new', 'New Password (min 8 chars)')) + '</label><input id="q-wpw-new" type="password" autocomplete="new-password" placeholder="' + esc(tr('access.pw_min_placeholder', 'Minimum 8 characters')) + '"></div>' +
+        '          <div class="field required"><label for="q-wpw-cfm">' + esc(tr('access.web_pw_confirm', 'Confirm New Password')) + '</label><input id="q-wpw-cfm" type="password" autocomplete="new-password" placeholder="' + esc(tr('access.web_pw_confirm_placeholder', 'Repeat new password')) + '"></div>' +
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
         '          <div style="display:flex;gap:24px;flex-wrap:wrap;">' +
-        '            <div class="ui checkbox" id="q-wpw-sync-root-chk"><input type="checkbox" id="q-wpw-sync-root" checked><label for="q-wpw-sync-root">Also synchronize with <code>root</code> SSH/console password</label></div>' +
+        '            <div class="ui checkbox" id="q-wpw-sync-root-chk"><input type="checkbox" id="q-wpw-sync-root" checked><label for="q-wpw-sync-root">' + esc(tr('access.web_pw_sync_root', 'Also synchronize with root SSH/console password')) + '</label></div>' +
         '          </div>' +
-        '          <button type="submit" class="ui primary small button" id="q-wpw-btn">Update Web Password</button>' +
+        '          <button type="submit" class="ui primary small button" id="q-wpw-btn">' + esc(tr('access.web_pw_submit', 'Update Web Password')) + '</button>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
 
         '    <div class="q-card">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="users" class="q-icon q-text-accent"></i><span>Administrator OS Account</span></h2><p class="q-card-subtitle">Interactive shell &amp; SSH administrator account on NetBee OS.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="users" class="q-icon q-text-accent"></i><span>' + esc(tr('access.os_account_title', 'Administrator OS Account')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('access.os_account_subtitle', 'Interactive shell & SSH administrator account on NetBee OS.')) + '</p></div></div>' +
         '      <div class="q-table-wrap">' +
         '        <table class="ui selectable striped table">' +
-        '          <thead><tr><th>Account &amp; Home</th><th>Role</th><th>Shell &amp; Groups</th><th>SSH Keys</th><th>Login Posture</th><th style="width:136px;">Password</th></tr></thead>' +
+        '          <thead><tr><th>' + esc(tr('access.col_account_home', 'Account & Home')) + '</th><th>' + esc(tr('access.col_role', 'Role')) + '</th><th>' + esc(tr('access.col_shell_groups', 'Shell & Groups')) + '</th><th>' + esc(tr('access.col_ssh_keys', 'SSH Keys')) + '</th><th>' + esc(tr('access.col_login_posture', 'Login Posture')) + '</th><th style="width:136px;">' + esc(tr('access.col_password', 'Password')) + '</th></tr></thead>' +
         '          <tbody id="q-os-users-tbody"></tbody>' +
         '        </table>' +
         '      </div>' +
         '      <details id="q-os-daemons-details" style="margin-top:var(--q-space-3);" hidden>' +
-        '        <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">Internal Locked System Daemons (<span id="q-os-daemons-count">0</span>)</summary>' +
-        '        <div class="q-table-wrap" style="margin-top:8px;"><table class="ui striped table"><thead><tr><th>Daemon Account</th><th>Role</th><th>Shell &amp; Groups</th><th>SSH Keys</th><th>Posture</th><th>Action</th></tr></thead><tbody id="q-os-daemons-tbody"></tbody></table></div>' +
+        '        <summary class="q-text-muted" style="cursor:pointer;font-size:12px;">' + esc(tr('access.locked_daemons_summary', 'Internal Locked System Daemons')) + ' (<span id="q-os-daemons-count">0</span>)</summary>' +
+        '        <div class="q-table-wrap" style="margin-top:8px;"><table class="ui striped table"><thead><tr><th>' + esc(tr('access.col_daemon_account', 'Daemon Account')) + '</th><th>' + esc(tr('access.col_role', 'Role')) + '</th><th>' + esc(tr('access.col_shell_groups', 'Shell & Groups')) + '</th><th>' + esc(tr('access.col_ssh_keys', 'SSH Keys')) + '</th><th>' + esc(tr('access.col_posture', 'Posture')) + '</th><th>' + esc(tr('access.col_action', 'Action')) + '</th></tr></thead><tbody id="q-os-daemons-tbody"></tbody></table></div>' +
         '      </details>' +
         '    </div>' +
         '  </div>' +
@@ -292,69 +301,69 @@
         // Tab 2: Dropbear SSH Policy & Authorized Keys
         '  <div class="ui tab q-tab-plain" data-tab="ssh">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>SSH Access Policy (:22)</span></h2><p class="q-card-subtitle">Bound to your router LAN IP (accessible from LAN and WireGuard VPN, never WAN).</p></div><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;"><div class="ui toggle checkbox" id="q-ssh-svc-chk"><input type="checkbox" id="q-ssh-svc-toggle"><label for="q-ssh-svc-toggle">Enable SSH Server</label></div><span class="ui label q-status-success" id="q-ssh-svc-badge">SSH Running</span></div></div>' +
+        '      <div class="q-card-header" style="margin-bottom:var(--q-space-3);padding-bottom:var(--q-space-2);"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>' + esc(tr('access.ssh_policy_title', 'SSH Access Policy (:22)')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('access.ssh_policy_subtitle', 'Bound to your router LAN IP (accessible from LAN and WireGuard VPN, never WAN).')) + '</p></div><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;"><div class="ui toggle checkbox" id="q-ssh-svc-chk"><input type="checkbox" id="q-ssh-svc-toggle"><label for="q-ssh-svc-toggle">' + esc(tr('access.enable_ssh_server', 'Enable SSH Server')) + '</label></div><span class="ui label q-status-success" id="q-ssh-svc-badge">' + esc(tr('access.ssh_running', 'SSH Running')) + '</span></div></div>' +
         '      <form class="ui form" id="q-ssh-pol-form" novalidate>' +
         '        <div style="display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:16px 24px;">' +
         '          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:16px 24px;padding-bottom:8px;">' +
-        '            <div class="ui toggle checkbox" id="q-ssh-pwauth-chk"><input type="checkbox" id="q-ssh-pwauth"><label for="q-ssh-pwauth">Allow SSH Password Login (disable once an SSH key is added)</label></div>' +
+        '            <div class="ui toggle checkbox" id="q-ssh-pwauth-chk"><input type="checkbox" id="q-ssh-pwauth"><label for="q-ssh-pwauth">' + esc(tr('access.allow_ssh_pw_login', 'Allow SSH Password Login (disable once an SSH key is added)')) + '</label></div>' +
         '          </div>' +
         '          <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">' +
-        '            <div class="field" style="margin:0;width:210px;"><label for="q-ssh-timeout">Idle Timeout (sec, 0 = none)</label><input id="q-ssh-timeout" type="number" class="q-mono" min="0" max="86400" value="600"></div>' +
-        '            <button type="submit" class="ui primary small button" style="height:38px;">Save SSH Policy</button>' +
+        '            <div class="field" style="margin:0;width:210px;"><label for="q-ssh-timeout">' + esc(tr('access.ssh_idle_timeout', 'Idle Timeout (sec, 0 = none)')) + '</label><input id="q-ssh-timeout" type="number" class="q-mono" min="0" max="86400" value="600"></div>' +
+        '            <button type="submit" class="ui primary small button" style="height:38px;">' + esc(tr('access.save_ssh_policy', 'Save SSH Policy')) + '</button>' +
         '          </div>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
 
         '    <div class="q-card">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="key-round" class="q-icon q-text-accent"></i><span>Authorized OpenSSH Public Keys</span></h2><p class="q-card-subtitle">Ed25519 and RSA public keys authorized for administrative SSH access.</p></div><button type="button" class="ui secondary small button" id="q-open-ssh-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add SSH Key</span></button></div>' +
-        '      <div class="q-table-wrap"><table class="ui striped table"><thead><tr><th style="width:100px;">Account</th><th>Comment / Algorithm</th><th>Key Material</th><th style="width:68px;">Revoke</th></tr></thead><tbody id="q-ssh-tbody"></tbody></table></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="key-round" class="q-icon q-text-accent"></i><span>' + esc(tr('access.authorized_keys_title', 'Authorized OpenSSH Public Keys')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('access.authorized_keys_subtitle', 'Ed25519 and RSA public keys authorized for administrative SSH access.')) + '</p></div><button type="button" class="ui secondary small button" id="q-open-ssh-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>' + esc(tr('access.btn_add_ssh_key', 'Add SSH Key')) + '</span></button></div>' +
+        '      <div class="q-table-wrap"><table class="ui striped table"><thead><tr><th style="width:100px;">' + esc(tr('access.col_account', 'Account')) + '</th><th>' + esc(tr('access.col_comment_algo', 'Comment / Algorithm')) + '</th><th>' + esc(tr('access.col_key_material', 'Key Material')) + '</th><th style="width:68px;">' + esc(tr('access.col_revoke', 'Revoke')) + '</th></tr></thead><tbody id="q-ssh-tbody"></tbody></table></div>' +
         '    </div>' +
         '  </div>' +
 
         // Tab 3: HTTPS / TLS Certificate
         '  <div class="ui tab q-tab-plain" data-tab="tls">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="lock" class="q-icon q-text-accent"></i><span>Active HTTPS Listener Certificate</span></h2><p class="q-card-subtitle">Active TLS 1.2+ X.509 certificate securing HTTPS management on TCP/443.</p></div><span class="ui label q-mono" id="q-tls-badge">—</span></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="lock" class="q-icon q-text-accent"></i><span>' + esc(tr('access.tls_active_title', 'Active HTTPS Listener Certificate')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('access.tls_active_subtitle', 'Active TLS 1.2+ X.509 certificate securing HTTPS management on TCP/443.')) + '</p></div><span class="ui label q-mono" id="q-tls-badge">—</span></div>' +
         '      <div class="q-kv-list" id="q-tls-meta"></div>' +
         '      <div style="display:flex;justify-content:flex-end;margin-top:var(--q-space-3);">' +
-        '        <button type="button" class="ui basic negative small button" id="q-tls-reset-btn" style="display:none;">Revert to Local CA Certificate</button>' +
+        '        <button type="button" class="ui basic negative small button" id="q-tls-reset-btn" style="display:none;">' + esc(tr('access.tls_revert_btn', 'Revert to Local CA Certificate')) + '</button>' +
         '      </div>' +
         '    </div>' +
 
         '    <div class="q-card" id="q-tls-ca-card" style="margin-bottom:var(--q-space-4);" hidden>' +
         '      <div class="q-card-header">' +
-        '        <div><h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Device Local Root CA (Browser Trust Setup)</span></h2><p class="q-card-subtitle">Generated uniquely on this router at first boot (never shared). Install this public CA certificate once on your devices to remove HTTPS warnings for <code>https://netbee.lan</code> and your LAN IP.</p></div>' +
-        '        <button type="button" class="ui primary small button" id="q-tls-dl-ca-btn"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Download Local CA (.crt)</span></button>' +
+        '        <div><h2 class="q-card-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>' + esc(tr('access.ca_title', 'Device Local Root CA (Browser Trust Setup)')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('access.ca_subtitle', 'Generated uniquely on this router at first boot (never shared). Install this public CA certificate once on your devices to remove HTTPS warnings for https://netbee.lan and your LAN IP.')) + '</p></div>' +
+        '        <button type="button" class="ui primary small button" id="q-tls-dl-ca-btn"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>' + esc(tr('access.ca_download_btn', 'Download Local CA (.crt)')) + '</span></button>' +
         '      </div>' +
         '      <div class="q-kv-list" style="margin-bottom:14px;">' +
-        '        <div class="q-kv-row"><span class="q-kv-label">CA Subject</span><span class="q-kv-value q-mono" id="q-tls-ca-subj">—</span></div>' +
-        '        <div class="q-kv-row"><span class="q-kv-label">SHA-256 Fingerprint</span><span class="q-kv-value" style="display:inline-flex;align-items:center;gap:6px;"><span class="q-mono" id="q-tls-ca-fp" style="font-size:11.5px;word-break:break-all;">—</span><button type="button" class="ui mini icon button q-btn-ghost" id="q-tls-ca-fp-copy" data-q-copy="" data-q-copy-label="CA SHA-256 fingerprint" aria-label="Copy CA fingerprint"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button></span></div>' +
-        '        <div class="q-kv-row"><span class="q-kv-label">CA Valid Until</span><span class="q-kv-value q-mono" id="q-tls-ca-exp">—</span></div>' +
+        '        <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('access.ca_subject_label', 'CA Subject')) + '</span><span class="q-kv-value q-mono" id="q-tls-ca-subj">—</span></div>' +
+        '        <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('access.ca_fingerprint_label', 'SHA-256 Fingerprint')) + '</span><span class="q-kv-value" style="display:inline-flex;align-items:center;gap:6px;"><span class="q-mono" id="q-tls-ca-fp" style="font-size:11.5px;word-break:break-all;">—</span><button type="button" class="ui mini icon button q-btn-ghost" id="q-tls-ca-fp-copy" data-q-copy="" data-q-copy-label="' + esc(tr('access.ca_fp_copy_label', 'CA SHA-256 fingerprint')) + '" aria-label="' + esc(tr('access.ca_fp_copy_aria', 'Copy CA fingerprint')) + '"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button></span></div>' +
+        '        <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('access.ca_valid_until_label', 'CA Valid Until')) + '</span><span class="q-kv-value q-mono" id="q-tls-ca-exp">—</span></div>' +
         '      </div>' +
         '      <details>' +
-        '        <summary class="q-text-secondary" style="cursor:pointer;font-size:12.5px;font-weight:500;">Step-by-step trust guide (iPhone/iPad, Android, Windows, macOS, Firefox &amp; Linux)</summary>' +
+        '        <summary class="q-text-secondary" style="cursor:pointer;font-size:12.5px;font-weight:500;">' + esc(tr('access.ca_guide_summary', 'Step-by-step trust guide (iPhone/iPad, Android, Windows, macOS, Firefox & Linux)')) + '</summary>' +
         '        <div style="margin-top:10px;display:grid;gap:8px;font-size:12px;line-height:1.5;">' +
-        '          <div><strong>iPhone / iPad (iOS / iPadOS):</strong> Download in Safari &rarr; tap <em>Allow</em> &rarr; <strong>Settings &rarr; Profile Downloaded &rarr; Install</strong> &rarr; then enable full trust at <strong>Settings &rarr; General &rarr; About &rarr; Certificate Trust Settings</strong>.</div>' +
-        '          <div><strong>Android:</strong> Download <code>.crt</code> &rarr; <strong>Settings &rarr; Security &amp; privacy &rarr; Encryption &amp; credentials &rarr; Install a certificate &rarr; CA certificate</strong> &rarr; select <code>netbee-local-ca.crt</code>.</div>' +
-        '          <div><strong>Windows (GUI or PowerShell):</strong> Double-click <code>netbee-local-ca.crt</code> &rarr; <em>Install Certificate &rarr; Local Machine &rarr; Trusted Root Certification Authorities</em> (or Admin PowerShell: <code class="q-mono">certutil -addstore -f Root netbee-local-ca.crt</code>).</div>' +
-        '          <div><strong>macOS (GUI or Terminal):</strong> Double-click <code>netbee-local-ca.crt</code> in Keychain Access &rarr; <em>System</em> &rarr; set <em>When using this certificate</em> to <em>Always Trust</em> (or Terminal: <code class="q-mono">sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain netbee-local-ca.crt</code>).</div>' +
-        '          <div><strong>Firefox (Desktop):</strong> Open <code>about:config</code> &rarr; set <code>security.enterprise_roots.enabled</code> to <code>true</code>, or import via <strong>Settings &rarr; Privacy &amp; Security &rarr; View Certificates &rarr; Authorities &rarr; Import</strong>.</div>' +
-        '          <div><strong>Linux:</strong> Fedora/Arch: <code class="q-mono">sudo trust anchor netbee-local-ca.crt</code> · Debian/Ubuntu: <code class="q-mono">sudo cp netbee-local-ca.crt /usr/local/share/ca-certificates/ &amp;&amp; sudo update-ca-certificates</code> · Chromium NSS: <code class="q-mono">certutil -d sql:$HOME/.pki/nssdb -A -t "CT,C,C" -n "NetBee Local CA" -i netbee-local-ca.crt</code></div>' +
+        '          <div><strong>iPhone / iPad (iOS / iPadOS):</strong> ' + esc(tr('access.ca_guide_ios', 'Download in Safari → tap Allow → Settings → Profile Downloaded → Install → then enable full trust at Settings → General → About → Certificate Trust Settings.')) + '</div>' +
+        '          <div><strong>Android:</strong> ' + esc(tr('access.ca_guide_android', 'Download .crt → Settings → Security & privacy → Encryption & credentials → Install a certificate → CA certificate → select netbee-local-ca.crt.')) + '</div>' +
+        '          <div><strong>Windows (GUI / PowerShell):</strong> ' + esc(tr('access.ca_guide_windows', 'Double-click netbee-local-ca.crt → Install Certificate → Local Machine → Trusted Root Certification Authorities (or Admin PowerShell: certutil -addstore -f Root netbee-local-ca.crt).')) + '</div>' +
+        '          <div><strong>macOS (GUI / Terminal):</strong> ' + esc(tr('access.ca_guide_macos', 'Double-click netbee-local-ca.crt in Keychain Access → System → set When using this certificate to Always Trust (or Terminal: sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain netbee-local-ca.crt).')) + '</div>' +
+        '          <div><strong>Firefox (Desktop):</strong> ' + esc(tr('access.ca_guide_firefox', 'Open about:config → set security.enterprise_roots.enabled to true, or import via Settings → Privacy & Security → View Certificates → Authorities → Import.')) + '</div>' +
+        '          <div><strong>Linux:</strong> ' + esc(tr('access.ca_guide_linux', 'Fedora/Arch: sudo trust anchor netbee-local-ca.crt · Debian/Ubuntu: sudo cp netbee-local-ca.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates · Chromium NSS: certutil -d sql:$HOME/.pki/nssdb -A -t "CT,C,C" -n "NetBee Local CA" -i netbee-local-ca.crt')) + '</div>' +
         '        </div>' +
         '      </details>' +
         '    </div>' +
 
         '    <div class="q-card">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="upload" class="q-icon q-text-accent"></i><span>Install Custom PEM Certificate &amp; Private Key</span></h2><p class="q-card-subtitle">Validates X.509 keypair match before atomic replacement.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="upload" class="q-icon q-text-accent"></i><span>' + esc(tr('access.tls_custom_title', 'Install Custom PEM Certificate & Private Key')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('access.tls_custom_subtitle', 'Validates X.509 keypair match before atomic replacement.')) + '</p></div></div>' +
         '      <form class="ui form" id="q-tls-form" novalidate>' +
         '        <div class="two fields">' +
-        '          <div class="field required"><label for="q-tls-cert">Certificate Chain (PEM)</label><textarea id="q-tls-cert" rows="6" class="q-mono" placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----"></textarea></div>' +
-        '          <div class="field required"><label for="q-tls-key">Private Key (PEM, unencrypted)</label><textarea id="q-tls-key" rows="6" class="q-mono" placeholder="-----BEGIN EC PRIVATE KEY-----&#10;...&#10;-----END EC PRIVATE KEY-----"></textarea></div>' +
+        '          <div class="field required"><label for="q-tls-cert">' + esc(tr('access.tls_cert_label', 'Certificate Chain (PEM)')) + '</label><textarea id="q-tls-cert" rows="6" class="q-mono" placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----"></textarea></div>' +
+        '          <div class="field required"><label for="q-tls-key">' + esc(tr('access.tls_key_label', 'Private Key (PEM, unencrypted)')) + '</label><textarea id="q-tls-key" rows="6" class="q-mono" placeholder="-----BEGIN EC PRIVATE KEY-----&#10;...&#10;-----END EC PRIVATE KEY-----"></textarea></div>' +
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
-        '          <div class="ui toggle checkbox" id="q-tls-reload-chk"><input type="checkbox" id="q-tls-reload" checked><label for="q-tls-reload">Hot-reload HTTPS listener immediately</label></div>' +
-        '          <button type="submit" class="ui primary small button" id="q-tls-save-btn">Install TLS Certificate</button>' +
+        '          <div class="ui toggle checkbox" id="q-tls-reload-chk"><input type="checkbox" id="q-tls-reload" checked><label for="q-tls-reload">' + esc(tr('access.tls_hot_reload', 'Hot-reload HTTPS listener immediately')) + '</label></div>' +
+        '          <button type="submit" class="ui primary small button" id="q-tls-save-btn">' + esc(tr('access.tls_install_btn', 'Install TLS Certificate')) + '</button>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
@@ -369,8 +378,8 @@
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
       Hive.ui.renderErrorState($container, {
-        title: 'Failed to Load Users & Access',
-        message: (err && err.message) || 'Could not load accounts, SSH, and TLS status.',
+        title: tr('access.load_err_title', 'Failed to Load Users & Access'),
+        message: (err && err.message) || tr('access.load_err_msg', 'Could not load accounts, SSH, and TLS status.'),
         onRetry: function () { mount($container); }
       });
     });
@@ -382,15 +391,15 @@
       var nw = $('#q-wpw-new').val() || '';
       var cfm = $('#q-wpw-cfm').val() || '';
       if (!cur) {
-        Hive.ui.notify({ title: 'Current Password Required', message: 'Enter your current administrator password.', type: 'error' });
+        Hive.ui.notify({ title: tr('access.wpw_cur_req_title', 'Current Password Required'), message: tr('access.wpw_cur_req_msg', 'Enter your current administrator password.'), type: 'error' });
         return;
       }
       if (nw.length < 8 || nw.length > 128) {
-        Hive.ui.notify({ title: 'Password Too Short', message: 'New password must be between 8 and 128 characters.', type: 'error' });
+        Hive.ui.notify({ title: tr('access.wpw_short_title', 'Password Too Short'), message: tr('access.wpw_short_msg', 'New password must be between 8 and 128 characters.'), type: 'error' });
         return;
       }
       if (nw !== cfm) {
-        Hive.ui.notify({ title: 'Password Mismatch', message: 'New password and confirmation do not match.', type: 'error' });
+        Hive.ui.notify({ title: tr('access.wpw_mismatch_title', 'Password Mismatch'), message: tr('access.wpw_mismatch_msg', 'New password and confirmation do not match.'), type: 'error' });
         return;
       }
       var $btn = $('#q-wpw-btn');
@@ -414,13 +423,13 @@
           }
           renderTables();
           if (res && res.ssh_warning) {
-            Hive.ui.notify({ title: 'Web Password Updated (SSH Warning)', message: 'Web password changed, but root SSH password sync reported: ' + res.ssh_warning, type: 'warning', displayTime: 6500 });
+            Hive.ui.notify({ title: tr('access.wpw_updated_ssh_warn_title', 'Web Password Updated (SSH Warning)'), message: tr('access.wpw_updated_ssh_warn_msg', { warning: res.ssh_warning }, 'Web password changed, but root SSH password sync reported: {warning}'), type: 'warning', displayTime: 6500 });
           } else {
-            Hive.ui.notify({ title: 'Password Updated', message: 'Administrator password updated cleanly.', type: 'success' });
+            Hive.ui.notify({ title: tr('access.wpw_updated_title', 'Password Updated'), message: tr('access.wpw_updated_msg', 'Administrator password updated cleanly.'), type: 'success' });
           }
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Password Update Failed', message: err.message || 'Check current password.', type: 'error' });
+          Hive.ui.notify({ title: tr('access.wpw_failed_title', 'Password Update Failed'), message: err.message || tr('access.wpw_failed_msg', 'Check current password.'), type: 'error' });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -452,7 +461,7 @@
         if (state.$root) {
           state.$root.find('#q-ssh-svc-badge')
             .attr('class', 'ui label q-status-warning')
-            .text(wantStart ? 'Starting…' : 'Stopping…');
+            .text(wantStart ? tr('access.ssh_starting', 'Starting…') : tr('access.ssh_stopping', 'Stopping…'));
         }
         var req = wantStart
           ? Hive.services.settings.toggleServiceAutostart('dropbear', true).then(function () {
@@ -464,15 +473,15 @@
         req
           .then(function () {
             Hive.ui.notify({
-              title: wantStart ? 'SSH Server Enabled' : 'SSH Server Disabled',
+              title: wantStart ? tr('access.ssh_enabled_title', 'SSH Server Enabled') : tr('access.ssh_disabled_title', 'SSH Server Disabled'),
               message: wantStart
-                ? 'Dropbear SSH daemon is now running on LAN :22 and enabled on boot.'
-                : 'Dropbear SSH listener has been stopped and disabled on boot.',
+                ? tr('access.ssh_enabled_msg', 'Dropbear SSH daemon is now running on LAN :22 and enabled on boot.')
+                : tr('access.ssh_disabled_msg', 'Dropbear SSH listener has been stopped and disabled on boot.'),
               type: wantStart ? 'success' : 'warning'
             });
           })
           .catch(function (err) {
-            Hive.ui.notify({ title: 'SSH Toggle Failed', message: (err && err.message) || 'Could not toggle Dropbear SSH service.', type: 'error' });
+            Hive.ui.notify({ title: tr('access.ssh_toggle_failed_title', 'SSH Toggle Failed'), message: (err && err.message) || tr('access.ssh_toggle_failed_msg', 'Could not toggle Dropbear SSH service.'), type: 'error' });
           })
           .finally(function () {
             state.togglingSshSvc = false;
@@ -483,9 +492,9 @@
 
       if (wantStart) {
         Hive.ui.confirm({
-          title: 'Enable Dropbear SSH Server?',
-          message: 'Starting Dropbear SSH opens administrative shell access on LAN and WireGuard VPN (:22) and enables SSH autostart on future boots. Ensure your root password or SSH key is configured.',
-          confirmText: 'Enable SSH',
+          title: tr('access.ssh_enable_confirm_title', 'Enable Dropbear SSH Server?'),
+          message: tr('access.ssh_enable_confirm_msg', 'Starting Dropbear SSH opens administrative shell access on LAN and WireGuard VPN (:22) and enables SSH autostart on future boots. Ensure your root password or SSH key is configured.'),
+          confirmText: tr('access.ssh_enable_confirm_btn', 'Enable SSH'),
           danger: false,
           onConfirm: executeToggle
         });
@@ -493,9 +502,9 @@
       }
 
       Hive.ui.confirm({
-        title: 'Disable Dropbear SSH Server?',
-        message: 'Stopping Dropbear SSH immediately closes the SSH listener on LAN :22, disconnects all active SSH sessions, and disables SSH autostart on boot. Hive Web UI remains accessible.',
-        confirmText: 'Disable SSH',
+        title: tr('access.ssh_disable_confirm_title', 'Disable Dropbear SSH Server?'),
+        message: tr('access.ssh_disable_confirm_msg', 'Stopping Dropbear SSH immediately closes the SSH listener on LAN :22, disconnects all active SSH sessions, and disables SSH autostart on boot. Hive Web UI remains accessible.'),
+        confirmText: tr('access.ssh_disable_confirm_btn', 'Disable SSH'),
         danger: true,
         onConfirm: executeToggle
       });
@@ -510,8 +519,8 @@
 
       if (!pwAuth && !keys.length) {
         Hive.ui.notify({
-          title: 'Anti-Lockout Guard',
-          message: 'Authorize at least one SSH public key for root before disabling password login.',
+          title: tr('access.anti_lockout_title', 'Anti-Lockout Guard'),
+          message: tr('access.anti_lockout_msg', 'Authorize at least one SSH public key for root before disabling password login.'),
           type: 'warning',
           displayTime: 4800
         });
@@ -524,7 +533,7 @@
       Hive.services.access
         .stageSshPolicy({ passwordAuth: pwAuth, allowRootLogin: curAllowRoot, idleTimeout: idle })
         .then(function () {
-          Hive.ui.notify({ title: 'SSH Policy Saved', message: 'Click Apply Changes below to activate SSH policy.', type: 'success' });
+          Hive.ui.notify({ title: tr('access.ssh_policy_saved_title', 'SSH Policy Saved'), message: tr('access.ssh_policy_saved_msg', 'Click Apply Changes below to activate SSH policy.'), type: 'success' });
         });
     });
 
@@ -540,21 +549,21 @@
     $container.on('click.qAccess', '.q-ssh-del-btn', function () {
       var owner = $(this).attr('data-owner');
       var idx = Number($(this).attr('data-index'));
-      var keyLbl = $(this).attr('data-label') || ('key #' + (idx + 1));
+      var keyLbl = $(this).attr('data-label') || tr('access.key_fallback', { index: idx + 1 }, 'key #{index}');
       Hive.ui.confirm({
-        title: 'Revoke Authorized SSH Key?',
-        message: 'Remove "' + keyLbl + '" from ' + owner + ' authorized_keys immediately?',
-        confirmText: 'Revoke Key',
+        title: tr('access.revoke_confirm_title', 'Revoke Authorized SSH Key?'),
+        message: tr('access.revoke_confirm_msg', { label: keyLbl, owner: owner }, 'Remove "{label}" from {owner} authorized_keys immediately?'),
+        confirmText: tr('access.revoke_confirm_btn', 'Revoke Key'),
         danger: true,
         onConfirm: function () {
           Hive.services.access
             .deleteSshKey(owner, idx)
             .then(function () {
-              Hive.ui.notify({ title: 'SSH Key Revoked', message: 'Removed key from ' + owner + ' authorized_keys.', type: 'warning' });
+              Hive.ui.notify({ title: tr('access.key_revoked_title', 'SSH Key Revoked'), message: tr('access.key_revoked_msg', { owner: owner }, 'Removed key from {owner} authorized_keys.'), type: 'warning' });
               loadAndRender();
             })
             .catch(function (err) {
-              Hive.ui.notify({ title: 'Cannot Revoke Key', message: err.message || 'Anti-lockout check prevented removal.', type: 'error', displayTime: 4500 });
+              Hive.ui.notify({ title: tr('access.key_revoke_err_title', 'Cannot Revoke Key'), message: err.message || tr('access.key_revoke_err_msg', 'Anti-lockout check prevented removal.'), type: 'error', displayTime: 4500 });
             });
         }
       });
@@ -567,7 +576,7 @@
       var keyPem = $.trim($('#q-tls-key').val());
       var reload = $('#q-tls-reload').is(':checked');
       if (certPem.indexOf('BEGIN CERTIFICATE') === -1 || keyPem.indexOf('PRIVATE KEY') === -1) {
-        Hive.ui.notify({ title: 'Invalid PEM Input', message: 'Provide both a PEM certificate chain and PEM private key.', type: 'error' });
+        Hive.ui.notify({ title: tr('access.invalid_pem_title', 'Invalid PEM Input'), message: tr('access.invalid_pem_msg', 'Provide both a PEM certificate chain and PEM private key.'), type: 'error' });
         return;
       }
       var $btn = $('#q-tls-save-btn');
@@ -576,11 +585,11 @@
         .saveTls({ certPem: certPem, keyPem: keyPem, reload: reload })
         .then(function () {
           $('#q-tls-cert, #q-tls-key').val('');
-          Hive.ui.notify({ title: 'TLS Certificate Installed', message: 'X.509 certificate verified and persisted.', type: 'success' });
+          Hive.ui.notify({ title: tr('access.tls_installed_title', 'TLS Certificate Installed'), message: tr('access.tls_installed_msg', 'X.509 certificate verified and persisted.'), type: 'success' });
           if (reload && Hive.ui && Hive.ui.showReconnectOverlay) {
             Hive.ui.showReconnectOverlay({
-              title: 'Reconnecting With New TLS Certificate',
-              message: 'The HTTPS listener reloaded with your new certificate. If your browser prompts for trust, open the URL directly.',
+              title: tr('access.tls_reconnect_new_title', 'Reconnecting With New TLS Certificate'),
+              message: tr('access.tls_reconnect_new_msg', 'The HTTPS listener reloaded with your new certificate. If your browser prompts for trust, open the URL directly.'),
               targetUrl: window.location.origin + '/#/system/access?tab=tls',
               waitBeforePollMs: 2500,
               maxWaitMs: 30000
@@ -590,7 +599,7 @@
           }
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Certificate Validation Failed', message: err.message || 'Mismatched or malformed PEM.', type: 'error', displayTime: 4800 });
+          Hive.ui.notify({ title: tr('access.tls_invalid_title', 'Certificate Validation Failed'), message: err.message || tr('access.tls_invalid_msg', 'Mismatched or malformed PEM.'), type: 'error', displayTime: 4800 });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -605,10 +614,10 @@
           var blob = (res && res.blob) || res;
           var fname = (res && res.filename) || 'netbee-local-ca.crt';
           Hive.ui.downloadBlob(fname, blob, 'application/x-x509-ca-cert');
-          Hive.ui.notify({ title: 'Local CA Downloaded', message: 'Saved ' + fname + '. Install it as a trusted Root CA on your device.', type: 'success' });
+          Hive.ui.notify({ title: tr('access.ca_dl_title', 'Local CA Downloaded'), message: tr('access.ca_dl_msg', { file: fname }, 'Saved {file}. Install it as a trusted Root CA on your device.'), type: 'success' });
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'CA Download Failed', message: (err && err.message) || 'Local Root CA certificate is not available.', type: 'error' });
+          Hive.ui.notify({ title: tr('access.ca_dl_err_title', 'CA Download Failed'), message: (err && err.message) || tr('access.ca_dl_err_msg', 'Local Root CA certificate is not available.'), type: 'error' });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
@@ -617,19 +626,19 @@
 
     $container.on('click.qAccess', '#q-tls-reset-btn', function () {
       Hive.ui.confirm({
-        title: 'Revert Custom TLS Certificate?',
-        message: 'Delete the custom X.509 certificate and regenerate NetBee OS automatic self-signed ECDSA certificate?',
-        confirmText: 'Revert Certificate',
+        title: tr('access.tls_revert_confirm_title', 'Revert Custom TLS Certificate?'),
+        message: tr('access.tls_revert_confirm_msg', 'Delete the custom X.509 certificate and regenerate NetBee OS automatic self-signed ECDSA certificate?'),
+        confirmText: tr('access.tls_revert_confirm_btn', 'Revert Certificate'),
         danger: true,
         onConfirm: function () {
           Hive.services.access
             .deleteTls()
             .then(function () {
-              Hive.ui.notify({ title: 'Custom TLS Removed', message: 'Reverted to automatic self-signed ECDSA certificate.', type: 'info' });
+              Hive.ui.notify({ title: tr('access.tls_reverted_title', 'Custom TLS Removed'), message: tr('access.tls_reverted_msg', 'Reverted to automatic self-signed ECDSA certificate.'), type: 'info' });
               if (Hive.ui && Hive.ui.showReconnectOverlay) {
                 Hive.ui.showReconnectOverlay({
-                  title: 'Reconnecting With Self-Signed TLS',
-                  message: 'HTTPS listener reverted to the automatic NetBee OS certificate.',
+                  title: tr('access.tls_reconnect_self_title', 'Reconnecting With Self-Signed TLS'),
+                  message: tr('access.tls_reconnect_self_msg', 'HTTPS listener reverted to the automatic NetBee OS certificate.'),
                   targetUrl: window.location.origin + '/#/system/access?tab=tls',
                   waitBeforePollMs: 2500,
                   maxWaitMs: 30000
@@ -639,7 +648,7 @@
               }
             })
             .catch(function (err) {
-              Hive.ui.notify({ title: 'TLS Reset Error', message: err.message || 'Could not reset certificate.', type: 'error' });
+              Hive.ui.notify({ title: tr('access.tls_reset_err_title', 'TLS Reset Error'), message: err.message || tr('access.tls_reset_err_msg', 'Could not reset certificate.'), type: 'error' });
             });
         }
       });
@@ -667,10 +676,10 @@
             Hive.shell.syncRouterHealthIndicators();
           }
           renderTables();
-          Hive.ui.notify({ title: 'OS Password Updated', message: 'Updated UNIX shadow password for ' + state.targetOsUser + '.', type: 'success' });
+          Hive.ui.notify({ title: tr('access.os_pw_updated_title', 'OS Password Updated'), message: tr('access.os_pw_updated_msg', { user: state.targetOsUser }, 'Updated UNIX shadow password for {user}.'), type: 'success' });
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'Update Failed', message: err.message || 'chpasswd error.', type: 'error' });
+          Hive.ui.notify({ title: tr('access.os_pw_failed_title', 'Update Failed'), message: err.message || tr('access.os_pw_failed_msg', 'chpasswd error.'), type: 'error' });
         })
         .finally(function () {
           $btn.removeClass('loading disabled');
@@ -693,11 +702,11 @@
         .addSshKey(owner, pubKey)
         .then(function () {
           $('#q-ssh-modal').modal('hide');
-          Hive.ui.notify({ title: 'SSH Key Authorized', message: 'Added key to ' + owner + ' authorized_keys.', type: 'success' });
+          Hive.ui.notify({ title: tr('access.ssh_key_added_title', 'SSH Key Authorized'), message: tr('access.ssh_key_added_msg', { owner: owner }, 'Added key to {owner} authorized_keys.'), type: 'success' });
           loadAndRender();
         })
         .catch(function (err) {
-          Hive.ui.notify({ title: 'SSH Key Rejected', message: err.message || 'Invalid or duplicate key.', type: 'error' });
+          Hive.ui.notify({ title: tr('access.ssh_key_rejected_title', 'SSH Key Rejected'), message: err.message || tr('access.ssh_key_rejected_msg', 'Invalid or duplicate key.'), type: 'error' });
         })
         .finally(function () {
           $btn.removeClass('loading disabled');

@@ -14,6 +14,13 @@
   var Hive = (window.Hive = window.Hive || {});
   var esc = function (v) { return Hive.format.escapeHtml(v); };
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+  function tn(k, count, params, fbOne, fbOther) {
+    return Hive.i18n ? Hive.i18n.tn(k, count, params, fbOne, fbOther) : (count === 1 ? fbOne : fbOther);
+  }
+
   var state = {
     $root: null,
     data: null,
@@ -84,7 +91,22 @@
     return n < 10 ? '0' + n : String(n);
   }
 
-  var MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function getMonthShortNames() {
+    return [
+      tr('stats.month_jan', 'Jan'),
+      tr('stats.month_feb', 'Feb'),
+      tr('stats.month_mar', 'Mar'),
+      tr('stats.month_apr', 'Apr'),
+      tr('stats.month_may', 'May'),
+      tr('stats.month_jun', 'Jun'),
+      tr('stats.month_jul', 'Jul'),
+      tr('stats.month_aug', 'Aug'),
+      tr('stats.month_sep', 'Sep'),
+      tr('stats.month_oct', 'Oct'),
+      tr('stats.month_nov', 'Nov'),
+      tr('stats.month_dec', 'Dec')
+    ];
+  }
 
   function dateKey(d) {
     if (!d) return '';
@@ -125,7 +147,7 @@
       if (name === wanIface) return ' (WAN)';
       if (name === lanIface) return ' (LAN)';
       if (name === 'ppp0') return ' (WAN PPPoE)';
-      if (wanPhys && name === wanPhys) return ' (WAN Port)';
+      if (wanPhys && name === wanPhys) return ' (' + tr('stats.iface_wan_port', 'WAN Port') + ')';
       if (wanPhys && name.indexOf(wanPhys + '.') === 0) return ' (WAN VLAN)';
       if (name.indexOf('wg') === 0) return ' (VPN)';
       return '';
@@ -315,6 +337,7 @@
 
   function buildBarSeries(summary, range) {
     var now = new Date();
+    var monthShort = getMonthShortNames();
 
     if (range === '24h') {
       var hourMap = {};
@@ -359,7 +382,7 @@
       for (var di = span - 1; di >= 0; di--) {
         var dd = new Date(todayMid.getFullYear(), todayMid.getMonth(), todayMid.getDate() - di);
         var keyD = dd.getFullYear() + '-' + pad2(dd.getMonth() + 1) + '-' + pad2(dd.getDate());
-        var lblD = MONTH_SHORT[dd.getMonth()] + ' ' + dd.getDate();
+        var lblD = monthShort[dd.getMonth()] + ' ' + dd.getDate();
         var recD = dayMap[keyD];
         var rxD = recD ? Number(recD.rx || 0) : 0;
         var txD = recD ? Number(recD.tx || 0) : 0;
@@ -386,8 +409,8 @@
     for (var mi = 11; mi >= 0; mi--) {
       var dm = new Date(now.getFullYear(), now.getMonth() - mi, 1);
       var keyM = dm.getFullYear() + '-' + pad2(dm.getMonth() + 1);
-      var lblM = MONTH_SHORT[dm.getMonth()] + ' ' + String(dm.getFullYear()).slice(-2);
-      var fullM = MONTH_SHORT[dm.getMonth()] + ' ' + dm.getFullYear();
+      var lblM = monthShort[dm.getMonth()] + ' ' + String(dm.getFullYear()).slice(-2);
+      var fullM = monthShort[dm.getMonth()] + ' ' + dm.getFullYear();
       var recM = monthMap[keyM];
       var rxM = recM ? Number(recM.rx || 0) : 0;
       var txM = recM ? Number(recM.tx || 0) : 0;
@@ -436,13 +459,14 @@
 
     var unit = String((dnsStats && dnsStats.time_units) || 'hours');
     var now = new Date();
+    var monthShort = getMonthShortNames();
     var pts = [];
     for (var i = 0; i < len; i++) {
       var ago = len - 1 - i;
       var lbl = '';
       if (unit === 'days') {
         var dd = new Date(now.getTime() - ago * 86400000);
-        lbl = MONTH_SHORT[dd.getMonth()] + ' ' + dd.getDate();
+        lbl = monthShort[dd.getMonth()] + ' ' + dd.getDate();
       } else {
         var dh = new Date(now.getTime() - ago * 3600000);
         lbl = pad2(dh.getHours()) + ':00';
@@ -469,9 +493,9 @@
         var activeFlows = (flowSummary && flowSummary.bySrc && flowSummary.bySrc[client]) || 0;
         rows.push({
           label: client,
-          sub: activeFlows > 0 ? (activeFlows + ' flows') : '',
+          sub: activeFlows > 0 ? tn('stats.flows_count', activeFlows, null, '{count} flow', '{count} flows') : '',
           value: cnt,
-          formatted: fmtCount(cnt) + ' queries',
+          formatted: tn('stats.queries_count', cnt, { count: fmtCount(cnt) }, '{count} query', '{count} queries'),
           color: 'var(--q-lan)'
         });
       });
@@ -484,7 +508,7 @@
           rows.push({
             label: item.ip,
             value: item.cnt,
-            formatted: fmtCount(item.cnt) + ' flows',
+            formatted: tn('stats.flows_count', item.cnt, { count: fmtCount(item.cnt) }, '{count} flow', '{count} flows'),
             color: 'var(--q-lan)'
           });
         });
@@ -516,8 +540,8 @@
       liveTx: Number(rec.live_tx_mbps || 0),
       peakRx: peakRx,
       peakTx: peakTx,
-      peakRxAt: rec.peak_rx_at ? fmtIsoShort(rec.peak_rx_at) : (peakRx > 0 && vnPeakRx >= recPeakRx ? 'vnStat 5m peak' : ''),
-      peakTxAt: rec.peak_tx_at ? fmtIsoShort(rec.peak_tx_at) : (peakTx > 0 && vnPeakTx >= recPeakTx ? 'vnStat 5m peak' : ''),
+      peakRxAt: rec.peak_rx_at ? fmtIsoShort(rec.peak_rx_at) : (peakRx > 0 && vnPeakRx >= recPeakRx ? tr('stats.vnstat_5m_peak', 'vnStat 5m peak') : ''),
+      peakTxAt: rec.peak_tx_at ? fmtIsoShort(rec.peak_tx_at) : (peakTx > 0 && vnPeakTx >= recPeakTx ? tr('stats.vnstat_5m_peak', 'vnStat 5m peak') : ''),
       rxBytes: Number(rec.rx_bytes || 0),
       txBytes: Number(rec.tx_bytes || 0),
       rxPackets: Number(rec.rx_packets || 0),
@@ -547,8 +571,8 @@
 
     // Update Peak KPI Card in-place
     state.$root.find('#q-stat-kpi-peak').text(fmtSpeed(peak.peakRx));
-    state.$root.find('#q-stat-kpi-peak-sub').html('Peak ↑ ' + esc(fmtSpeed(peak.peakTx)) + ' · Live ↓ ' + esc(fmtSpeed(peak.liveRx)));
-    state.$root.find('#q-stat-kpi-peak-badge').text(peak.since ? ('Since ' + peak.since.slice(5, 10)) : 'All-time');
+    state.$root.find('#q-stat-kpi-peak-sub').text(tr('stats.peak_live_sub', { tx: fmtSpeed(peak.peakTx), rx: fmtSpeed(peak.liveRx) }, 'Peak ↑ {tx} · Live ↓ {rx}'));
+    state.$root.find('#q-stat-kpi-peak-badge').text(peak.since ? tr('stats.since_date', { date: peak.since.slice(5, 10) }, 'Since {date}') : tr('stats.all_time', 'All-time'));
 
     // Update Dual Speedometer Gauges smoothly in-place (CSS arc + needle transitions)
     var linkMax = 1000;
@@ -567,7 +591,7 @@
     }
 
     Hive.charts.renderSpeedGauge(state.$root.find('#q-stat-gauge-rx'), {
-      label: 'Download',
+      label: tr('stats.download', 'Download'),
       liveMbps: peak.liveRx,
       peakMbps: peak.peakRx,
       maxMbps: linkMax,
@@ -575,7 +599,7 @@
       color: 'var(--q-primary)'
     });
     Hive.charts.renderSpeedGauge(state.$root.find('#q-stat-gauge-tx'), {
-      label: 'Upload',
+      label: tr('stats.upload', 'Upload'),
       liveMbps: peak.liveTx,
       peakMbps: peak.peakTx,
       maxMbps: linkMax,
@@ -609,22 +633,22 @@
     if (!$hw.find('[data-q-hw-cpu-val]').length) {
       $hw.html(
         '<div class="q-stat-meter-row">' +
-        '  <div class="q-stat-meter-head"><span>CPU Utilization</span><strong class="q-mono" data-q-hw-cpu-val></strong></div>' +
+        '  <div class="q-stat-meter-head"><span>' + esc(tr('stats.hw_cpu_util', 'CPU Utilization')) + '</span><strong class="q-mono" data-q-hw-cpu-val></strong></div>' +
         '  <div class="q-hbar-track"><div class="q-hbar-fill" data-q-hw-cpu-bar></div></div>' +
         '</div>' +
         '<div class="q-stat-meter-row">' +
-        '  <div class="q-stat-meter-head"><span>Memory Usage</span><strong class="q-mono" data-q-hw-mem-val></strong></div>' +
+        '  <div class="q-stat-meter-head"><span>' + esc(tr('stats.hw_mem_usage', 'Memory Usage')) + '</span><strong class="q-mono" data-q-hw-mem-val></strong></div>' +
         '  <div class="q-hbar-track"><div class="q-hbar-fill" data-q-hw-mem-bar></div></div>' +
         '</div>' +
         '<div class="q-stat-meter-row">' +
-        '  <div class="q-stat-meter-head"><span>SoC Thermal</span><strong class="q-mono" data-q-hw-temp-val></strong></div>' +
+        '  <div class="q-stat-meter-head"><span>' + esc(tr('stats.hw_soc_thermal', 'SoC Thermal')) + '</span><strong class="q-mono" data-q-hw-temp-val></strong></div>' +
         '  <div class="q-hbar-track"><div class="q-hbar-fill" data-q-hw-temp-bar></div></div>' +
         '</div>' +
         '<div class="q-kv-list" style="margin-top:var(--q-space-4);padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
-        '  <div class="q-kv-row"><span class="q-kv-label">System Uptime</span><span class="q-kv-value q-mono" data-q-hw-uptime></span></div>' +
-        '  <div class="q-kv-row"><span class="q-kv-label">Active Interface</span><span class="q-kv-value q-mono" data-q-hw-iface></span></div>' +
-        '  <div class="q-kv-row"><span class="q-kv-label">Boot RX / TX</span><span class="q-kv-value q-mono" data-q-hw-bytes></span></div>' +
-        '  <div class="q-kv-row"><span class="q-kv-label">Packets RX / TX</span><span class="q-kv-value q-mono" data-q-hw-pkts></span></div>' +
+        '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('stats.hw_uptime', 'System Uptime')) + '</span><span class="q-kv-value q-mono" data-q-hw-uptime></span></div>' +
+        '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('stats.hw_active_iface', 'Active Interface')) + '</span><span class="q-kv-value q-mono" data-q-hw-iface></span></div>' +
+        '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('stats.hw_boot_rxtx', 'Boot RX / TX')) + '</span><span class="q-kv-value q-mono" data-q-hw-bytes></span></div>' +
+        '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('stats.hw_pkts_rxtx', 'Packets RX / TX')) + '</span><span class="q-kv-value q-mono" data-q-hw-pkts></span></div>' +
         '</div>'
       );
     }
@@ -679,8 +703,8 @@
     var avgDailyWeek = summary.weekDaysCount > 0 ? (summary.week.total / summary.weekDaysCount) : 0;
     var todayDiff = avgDailyWeek > 0 ? (((summary.today.total - avgDailyWeek) / avgDailyWeek) * 100) : 0;
     var todayTrendTxt = avgDailyWeek > 0
-      ? ((todayDiff >= 0 ? '+' : '') + todayDiff.toFixed(0) + '% vs 7d avg')
-      : 'Collecting baseline';
+      ? tr('stats.vs_7d_avg', { pct: (todayDiff >= 0 ? '+' : '') + todayDiff.toFixed(0) }, '{pct}% vs 7d avg')
+      : tr('stats.collecting_baseline', 'Collecting baseline');
 
     state.$root.find('#q-stat-kpi-today').text(fmtBytes(summary.today.total));
     state.$root.find('#q-stat-kpi-today-sub').html('↓ ' + esc(fmtBytes(summary.today.rx)) + ' · ↑ ' + esc(fmtBytes(summary.today.tx)));
@@ -688,11 +712,11 @@
 
     state.$root.find('#q-stat-kpi-week').text(fmtBytes(summary.week.total));
     state.$root.find('#q-stat-kpi-week-sub').html('↓ ' + esc(fmtBytes(summary.week.rx)) + ' · ↑ ' + esc(fmtBytes(summary.week.tx)));
-    state.$root.find('#q-stat-kpi-week-badge').text(fmtBytes(avgDailyWeek) + '/day avg');
+    state.$root.find('#q-stat-kpi-week-badge').text(tr('stats.per_day_avg', { rate: fmtBytes(avgDailyWeek) }, '{rate}/day avg'));
 
     state.$root.find('#q-stat-kpi-month').text(fmtBytes(summary.month.total));
     state.$root.find('#q-stat-kpi-month-sub').html('↓ ' + esc(fmtBytes(summary.month.rx)) + ' · ↑ ' + esc(fmtBytes(summary.month.tx)));
-    state.$root.find('#q-stat-kpi-month-badge').text(summary.monthProjectedBytes > 0 ? ('Est. ' + fmtBytes(summary.monthProjectedBytes)) : 'This month');
+    state.$root.find('#q-stat-kpi-month-badge').text(summary.monthProjectedBytes > 0 ? tr('stats.est_volume', { val: fmtBytes(summary.monthProjectedBytes) }, 'Est. {val}') : tr('stats.this_month', 'This month'));
 
     // 2. Grouped Bar Chart (24h / 7 Days / 30 Days / 12 Months) — smooth in-place morph
     var bars = buildBarSeries(summary, state.range);
@@ -705,21 +729,21 @@
       if (!b.empty) recordedSlots += 1;
     });
     var rangeSubtitleMap = {
-      '24h': 'Last 24 hours · ' + recordedSlots + ' of 24 hourly slot(s) recorded',
-      '7d': 'Last 7 days · ' + recordedSlots + ' of 7 day(s) recorded',
-      '30d': 'Last 30 days · ' + recordedSlots + ' of 30 day(s) recorded',
-      '12m': 'Last 12 months · ' + recordedSlots + ' of 12 month(s) recorded'
+      '24h': tn('stats.range_sub_24h', recordedSlots, null, 'Last 24 hours · {count} of 24 hourly slot recorded', 'Last 24 hours · {count} of 24 hourly slots recorded'),
+      '7d': tn('stats.range_sub_7d', recordedSlots, null, 'Last 7 days · {count} of 7 day recorded', 'Last 7 days · {count} of 7 days recorded'),
+      '30d': tn('stats.range_sub_30d', recordedSlots, null, 'Last 30 days · {count} of 30 day recorded', 'Last 30 days · {count} of 30 days recorded'),
+      '12m': tn('stats.range_sub_12m', recordedSlots, null, 'Last 12 months · {count} of 12 month recorded', 'Last 12 months · {count} of 12 months recorded')
     };
-    state.$root.find('#q-stat-usage-subtitle').text(rangeSubtitleMap[state.range] || 'Persistent vnStat download vs. upload usage.');
+    state.$root.find('#q-stat-usage-subtitle').text(rangeSubtitleMap[state.range] || tr('stats.usage_fallback_sub', 'Persistent vnStat download vs. upload usage.'));
 
     Hive.charts.renderGroupedBars(state.$root.find('#q-stat-usage-chart'), bars, {
-      labelA: 'Download (RX)',
-      labelB: 'Upload (TX)',
+      labelA: tr('stats.download_rx', 'Download (RX)'),
+      labelB: tr('stats.upload_tx', 'Upload (TX)'),
       colorA: 'var(--q-primary)',
       colorB: 'var(--q-lan)',
       unit: 'bytes',
-      ariaLabel: 'Download and upload traffic usage history',
-      emptyText: 'vnStat is collecting initial samples for ' + state.selectedIface + '. Check back in a few minutes.'
+      ariaLabel: tr('stats.usage_chart_aria', 'Download and upload traffic usage history'),
+      emptyText: tr('stats.vnstat_collecting', { iface: state.selectedIface }, 'vnStat is collecting initial samples for {iface}. Check back in a few minutes.')
     });
 
     state.$root.find('#q-stat-period-rx').text(fmtBytes(periodRx));
@@ -733,27 +757,32 @@
     // 4. Donut Charts (RX vs TX Split + Active Connection Protocols) — smooth in-place arc transitions
     var splitRx = periodRx > 0 ? periodRx : summary.allTime.rx;
     var splitTx = periodTx > 0 ? periodTx : summary.allTime.tx;
-    var rangeLblMap = { '24h': '24H TOTAL', '7d': '7D TOTAL', '30d': '30D TOTAL', '12m': '12M TOTAL' };
+    var rangeLblMap = {
+      '24h': tr('stats.donut_24h_total', '24H TOTAL'),
+      '7d': tr('stats.donut_7d_total', '7D TOTAL'),
+      '30d': tr('stats.donut_30d_total', '30D TOTAL'),
+      '12m': tr('stats.donut_12m_total', '12M TOTAL')
+    };
     Hive.charts.renderDonut(state.$root.find('#q-stat-donut-ratio'), [
-      { label: 'Download (RX)', value: splitRx, color: 'var(--q-primary)', formatted: fmtBytes(splitRx) },
-      { label: 'Upload (TX)', value: splitTx, color: 'var(--q-lan)', formatted: fmtBytes(splitTx) }
+      { label: tr('stats.download_rx', 'Download (RX)'), value: splitRx, color: 'var(--q-primary)', formatted: fmtBytes(splitRx) },
+      { label: tr('stats.upload_tx', 'Upload (TX)'), value: splitTx, color: 'var(--q-lan)', formatted: fmtBytes(splitTx) }
     ], {
       centerValue: fmtBytes(splitRx + splitTx),
-      centerLabel: rangeLblMap[state.range] || 'TOTAL',
+      centerLabel: rangeLblMap[state.range] || tr('stats.donut_total', 'TOTAL'),
       formatValue: fmtBytes,
-      ariaLabel: 'Download versus upload share'
+      ariaLabel: tr('stats.donut_ratio_aria', 'Download versus upload share')
     });
 
     Hive.charts.renderDonut(state.$root.find('#q-stat-donut-proto'), [
       { label: 'TCP', value: flowSum.counts.tcp, color: 'var(--q-primary)', formatted: fmtCount(flowSum.counts.tcp) },
       { label: 'UDP', value: flowSum.counts.udp, color: 'var(--q-lan)', formatted: fmtCount(flowSum.counts.udp) },
       { label: 'ICMP', value: flowSum.counts.icmp, color: 'var(--q-success)', formatted: fmtCount(flowSum.counts.icmp) },
-      { label: 'Other', value: flowSum.counts.other, color: 'var(--q-vpn)', formatted: fmtCount(flowSum.counts.other) }
+      { label: tr('stats.proto_other', 'Other'), value: flowSum.counts.other, color: 'var(--q-vpn)', formatted: fmtCount(flowSum.counts.other) }
     ], {
       centerValue: fmtCount(flowSum.total),
-      centerLabel: 'ACTIVE FLOWS',
-      ariaLabel: 'Active connections protocol breakdown',
-      emptyText: 'No active tracked network sessions.'
+      centerLabel: tr('stats.donut_active_flows', 'ACTIVE FLOWS'),
+      ariaLabel: tr('stats.donut_proto_aria', 'Active connections protocol breakdown'),
+      emptyText: tr('stats.donut_proto_empty', 'No active tracked network sessions.')
     });
 
     // 5. Dual-Series Area Chart (DNS Queries vs Blocked Ads/Trackers) — smooth rAF path morph
@@ -768,20 +797,20 @@
 
     var dnsPts = extractDnsTrend(dns);
     Hive.charts.renderDualArea(state.$root.find('#q-stat-dns-chart'), dnsPts, {
-      labelA: 'Total DNS Queries',
-      labelB: 'Blocked Ads & Trackers',
+      labelA: tr('stats.dns_total_queries', 'Total DNS Queries'),
+      labelB: tr('stats.dns_blocked_ads', 'Blocked Ads & Trackers'),
       colorA: 'var(--q-lan)',
       colorB: 'var(--q-danger)',
       showRatio: true,
-      ariaLabel: 'DNS queries versus blocked ads trend',
-      emptyText: 'NetBee DNS query history is empty or disabled.'
+      ariaLabel: tr('stats.dns_chart_aria', 'DNS queries versus blocked ads trend'),
+      emptyText: tr('stats.dns_chart_empty', 'NetBee DNS query history is empty or disabled.')
     });
 
     // 6. Ranked Horizontal Comparison Bars (Top Busiest Days & Top Clients) — smooth in-place width updates
     var topDayItems = summary.topDays.map(function (d, idx) {
       var tot = Number(d.rx || 0) + Number(d.tx || 0);
       return {
-        label: d.date ? dateKey(d.date) : ('Day #' + (idx + 1)),
+        label: d.date ? dateKey(d.date) : tr('stats.day_rank', { n: idx + 1 }, 'Day #{n}'),
         sub: '↓ ' + fmtBytes(d.rx) + ' · ↑ ' + fmtBytes(d.tx),
         value: tot,
         formatted: fmtBytes(tot),
@@ -789,24 +818,25 @@
       };
     });
     Hive.charts.renderHorizontalBars(state.$root.find('#q-stat-top-days'), topDayItems, {
-      emptyText: 'No completed traffic days recorded in vnStat yet.'
+      emptyText: tr('stats.top_days_empty', 'No completed traffic days recorded in vnStat yet.')
     });
 
     var topClientItems = extractTopClients(dns, flowSum);
     Hive.charts.renderHorizontalBars(state.$root.find('#q-stat-top-clients'), topClientItems, {
       defaultColor: 'var(--q-lan)',
-      emptyText: 'No client activity recorded yet.'
+      emptyText: tr('stats.top_clients_empty', 'No client activity recorded yet.')
     });
 
     // 7. Written Traffic Accounting Ledger Table
     var now = new Date();
+    var monthShort = getMonthShortNames();
     var elapsedTodaySec = Math.max(60, now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds());
     var ledgerRows = [
-      { label: 'Today', sub: 'Since 00:00', bucket: summary.today, secs: elapsedTodaySec },
-      { label: 'Last 7 Days', sub: (summary.weekDaysCount || 1) + ' active day(s)', bucket: summary.week, secs: Math.max(1, summary.weekDaysCount) * 86400 },
-      { label: 'This Month', sub: MONTH_SHORT[now.getMonth()] + ' ' + now.getFullYear(), bucket: summary.month, secs: Math.max(1, summary.monthDaysElapsed) * 86400 },
-      { label: 'This Year', sub: String(now.getFullYear()), bucket: summary.year, secs: Math.max(1, Math.floor((now - new Date(now.getFullYear(), 0, 1)) / 1000)) },
-      { label: 'All-Time Total', sub: vnEntry && vnEntry.created && vnEntry.created.date ? ('Since ' + dateKey(vnEntry.created.date)) : 'Persistent vnStat DB', bucket: summary.allTime, secs: 0 }
+      { label: tr('stats.period_today', 'Today'), sub: tr('stats.since_midnight', 'Since 00:00'), bucket: summary.today, secs: elapsedTodaySec },
+      { label: tr('stats.period_7d', 'Last 7 Days'), sub: tn('stats.active_days_count', summary.weekDaysCount || 1, null, '{count} active day', '{count} active days'), bucket: summary.week, secs: Math.max(1, summary.weekDaysCount) * 86400 },
+      { label: tr('stats.period_month', 'This Month'), sub: monthShort[now.getMonth()] + ' ' + now.getFullYear(), bucket: summary.month, secs: Math.max(1, summary.monthDaysElapsed) * 86400 },
+      { label: tr('stats.period_year', 'This Year'), sub: String(now.getFullYear()), bucket: summary.year, secs: Math.max(1, Math.floor((now - new Date(now.getFullYear(), 0, 1)) / 1000)) },
+      { label: tr('stats.period_all_time', 'All-Time Total'), sub: vnEntry && vnEntry.created && vnEntry.created.date ? tr('stats.since_date', { date: dateKey(vnEntry.created.date) }, 'Since {date}') : tr('stats.persistent_vnstat_db', 'Persistent vnStat DB'), bucket: summary.allTime, secs: 0 }
     ];
 
     var ledgerHtml = ledgerRows.map(function (r) {
@@ -846,14 +876,14 @@
         if (!state.$root || state.mountSeq !== seq) return;
         if (!state.domReady && !state.data) {
           Hive.ui.renderErrorState(state.$root, {
-            title: 'Failed to Load Statistics',
-            message: (err && err.message) || 'Could not load vnStat traffic and speed telemetry.',
+            title: tr('stats.load_error_title', 'Failed to Load Statistics'),
+            message: (err && err.message) || tr('stats.load_error_msg', 'Could not load vnStat traffic and speed telemetry.'),
             onRetry: function () { mount(state.$root); }
           });
           return;
         }
         if (!silent) {
-          Hive.ui.notify({ title: 'Statistics Refresh Failed', message: (err && err.message) || 'Could not load telemetry.', type: 'error' });
+          Hive.ui.notify({ title: tr('stats.refresh_error_title', 'Statistics Refresh Failed'), message: (err && err.message) || tr('stats.refresh_error_msg', 'Could not load telemetry.'), type: 'error' });
         }
       })
       .then(function () {
@@ -900,8 +930,8 @@
     return (
       '<div class="q-page-header">' +
       '  <div>' +
-      '    <h1 class="q-page-title">Statistics</h1>' +
-      '    <p class="q-page-subtitle">Track daily, weekly, and monthly bandwidth usage, peak speeds, DNS activity, and hardware load.</p>' +
+      '    <h1 class="q-page-title">' + esc(tr('stats.title', 'Statistics')) + '</h1>' +
+      '    <p class="q-page-subtitle">' + esc(tr('stats.subtitle', 'Track daily, weekly, and monthly bandwidth usage, peak speeds, DNS activity, and hardware load.')) + '</p>' +
       '  </div>' +
       '  <div class="q-page-actions">' +
       '    <div class="ui selection dropdown" id="q-stat-iface-dd" data-q-manual-init style="min-width:160px;">' +
@@ -910,32 +940,32 @@
       '      <div class="text">WAN</div>' +
       '      <div class="menu"></div>' +
       '    </div>' +
-      '    <button type="button" class="ui small secondary button" id="q-stat-live-btn" aria-pressed="' + String(state.liveEnabled) + '"><span class="q-status-dot ' + (state.liveEnabled ? 'is-success' : '') + '" id="q-stat-live-dot" style="margin-right:2px;"></span><span>' + (state.liveEnabled ? 'Live: On' : 'Live: Off') + '</span></button>' +
-      '    <button type="button" class="ui small secondary button" id="q-stat-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
+      '    <button type="button" class="ui small secondary button" id="q-stat-live-btn" aria-pressed="' + String(state.liveEnabled) + '"><span class="q-status-dot ' + (state.liveEnabled ? 'is-success' : '') + '" id="q-stat-live-dot" style="margin-right:2px;"></span><span>' + esc(state.liveEnabled ? tr('stats.live_on', 'Live: On') : tr('stats.live_off', 'Live: Off')) + '</span></button>' +
+      '    <button type="button" class="ui small secondary button" id="q-stat-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('common.refresh', 'Refresh')) + '</span></button>' +
       '  </div>' +
       '</div>' +
 
       // Row 1: 4 Written + Visual KPI Summary Cards
       '<div class="q-kpi-grid">' +
       '  <div class="q-kpi-card">' +
-      '    <div class="q-kpi-head"><span class="q-kpi-label">Today&apos;s Traffic</span><span class="q-kpi-icon"><i data-lucide="calendar" class="q-icon q-icon-sm"></i></span></div>' +
+      '    <div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('stats.kpi_today', "Today's Traffic")) + '</span><span class="q-kpi-icon"><i data-lucide="calendar" class="q-icon q-icon-sm"></i></span></div>' +
       '    <div class="q-kpi-value" id="q-stat-kpi-today">0 B</div>' +
       '    <div class="q-kpi-sub"><span class="q-mono" id="q-stat-kpi-today-sub">↓ 0 B · ↑ 0 B</span><span class="ui mini label q-mono" id="q-stat-kpi-today-badge">—</span></div>' +
       '  </div>' +
       '  <div class="q-kpi-card">' +
-      '    <div class="q-kpi-head"><span class="q-kpi-label">Last 7 Days (Weekly)</span><span class="q-kpi-icon"><i data-lucide="bar-chart-3" class="q-icon q-icon-sm"></i></span></div>' +
+      '    <div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('stats.kpi_week', 'Last 7 Days (Weekly)')) + '</span><span class="q-kpi-icon"><i data-lucide="bar-chart-3" class="q-icon q-icon-sm"></i></span></div>' +
       '    <div class="q-kpi-value" id="q-stat-kpi-week">0 B</div>' +
       '    <div class="q-kpi-sub"><span class="q-mono" id="q-stat-kpi-week-sub">↓ 0 B · ↑ 0 B</span><span class="ui mini label q-mono" id="q-stat-kpi-week-badge">—</span></div>' +
       '  </div>' +
       '  <div class="q-kpi-card">' +
-      '    <div class="q-kpi-head"><span class="q-kpi-label">This Month (Monthly)</span><span class="q-kpi-icon"><i data-lucide="trending-up" class="q-icon q-icon-sm"></i></span></div>' +
+      '    <div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('stats.kpi_month', 'This Month (Monthly)')) + '</span><span class="q-kpi-icon"><i data-lucide="trending-up" class="q-icon q-icon-sm"></i></span></div>' +
       '    <div class="q-kpi-value" id="q-stat-kpi-month">0 B</div>' +
       '    <div class="q-kpi-sub"><span class="q-mono" id="q-stat-kpi-month-sub">↓ 0 B · ↑ 0 B</span><span class="ui mini label q-mono" id="q-stat-kpi-month-badge">—</span></div>' +
       '  </div>' +
       '  <div class="q-kpi-card">' +
-      '    <div class="q-kpi-head"><span class="q-kpi-label">Peak Download Speed</span><span class="q-kpi-icon"><i data-lucide="trophy" class="q-icon q-icon-sm"></i></span></div>' +
+      '    <div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('stats.kpi_peak', 'Peak Download Speed')) + '</span><span class="q-kpi-icon"><i data-lucide="trophy" class="q-icon q-icon-sm"></i></span></div>' +
       '    <div class="q-kpi-value" id="q-stat-kpi-peak">0 Mbps</div>' +
-      '    <div class="q-kpi-sub"><span class="q-mono" id="q-stat-kpi-peak-sub">Peak ↑ 0 Mbps</span><span class="ui mini label q-mono" id="q-stat-kpi-peak-badge">—</span></div>' +
+      '    <div class="q-kpi-sub"><span class="q-mono" id="q-stat-kpi-peak-sub">' + esc(tr('stats.kpi_peak_init', 'Peak ↑ 0 Mbps')) + '</span><span class="ui mini label q-mono" id="q-stat-kpi-peak-badge">—</span></div>' +
       '  </div>' +
       '</div>' +
 
@@ -945,21 +975,21 @@
       '    <div class="q-card q-stat-fill-card">' +
       '      <div class="q-card-header">' +
       '        <div>' +
-      '          <h2 class="q-card-title"><i data-lucide="bar-chart-2" class="q-icon q-text-accent"></i><span>Bandwidth Usage History</span> <span class="ui mini label q-mono" id="q-stat-iface-tag">WAN</span></h2>' +
-      '          <p class="q-card-subtitle" id="q-stat-usage-subtitle">Persistent vnStat download vs. upload usage grouped across hourly, daily, and monthly intervals.</p>' +
+      '          <h2 class="q-card-title"><i data-lucide="bar-chart-2" class="q-icon q-text-accent"></i><span>' + esc(tr('stats.usage_title', 'Bandwidth Usage History')) + '</span> <span class="ui mini label q-mono" id="q-stat-iface-tag">WAN</span></h2>' +
+      '          <p class="q-card-subtitle" id="q-stat-usage-subtitle">' + esc(tr('stats.usage_subtitle', 'Persistent vnStat download vs. upload usage grouped across hourly, daily, and monthly intervals.')) + '</p>' +
       '        </div>' +
-      '        <div class="ui small buttons" id="q-stat-range-group" role="group" aria-label="Usage history timeframe">' +
-      '          <button type="button" class="ui button' + (state.range === '24h' ? ' active' : '') + '" data-range="24h">24h</button>' +
-      '          <button type="button" class="ui button' + (state.range === '7d' ? ' active' : '') + '" data-range="7d">7 Days</button>' +
-      '          <button type="button" class="ui button' + (state.range === '30d' ? ' active' : '') + '" data-range="30d">30 Days</button>' +
-      '          <button type="button" class="ui button' + (state.range === '12m' ? ' active' : '') + '" data-range="12m">12 Months</button>' +
+      '        <div class="ui small buttons" id="q-stat-range-group" role="group" aria-label="' + esc(tr('stats.range_group_aria', 'Usage history timeframe')) + '">' +
+      '          <button type="button" class="ui button' + (state.range === '24h' ? ' active' : '') + '" data-range="24h">' + esc(tr('stats.range_24h', '24h')) + '</button>' +
+      '          <button type="button" class="ui button' + (state.range === '7d' ? ' active' : '') + '" data-range="7d">' + esc(tr('stats.range_7d', '7 Days')) + '</button>' +
+      '          <button type="button" class="ui button' + (state.range === '30d' ? ' active' : '') + '" data-range="30d">' + esc(tr('stats.range_30d', '30 Days')) + '</button>' +
+      '          <button type="button" class="ui button' + (state.range === '12m' ? ' active' : '') + '" data-range="12m">' + esc(tr('stats.range_12m', '12 Months')) + '</button>' +
       '        </div>' +
       '      </div>' +
       '      <div id="q-stat-usage-chart" class="q-stat-chart-grow"></div>' +
       '      <div class="q-chart-legend">' +
-      '        <span class="q-legend-item"><span class="q-legend-dot is-rx"></span> Download: <strong class="q-mono" id="q-stat-period-rx">0 B</strong></span>' +
-      '        <span class="q-legend-item"><span class="q-legend-dot is-tx"></span> Upload: <strong class="q-mono" id="q-stat-period-tx">0 B</strong></span>' +
-      '        <span class="q-legend-item q-text-muted">Period Total: <strong class="q-mono" id="q-stat-period-tot">0 B</strong></span>' +
+      '        <span class="q-legend-item"><span class="q-legend-dot is-rx"></span> ' + esc(tr('stats.download', 'Download')) + ': <strong class="q-mono" id="q-stat-period-rx">0 B</strong></span>' +
+      '        <span class="q-legend-item"><span class="q-legend-dot is-tx"></span> ' + esc(tr('stats.upload', 'Upload')) + ': <strong class="q-mono" id="q-stat-period-tx">0 B</strong></span>' +
+      '        <span class="q-legend-item q-text-muted">' + esc(tr('stats.period_total', 'Period Total')) + ': <strong class="q-mono" id="q-stat-period-tot">0 B</strong></span>' +
       '      </div>' +
       '    </div>' +
       '  </div>' +
@@ -968,10 +998,10 @@
       '    <div class="q-card q-stat-fill-card">' +
       '      <div class="q-card-header">' +
       '        <div>' +
-      '          <h2 class="q-card-title"><i data-lucide="gauge" class="q-icon q-text-accent"></i><span>Peak &amp; Live Speeds</span></h2>' +
-      '          <p class="q-card-subtitle">All-time maximum download &amp; upload throughput</p>' +
+      '          <h2 class="q-card-title"><i data-lucide="gauge" class="q-icon q-text-accent"></i><span>' + esc(tr('stats.peaks_title', 'Peak & Live Speeds')) + '</span></h2>' +
+      '          <p class="q-card-subtitle">' + esc(tr('stats.peaks_subtitle', 'All-time maximum download & upload throughput')) + '</p>' +
       '        </div>' +
-      '        <button type="button" class="ui mini basic button" id="q-stat-reset-peaks-btn" title="Reset recorded speed peaks"><i data-lucide="rotate-ccw" class="q-icon q-icon-sm"></i><span>Reset</span></button>' +
+      '        <button type="button" class="ui mini basic button" id="q-stat-reset-peaks-btn" title="' + esc(tr('stats.reset_peaks_title', 'Reset recorded speed peaks')) + '"><i data-lucide="rotate-ccw" class="q-icon q-icon-sm"></i><span>' + esc(tr('stats.reset', 'Reset')) + '</span></button>' +
       '      </div>' +
       '      <div class="q-stat-gauges-stack">' +
       '        <div id="q-stat-gauge-rx" class="q-stat-gauge-box"></div>' +
@@ -984,13 +1014,13 @@
       '  <div class="q-span-4 q-overview-stack">' +
       '    <div class="q-card">' +
       '      <div class="q-card-header" style="margin-bottom:var(--q-space-3);">' +
-      '        <div><h2 class="q-card-title"><i data-lucide="pie-chart" class="q-icon q-text-accent"></i><span>Download vs. Upload Split</span></h2><p class="q-card-subtitle">Directional bandwidth share for selected window</p></div>' +
+      '        <div><h2 class="q-card-title"><i data-lucide="pie-chart" class="q-icon q-text-accent"></i><span>' + esc(tr('stats.ratio_title', 'Download vs. Upload Split')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('stats.ratio_subtitle', 'Directional bandwidth share for selected window')) + '</p></div>' +
       '      </div>' +
       '      <div id="q-stat-donut-ratio"></div>' +
       '    </div>' +
       '    <div class="q-card">' +
       '      <div class="q-card-header" style="margin-bottom:var(--q-space-3);">' +
-      '        <div><h2 class="q-card-title"><i data-lucide="layers" class="q-icon q-text-accent"></i><span>Live Protocol Distribution</span></h2><p class="q-card-subtitle">Current conntrack sessions by transport protocol</p></div>' +
+      '        <div><h2 class="q-card-title"><i data-lucide="layers" class="q-icon q-text-accent"></i><span>' + esc(tr('stats.proto_title', 'Live Protocol Distribution')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('stats.proto_subtitle', 'Current conntrack sessions by transport protocol')) + '</p></div>' +
       '      </div>' +
       '      <div id="q-stat-donut-proto"></div>' +
       '    </div>' +
@@ -1000,19 +1030,19 @@
       '    <div class="q-card q-stat-fill-card">' +
       '      <div class="q-card-header">' +
       '        <div>' +
-      '          <h2 class="q-card-title"><i data-lucide="shield-ban" class="q-icon q-text-accent"></i><span>DNS Queries &amp; Ad-Blocking Trend</span></h2>' +
-      '          <p class="q-card-subtitle">NetBee DNS query volume vs. blocked trackers and advertisements over time.</p>' +
+      '          <h2 class="q-card-title"><i data-lucide="shield-ban" class="q-icon q-text-accent"></i><span>' + esc(tr('stats.dns_title', 'DNS Queries & Ad-Blocking Trend')) + '</span></h2>' +
+      '          <p class="q-card-subtitle">' + esc(tr('stats.dns_subtitle', 'NetBee DNS query volume vs. blocked trackers and advertisements over time.')) + '</p>' +
       '        </div>' +
       '        <div class="q-stat-inline-chips">' +
-      '          <span class="ui mini label q-mono">Queries: <strong id="q-stat-dns-total">0</strong></span>' +
-      '          <span class="ui mini label q-mono q-status-danger">Blocked: <strong id="q-stat-dns-blocked">0</strong></span>' +
-      '          <span class="ui mini label q-mono">Avg: <strong id="q-stat-dns-latency">0 ms</strong></span>' +
+      '          <span class="ui mini label q-mono">' + esc(tr('stats.dns_chip_queries', 'Queries:')) + ' <strong id="q-stat-dns-total">0</strong></span>' +
+      '          <span class="ui mini label q-mono q-status-danger">' + esc(tr('stats.dns_chip_blocked', 'Blocked:')) + ' <strong id="q-stat-dns-blocked">0</strong></span>' +
+      '          <span class="ui mini label q-mono">' + esc(tr('stats.dns_chip_avg', 'Avg:')) + ' <strong id="q-stat-dns-latency">0 ms</strong></span>' +
       '        </div>' +
       '      </div>' +
       '      <div id="q-stat-dns-chart" class="q-stat-chart-grow"></div>' +
       '      <div class="q-chart-legend">' +
-      '        <span class="q-legend-item"><span class="q-legend-dot is-tx"></span> Total DNS Queries</span>' +
-      '        <span class="q-legend-item"><span class="q-legend-dot" style="background:var(--q-danger);"></span> Blocked Ads &amp; Trackers</span>' +
+      '        <span class="q-legend-item"><span class="q-legend-dot is-tx"></span> ' + esc(tr('stats.dns_total_queries', 'Total DNS Queries')) + '</span>' +
+      '        <span class="q-legend-item"><span class="q-legend-dot" style="background:var(--q-danger);"></span> ' + esc(tr('stats.dns_blocked_ads', 'Blocked Ads & Trackers')) + '</span>' +
       '      </div>' +
       '    </div>' +
       '  </div>' +
@@ -1021,7 +1051,7 @@
       '  <div class="q-span-6">' +
       '    <div class="q-card q-stat-fill-card">' +
       '      <div class="q-card-header">' +
-      '        <div><h2 class="q-card-title"><i data-lucide="flame" class="q-icon q-text-accent"></i><span>Busiest Traffic Days</span></h2><p class="q-card-subtitle">Highest-volume days recorded on the selected interface</p></div>' +
+      '        <div><h2 class="q-card-title"><i data-lucide="flame" class="q-icon q-text-accent"></i><span>' + esc(tr('stats.busiest_days_title', 'Busiest Traffic Days')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('stats.busiest_days_subtitle', 'Highest-volume days recorded on the selected interface')) + '</p></div>' +
       '      </div>' +
       '      <div id="q-stat-top-days"></div>' +
       '    </div>' +
@@ -1030,7 +1060,7 @@
       '  <div class="q-span-6">' +
       '    <div class="q-card q-stat-fill-card">' +
       '      <div class="q-card-header">' +
-      '        <div><h2 class="q-card-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>Most Active Clients</span></h2><p class="q-card-subtitle">Top LAN devices ranked by DNS queries and active sessions</p></div>' +
+      '        <div><h2 class="q-card-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>' + esc(tr('stats.top_clients_title', 'Most Active Clients')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('stats.top_clients_subtitle', 'Top LAN devices ranked by DNS queries and active sessions')) + '</p></div>' +
       '      </div>' +
       '      <div id="q-stat-top-clients"></div>' +
       '    </div>' +
@@ -1040,11 +1070,11 @@
       '  <div class="q-span-7">' +
       '    <div class="q-card q-stat-fill-card">' +
       '      <div class="q-card-header">' +
-      '        <div><h2 class="q-card-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span>Traffic Accounting Summary</span></h2><p class="q-card-subtitle">Written cumulative breakdown across daily, weekly, monthly, yearly, and all-time windows.</p></div>' +
+      '        <div><h2 class="q-card-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span>' + esc(tr('stats.ledger_title', 'Traffic Accounting Summary')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('stats.ledger_subtitle', 'Written cumulative breakdown across daily, weekly, monthly, yearly, and all-time windows.')) + '</p></div>' +
       '      </div>' +
       '      <div class="q-table-wrap">' +
       '        <table class="ui striped table">' +
-      '          <thead><tr><th>Period</th><th>Download</th><th>Upload</th><th>Total</th><th>Avg Rate</th><th>RX / TX Share</th></tr></thead>' +
+      '          <thead><tr><th>' + esc(tr('stats.col_period', 'Period')) + '</th><th>' + esc(tr('stats.download', 'Download')) + '</th><th>' + esc(tr('stats.upload', 'Upload')) + '</th><th>' + esc(tr('stats.col_total', 'Total')) + '</th><th>' + esc(tr('stats.col_avg_rate', 'Avg Rate')) + '</th><th>' + esc(tr('stats.col_rx_tx_share', 'RX / TX Share')) + '</th></tr></thead>' +
       '          <tbody id="q-stat-ledger-tbody"></tbody>' +
       '        </table>' +
       '      </div>' +
@@ -1054,7 +1084,7 @@
       '  <div class="q-span-5">' +
       '    <div class="q-card q-stat-fill-card">' +
       '      <div class="q-card-header">' +
-      '        <div><h2 class="q-card-title"><i data-lucide="cpu" class="q-icon q-text-accent"></i><span>Hardware &amp; Link Counters</span></h2><p class="q-card-subtitle">Live Raspberry Pi 5 resource meters and interface packet totals</p></div>' +
+      '        <div><h2 class="q-card-title"><i data-lucide="cpu" class="q-icon q-text-accent"></i><span>' + esc(tr('stats.hw_title', 'Hardware & Link Counters')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('stats.hw_subtitle', 'Live Raspberry Pi 5 resource meters and interface packet totals')) + '</p></div>' +
       '      </div>' +
       '      <div id="q-stat-hw-panel"></div>' +
       '    </div>' +
@@ -1097,24 +1127,24 @@
       var $btn = $(this);
       $btn.attr('aria-pressed', String(state.liveEnabled));
       $btn.find('#q-stat-live-dot').toggleClass('is-success', state.liveEnabled);
-      $btn.find('span:last').text(state.liveEnabled ? 'Live: On' : 'Live: Off');
+      $btn.find('span:last').text(state.liveEnabled ? tr('stats.live_on', 'Live: On') : tr('stats.live_off', 'Live: Off'));
       if (state.liveEnabled) startPolling();
       else stopPolling();
     });
 
     $container.on('click.qStats', '#q-stat-reset-peaks-btn', function () {
       Hive.ui.confirm({
-        title: 'Reset Peak Speed Records',
-        message: 'Clear recorded all-time peak download and upload speeds for ' + (state.selectedIface || 'all interfaces') + '? Historical vnStat byte totals will not be affected.',
-        confirmText: 'Reset Peaks',
+        title: tr('stats.reset_confirm_title', 'Reset Peak Speed Records'),
+        message: tr('stats.reset_confirm_msg', { iface: state.selectedIface || tr('stats.all_interfaces', 'all interfaces') }, 'Clear recorded all-time peak download and upload speeds for {iface}? Historical vnStat byte totals will not be affected.'),
+        confirmText: tr('stats.reset_peaks_btn', 'Reset Peaks'),
         danger: true,
         onConfirm: function () {
           Hive.services.statistics.resetPeaks(state.selectedIface).then(function (updated) {
             if (state.data && updated) state.data.peaks = updated;
             renderLiveTelemetry();
-            Hive.ui.notify({ title: 'Peak Records Reset', message: 'Speed peak counters cleared for ' + state.selectedIface + '.', type: 'info', displayTime: 2200 });
+            Hive.ui.notify({ title: tr('stats.reset_done_title', 'Peak Records Reset'), message: tr('stats.reset_done_msg', { iface: state.selectedIface }, 'Speed peak counters cleared for {iface}.'), type: 'info', displayTime: 2200 });
           }).catch(function (err) {
-            Hive.ui.notify({ title: 'Reset Failed', message: (err && err.message) || 'Could not reset peaks.', type: 'error' });
+            Hive.ui.notify({ title: tr('stats.reset_fail_title', 'Reset Failed'), message: (err && err.message) || tr('stats.reset_fail_msg', 'Could not reset peaks.'), type: 'error' });
           });
         }
       });

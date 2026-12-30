@@ -13,6 +13,13 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+  function tn(k, count, params, fbOne, fbOther) {
+    return Hive.i18n ? Hive.i18n.tn(k, count, params, fbOne, fbOther) : (count === 1 ? fbOne : fbOther);
+  }
+
   var state = {
     $root: null,
     mountToken: 0,
@@ -182,7 +189,7 @@
 
   function formatRawServiceLines(rows) {
     if (!rows.length) {
-      return '# No syslog lines in /var/log/messages match the active filters.';
+      return tr('logs.raw_service_empty', '# No syslog lines in /var/log/messages match the active filters.');
     }
     return rows
       .slice()
@@ -195,7 +202,7 @@
 
   function formatRawKernelLines(rows) {
     if (!rows.length) {
-      return '# No kernel ring-buffer (dmesg) entries match the active filters.';
+      return tr('logs.raw_kernel_empty', '# No kernel ring-buffer (dmesg) entries match the active filters.');
     }
     return rows
       .slice()
@@ -220,7 +227,7 @@
       }
     });
     procs.sort();
-    var items = '<div class="item" data-value="all">All Processes</div>' +
+    var items = '<div class="item" data-value="all">' + esc(tr('logs.all_processes', 'All Processes')) + '</div>' +
       procs.map(function (p) { return '<div class="item" data-value="' + esc(p) + '">' + esc(p) + '</div>'; }).join('');
     var $dd = state.$root.find('#q-slog-mod-dd');
     if ($dd.length) {
@@ -245,7 +252,7 @@
       }
     });
     subs.sort();
-    var items = '<div class="item" data-value="all">All Subsystems</div>' +
+    var items = '<div class="item" data-value="all">' + esc(tr('logs.all_subsystems', 'All Subsystems')) + '</div>' +
       subs.map(function (s) { return '<div class="item" data-value="' + esc(s) + '">' + esc(s) + '</div>'; }).join('');
     var $dd = state.$root.find('#q-klog-sub-dd');
     if ($dd.length) {
@@ -263,20 +270,20 @@
   function renderServiceRowHtml(r) {
     var esc = Hive.format.escapeHtml;
     var sevMap = {
-      success: { cls: 'q-status-success', dot: 'is-success' },
-      warning: { cls: 'q-status-warning', dot: 'is-warning' },
-      error:   { cls: 'q-status-danger',  dot: 'is-danger' },
-      info:    { cls: 'q-status-info',    dot: 'is-info' }
+      success: { cls: 'q-status-success', dot: 'is-success', label: tr('logs.sev_success', 'Success') },
+      warning: { cls: 'q-status-warning', dot: 'is-warning', label: tr('logs.sev_warning', 'Warning') },
+      error:   { cls: 'q-status-danger',  dot: 'is-danger',  label: tr('logs.sev_error', 'Error') },
+      info:    { cls: 'q-status-info',    dot: 'is-info',    label: tr('logs.sev_info', 'Info') }
     };
     var s = sevMap[r.severity] || sevMap.info;
     return (
       '<tr class="q-audit-row-clickable q-slog-row" tabindex="0" role="button" data-id="' + esc(r.id) + '">' +
       '  <td class="q-mono q-text-secondary" style="white-space:nowrap;">' + esc(r.timestamp) + '</td>' +
-      '  <td><span class="ui label ' + s.cls + '"><span class="q-status-dot ' + s.dot + '"></span>' + esc(r.severity) + '</span></td>' +
+      '  <td><span class="ui label ' + s.cls + '"><span class="q-status-dot ' + s.dot + '"></span>' + esc(s.label) + '</span></td>' +
       '  <td><span class="ui label q-badge-square q-mono">' + esc(r.module) + '</span></td>' +
       '  <td class="q-mono q-text-secondary">' + esc(r.actor) + '</td>' +
       '  <td class="q-mono" style="font-size:12.5px;">' + esc(r.summary) + '</td>' +
-      '  <td><button type="button" class="ui mini icon button q-btn-ghost q-slog-view-btn" data-id="' + esc(r.id) + '" aria-label="Inspect syslog line"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button></td>' +
+      '  <td><button type="button" class="ui mini icon button q-btn-ghost q-slog-view-btn" data-id="' + esc(r.id) + '" aria-label="' + esc(tr('logs.inspect_syslog', 'Inspect syslog line')) + '"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button></td>' +
       '</tr>'
     );
   }
@@ -297,7 +304,7 @@
       '  <td><span class="ui label q-badge-square q-mono">' + esc(r.subsystem) + '</span></td>' +
       '  <td class="q-mono q-text-secondary">' + esc(r.device || '—') + '</td>' +
       '  <td class="q-mono" style="font-size:12.5px;">' + esc(r.message) + '</td>' +
-      '  <td><button type="button" class="ui mini icon button q-btn-ghost q-klog-view-btn" data-id="' + esc(r.id) + '" aria-label="Inspect kernel message"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button></td>' +
+      '  <td><button type="button" class="ui mini icon button q-btn-ghost q-klog-view-btn" data-id="' + esc(r.id) + '" aria-label="' + esc(tr('logs.inspect_kernel', 'Inspect kernel message')) + '"><i data-lucide="eye" class="q-icon q-icon-sm"></i></button></td>' +
       '</tr>'
     );
   }
@@ -316,13 +323,14 @@
 
   function renderServiceView(scrollTerminalBottom) {
     if (!state.$root) return;
+    var esc = Hive.format.escapeHtml;
     var chronoRows = getFilteredServiceBase();
     var rows = sortServiceRows(chronoRows);
     var shown = rows.slice(0, state.serviceVisible);
     var remaining = Math.max(0, rows.length - shown.length);
 
     state.$root.find('[data-log-count="service"]').text(state.serviceLogs.length);
-    state.$root.find('#q-slog-count').text(rows.length + ' of ' + state.serviceLogs.length + ' lines');
+    state.$root.find('#q-slog-count').text(tn('logs.service_line_count', state.serviceLogs.length, { shown: rows.length, total: state.serviceLogs.length }, '{shown} of {total} line', '{shown} of {total} lines'));
     syncViewVisibility('service');
     syncSortHeaders('#q-slog-table', state.serviceSortKey, state.serviceSortDir);
 
@@ -339,12 +347,12 @@
     // 2. Structured parsed table (25-row pagination with Load More +25)
     var $tbody = state.$root.find('#q-slog-tbody');
     var $loadMore = state.$root.find('#q-slog-load-more');
-    state.$root.find('#q-slog-page-info').text('Showing ' + shown.length + ' of ' + rows.length + (rows.length === 1 ? ' entry' : ' entries'));
+    state.$root.find('#q-slog-page-info').text(tn('logs.showing_entries', rows.length, { shown: shown.length, total: rows.length }, 'Showing {shown} of {total} entry', 'Showing {shown} of {total} entries'));
     $loadMore.prop('disabled', remaining <= 0);
-    $loadMore.find('span').text(remaining > 0 ? ('Load More (+' + Math.min(25, remaining) + ')') : 'All Loaded');
+    $loadMore.find('span').text(remaining > 0 ? tr('logs.load_more', { count: Math.min(25, remaining) }, 'Load More (+{count})') : tr('logs.all_loaded', 'All Loaded'));
 
     if (!shown.length) {
-      $tbody.html('<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--q-text-muted);">No syslog entries match the active filters.</td></tr>');
+      $tbody.html('<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--q-text-muted);">' + esc(tr('logs.service_empty', 'No syslog entries match the active filters.')) + '</td></tr>');
       return;
     }
 
@@ -354,13 +362,14 @@
 
   function renderKernelView(scrollTerminalBottom) {
     if (!state.$root) return;
+    var esc = Hive.format.escapeHtml;
     var chronoRows = getFilteredKernelBase();
     var rows = sortKernelRows(chronoRows);
     var shown = rows.slice(0, state.kernelVisible);
     var remaining = Math.max(0, rows.length - shown.length);
 
     state.$root.find('[data-log-count="kernel"]').text(state.kernelLogs.length);
-    state.$root.find('#q-klog-count').text(rows.length + ' of ' + state.kernelLogs.length + ' ring entries');
+    state.$root.find('#q-klog-count').text(tn('logs.kernel_entry_count', state.kernelLogs.length, { shown: rows.length, total: state.kernelLogs.length }, '{shown} of {total} ring entry', '{shown} of {total} ring entries'));
     syncViewVisibility('kernel');
     syncSortHeaders('#q-klog-table', state.kernelSortKey, state.kernelSortDir);
 
@@ -377,12 +386,12 @@
     // 2. Structured parsed table (25-row pagination with Load More +25)
     var $tbody = state.$root.find('#q-klog-tbody');
     var $loadMore = state.$root.find('#q-klog-load-more');
-    state.$root.find('#q-klog-page-info').text('Showing ' + shown.length + ' of ' + rows.length + (rows.length === 1 ? ' entry' : ' entries'));
+    state.$root.find('#q-klog-page-info').text(tn('logs.showing_entries', rows.length, { shown: shown.length, total: rows.length }, 'Showing {shown} of {total} entry', 'Showing {shown} of {total} entries'));
     $loadMore.prop('disabled', remaining <= 0);
-    $loadMore.find('span').text(remaining > 0 ? ('Load More (+' + Math.min(25, remaining) + ')') : 'All Loaded');
+    $loadMore.find('span').text(remaining > 0 ? tr('logs.load_more', { count: Math.min(25, remaining) }, 'Load More (+{count})') : tr('logs.all_loaded', 'All Loaded'));
 
     if (!shown.length) {
-      $tbody.html('<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--q-text-muted);">No kernel ring-buffer messages match the active filters.</td></tr>');
+      $tbody.html('<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--q-text-muted);">' + esc(tr('logs.kernel_empty', 'No kernel ring-buffer messages match the active filters.')) + '</td></tr>');
       return;
     }
 
@@ -398,9 +407,9 @@
     var esc = Hive.format.escapeHtml;
     $('#q-slog-det-id').text(r.id);
     $('#q-slog-det-meta').html(
-      '<div class="q-kv-row"><span class="q-kv-label">Timestamp</span><span class="q-kv-value q-mono">' + esc(r.timestamp) + '</span></div>' +
-      '<div class="q-kv-row"><span class="q-kv-label">Process / PID</span><span class="q-kv-value q-mono">' + esc(r.module + ' (' + r.actor + ')') + '</span></div>' +
-      '<div class="q-kv-row"><span class="q-kv-label">Facility.Level</span><span class="q-kv-value q-mono">' + esc(((r.details && r.details.facility) || 'daemon') + '.' + ((r.details && r.details.level) || r.severity)) + '</span></div>'
+      '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('logs.col_timestamp', 'Timestamp')) + '</span><span class="q-kv-value q-mono">' + esc(r.timestamp) + '</span></div>' +
+      '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('logs.detail_process_pid', 'Process / PID')) + '</span><span class="q-kv-value q-mono">' + esc(r.module + ' (' + r.actor + ')') + '</span></div>' +
+      '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('logs.detail_facility_level', 'Facility.Level')) + '</span><span class="q-kv-value q-mono">' + esc(((r.details && r.details.facility) || 'daemon') + '.' + ((r.details && r.details.level) || r.severity)) + '</span></div>'
     );
     $('#q-slog-det-raw').text(r.raw || r.summary);
     Hive.ui.openModal('#q-svc-log-modal');
@@ -412,9 +421,9 @@
     var esc = Hive.format.escapeHtml;
     $('#q-klog-det-id').text(r.id);
     $('#q-klog-det-meta').html(
-      '<div class="q-kv-row"><span class="q-kv-label">Monotonic Boot Offset</span><span class="q-kv-value q-mono">[' + esc(r.bootTime) + ']</span></div>' +
-      '<div class="q-kv-row"><span class="q-kv-label">Subsystem / Device</span><span class="q-kv-value q-mono">' + esc(r.subsystem + ' · ' + (r.device || 'kernel')) + '</span></div>' +
-      '<div class="q-kv-row"><span class="q-kv-label">Severity</span><span class="q-kv-value q-mono">kern.' + esc(r.level) + '</span></div>'
+      '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('logs.detail_boot_offset', 'Monotonic Boot Offset')) + '</span><span class="q-kv-value q-mono">[' + esc(r.bootTime) + ']</span></div>' +
+      '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('logs.detail_subsystem_device', 'Subsystem / Device')) + '</span><span class="q-kv-value q-mono">' + esc(r.subsystem + ' · ' + (r.device || 'kernel')) + '</span></div>' +
+      '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('logs.col_severity', 'Severity')) + '</span><span class="q-kv-value q-mono">kern.' + esc(r.level) + '</span></div>'
     );
     $('#q-klog-det-raw').text(r.raw || ('[' + r.bootTime + '] ' + r.subsystem + ': ' + r.message));
     Hive.ui.openModal('#q-kern-log-modal');
@@ -436,9 +445,9 @@
       renderServiceView(scrollBottom !== false);
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
-      var msg = (err && err.message) || 'Failed to load system service logs.';
-      state.$root.find('#q-slog-count').text('Load failed');
-      state.$root.find('#q-slog-terminal').text('# Error loading syslog: ' + msg);
+      var msg = (err && err.message) || tr('logs.err_load_service', 'Failed to load system service logs.');
+      state.$root.find('#q-slog-count').text(tr('logs.load_failed', 'Load failed'));
+      state.$root.find('#q-slog-terminal').text(tr('logs.raw_service_err', { msg: msg }, '# Error loading syslog: {msg}'));
       state.$root.find('#q-slog-tbody').html('<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-danger-text);">' + Hive.format.escapeHtml(msg) + '</td></tr>');
     });
   }
@@ -457,9 +466,9 @@
       renderKernelView(scrollBottom !== false);
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
-      var msg = (err && err.message) || 'Failed to load kernel ring buffer (dmesg).';
-      state.$root.find('#q-klog-count').text('Load failed');
-      state.$root.find('#q-klog-terminal').text('# Error loading dmesg: ' + msg);
+      var msg = (err && err.message) || tr('logs.err_load_kernel', 'Failed to load kernel ring buffer (dmesg).');
+      state.$root.find('#q-klog-count').text(tr('logs.load_failed', 'Load failed'));
+      state.$root.find('#q-klog-terminal').text(tr('logs.raw_kernel_err', { msg: msg }, '# Error loading dmesg: {msg}'));
       state.$root.find('#q-klog-tbody').html('<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-danger-text);">' + Hive.format.escapeHtml(msg) + '</td></tr>');
     });
   }
@@ -483,17 +492,17 @@
           '  <td><span class="ui mini label ' + cls + '">' + esc(lvl) + '</span></td>' +
           '  <td><span class="ui mini label q-badge-square q-mono">' + esc(ev.category || 'system') + '</span></td>' +
           '  <td class="q-mono" style="font-size:12px;">' + esc(ev.code || '—') + '</td>' +
-          '  <td>' + esc(ev.message || '') + (ev.slot ? (' <span class="q-text-muted q-mono">(Slot ' + esc(ev.slot) + ')</span>') : '') + '</td>' +
+          '  <td>' + esc(ev.message || '') + (ev.slot ? (' <span class="q-text-muted q-mono">(' + esc(tr('logs.slot_label', { slot: ev.slot }, 'Slot {slot}')) + ')</span>') : '') + '</td>' +
           '</tr>'
         );
       }).join('');
-      state.$root.find('#q-tlog-tbody').html(rows || '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">No boot, thermal, or OTA fault events recorded.</td></tr>');
+      state.$root.find('#q-tlog-tbody').html(rows || '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">' + esc(tr('logs.telemetry_empty', 'No boot, thermal, or OTA fault events recorded.')) + '</td></tr>');
       var failTxt = (res && res.rauc_last_fail) ? String(res.rauc_last_fail).trim() : '';
       state.$root.find('#q-tlog-fail-card').prop('hidden', !failTxt);
       if (failTxt) state.$root.find('#q-tlog-fail-pre').text(failTxt);
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
-      state.$root.find('#q-tlog-tbody').html('<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-danger-text);">' + Hive.format.escapeHtml((err && err.message) || 'Failed to load telemetry events.') + '</td></tr>');
+      state.$root.find('#q-tlog-tbody').html('<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-danger-text);">' + Hive.format.escapeHtml((err && err.message) || tr('logs.err_load_telemetry', 'Failed to load telemetry events.')) + '</td></tr>');
     });
   }
 
@@ -521,11 +530,11 @@
     return (
       '<div class="q-page-header">' +
       '  <div>' +
-      '    <h1 class="q-page-title">System Logs</h1>' +
-      '    <p class="q-page-subtitle">Inspect system service logs, Linux kernel messages (<span class="q-mono">' + esc(kernelName) + '</span>), and local boot/OTA diagnostics.</p>' +
+      '    <h1 class="q-page-title">' + esc(tr('logs.title', 'System Logs')) + '</h1>' +
+      '    <p class="q-page-subtitle">' + esc(tr('logs.subtitle', { kernel: kernelName }, 'Inspect system service logs, Linux kernel messages ({kernel}), and local boot/OTA diagnostics.')) + '</p>' +
       '  </div>' +
       '  <div class="q-page-actions">' +
-      '    <button type="button" class="ui small secondary button" id="q-logs-support-btn" title="Download a sanitized diagnostic archive with all passwords and private keys removed"><i data-lucide="life-buoy" class="q-icon q-icon-sm"></i><span>Support Bundle</span></button>' +
+      '    <button type="button" class="ui small secondary button" id="q-logs-support-btn" title="' + esc(tr('logs.support_bundle_title', 'Download a sanitized diagnostic archive with all passwords and private keys removed')) + '"><i data-lucide="life-buoy" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.support_bundle', 'Support Bundle')) + '</span></button>' +
       '  </div>' +
       '</div>' +
 
@@ -534,17 +543,17 @@
       '    <div class="ui secondary pointing menu" id="q-logs-tab-menu" data-tab-context="#q-logs-tabs-ctx" data-q-manual-init>' +
       '      <a class="item' + (isSvc ? ' active' : '') + '" data-tab="service">' +
       '        <i data-lucide="scroll-text" class="q-icon q-icon-sm"></i>' +
-      '        <span>Service Logs</span>' +
+      '        <span>' + esc(tr('logs.tab_service', 'Service Logs')) + '</span>' +
       '        <span class="ui label q-mono" data-log-count="service">—</span>' +
       '      </a>' +
       '      <a class="item' + (isKern ? ' active' : '') + '" data-tab="kernel">' +
       '        <i data-lucide="cpu" class="q-icon q-icon-sm"></i>' +
-      '        <span>Kernel Logs</span>' +
+      '        <span>' + esc(tr('logs.tab_kernel', 'Kernel Logs')) + '</span>' +
       '        <span class="ui label q-mono" data-log-count="kernel">—</span>' +
       '      </a>' +
       '      <a class="item' + (isTel ? ' active' : '') + '" data-tab="telemetry">' +
       '        <i data-lucide="activity" class="q-icon q-icon-sm"></i>' +
-      '        <span>Boot &amp; OTA Events</span>' +
+      '        <span>' + esc(tr('logs.tab_telemetry', 'Boot & OTA Events')) + '</span>' +
       '        <span class="ui label q-mono" data-log-count="telemetry">—</span>' +
       '      </a>' +
       '    </div>' +
@@ -554,65 +563,65 @@
       '  <div class="ui tab' + (isSvc ? ' active' : '') + ' q-tab-plain" data-tab="service">' +
       '    <div class="q-toolbar">' +
       '      <div class="q-toolbar-left">' +
-      '        <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-slog-search" aria-label="Search service logs" placeholder="Search process, PID, message..."></div>' +
+      '        <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-slog-search" aria-label="' + esc(tr('logs.search_service_aria', 'Search service logs')) + '" placeholder="' + esc(tr('logs.search_service_placeholder', 'Search process, PID, message...')) + '"></div>' +
       '        <div class="ui selection dropdown" id="q-slog-mod-dd" data-q-manual-init style="min-width:158px;">' +
-      '          <input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Processes</div>' +
-      '          <div class="menu"><div class="item" data-value="all">All Processes</div></div>' +
+      '          <input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">' + esc(tr('logs.all_processes', 'All Processes')) + '</div>' +
+      '          <div class="menu"><div class="item" data-value="all">' + esc(tr('logs.all_processes', 'All Processes')) + '</div></div>' +
       '        </div>' +
       '        <div class="ui selection dropdown" id="q-slog-sev-dd" data-q-manual-init style="min-width:140px;">' +
-      '          <input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Severities</div>' +
+      '          <input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">' + esc(tr('logs.all_severities', 'All Severities')) + '</div>' +
       '          <div class="menu">' +
-      '            <div class="item" data-value="all">All Severities</div>' +
-      '            <div class="item" data-value="info">Info</div>' +
-      '            <div class="item" data-value="success">Success</div>' +
-      '            <div class="item" data-value="warning">Warning</div>' +
-      '            <div class="item" data-value="error">Error</div>' +
+      '            <div class="item" data-value="all">' + esc(tr('logs.all_severities', 'All Severities')) + '</div>' +
+      '            <div class="item" data-value="info">' + esc(tr('logs.sev_info', 'Info')) + '</div>' +
+      '            <div class="item" data-value="success">' + esc(tr('logs.sev_success', 'Success')) + '</div>' +
+      '            <div class="item" data-value="warning">' + esc(tr('logs.sev_warning', 'Warning')) + '</div>' +
+      '            <div class="item" data-value="error">' + esc(tr('logs.sev_error', 'Error')) + '</div>' +
       '          </div>' +
       '        </div>' +
-      '        <span class="ui label q-mono" id="q-slog-count">Loading...</span>' +
+      '        <span class="ui label q-mono" id="q-slog-count">' + esc(tr('common.loading', 'Loading...')) + '</span>' +
       '      </div>' +
       '      <div class="q-toolbar-right">' +
-      '        <div class="ui mini buttons" id="q-slog-view-group" role="group" aria-label="Service log display mode">' +
-      '          <button type="button" class="ui button' + (state.serviceViewMode !== 'raw' ? ' active' : '') + '" data-view="table"><i data-lucide="table-2" class="q-icon q-icon-sm"></i><span>Table</span></button>' +
-      '          <button type="button" class="ui button' + (state.serviceViewMode === 'raw' ? ' active' : '') + '" data-view="raw"><i data-lucide="terminal" class="q-icon q-icon-sm"></i><span>Raw</span></button>' +
+      '        <div class="ui mini buttons" id="q-slog-view-group" role="group" aria-label="' + esc(tr('logs.service_display_mode_aria', 'Service log display mode')) + '">' +
+      '          <button type="button" class="ui button' + (state.serviceViewMode !== 'raw' ? ' active' : '') + '" data-view="table"><i data-lucide="table-2" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.view_table', 'Table')) + '</span></button>' +
+      '          <button type="button" class="ui button' + (state.serviceViewMode === 'raw' ? ' active' : '') + '" data-view="raw"><i data-lucide="terminal" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.view_raw', 'Raw')) + '</span></button>' +
       '        </div>' +
-      '        <button type="button" class="ui mini basic button" id="q-slog-rotate-btn"><i data-lucide="archive" class="q-icon q-icon-sm"></i><span>Rotate</span></button>' +
-      '        <button type="button" class="ui mini basic negative button" id="q-slog-clear-btn"><i data-lucide="trash-2" class="q-icon q-icon-sm"></i><span>Clear</span></button>' +
-      '        <button type="button" class="ui mini secondary button" id="q-slog-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
-      '        <button type="button" class="ui mini basic primary button" id="q-slog-export-csv"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Export CSV</span></button>' +
+      '        <button type="button" class="ui mini basic button" id="q-slog-rotate-btn"><i data-lucide="archive" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.btn_rotate', 'Rotate')) + '</span></button>' +
+      '        <button type="button" class="ui mini basic negative button" id="q-slog-clear-btn"><i data-lucide="trash-2" class="q-icon q-icon-sm"></i><span>' + esc(tr('common.clear', 'Clear')) + '</span></button>' +
+      '        <button type="button" class="ui mini secondary button" id="q-slog-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('common.refresh', 'Refresh')) + '</span></button>' +
+      '        <button type="button" class="ui mini basic primary button" id="q-slog-export-csv"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.btn_export_csv', 'Export CSV')) + '</span></button>' +
       '      </div>' +
       '    </div>' +
 
       '    <div class="q-card" id="q-slog-terminal-card" style="margin-bottom:var(--q-space-4);"' + (state.serviceViewMode !== 'raw' ? ' hidden' : '') + '>' +
       '      <div class="q-card-header">' +
       '        <div>' +
-      '          <h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Service Event Terminal</span></h2>' +
-      '          <p class="q-card-subtitle">Chronological raw syslog snapshot across control plane, SSH, DNS/DHCP, WAN clients, and scheduled services.</p>' +
+      '          <h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>' + esc(tr('logs.service_terminal_title', 'Service Event Terminal')) + '</span></h2>' +
+      '          <p class="q-card-subtitle">' + esc(tr('logs.service_terminal_subtitle', 'Chronological raw syslog snapshot across control plane, SSH, DNS/DHCP, WAN clients, and scheduled services.')) + '</p>' +
       '        </div>' +
       '        <div class="q-log-term-actions">' +
-      '          <button type="button" class="ui mini basic button" id="q-slog-wrap-btn" aria-pressed="false"><i data-lucide="wrap-text" class="q-icon q-icon-sm"></i><span>Wrap</span></button>' +
-      '          <button type="button" class="ui mini basic button" id="q-slog-bottom-btn"><i data-lucide="arrow-down" class="q-icon q-icon-sm"></i><span>Latest</span></button>' +
-      '          <button type="button" class="ui mini basic button" id="q-slog-copy-btn"><i data-lucide="copy" class="q-icon q-icon-sm"></i><span>Copy</span></button>' +
+      '          <button type="button" class="ui mini basic button" id="q-slog-wrap-btn" aria-pressed="false"><i data-lucide="wrap-text" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.btn_wrap', 'Wrap')) + '</span></button>' +
+      '          <button type="button" class="ui mini basic button" id="q-slog-bottom-btn"><i data-lucide="arrow-down" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.btn_latest', 'Latest')) + '</span></button>' +
+      '          <button type="button" class="ui mini basic button" id="q-slog-copy-btn"><i data-lucide="copy" class="q-icon q-icon-sm"></i><span>' + esc(tr('common.copy', 'Copy')) + '</span></button>' +
       '        </div>' +
       '      </div>' +
-      '      <pre class="q-code-block q-log-terminal" id="q-slog-terminal">Loading service event log...</pre>' +
+      '      <pre class="q-code-block q-log-terminal" id="q-slog-terminal">' + esc(tr('logs.loading_service_terminal', 'Loading service event log...')) + '</pre>' +
       '    </div>' +
 
       '    <div class="q-table-wrap" id="q-slog-table-wrap"' + (state.serviceViewMode === 'raw' ? ' hidden' : '') + '>' +
       '      <table class="ui selectable striped table" id="q-slog-table">' +
       '        <thead><tr>' +
-      '          <th class="q-th-sort is-sorted" data-sort="timestamp" style="width:154px;" tabindex="0" role="button" aria-sort="descending"><span class="q-th-sort-inner">Timestamp <span class="q-sort-icon"><i data-lucide="arrow-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
-      '          <th class="q-th-sort" data-sort="severity" style="width:116px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Severity <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
-      '          <th class="q-th-sort" data-sort="module" style="width:138px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Process <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort is-sorted" data-sort="timestamp" style="width:154px;" tabindex="0" role="button" aria-sort="descending"><span class="q-th-sort-inner">' + esc(tr('logs.col_timestamp', 'Timestamp')) + ' <span class="q-sort-icon"><i data-lucide="arrow-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="severity" style="width:116px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">' + esc(tr('logs.col_severity', 'Severity')) + ' <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="module" style="width:138px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">' + esc(tr('logs.col_process', 'Process')) + ' <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
       '          <th class="q-th-sort" data-sort="actor" style="width:98px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">PID <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
-      '          <th class="q-th-sort" data-sort="summary" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Syslog Message <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
-      '          <th style="width:56px;">View</th>' +
+      '          <th class="q-th-sort" data-sort="summary" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">' + esc(tr('logs.col_syslog_message', 'Syslog Message')) + ' <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th style="width:56px;">' + esc(tr('logs.col_view', 'View')) + '</th>' +
       '        </tr></thead>' +
-      '        <tbody id="q-slog-tbody"><tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-text-muted);">Loading service log entries...</td></tr></tbody>' +
+      '        <tbody id="q-slog-tbody"><tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-text-muted);">' + esc(tr('logs.loading_service_table', 'Loading service log entries...')) + '</td></tr></tbody>' +
       '      </table>' +
       '      <div class="q-ab-qlog-footer">' +
-      '        <span class="q-text-muted q-mono" style="font-size:12px;" id="q-slog-page-info">Showing 0 entries</span>' +
-      '        <button type="button" class="ui mini secondary button" id="q-slog-load-more" disabled><i data-lucide="chevrons-down" class="q-icon q-icon-sm"></i><span>Load More (+25)</span></button>' +
+      '        <span class="q-text-muted q-mono" style="font-size:12px;" id="q-slog-page-info">' + esc(tn('logs.showing_entries', 0, { shown: 0, total: 0 }, 'Showing {shown} of {total} entry', 'Showing {shown} of {total} entries')) + '</span>' +
+      '        <button type="button" class="ui mini secondary button" id="q-slog-load-more" disabled><i data-lucide="chevrons-down" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.load_more', { count: 25 }, 'Load More (+{count})')) + '</span></button>' +
       '      </div>' +
       '    </div>' +
       '  </div>' +
@@ -621,63 +630,63 @@
       '  <div class="ui tab' + (isKern ? ' active' : '') + ' q-tab-plain" data-tab="kernel">' +
       '    <div class="q-toolbar">' +
       '      <div class="q-toolbar-left">' +
-      '        <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-klog-search" aria-label="Search kernel logs" placeholder="Search kernel subsystem, eth0, eth1..."></div>' +
+      '        <div class="ui input q-input-icon"><i data-lucide="search" class="q-icon"></i><input type="search" id="q-klog-search" aria-label="' + esc(tr('logs.search_kernel_aria', 'Search kernel logs')) + '" placeholder="' + esc(tr('logs.search_kernel_placeholder', 'Search kernel subsystem, eth0, eth1...')) + '"></div>' +
       '        <div class="ui selection dropdown" id="q-klog-sub-dd" data-q-manual-init style="min-width:158px;">' +
-      '          <input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Subsystems</div>' +
-      '          <div class="menu"><div class="item" data-value="all">All Subsystems</div></div>' +
+      '          <input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">' + esc(tr('logs.all_subsystems', 'All Subsystems')) + '</div>' +
+      '          <div class="menu"><div class="item" data-value="all">' + esc(tr('logs.all_subsystems', 'All Subsystems')) + '</div></div>' +
       '        </div>' +
       '        <div class="ui selection dropdown" id="q-klog-lvl-dd" data-q-manual-init style="min-width:135px;">' +
-      '          <input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">All Levels</div>' +
+      '          <input type="hidden" value="all"><i class="dropdown icon"></i><div class="text">' + esc(tr('logs.all_levels', 'All Levels')) + '</div>' +
       '          <div class="menu">' +
-      '            <div class="item" data-value="all">All Levels</div>' +
+      '            <div class="item" data-value="all">' + esc(tr('logs.all_levels', 'All Levels')) + '</div>' +
       '            <div class="item" data-value="err">err</div>' +
       '            <div class="item" data-value="warn">warn</div>' +
       '            <div class="item" data-value="notice">notice</div>' +
       '            <div class="item" data-value="info">info</div>' +
       '          </div>' +
       '        </div>' +
-      '        <span class="ui label q-mono" id="q-klog-count">Loading...</span>' +
+      '        <span class="ui label q-mono" id="q-klog-count">' + esc(tr('common.loading', 'Loading...')) + '</span>' +
       '      </div>' +
       '      <div class="q-toolbar-right">' +
-      '        <div class="ui mini buttons" id="q-klog-view-group" role="group" aria-label="Kernel log display mode">' +
-      '          <button type="button" class="ui button' + (state.kernelViewMode !== 'raw' ? ' active' : '') + '" data-view="table"><i data-lucide="table-2" class="q-icon q-icon-sm"></i><span>Table</span></button>' +
-      '          <button type="button" class="ui button' + (state.kernelViewMode === 'raw' ? ' active' : '') + '" data-view="raw"><i data-lucide="terminal" class="q-icon q-icon-sm"></i><span>Raw</span></button>' +
+      '        <div class="ui mini buttons" id="q-klog-view-group" role="group" aria-label="' + esc(tr('logs.kernel_display_mode_aria', 'Kernel log display mode')) + '">' +
+      '          <button type="button" class="ui button' + (state.kernelViewMode !== 'raw' ? ' active' : '') + '" data-view="table"><i data-lucide="table-2" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.view_table', 'Table')) + '</span></button>' +
+      '          <button type="button" class="ui button' + (state.kernelViewMode === 'raw' ? ' active' : '') + '" data-view="raw"><i data-lucide="terminal" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.view_raw', 'Raw')) + '</span></button>' +
       '        </div>' +
-      '        <button type="button" class="ui mini secondary button" id="q-klog-poll-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Kernel Log</span></button>' +
-      '        <button type="button" class="ui mini basic primary button" id="q-klog-export-dmesg"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>Export .log</span></button>' +
+      '        <button type="button" class="ui mini secondary button" id="q-klog-poll-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.btn_refresh_kernel', 'Refresh Kernel Log')) + '</span></button>' +
+      '        <button type="button" class="ui mini basic primary button" id="q-klog-export-dmesg"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.btn_export_log', 'Export .log')) + '</span></button>' +
       '      </div>' +
       '    </div>' +
 
       '    <div class="q-card" id="q-klog-terminal-card" style="margin-bottom:var(--q-space-4);"' + (state.kernelViewMode !== 'raw' ? ' hidden' : '') + '>' +
       '      <div class="q-card-header">' +
       '        <div>' +
-      '          <h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Kernel Ring Buffer (dmesg)</span></h2>' +
-      '          <p class="q-card-subtitle">Chronological hardware, Ethernet PHY, packet filter, WireGuard, and traffic shaper events.</p>' +
+      '          <h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>' + esc(tr('logs.kernel_terminal_title', 'Kernel Ring Buffer (dmesg)')) + '</span></h2>' +
+      '          <p class="q-card-subtitle">' + esc(tr('logs.kernel_terminal_subtitle', 'Chronological hardware, Ethernet PHY, packet filter, WireGuard, and traffic shaper events.')) + '</p>' +
       '        </div>' +
       '        <div class="q-log-term-actions">' +
-      '          <button type="button" class="ui mini basic button" id="q-klog-wrap-btn" aria-pressed="false"><i data-lucide="wrap-text" class="q-icon q-icon-sm"></i><span>Wrap</span></button>' +
-      '          <button type="button" class="ui mini basic button" id="q-klog-bottom-btn"><i data-lucide="arrow-down" class="q-icon q-icon-sm"></i><span>Latest</span></button>' +
-      '          <button type="button" class="ui mini basic button" id="q-klog-copy-btn"><i data-lucide="copy" class="q-icon q-icon-sm"></i><span>Copy</span></button>' +
+      '          <button type="button" class="ui mini basic button" id="q-klog-wrap-btn" aria-pressed="false"><i data-lucide="wrap-text" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.btn_wrap', 'Wrap')) + '</span></button>' +
+      '          <button type="button" class="ui mini basic button" id="q-klog-bottom-btn"><i data-lucide="arrow-down" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.btn_latest', 'Latest')) + '</span></button>' +
+      '          <button type="button" class="ui mini basic button" id="q-klog-copy-btn"><i data-lucide="copy" class="q-icon q-icon-sm"></i><span>' + esc(tr('common.copy', 'Copy')) + '</span></button>' +
       '        </div>' +
       '      </div>' +
-      '      <pre class="q-code-block q-log-terminal" id="q-klog-terminal">Loading kernel ring buffer...</pre>' +
+      '      <pre class="q-code-block q-log-terminal" id="q-klog-terminal">' + esc(tr('logs.loading_kernel_terminal', 'Loading kernel ring buffer...')) + '</pre>' +
       '    </div>' +
 
       '    <div class="q-table-wrap" id="q-klog-table-wrap"' + (state.kernelViewMode === 'raw' ? ' hidden' : '') + '>' +
       '      <table class="ui selectable striped table" id="q-klog-table">' +
       '        <thead><tr>' +
-      '          <th class="q-th-sort is-sorted" data-sort="bootTime" style="width:148px;" tabindex="0" role="button" aria-sort="descending"><span class="q-th-sort-inner">Boot Offset <span class="q-sort-icon"><i data-lucide="arrow-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
-      '          <th class="q-th-sort" data-sort="level" style="width:104px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Level <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
-      '          <th class="q-th-sort" data-sort="subsystem" style="width:136px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Subsystem <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
-      '          <th class="q-th-sort" data-sort="device" style="width:98px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Device <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
-      '          <th class="q-th-sort" data-sort="message" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">Kernel Ring Message <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
-      '          <th style="width:56px;">View</th>' +
+      '          <th class="q-th-sort is-sorted" data-sort="bootTime" style="width:148px;" tabindex="0" role="button" aria-sort="descending"><span class="q-th-sort-inner">' + esc(tr('logs.col_boot_offset', 'Boot Offset')) + ' <span class="q-sort-icon"><i data-lucide="arrow-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="level" style="width:104px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">' + esc(tr('logs.col_level', 'Level')) + ' <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="subsystem" style="width:136px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">' + esc(tr('logs.col_subsystem', 'Subsystem')) + ' <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="device" style="width:98px;" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">' + esc(tr('logs.col_device', 'Device')) + ' <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th class="q-th-sort" data-sort="message" tabindex="0" role="button" aria-sort="none"><span class="q-th-sort-inner">' + esc(tr('logs.col_kernel_message', 'Kernel Ring Message')) + ' <span class="q-sort-icon"><i data-lucide="chevrons-up-down" class="q-icon" style="width:12px;height:12px;"></i></span></span></th>' +
+      '          <th style="width:56px;">' + esc(tr('logs.col_view', 'View')) + '</th>' +
       '        </tr></thead>' +
-      '        <tbody id="q-klog-tbody"><tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-text-muted);">Loading dmesg entries...</td></tr></tbody>' +
+      '        <tbody id="q-klog-tbody"><tr><td colspan="6" style="text-align:center;padding:24px;color:var(--q-text-muted);">' + esc(tr('logs.loading_kernel_table', 'Loading dmesg entries...')) + '</td></tr></tbody>' +
       '      </table>' +
       '      <div class="q-ab-qlog-footer">' +
-      '        <span class="q-text-muted q-mono" style="font-size:12px;" id="q-klog-page-info">Showing 0 entries</span>' +
-      '        <button type="button" class="ui mini secondary button" id="q-klog-load-more" disabled><i data-lucide="chevrons-down" class="q-icon q-icon-sm"></i><span>Load More (+25)</span></button>' +
+      '        <span class="q-text-muted q-mono" style="font-size:12px;" id="q-klog-page-info">' + esc(tn('logs.showing_entries', 0, { shown: 0, total: 0 }, 'Showing {shown} of {total} entry', 'Showing {shown} of {total} entries')) + '</span>' +
+      '        <button type="button" class="ui mini secondary button" id="q-klog-load-more" disabled><i data-lucide="chevrons-down" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.load_more', { count: 25 }, 'Load More (+{count})')) + '</span></button>' +
       '      </div>' +
       '    </div>' +
       '  </div>' +
@@ -685,20 +694,20 @@
       // ---- Menu 3: Boot & OTA Diagnostic Events ----
       '  <div class="ui tab' + (isTel ? ' active' : '') + ' q-tab-plain" data-tab="telemetry">' +
       '    <div class="q-toolbar">' +
-      '      <div class="q-toolbar-left"><span class="q-text-secondary" style="font-size:13px;">Persistent local diagnostics (boot health, RAUC A/B slot switches, thermal &amp; PSU undervoltage events).</span></div>' +
+      '      <div class="q-toolbar-left"><span class="q-text-secondary" style="font-size:13px;">' + esc(tr('logs.telemetry_desc', 'Persistent local diagnostics (boot health, RAUC A/B slot switches, thermal & PSU undervoltage events).')) + '</span></div>' +
       '      <div class="q-toolbar-right">' +
-      '        <button type="button" class="ui mini basic negative button" id="q-tlog-clear-btn"><i data-lucide="trash-2" class="q-icon q-icon-sm"></i><span>Clear Events</span></button>' +
-      '        <button type="button" class="ui mini secondary button" id="q-tlog-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh</span></button>' +
+      '        <button type="button" class="ui mini basic negative button" id="q-tlog-clear-btn"><i data-lucide="trash-2" class="q-icon q-icon-sm"></i><span>' + esc(tr('logs.btn_clear_events', 'Clear Events')) + '</span></button>' +
+      '        <button type="button" class="ui mini secondary button" id="q-tlog-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('common.refresh', 'Refresh')) + '</span></button>' +
       '      </div>' +
       '    </div>' +
       '    <div class="q-card" id="q-tlog-fail-card" style="margin-bottom:var(--q-space-4);" hidden>' +
-      '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="alert-triangle" class="q-icon q-text-danger"></i><span>Last Failed OTA Slot Boot Log</span></h2><p class="q-card-subtitle">Captured automatically before RAUC fallback restored your working slot.</p></div></div>' +
+      '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="alert-triangle" class="q-icon q-text-danger"></i><span>' + esc(tr('logs.failed_ota_title', 'Last Failed OTA Slot Boot Log')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('logs.failed_ota_subtitle', 'Captured automatically before RAUC fallback restored your working slot.')) + '</p></div></div>' +
       '      <pre class="q-code-block" id="q-tlog-fail-pre"></pre>' +
       '    </div>' +
       '    <div class="q-table-wrap">' +
       '      <table class="ui compact striped table">' +
-      '        <thead><tr><th style="width:168px;">Timestamp (UTC)</th><th style="width:96px;">Level</th><th style="width:110px;">Category</th><th style="width:180px;">Event Code</th><th>Details</th></tr></thead>' +
-      '        <tbody id="q-tlog-tbody"><tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">Loading boot &amp; OTA events...</td></tr></tbody>' +
+      '        <thead><tr><th style="width:168px;">' + esc(tr('logs.col_timestamp_utc', 'Timestamp (UTC)')) + '</th><th style="width:96px;">' + esc(tr('logs.col_level', 'Level')) + '</th><th style="width:110px;">' + esc(tr('logs.col_category', 'Category')) + '</th><th style="width:180px;">' + esc(tr('logs.col_event_code', 'Event Code')) + '</th><th>' + esc(tr('logs.col_details', 'Details')) + '</th></tr></thead>' +
+      '        <tbody id="q-tlog-tbody"><tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">' + esc(tr('logs.loading_telemetry', 'Loading boot & OTA events...')) + '</td></tr></tbody>' +
       '      </table>' +
       '    </div>' +
       '  </div>' +
@@ -707,35 +716,35 @@
       // Modals
       '<div class="ui small modal" id="q-svc-log-modal" role="dialog" aria-labelledby="q-slog-det-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-slog-det-title"><i data-lucide="scroll-text" class="q-icon q-text-accent"></i><span>Syslog Entry <span class="q-mono" id="q-slog-det-id"></span></span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '    <span class="q-modal-header-title" id="q-slog-det-title"><i data-lucide="scroll-text" class="q-icon q-text-accent"></i><span>' + esc(tr('logs.modal_syslog_title', 'Syslog Entry')) + ' <span class="q-mono" id="q-slog-det-id"></span></span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
       '    <div class="q-kv-list" id="q-slog-det-meta" style="margin-bottom:var(--q-space-4);"></div>' +
-      '    <div class="q-ds-group-label" style="margin-bottom:6px;font-size:11px;text-transform:uppercase;color:var(--q-text-muted);font-weight:600;">Raw Syslog Line</div>' +
+      '    <div class="q-ds-group-label" style="margin-bottom:6px;font-size:11px;text-transform:uppercase;color:var(--q-text-muted);font-weight:600;">' + esc(tr('logs.modal_raw_syslog', 'Raw Syslog Line')) + '</div>' +
       '    <pre class="q-code-block" id="q-slog-det-raw" style="white-space:pre-wrap;word-break:break-word;"></pre>' +
       '  </div>' +
-      '  <div class="actions"><button type="button" class="ui secondary cancel button">Close</button></div>' +
+      '  <div class="actions"><button type="button" class="ui secondary cancel button">' + esc(tr('common.close', 'Close')) + '</button></div>' +
       '</div>' +
 
       '<div class="ui small modal" id="q-kern-log-modal" role="dialog" aria-labelledby="q-klog-det-title">' +
       '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-klog-det-title"><i data-lucide="cpu" class="q-icon q-text-accent"></i><span>Kernel Ring Entry <span class="q-mono" id="q-klog-det-id"></span></span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close"><i data-lucide="x" class="q-icon"></i></button>' +
+      '    <span class="q-modal-header-title" id="q-klog-det-title"><i data-lucide="cpu" class="q-icon q-text-accent"></i><span>' + esc(tr('logs.modal_kernel_title', 'Kernel Ring Entry')) + ' <span class="q-mono" id="q-klog-det-id"></span></span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
       '  </div>' +
       '  <div class="content">' +
       '    <div class="q-kv-list" id="q-klog-det-meta" style="margin-bottom:var(--q-space-4);"></div>' +
-      '    <div class="q-ds-group-label" style="margin-bottom:6px;font-size:11px;text-transform:uppercase;color:var(--q-text-muted);font-weight:600;">Raw dmesg Output</div>' +
+      '    <div class="q-ds-group-label" style="margin-bottom:6px;font-size:11px;text-transform:uppercase;color:var(--q-text-muted);font-weight:600;">' + esc(tr('logs.modal_raw_dmesg', 'Raw dmesg Output')) + '</div>' +
       '    <pre class="q-code-block" id="q-klog-det-raw" style="white-space:pre-wrap;word-break:break-word;"></pre>' +
       '  </div>' +
-      '  <div class="actions"><button type="button" class="ui secondary cancel button">Close</button></div>' +
+      '  <div class="actions"><button type="button" class="ui secondary cancel button">' + esc(tr('common.close', 'Close')) + '</button></div>' +
       '</div>'
     );
   }
 
   function copyRawText(text, label) {
     if (Hive.ui && Hive.ui.copyText) {
-      Hive.ui.copyText(text, label || 'Terminal output');
+      Hive.ui.copyText(text, label || tr('logs.copy_terminal_output', 'Terminal output'));
     }
   }
 
@@ -819,9 +828,9 @@
       $btn.addClass('loading disabled');
       Hive.services.firmware.downloadSupportBundle().then(function (res) {
         Hive.ui.downloadBlob((res && res.filename) || 'netbee-support-bundle.tar.gz', res.blob);
-        Hive.ui.notify({ title: 'Support Bundle Downloaded', message: 'Sanitized diagnostics saved (passwords and private keys removed).', type: 'success' });
+        Hive.ui.notify({ title: tr('logs.support_downloaded_title', 'Support Bundle Downloaded'), message: tr('logs.support_downloaded_msg', 'Sanitized diagnostics saved (passwords and private keys removed).'), type: 'success' });
       }).catch(function (err) {
-        Hive.ui.notify({ title: 'Support Bundle Failed', message: (err && err.message) || 'Could not generate support bundle.', type: 'error' });
+        Hive.ui.notify({ title: tr('logs.support_failed_title', 'Support Bundle Failed'), message: (err && err.message) || tr('logs.support_failed_msg', 'Could not generate support bundle.'), type: 'error' });
       }).finally(function () {
         if (state.$root) $btn.removeClass('loading disabled');
       });
@@ -836,16 +845,16 @@
 
     $container.on('click.qLogs', '#q-tlog-clear-btn', function () {
       Hive.ui.confirm({
-        title: 'Clear Boot & OTA Event Log?',
-        message: 'Clear recorded local boot, thermal, and OTA diagnostic events?',
-        confirmText: 'Clear Events',
+        title: tr('logs.clear_telemetry_title', 'Clear Boot & OTA Event Log?'),
+        message: tr('logs.clear_telemetry_msg', 'Clear recorded local boot, thermal, and OTA diagnostic events?'),
+        confirmText: tr('logs.btn_clear_events', 'Clear Events'),
         danger: true,
         onConfirm: function () {
           Hive.services.logs.clearTelemetryEvents().then(function () {
-            Hive.ui.notify({ title: 'Events Cleared', message: 'Local diagnostic telemetry log cleared.', type: 'info' });
+            Hive.ui.notify({ title: tr('logs.telemetry_cleared_title', 'Events Cleared'), message: tr('logs.telemetry_cleared_msg', 'Local diagnostic telemetry log cleared.'), type: 'info' });
             loadTelemetryEvents();
           }).catch(function (err) {
-            Hive.ui.notify({ title: 'Clear Failed', message: (err && err.message) || 'Could not clear events.', type: 'error' });
+            Hive.ui.notify({ title: tr('logs.clear_failed_title', 'Clear Failed'), message: (err && err.message) || tr('logs.clear_telemetry_err', 'Could not clear events.'), type: 'error' });
           });
         }
       });
@@ -916,10 +925,10 @@
     $container.on('click.qLogs', '#q-slog-rotate-btn', function () {
       var $btn = $(this).addClass('loading');
       Hive.services.logs.rotate().then(function () {
-        Hive.ui.notify({ title: 'Logs Rotated', message: 'System service logs rotated and archived cleanly.', type: 'success' });
+        Hive.ui.notify({ title: tr('logs.rotated_title', 'Logs Rotated'), message: tr('logs.rotated_msg', 'System service logs rotated and archived cleanly.'), type: 'success' });
         loadServiceLogs(true);
       }).catch(function (err) {
-        Hive.ui.notify({ title: 'Rotate Failed', message: (err && err.message) || 'Could not rotate service logs.', type: 'error' });
+        Hive.ui.notify({ title: tr('logs.rotate_failed_title', 'Rotate Failed'), message: (err && err.message) || tr('logs.rotate_failed_msg', 'Could not rotate service logs.'), type: 'error' });
       }).finally(function () {
         if (state.$root) $btn.removeClass('loading');
       });
@@ -927,16 +936,16 @@
 
     $container.on('click.qLogs', '#q-slog-clear-btn', function () {
       Hive.ui.confirm({
-        title: 'Clear All System Logs?',
-        message: 'Truncate /var/log/messages in RAM? Previous syslog lines will be permanently discarded.',
-        confirmText: 'Clear Logs',
+        title: tr('logs.clear_service_title', 'Clear All System Logs?'),
+        message: tr('logs.clear_service_msg', 'Truncate /var/log/messages in RAM? Previous syslog lines will be permanently discarded.'),
+        confirmText: tr('logs.btn_clear_logs', 'Clear Logs'),
         danger: true,
         onConfirm: function () {
           Hive.services.logs.clear().then(function () {
-            Hive.ui.notify({ title: 'RAM Syslog Cleared', message: 'Truncated /var/log/messages.', type: 'warning' });
+            Hive.ui.notify({ title: tr('logs.service_cleared_title', 'RAM Syslog Cleared'), message: tr('logs.service_cleared_msg', 'Truncated /var/log/messages.'), type: 'warning' });
             loadServiceLogs(true);
           }).catch(function (err) {
-            Hive.ui.notify({ title: 'Clear Failed', message: (err && err.message) || 'Could not clear system logs.', type: 'error' });
+            Hive.ui.notify({ title: tr('logs.clear_failed_title', 'Clear Failed'), message: (err && err.message) || tr('logs.clear_service_err', 'Could not clear system logs.'), type: 'error' });
           });
         }
       });
@@ -945,7 +954,7 @@
     $container.on('click.qLogs', '#q-slog-export-csv', function () {
       var rows = getFilteredService();
       Hive.ui.downloadBlob('netbee-syslog.csv', Hive.services.logs.toServiceCsv(rows), 'text/csv;charset=utf-8');
-      Hive.ui.notify({ title: 'Syslog Exported', message: 'Downloaded ' + rows.length + ' lines as CSV.', type: 'success' });
+      Hive.ui.notify({ title: tr('logs.syslog_exported_title', 'Syslog Exported'), message: tn('logs.syslog_exported_msg', rows.length, null, 'Downloaded {count} line as CSV.', 'Downloaded {count} lines as CSV.'), type: 'success' });
     });
 
     $container.on('click.qLogs', '#q-slog-wrap-btn', function () {
@@ -960,7 +969,7 @@
     });
 
     $container.on('click.qLogs', '#q-slog-copy-btn', function () {
-      copyRawText(formatRawServiceLines(getFilteredServiceBase()), 'Syslog terminal output');
+      copyRawText(formatRawServiceLines(getFilteredServiceBase()), tr('logs.copy_syslog_label', 'Syslog terminal output'));
     });
 
     $container.on('click.qLogs', '.q-slog-view-btn', function (e) {
@@ -1017,7 +1026,7 @@
       var $btn = $(this).addClass('loading');
       loadKernelLogs(true)
         .then(function () {
-          Hive.ui.notify({ title: 'Kernel Ring Refreshed', message: 'Fetched latest dmesg lines.', type: 'info', displayTime: 1800 });
+          Hive.ui.notify({ title: tr('logs.kernel_refreshed_title', 'Kernel Ring Refreshed'), message: tr('logs.kernel_refreshed_msg', 'Fetched latest dmesg lines.'), type: 'info', displayTime: 1800 });
         })
         .finally(function () {
           if (state.$root) $btn.removeClass('loading');
@@ -1027,7 +1036,7 @@
     $container.on('click.qLogs', '#q-klog-export-dmesg', function () {
       var rows = getFilteredKernel();
       Hive.ui.downloadBlob('netbee-dmesg.log', Hive.services.logs.toDmesgText(rows), 'text/plain;charset=utf-8');
-      Hive.ui.notify({ title: 'Kernel Log Exported', message: 'Downloaded netbee-dmesg.log (' + rows.length + ' lines).', type: 'success' });
+      Hive.ui.notify({ title: tr('logs.kernel_exported_title', 'Kernel Log Exported'), message: tn('logs.kernel_exported_msg', rows.length, null, 'Downloaded netbee-dmesg.log ({count} line).', 'Downloaded netbee-dmesg.log ({count} lines).'), type: 'success' });
     });
 
     $container.on('click.qLogs', '#q-klog-wrap-btn', function () {
@@ -1054,7 +1063,7 @@
     });
 
     $container.on('click.qLogs', '#q-klog-copy-btn', function () {
-      copyRawText(formatRawKernelLines(getFilteredKernelBase()), 'Kernel dmesg output');
+      copyRawText(formatRawKernelLines(getFilteredKernelBase()), tr('logs.copy_kernel_label', 'Kernel dmesg output'));
     });
 
     $container.on('click.qLogs', '.q-klog-view-btn', function (e) {
