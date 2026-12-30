@@ -403,6 +403,13 @@ pub struct TlsServerStream {
     ssl: *mut Ssl,
 }
 
+impl TlsServerStream {
+    /// Tightens `SO_RCVTIMEO` on the underlying socket to enforce total request/connection deadlines.
+    pub fn set_read_timeout(&self, timeout: Duration) -> io::Result<()> {
+        self._tcp.set_read_timeout(Some(timeout))
+    }
+}
+
 unsafe impl Send for TlsServerStream {}
 
 impl Drop for TlsServerStream {

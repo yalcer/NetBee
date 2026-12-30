@@ -12,9 +12,9 @@ use std::fs;
 use std::io::{self, Read};
 use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use netbee_ipc::atomic_io::write_atomic;
 use netbee_ipc::json::JsonValue;
@@ -22,10 +22,15 @@ use netbee_ipc::unix_http::percent_decode;
 
 use crate::config::{str_array, TlsConfig};
 use crate::dns_wire::MAX_TCP_DNS_LEN;
-use crate::server::DnsRuntime;
+use crate::server::{ConnLimiter, DnsRuntime};
 use crate::tls::{validate_pem_pair, CertValidationInfo, TlsServerCtx, TlsServerStream};
 
 const MAX_TLS_CONNS: usize = 64;
+const MAX_TLS_CONNS_PER_IP: usize = 8;
+const TLS_WORKER_STACK_BYTES: usize = 512 * 1024;
+const DOT_CONN_MAX_LIFETIME: Duration = Duration::from_secs(30);
+const DOT_FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+const DOH_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Decodes PEM input that may be either raw PEM text (`-----BEGIN ...`) or
 /// base64-encoded PEM (as submitted by Hive's `window.btoa()`).
@@ -305,28 +310,27 @@ fn serve_tls_accept(
     global_running: Arc<AtomicBool>,
     is_doh: bool,
 ) {
-    let active = Arc::new(AtomicUsize::new(0));
+    let limiter = ConnLimiter::new(MAX_TLS_CONNS, MAX_TLS_CONNS_PER_IP);
     while gen_running.load(Ordering::Relaxed) && global_running.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((tcp, peer)) => {
-                if active.fetch_add(1, Ordering::AcqRel) >= MAX_TLS_CONNS {
-                    active.fetch_sub(1, Ordering::AcqRel);
+                let Some(permit) = limiter.try_acquire(peer.ip()) else {
                     drop(tcp);
                     continue;
-                }
+                };
                 let ctx_c = Arc::clone(&ctx);
                 let rt_c = Arc::clone(&runtime);
-                let act_c = Arc::clone(&active);
-                std::thread::spawn(move || {
+                let builder = std::thread::Builder::new().stack_size(TLS_WORKER_STACK_BYTES);
+                let _ = builder.spawn(move || {
+                    let _permit = permit;
                     let _ = tcp.set_nonblocking(false);
-                    if let Ok(mut tls_stream) = ctx_c.accept(tcp, Duration::from_secs(10)) {
+                    if let Ok(mut tls_stream) = ctx_c.accept(tcp, Duration::from_secs(5)) {
                         if is_doh {
                             let _ = handle_doh_conn(&mut tls_stream, peer.ip(), &rt_c);
                         } else {
                             let _ = handle_dot_conn(&mut tls_stream, peer.ip(), &rt_c);
                         }
                     }
-                    act_c.fetch_sub(1, Ordering::AcqRel);
                 });
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -344,9 +348,15 @@ fn handle_dot_conn(
     client_ip: IpAddr,
     runtime: &Arc<DnsRuntime>,
 ) -> io::Result<()> {
+    let conn_deadline = Instant::now() + DOT_CONN_MAX_LIFETIME;
     for _ in 0..64 {
+        let now = Instant::now();
+        if now >= conn_deadline {
+            return Ok(());
+        }
+        let frame_deadline = (now + DOT_FRAME_TIMEOUT).min(conn_deadline);
         let mut len_buf = [0u8; 2];
-        if read_exact_server_tls(stream, &mut len_buf).is_err() {
+        if read_exact_server_tls(stream, &mut len_buf, frame_deadline).is_err() {
             return Ok(());
         }
         let msg_len = u16::from_be_bytes(len_buf) as usize;
@@ -354,7 +364,7 @@ fn handle_dot_conn(
             return Ok(());
         }
         let mut msg = vec![0u8; msg_len];
-        read_exact_server_tls(stream, &mut msg)?;
+        read_exact_server_tls(stream, &mut msg, frame_deadline)?;
         let res = runtime.resolve_query(&msg, client_ip);
         let mut frame = Vec::with_capacity(2 + res.wire.len());
         frame.extend_from_slice(&(res.wire.len() as u16).to_be_bytes());
@@ -371,9 +381,15 @@ fn handle_doh_conn(
     client_ip: IpAddr,
     runtime: &Arc<DnsRuntime>,
 ) -> io::Result<()> {
+    let deadline = Instant::now() + DOH_REQUEST_TIMEOUT;
     let mut raw = Vec::with_capacity(2048);
     let mut buf = [0u8; 2048];
     let header_end = loop {
+        let rem = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "DoH header timeout"))?;
+        stream.set_read_timeout(rem)?;
         let n = stream.read(&mut buf)?;
         if n == 0 {
             return Ok(());
@@ -409,6 +425,11 @@ fn handle_doh_conn(
             .min(MAX_TCP_DNS_LEN);
         let mut body = raw[header_end + 4..].to_vec();
         while body.len() < content_len {
+            let rem = deadline
+                .checked_duration_since(Instant::now())
+                .filter(|d| !d.is_zero())
+                .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "DoH body timeout"))?;
+            stream.set_read_timeout(rem)?;
             let n = stream.read(&mut buf)?;
             if n == 0 {
                 break;
@@ -446,8 +467,17 @@ fn handle_doh_conn(
     Ok(())
 }
 
-fn read_exact_server_tls(stream: &mut TlsServerStream, mut buf: &mut [u8]) -> io::Result<()> {
+fn read_exact_server_tls(
+    stream: &mut TlsServerStream,
+    mut buf: &mut [u8],
+    deadline: Instant,
+) -> io::Result<()> {
     while !buf.is_empty() {
+        let rem = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "DoT read deadline exceeded"))?;
+        stream.set_read_timeout(rem)?;
         let n = stream.read(buf)?;
         if n == 0 {
             return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "EOF"));

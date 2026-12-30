@@ -5,7 +5,7 @@
 //! Core DNS resolution pipeline, filtering policy evaluator, and hot-rebindable
 //! multi-threaded UDP/TCP `:53` listeners for `netbee-dnsd`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -1401,26 +1401,109 @@ fn serve_udp_socket(
     }
 }
 
+const MAX_CONNS_PER_IP: usize = 8;
+const TCP_CONN_MAX_LIFETIME: Duration = Duration::from_secs(30);
+const TCP_FRAME_TIMEOUT: Duration = Duration::from_secs(5);
+
+struct ConnLimiterState {
+    global: usize,
+    per_ip: HashMap<IpAddr, usize>,
+}
+
+/// Enforces both global and per-client-IP concurrent connection caps so a single
+/// LAN host cannot exhaust all 64 TCP/DoT/DoH worker slots (Slowloris defense).
+pub(crate) struct ConnLimiter {
+    max_global: usize,
+    max_per_ip: usize,
+    state: Mutex<ConnLimiterState>,
+}
+
+pub(crate) struct ConnPermit {
+    limiter: Arc<ConnLimiter>,
+    ip: IpAddr,
+}
+
+impl ConnLimiter {
+    pub(crate) fn new(max_global: usize, max_per_ip: usize) -> Arc<Self> {
+        Arc::new(Self {
+            max_global,
+            max_per_ip,
+            state: Mutex::new(ConnLimiterState {
+                global: 0,
+                per_ip: HashMap::new(),
+            }),
+        })
+    }
+
+    pub(crate) fn try_acquire(self: &Arc<Self>, ip: IpAddr) -> Option<ConnPermit> {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let ip_cnt = st.per_ip.get(&ip).copied().unwrap_or(0);
+        if st.global >= self.max_global || ip_cnt >= self.max_per_ip {
+            return None;
+        }
+        st.global += 1;
+        st.per_ip.insert(ip, ip_cnt + 1);
+        Some(ConnPermit {
+            limiter: Arc::clone(self),
+            ip,
+        })
+    }
+}
+
+impl Drop for ConnPermit {
+    fn drop(&mut self) {
+        let mut st = self.limiter.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.global = st.global.saturating_sub(1);
+        if let Some(cnt) = st.per_ip.get_mut(&self.ip) {
+            if *cnt <= 1 {
+                st.per_ip.remove(&self.ip);
+            } else {
+                *cnt -= 1;
+            }
+        }
+    }
+}
+
+fn read_exact_tcp_deadline(
+    stream: &mut TcpStream,
+    mut buf: &mut [u8],
+    deadline: Instant,
+) -> io::Result<()> {
+    while !buf.is_empty() {
+        let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "TCP DNS deadline exceeded"));
+        };
+        if rem.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "TCP DNS deadline exceeded"));
+        }
+        stream.set_read_timeout(Some(rem))?;
+        let n = stream.read(buf)?;
+        if n == 0 {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "EOF"));
+        }
+        buf = &mut buf[n..];
+    }
+    Ok(())
+}
+
 fn serve_tcp_listener(
     listener: TcpListener,
     runtime: Arc<DnsRuntime>,
     gen_running: Arc<AtomicBool>,
     global_running: Arc<AtomicBool>,
 ) {
-    let active = Arc::new(AtomicUsize::new(0));
+    let limiter = ConnLimiter::new(MAX_TCP_CONNS, MAX_CONNS_PER_IP);
     while gen_running.load(Ordering::Relaxed) && global_running.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((stream, peer)) => {
-                if active.fetch_add(1, Ordering::AcqRel) >= MAX_TCP_CONNS {
-                    active.fetch_sub(1, Ordering::AcqRel);
+                let Some(permit) = limiter.try_acquire(peer.ip()) else {
                     drop(stream);
                     continue;
-                }
+                };
                 let rt_c = Arc::clone(&runtime);
-                let guard = InflightGuard(Arc::clone(&active));
                 let builder = std::thread::Builder::new().stack_size(DNS_WORKER_STACK_BYTES);
                 let _ = builder.spawn(move || {
-                    let _guard = guard;
+                    let _permit = permit;
                     let _ = handle_tcp_dns_conn(stream, peer.ip(), &rt_c);
                 });
             }
@@ -1440,13 +1523,18 @@ fn handle_tcp_dns_conn(
     runtime: &Arc<DnsRuntime>,
 ) -> io::Result<()> {
     stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+    stream.set_write_timeout(Some(TCP_FRAME_TIMEOUT))?;
     let _ = stream.set_nodelay(true);
+    let conn_deadline = Instant::now() + TCP_CONN_MAX_LIFETIME;
 
     for _ in 0..64 {
+        let now = Instant::now();
+        if now >= conn_deadline {
+            return Ok(());
+        }
+        let frame_deadline = (now + TCP_FRAME_TIMEOUT).min(conn_deadline);
         let mut len_buf = [0u8; 2];
-        if stream.read_exact(&mut len_buf).is_err() {
+        if read_exact_tcp_deadline(&mut stream, &mut len_buf, frame_deadline).is_err() {
             return Ok(());
         }
         let msg_len = u16::from_be_bytes(len_buf) as usize;
@@ -1454,7 +1542,7 @@ fn handle_tcp_dns_conn(
             return Ok(());
         }
         let mut msg = vec![0u8; msg_len];
-        stream.read_exact(&mut msg)?;
+        read_exact_tcp_deadline(&mut stream, &mut msg, frame_deadline)?;
         let res = runtime.resolve_query(&msg, client_ip);
         let resp_len = (res.wire.len() as u16).to_be_bytes();
         stream.write_all(&resp_len)?;
@@ -1700,5 +1788,28 @@ mod tests {
         mock_run.store(false, Ordering::Relaxed);
         let _ = mock_handle.join();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn conn_limiter_enforces_per_ip_and_global_caps() {
+        let limiter = ConnLimiter::new(5, 2);
+        let ip1: IpAddr = "192.168.10.10".parse().unwrap();
+        let ip2: IpAddr = "192.168.10.20".parse().unwrap();
+        let ip3: IpAddr = "192.168.10.30".parse().unwrap();
+
+        let p1 = limiter.try_acquire(ip1).expect("ip1 slot 1");
+        let p2 = limiter.try_acquire(ip1).expect("ip1 slot 2");
+        assert!(limiter.try_acquire(ip1).is_none(), "ip1 must cap at 2");
+
+        // Other LAN clients still acquire slots cleanly
+        let p3 = limiter.try_acquire(ip2).expect("ip2 slot 1");
+        let p4 = limiter.try_acquire(ip2).expect("ip2 slot 2");
+        let p5 = limiter.try_acquire(ip3).expect("ip3 slot 1 (global=5)");
+        assert!(limiter.try_acquire(ip3).is_none(), "global cap must block at 5");
+
+        // Dropping permits frees both per-IP and global capacity
+        drop(p1);
+        assert!(limiter.try_acquire(ip1).is_some(), "freed ip1 slot should re-acquire");
+        drop((p2, p3, p4, p5));
     }
 }
