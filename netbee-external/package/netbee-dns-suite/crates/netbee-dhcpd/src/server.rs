@@ -99,6 +99,39 @@ impl Default for ServerPorts {
     }
 }
 
+/// Simple token-bucket rate limiter throttling LAN DHCP starvation floods
+/// while allowing legitimate household bursts (up to 80 packets immediately, 40 pkt/s sustained).
+struct DhcpRateLimiter {
+    tokens: f64,
+    capacity: f64,
+    refill_per_sec: f64,
+    last_refill: Instant,
+}
+
+impl DhcpRateLimiter {
+    fn new(refill_per_sec: f64, capacity: f64) -> Self {
+        Self {
+            tokens: capacity,
+            capacity,
+            refill_per_sec,
+            last_refill: Instant::now(),
+        }
+    }
+
+    fn allow(&mut self) -> bool {
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.last_refill).as_secs_f64();
+        self.last_refill = now;
+        self.tokens = (self.tokens + elapsed * self.refill_per_sec).min(self.capacity);
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 /// Runs the DHCPv4 packet loop until `running` turns false, automatically
 /// rebinding when `reload_gen` increments or when the LAN interface appears.
 pub fn run_dhcp_server(
@@ -110,6 +143,7 @@ pub fn run_dhcp_server(
     let mut active_sock: Option<(UdpSocket, u64, String, u32)> = None;
     let mut last_sweep = Instant::now();
     let mut last_flush = Instant::now();
+    let mut limiter = DhcpRateLimiter::new(40.0, 80.0);
     let mut buf = [0u8; 2048];
 
     while running.load(Ordering::Relaxed) {
@@ -191,6 +225,13 @@ pub fn run_dhcp_server(
             continue;
         };
         if pkt.op != BOOTP_REQUEST {
+            continue;
+        }
+        if matches!(
+            pkt.msg_type,
+            DhcpMessageType::Discover | DhcpMessageType::Request | DhcpMessageType::Decline
+        ) && !limiter.allow()
+        {
             continue;
         }
 

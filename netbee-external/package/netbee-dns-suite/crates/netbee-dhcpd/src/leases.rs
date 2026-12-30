@@ -28,6 +28,11 @@ use crate::config::DhcpConfig;
 
 /// Quarantines a `DHCPDECLINE`d IPv4 address for 10 minutes to avoid conflict loops.
 const DECLINE_QUARANTINE_SECS: u64 = 600;
+/// Validity window during which a `DHCPOFFER` recipient may follow up with `DHCPDECLINE`.
+const PENDING_OFFER_TTL_SECS: u64 = 60;
+/// Upper bounds on transient offer/quarantine tracking tables to prevent memory churn.
+const MAX_PENDING_OFFERS: usize = 256;
+const MAX_DECLINED_IPS: usize = 256;
 /// Threshold separating battery-less RPi 5 cold-boot epoch (`1970`) from valid NTP wall time.
 const MIN_SANE_UNIX_SECS: u64 = 1_700_000_000;
 
@@ -114,6 +119,9 @@ pub struct DhcpRuntime {
     statics: HashMap<String, StaticLease>,
     /// Recently `DHCPDECLINE`d IPs keyed by IPv4 -> quarantine expiry unix timestamp.
     declined: HashMap<Ipv4Addr, u64>,
+    /// Recently offered IPs keyed by IPv4 -> (recipient MAC, expiry unix timestamp)
+    /// used to verify `DHCPDECLINE` ownership per RFC 2131 §4.3.3.
+    pending_offers: HashMap<Ipv4Addr, (String, u64)>,
     /// Last observed `now_unix_secs()` used to rebase 1970-epoch cold-boot leases when NTP steps.
     last_clock_secs: u64,
     /// True whenever in-memory leases differ from on-disk `leases.json`.
@@ -132,6 +140,7 @@ impl DhcpRuntime {
             dynamic: HashMap::new(),
             statics: HashMap::new(),
             declined: HashMap::new(),
+            pending_offers: HashMap::new(),
             last_clock_secs: now_unix_secs(),
             dirty: false,
             reload_gen: 1,
@@ -157,8 +166,23 @@ impl DhcpRuntime {
                     *exp = exp.saturating_add(delta);
                 }
             }
+            for (_, exp) in self.pending_offers.values_mut() {
+                if *exp < MIN_SANE_UNIX_SECS {
+                    *exp = exp.saturating_add(delta);
+                }
+            }
         }
         self.last_clock_secs = now;
+    }
+
+    fn record_pending_offer(&mut self, ip: Ipv4Addr, mac: String, now: u64) {
+        if self.pending_offers.len() >= MAX_PENDING_OFFERS {
+            self.pending_offers.retain(|_, (_, exp)| *exp > now);
+        }
+        if self.pending_offers.len() < MAX_PENDING_OFFERS {
+            self.pending_offers
+                .insert(ip, (mac, now.saturating_add(PENDING_OFFER_TTL_SECS)));
+        }
     }
 
     /// Drops dynamic leases that no longer belong to the active LAN subnet (e.g. after LAN IP change).
@@ -318,6 +342,7 @@ impl DhcpRuntime {
             .filter(|(_, l)| l.expires_unix <= now)
             .map(|(k, _)| k.clone())
             .collect();
+        self.pending_offers.retain(|_, (_, exp)| *exp > now);
 
         let mut events = Vec::with_capacity(expired_keys.len());
         for key in expired_keys {
@@ -349,29 +374,31 @@ impl DhcpRuntime {
         let lease_secs = self.config.v4.lease_duration;
 
         // 1. Static reservation always takes precedence.
-        if let Some(sl) = self.statics.get(&mac) {
+        if let Some(sl) = self.statics.get(&mac).cloned() {
             if let Ok(ip) = sl.ip.parse::<Ipv4Addr>() {
                 if self.is_usable_subnet_ip(ip) {
                     let host = if !sl.hostname.is_empty() {
-                        sl.hostname.clone()
+                        sl.hostname
                     } else {
                         client_hostname.to_string()
                     };
+                    self.record_pending_offer(ip, mac, now);
                     return Some((ip, host, lease_secs));
                 }
             }
         }
 
         // 2. Keep sticky existing dynamic lease if still inside the active pool.
-        if let Some(existing) = self.dynamic.get(&mac) {
+        if let Some(existing) = self.dynamic.get(&mac).cloned() {
             if existing.expires_unix > now {
                 if let Ok(ip) = existing.ip.parse::<Ipv4Addr>() {
                     if self.is_in_dynamic_pool(ip) && !self.is_ip_taken_by_other(ip, &mac, now) {
                         let host = if !client_hostname.is_empty() {
                             client_hostname.to_string()
                         } else {
-                            existing.hostname.clone()
+                            existing.hostname
                         };
+                        self.record_pending_offer(ip, mac, now);
                         return Some((ip, host, lease_secs));
                     }
                 }
@@ -381,12 +408,14 @@ impl DhcpRuntime {
         // 3. Honor client's requested IP if free and inside dynamic pool.
         if let Some(req_ip) = requested_ip {
             if self.is_in_dynamic_pool(req_ip) && !self.is_ip_taken_by_other(req_ip, &mac, now) {
+                self.record_pending_offer(req_ip, mac, now);
                 return Some((req_ip, client_hostname.to_string(), lease_secs));
             }
         }
 
         // 4. Deterministic hash-seeded scan across dynamic pool for sticky allocation.
         let ip = self.find_free_pool_ip(mac_bytes, &mac, now)?;
+        self.record_pending_offer(ip, mac, now);
         Some((ip, client_hostname.to_string(), lease_secs))
     }
 
@@ -457,6 +486,7 @@ impl DhcpRuntime {
             expires_unix,
         };
         self.dynamic.insert(mac.clone(), lease);
+        self.pending_offers.remove(&target_ip);
         self.dirty = true;
 
         let ev = LeaseEvent::Upsert {
@@ -485,7 +515,8 @@ impl DhcpRuntime {
         })
     }
 
-    /// Handles `DHCPDECLINE` by quarantining the conflicted IP and dropping any lease for it.
+    /// Handles `DHCPDECLINE` by verifying that the sender actually holds an active
+    /// dynamic lease or a recent `DHCPOFFER` for `declined_ip` before quarantining it.
     pub fn handle_decline(
         &mut self,
         mac_bytes: &[u8; 6],
@@ -495,24 +526,40 @@ impl DhcpRuntime {
         if !self.is_usable_subnet_ip(ip) {
             return None;
         }
-        let until = {
-            let now = now_unix_secs();
-            self.sync_clock(now);
-            now.saturating_add(DECLINE_QUARANTINE_SECS)
-        };
-        self.declined.insert(ip, until);
-
+        let now = now_unix_secs();
+        self.sync_clock(now);
         let mac = format_mac(mac_bytes);
-        if let Some(existing) = self.dynamic.get(&mac) {
-            if existing.ip == ip.to_string() {
-                let removed = self.dynamic.remove(&mac)?;
-                self.dirty = true;
-                return Some(LeaseEvent::Remove {
-                    mac: removed.mac,
-                    ip: removed.ip,
-                    is_static: false,
-                });
-            }
+        let ip_str = ip.to_string();
+
+        let owns_active = self
+            .dynamic
+            .get(&mac)
+            .is_some_and(|d| d.ip == ip_str && d.expires_unix > now);
+        let owns_offer = self
+            .pending_offers
+            .get(&ip)
+            .is_some_and(|(m, exp)| m == &mac && *exp > now);
+        if !owns_active && !owns_offer {
+            return None;
+        }
+
+        self.pending_offers.remove(&ip);
+        if self.declined.len() >= MAX_DECLINED_IPS {
+            self.declined.retain(|_, exp| *exp > now);
+        }
+        if self.declined.len() < MAX_DECLINED_IPS {
+            self.declined
+                .insert(ip, now.saturating_add(DECLINE_QUARANTINE_SECS));
+        }
+
+        if owns_active {
+            let removed = self.dynamic.remove(&mac)?;
+            self.dirty = true;
+            return Some(LeaseEvent::Remove {
+                mac: removed.mac,
+                ip: removed.ip,
+                is_static: false,
+            });
         }
         None
     }
@@ -623,6 +670,7 @@ impl DhcpRuntime {
     pub fn reset_dynamic_leases(&mut self) -> LeaseEvent {
         self.dynamic.clear();
         self.declined.clear();
+        self.pending_offers.clear();
         self.dirty = true;
         self.snapshot_event()
     }
@@ -826,6 +874,41 @@ mod tests {
         let rebased = rt.dynamic.get("02:11:22:33:44:55").unwrap();
         assert_eq!(rebased.expires_unix, ntp_now + 43_200);
         assert!(rt.dirty);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rejects_unauthenticated_dhcpdecline_and_allows_legitimate_owner() {
+        let (mut rt, dir) = temp_runtime();
+        let victim = [0x02, 0xaa, 0xbb, 0xcc, 0xdd, 0x01];
+        let attacker = [0x02, 0xaa, 0xbb, 0xcc, 0xdd, 0x99];
+
+        let (victim_ip, _, _) = rt.select_offer(&victim, None, "victim").unwrap();
+        rt.commit_request(&victim, Some(victim_ip), Ipv4Addr::UNSPECIFIED, "victim")
+            .unwrap();
+
+        // Spoofed DHCPDECLINE from unrelated MAC must NOT quarantine victim's IP or unoffered pool IPs
+        assert!(rt.handle_decline(&attacker, Some(victim_ip)).is_none());
+        assert!(rt.handle_decline(&attacker, Some(Ipv4Addr::new(192, 168, 10, 150))).is_none());
+        assert!(rt.declined.is_empty());
+        // Victim's T1 renewal still succeeds (no DHCPNAK)
+        assert!(rt
+            .commit_request(&victim, Some(victim_ip), victim_ip, "victim")
+            .is_ok());
+
+        // Legitimate owner declining its own active lease quarantines the IP and removes the lease
+        assert!(rt.handle_decline(&victim, Some(victim_ip)).is_some());
+        assert!(rt.declined.contains_key(&victim_ip));
+        assert!(rt
+            .commit_request(&victim, Some(victim_ip), Ipv4Addr::UNSPECIFIED, "victim")
+            .is_err());
+
+        // Legitimate client declining a pending DHCPOFFER also quarantines the offered IP
+        let (offered_ip, _, _) = rt.select_offer(&victim, None, "victim").unwrap();
+        assert_ne!(offered_ip, victim_ip);
+        assert!(rt.handle_decline(&victim, Some(offered_ip)).is_none());
+        assert!(rt.declined.contains_key(&offered_ip));
+
         let _ = fs::remove_dir_all(&dir);
     }
 }
