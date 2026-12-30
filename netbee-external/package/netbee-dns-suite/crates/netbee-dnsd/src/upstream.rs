@@ -164,6 +164,14 @@ struct BootstrapEntry {
     expires_at: Instant,
 }
 
+const MAX_IDLE_TLS_PER_UPSTREAM: usize = 4;
+const TLS_POOL_IDLE_TTL: Duration = Duration::from_secs(45);
+/// Global cap on concurrent detached upstream worker threads spawned by
+/// `execute_parallel` so single-upstream blackholing or LAN cache-miss bursts
+/// can never trigger `EAGAIN` / `panic = "abort"`.
+const MAX_PARALLEL_WORKERS: usize = 128;
+const PARALLEL_WORKER_STACK_BYTES: usize = 256 * 1024;
+
 /// Manages upstream forwarding, bootstrap IP resolution, and latency tracking.
 pub struct UpstreamPool {
     bootstrap_cache: RwLock<HashMap<String, BootstrapEntry>>,
@@ -172,6 +180,40 @@ pub struct UpstreamPool {
     ema_rtt_us: Mutex<HashMap<String, u64>>,
     /// Warm TLS 1.2/1.3 keep-alive connection pool shared across DoH and DoT queries.
     tls_pool: TlsConnPool,
+    /// Tracks active detached parallel upstream threads across all queries.
+    active_parallel_workers: Arc<AtomicUsize>,
+}
+
+struct ParallelWorkerPermit {
+    counter: Arc<AtomicUsize>,
+}
+
+impl ParallelWorkerPermit {
+    fn try_acquire(counter: &Arc<AtomicUsize>, limit: usize) -> Option<Self> {
+        let mut cur = counter.load(Ordering::Relaxed);
+        while cur < limit {
+            match counter.compare_exchange_weak(
+                cur,
+                cur + 1,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => {
+                    return Some(Self {
+                        counter: Arc::clone(counter),
+                    });
+                }
+                Err(actual) => cur = actual,
+            }
+        }
+        None
+    }
+}
+
+impl Drop for ParallelWorkerPermit {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 struct PooledSlot<T> {
@@ -180,9 +222,6 @@ struct PooledSlot<T> {
 }
 
 type TlsConnPool = Arc<Mutex<HashMap<String, Vec<PooledSlot<TlsClientStream>>>>>;
-
-const MAX_IDLE_TLS_PER_UPSTREAM: usize = 4;
-const TLS_POOL_IDLE_TTL: Duration = Duration::from_secs(45);
 
 /// Evicts expired idle connections across all upstream keys so sockets for
 /// rotated secondary IPs or replaced upstreams never linger past `ttl`.
@@ -243,6 +282,7 @@ impl UpstreamPool {
             rr_cursor: AtomicUsize::new(0),
             ema_rtt_us: Mutex::new(HashMap::new()),
             tls_pool: Arc::new(Mutex::new(HashMap::new())),
+            active_parallel_workers: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -364,34 +404,63 @@ impl UpstreamPool {
         let count = specs.len().min(6);
         let qbuf = Arc::new(query_wire.to_vec());
         let boot = Arc::new(bootstrap_raw.to_vec());
+        let deadline = Instant::now() + timeout;
 
-        // Resolve candidate IPs upfront so scoped worker threads share only owned values.
+        // Resolve candidate IPs upfront within the shared query deadline.
         let mut jobs = Vec::with_capacity(count);
         for spec in &specs[..count] {
-            let resolved = self.resolve_upstream_ips(spec, &boot, timeout);
+            let rem = deadline.saturating_duration_since(Instant::now());
+            if rem.is_zero() {
+                break;
+            }
+            let resolved = self.resolve_upstream_ips(spec, &boot, rem);
             jobs.push((spec.clone(), resolved));
         }
 
+        let first_fallback = jobs.first().cloned();
+        let mut spawned = 0usize;
         for (spec, resolved) in jobs {
+            let Some(permit) =
+                ParallelWorkerPermit::try_acquire(&self.active_parallel_workers, MAX_PARALLEL_WORKERS)
+            else {
+                continue;
+            };
             let tx_c = tx.clone();
             let q_c = Arc::clone(&qbuf);
             let pool_c = Arc::clone(&self.tls_pool);
-            std::thread::spawn(move || {
-                let res = match resolved {
-                    Ok(ips) => exchange_with_ips(&spec, &ips, &q_c, timeout, &pool_c)
-                        .map(|wire| (wire, spec.raw.clone())),
-                    Err(e) => Err(e),
-                };
-                let _ = tx_c.send(res);
-            });
+            let builder = std::thread::Builder::new().stack_size(PARALLEL_WORKER_STACK_BYTES);
+            if builder
+                .spawn(move || {
+                    let _permit = permit;
+                    let res = match resolved {
+                        Ok(ips) => exchange_with_ips(&spec, &ips, &q_c, deadline, &pool_c)
+                            .map(|wire| (wire, spec.raw.clone())),
+                        Err(e) => Err(e),
+                    };
+                    let _ = tx_c.send(res);
+                })
+                .is_ok()
+            {
+                spawned += 1;
+            }
         }
         drop(tx);
 
+        // If every parallel slot was busy (or OS thread creation failed), fall back to
+        // executing one candidate inline on the current bounded UDP/TCP worker thread.
+        if spawned == 0 {
+            if let Some((spec, resolved)) = first_fallback {
+                let ips = resolved?;
+                let wire = exchange_with_ips(&spec, &ips, &qbuf, deadline, &self.tls_pool)?;
+                return Ok((wire, spec.raw));
+            }
+            return Err("upstream parallel concurrency limit reached".to_string());
+        }
+
         let mut fallback_servfail: Option<(Vec<u8>, String)> = None;
         let mut last_err = "parallel upstreams failed".to_string();
-        let deadline = Instant::now() + timeout;
 
-        for _ in 0..count {
+        for _ in 0..spawned {
             let remain = deadline.saturating_duration_since(Instant::now());
             if remain.is_zero() {
                 break;
@@ -424,9 +493,10 @@ impl UpstreamPool {
         bootstrap_raw: &[String],
         timeout: Duration,
     ) -> Result<Vec<u8>, String> {
+        let deadline = Instant::now() + timeout;
         let ips = self.resolve_upstream_ips(spec, bootstrap_raw, timeout)?;
         let started = Instant::now();
-        let res = exchange_with_ips(spec, &ips, query_wire, timeout, &self.tls_pool);
+        let res = exchange_with_ips(spec, &ips, query_wire, deadline, &self.tls_pool);
         if res.is_ok() {
             let rtt_us = started.elapsed().as_micros() as u64;
             if let Ok(mut map) = self.ema_rtt_us.lock() {
@@ -563,28 +633,38 @@ fn exchange_with_ips(
     spec: &UpstreamSpec,
     ips: &[IpAddr],
     query_wire: &[u8],
-    timeout: Duration,
+    deadline: Instant,
     tls_pool: &TlsConnPool,
 ) -> Result<Vec<u8>, String> {
     let mut last_err = String::from("no upstream IP reachable");
     for &ip in ips.iter().take(2) {
+        let rem = deadline.saturating_duration_since(Instant::now());
+        if rem.is_zero() {
+            last_err = "upstream deadline exceeded".to_string();
+            break;
+        }
         let addr = SocketAddr::new(ip, spec.port);
         let res = match &spec.proto {
-            UpstreamProto::Udp => match exchange_udp(addr, query_wire, timeout) {
+            UpstreamProto::Udp => match exchange_udp(addr, query_wire, rem) {
                 Ok(resp) => {
                     // RFC 1035: retry over TCP automatically if upstream set TC (truncated) bit.
                     if parse_header(&resp).is_ok_and(|h| h.tc()) {
-                        exchange_tcp(addr, query_wire, timeout).or(Ok(resp))
+                        let tcp_rem = deadline.saturating_duration_since(Instant::now());
+                        if tcp_rem.is_zero() {
+                            Ok(resp)
+                        } else {
+                            exchange_tcp(addr, query_wire, tcp_rem).or(Ok(resp))
+                        }
                     } else {
                         Ok(resp)
                     }
                 }
                 Err(e) => Err(e),
             },
-            UpstreamProto::Tcp => exchange_tcp(addr, query_wire, timeout),
-            UpstreamProto::Dot => exchange_dot(addr, &spec.host, query_wire, timeout, tls_pool),
+            UpstreamProto::Tcp => exchange_tcp(addr, query_wire, rem),
+            UpstreamProto::Dot => exchange_dot(addr, &spec.host, query_wire, rem, tls_pool),
             UpstreamProto::Doh { path } => {
-                exchange_doh(addr, &spec.host, path, query_wire, timeout, tls_pool)
+                exchange_doh(addr, &spec.host, path, query_wire, rem, tls_pool)
             }
         };
         match res {
@@ -1006,5 +1086,20 @@ mod tests {
             .expect("fresh key must remain");
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].item, 4);
+    }
+
+    #[test]
+    fn parallel_worker_permit_enforces_cap_and_releases_on_drop() {
+        let counter = Arc::new(AtomicUsize::new(0));
+        let p1 = ParallelWorkerPermit::try_acquire(&counter, 2).expect("permit 1");
+        let p2 = ParallelWorkerPermit::try_acquire(&counter, 2).expect("permit 2");
+        assert!(ParallelWorkerPermit::try_acquire(&counter, 2).is_none());
+        assert_eq!(counter.load(Ordering::Acquire), 2);
+        drop(p1);
+        assert_eq!(counter.load(Ordering::Acquire), 1);
+        let p3 = ParallelWorkerPermit::try_acquire(&counter, 2).expect("permit 3");
+        drop(p2);
+        drop(p3);
+        assert_eq!(counter.load(Ordering::Acquire), 0);
     }
 }

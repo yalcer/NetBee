@@ -1331,6 +1331,24 @@ pub fn run_dns_listeners(runtime: Arc<DnsRuntime>, running: Arc<AtomicBool>) {
     }
 }
 
+const MAX_UDP_INFLIGHT: usize = 128;
+const DNS_WORKER_STACK_BYTES: usize = 512 * 1024;
+
+struct InflightGuard(Arc<AtomicUsize>);
+
+impl Drop for InflightGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn send_overload_servfail(sock: &UdpSocket, packet: &[u8], peer: SocketAddr) {
+    if let Ok(q) = parse_query(packet) {
+        let wire = build_empty_response(&q, RCODE_SERVFAIL);
+        let _ = sock.send_to(&wire, peer);
+    }
+}
+
 fn serve_udp_socket(
     sock: UdpSocket,
     runtime: Arc<DnsRuntime>,
@@ -1354,27 +1372,31 @@ fn serve_udp_socket(
         };
 
         let packet = buf[..len].to_vec();
-        if inflight.fetch_add(1, Ordering::AcqRel) < 128 {
+        if inflight.fetch_add(1, Ordering::AcqRel) < MAX_UDP_INFLIGHT {
             let rt_c = Arc::clone(&runtime);
             let sock_c = Arc::clone(&sock);
-            let inf_c = Arc::clone(&inflight);
-            std::thread::spawn(move || {
-                let max_udp = parse_query(&packet)
-                    .map(|q| q.edns_udp_size as usize)
-                    .unwrap_or(512);
-                let res = rt_c.resolve_query(&packet, peer.ip());
-                let wire = truncate_udp_response(&res.wire, max_udp);
-                let _ = sock_c.send_to(&wire, peer);
-                inf_c.fetch_sub(1, Ordering::AcqRel);
-            });
+            let guard = InflightGuard(Arc::clone(&inflight));
+            let builder = std::thread::Builder::new().stack_size(DNS_WORKER_STACK_BYTES);
+            if builder
+                .spawn(move || {
+                    let _guard = guard;
+                    let max_udp = parse_query(&packet)
+                        .map(|q| q.edns_udp_size as usize)
+                        .unwrap_or(512);
+                    let res = rt_c.resolve_query(&packet, peer.ip());
+                    let wire = truncate_udp_response(&res.wire, max_udp);
+                    let _ = sock_c.send_to(&wire, peer);
+                })
+                .is_err()
+            {
+                // Never panic under panic="abort" or block the receive loop on thread exhaustion.
+                send_overload_servfail(&sock, &buf[..len], peer);
+            }
         } else {
             inflight.fetch_sub(1, Ordering::AcqRel);
-            let max_udp = parse_query(&packet)
-                .map(|q| q.edns_udp_size as usize)
-                .unwrap_or(512);
-            let res = runtime.resolve_query(&packet, peer.ip());
-            let wire = truncate_udp_response(&res.wire, max_udp);
-            let _ = sock.send_to(&wire, peer);
+            // Shed load immediately with a lightweight SERVFAIL instead of stalling the
+            // single UDP receive thread on synchronous upstream I/O.
+            send_overload_servfail(&sock, &packet, peer);
         }
     }
 }
@@ -1395,10 +1417,11 @@ fn serve_tcp_listener(
                     continue;
                 }
                 let rt_c = Arc::clone(&runtime);
-                let act_c = Arc::clone(&active);
-                std::thread::spawn(move || {
+                let guard = InflightGuard(Arc::clone(&active));
+                let builder = std::thread::Builder::new().stack_size(DNS_WORKER_STACK_BYTES);
+                let _ = builder.spawn(move || {
+                    let _guard = guard;
                     let _ = handle_tcp_dns_conn(stream, peer.ip(), &rt_c);
-                    act_c.fetch_sub(1, Ordering::AcqRel);
                 });
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
