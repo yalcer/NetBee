@@ -83,6 +83,39 @@ pub struct RateAggregator {
     prev_flows: HashMap<FlowKey, PrevRate>,
 }
 
+/// Flows idle for more than 30 seconds are excluded from live snapshots and counts.
+const FLOW_STALE_NS: u64 = 30_000_000_000;
+
+#[cfg(unix)]
+#[repr(C)]
+struct Timespec {
+    tv_sec: i64,
+    tv_nsec: i64,
+}
+
+#[cfg(unix)]
+extern "C" {
+    fn clock_gettime(clk_id: i32, tp: *mut Timespec) -> i32;
+}
+
+/// Returns `CLOCK_MONOTONIC` nanoseconds matching `bpf_ktime_get_ns()`.
+pub fn monotonic_now_ns() -> u64 {
+    #[cfg(unix)]
+    unsafe {
+        const CLOCK_MONOTONIC: i32 = 1;
+        let mut ts = Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        if clock_gettime(CLOCK_MONOTONIC, &mut ts) == 0 && ts.tv_sec >= 0 && ts.tv_nsec >= 0 {
+            return (ts.tv_sec as u64)
+                .saturating_mul(1_000_000_000)
+                .saturating_add(ts.tv_nsec as u64);
+        }
+    }
+    0
+}
+
 impl RateAggregator {
     pub fn new() -> Self {
         Self {
@@ -91,6 +124,7 @@ impl RateAggregator {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn build_snapshot(
         &mut self,
         iface: &str,
@@ -100,13 +134,22 @@ impl RateAggregator {
         raw_devices: &[(DeviceKey, DeviceCounters)],
         raw_flows: &[(FlowKey, FlowMeta)],
         now: Instant,
+        now_mono_ns: u64,
     ) -> FullSnapshot {
-        // Count active flows per LAN MAC & build top-100 flow snapshots
+        // Filter stale LRU entries (>30s idle), compute live rates without allocating
+        // strings, rank top-100 flows by live throughput then total bytes, and allocate
+        // FlowSnapshot strings only for the final top 100.
         let mut flows_per_mac: HashMap<[u8; 6], u32> = HashMap::new();
-        let mut flow_snaps: Vec<FlowSnapshot> = Vec::with_capacity(raw_flows.len().min(256));
-        let mut next_prev_flows: HashMap<FlowKey, PrevRate> = HashMap::with_capacity(raw_flows.len());
+        let mut ranked: Vec<(usize, u64, u64, u64)> = Vec::with_capacity(raw_flows.len().min(512));
+        let mut next_prev_flows: HashMap<FlowKey, PrevRate> = HashMap::with_capacity(raw_flows.len().min(2048));
 
-        for (fk, fm) in raw_flows {
+        for (idx, (fk, fm)) in raw_flows.iter().enumerate() {
+            if now_mono_ns > 0
+                && fm.last_seen_ns > 0
+                && now_mono_ns.saturating_sub(fm.last_seen_ns) > FLOW_STALE_NS
+            {
+                continue;
+            }
             *flows_per_mac.entry(fm.lan_mac).or_insert(0) += 1;
             let (rx_bps, tx_bps) = compute_rate(self.prev_flows.get(fk), fm.rx_bytes, fm.tx_bytes, now);
             next_prev_flows.insert(
@@ -117,14 +160,36 @@ impl RateAggregator {
                     at: now,
                 },
             );
-            let lan_mac = DeviceKey::from_mac(fm.lan_mac).format_mac();
+            let total_bytes = fm.rx_bytes.saturating_add(fm.tx_bytes);
+            ranked.push((idx, rx_bps, tx_bps, total_bytes));
+        }
+        self.prev_flows = next_prev_flows;
+
+        // Sort raw tuples by live throughput desc, then total bytes desc, and keep top 100
+        if ranked.len() > 100 {
+            ranked.select_nth_unstable_by(99, |a, b| {
+                let rate_b = b.1.saturating_add(b.2);
+                let rate_a = a.1.saturating_add(a.2);
+                rate_b.cmp(&rate_a).then_with(|| b.3.cmp(&a.3))
+            });
+            ranked.truncate(100);
+        }
+        ranked.sort_by(|a, b| {
+            let rate_b = b.1.saturating_add(b.2);
+            let rate_a = a.1.saturating_add(a.2);
+            rate_b.cmp(&rate_a).then_with(|| b.3.cmp(&a.3))
+        });
+
+        let mut flow_snaps: Vec<FlowSnapshot> = Vec::with_capacity(ranked.len());
+        for (idx, rx_bps, tx_bps, _) in ranked {
+            let (fk, fm) = &raw_flows[idx];
             flow_snaps.push(FlowSnapshot {
                 lan_ip: fk.lan_ip_string(),
                 rem_ip: fk.rem_ip_string(),
                 lan_port: fk.lan_port,
                 rem_port: fk.rem_port,
                 proto: proto_to_str(fk.proto).to_string(),
-                lan_mac,
+                lan_mac: DeviceKey::from_mac(fm.lan_mac).format_mac(),
                 rx_bytes: fm.rx_bytes,
                 tx_bytes: fm.tx_bytes,
                 rx_bps,
@@ -137,17 +202,6 @@ impl RateAggregator {
                 reason: reason_to_str(fm.reason).to_string(),
             });
         }
-        self.prev_flows = next_prev_flows;
-
-        // Sort flows by live throughput desc, then total bytes desc, and keep top 100
-        flow_snaps.sort_by(|a, b| {
-            let rate_b = b.rx_bps.saturating_add(b.tx_bps);
-            let rate_a = a.rx_bps.saturating_add(a.tx_bps);
-            rate_b
-                .cmp(&rate_a)
-                .then_with(|| (b.rx_bytes + b.tx_bytes).cmp(&(a.rx_bytes + a.tx_bytes)))
-        });
-        flow_snaps.truncate(100);
 
         let mut tins = TinTotals::default();
         let mut dev_snaps: Vec<DeviceSnapshot> = Vec::with_capacity(raw_devices.len());
@@ -327,12 +381,14 @@ mod tests {
     fn computes_bps_and_serializes_clean_json() {
         let mut agg = RateAggregator::new();
         let dk = DeviceKey::from_mac([0x02, 0x00, 0x5e, 0x10, 0x00, 0x01]);
-        let mut dc = DeviceCounters::default();
-        dc.rx_bytes = 1_000_000;
-        dc.tx_bytes = 500_000;
-        dc.tin_voice_bytes = 250_000;
-        dc.tin_be_bytes = 1_250_000;
-        dc.ipv4 = u32::from_ne_bytes([192, 168, 10, 100]);
+        let mut dc = DeviceCounters {
+            rx_bytes: 1_000_000,
+            tx_bytes: 500_000,
+            tin_voice_bytes: 250_000,
+            tin_be_bytes: 1_250_000,
+            ipv4: u32::from_ne_bytes([192, 168, 10, 100]),
+            ..DeviceCounters::default()
+        };
 
         let mut policies = HashMap::new();
         policies.insert(
@@ -349,14 +405,14 @@ mod tests {
         };
 
         let t0 = Instant::now();
-        let s0 = agg.build_snapshot("eth0", true, &cfg, &policies, &[(dk, dc)], &[], t0);
+        let s0 = agg.build_snapshot("eth0", true, &cfg, &policies, &[(dk, dc)], &[], t0, 0);
         assert_eq!(s0.devices[0].rx_bps, 0);
 
         // +1 MB download in 1 second = 8,000,000 bps (8 Mbps)
         dc.rx_bytes += 1_000_000;
         dc.tx_bytes += 250_000;
         let t1 = t0 + Duration::from_secs(1);
-        let s1 = agg.build_snapshot("eth0", true, &cfg, &policies, &[(dk, dc)], &[], t1);
+        let s1 = agg.build_snapshot("eth0", true, &cfg, &policies, &[(dk, dc)], &[], t1, 0);
         assert_eq!(s1.devices[0].rx_bps, 8_000_000);
         assert_eq!(s1.devices[0].tx_bps, 2_000_000);
         assert_eq!(s1.devices[0].policy, "gaming");
@@ -366,5 +422,49 @@ mod tests {
         assert!(json.contains("\"ok\":true"));
         assert!(json.contains("\"rx_bps\":8000000"));
         assert!(json.contains("\"policy\":\"gaming\""));
+    }
+
+    #[test]
+    fn filters_stale_flows_and_ranks_top_100() {
+        let mut agg = RateAggregator::new();
+        let cfg = EngineConfig::default();
+        let policies = HashMap::new();
+        let now_ns: u64 = 100_000_000_000; // 100s monotonic
+
+        let mut flows = Vec::new();
+        // 1 stale flow (last seen 60s ago -> must be excluded)
+        let stale_fk = FlowKey {
+            family: 4,
+            proto: 6,
+            rem_port: 9999,
+            ..FlowKey::default()
+        };
+        let stale_fm = FlowMeta {
+            last_seen_ns: now_ns - 60_000_000_000,
+            rx_bytes: 999_999_999,
+            ..FlowMeta::default()
+        };
+        flows.push((stale_fk, stale_fm));
+
+        // 120 active flows -> only top 100 by bytes returned
+        for i in 1u16..=120 {
+            let fk = FlowKey {
+                family: 4,
+                proto: 6,
+                rem_port: 1000 + i,
+                ..FlowKey::default()
+            };
+            let fm = FlowMeta {
+                last_seen_ns: now_ns - 1_000_000_000,
+                rx_bytes: (i as u64) * 1000,
+                ..FlowMeta::default()
+            };
+            flows.push((fk, fm));
+        }
+
+        let snap = agg.build_snapshot("eth0", true, &cfg, &policies, &[], &flows, Instant::now(), now_ns);
+        assert_eq!(snap.flows.len(), 100);
+        assert_eq!(snap.flows[0].rem_port, 1120);
+        assert!(snap.flows.iter().all(|f| f.rem_port != 9999), "stale flow leaked into snapshot");
     }
 }

@@ -165,6 +165,7 @@ struct parsed_pkt {
 	__u32 l3_off;
 	__u32 ipv4_lan;
 	__u8 cur_dscp;
+	__u8 is_frag;
 	__u8 ok;
 };
 
@@ -183,11 +184,20 @@ static __always_inline void add_tin_bytes(struct device_counters *dc, __u8 dscp,
 
 static __always_inline void parse_packet(struct __sk_buff *skb, int is_ingress, struct parsed_pkt *out)
 {
+	__builtin_memset(out, 0, sizeof(*out));
+
+	// Pull L2+VLAN+L3+L4 headers (up to 96 B) into linear SKB memory when GRO or
+	// PPPoE/tunnel decapsulation leaves headers in paged fragments.
+	__u32 pull_len = skb->len < 96 ? skb->len : 96;
+	if ((long)skb->data_end - (long)skb->data < (long)pull_len && pull_len > 0) {
+		if (bpf_skb_pull_data(skb, pull_len) < 0)
+			return;
+	}
+
 	void *data = (void *)(long)skb->data;
 	void *data_end = (void *)(long)skb->data_end;
 	struct ethhdr *eth = data;
 
-	__builtin_memset(out, 0, sizeof(*out));
 	if ((void *)(eth + 1) > data_end)
 		return;
 
@@ -217,6 +227,9 @@ static __always_inline void parse_packet(struct __sk_buff *skb, int is_ingress, 
 		out->fk.family = 4;
 		out->fk.proto = iph->protocol;
 		out->cur_dscp = (iph->tos >> 2) & 0x3f;
+		// Non-first IPv4 fragments carry payload bytes at L4 offset, not TCP/UDP headers.
+		if ((iph->frag_off & bpf_htons(0x1FFF)) != 0)
+			out->is_frag = 1;
 		if (is_ingress) {
 			__builtin_memcpy(out->fk.lan_ip, &iph->saddr, 4);
 			__builtin_memcpy(out->fk.rem_ip, &iph->daddr, 4);
@@ -247,26 +260,28 @@ static __always_inline void parse_packet(struct __sk_buff *skb, int is_ingress, 
 		return;
 	}
 
-	if (out->fk.proto == IPPROTO_TCP) {
-		struct tcphdr *tcph = data + off;
-		if ((void *)(tcph + 1) <= data_end) {
-			if (is_ingress) {
-				out->fk.lan_port = bpf_ntohs(tcph->source);
-				out->fk.rem_port = bpf_ntohs(tcph->dest);
-			} else {
-				out->fk.lan_port = bpf_ntohs(tcph->dest);
-				out->fk.rem_port = bpf_ntohs(tcph->source);
+	if (!out->is_frag) {
+		if (out->fk.proto == IPPROTO_TCP) {
+			struct tcphdr *tcph = data + off;
+			if ((void *)(tcph + 1) <= data_end) {
+				if (is_ingress) {
+					out->fk.lan_port = bpf_ntohs(tcph->source);
+					out->fk.rem_port = bpf_ntohs(tcph->dest);
+				} else {
+					out->fk.lan_port = bpf_ntohs(tcph->dest);
+					out->fk.rem_port = bpf_ntohs(tcph->source);
+				}
 			}
-		}
-	} else if (out->fk.proto == IPPROTO_UDP) {
-		struct udphdr *udph = data + off;
-		if ((void *)(udph + 1) <= data_end) {
-			if (is_ingress) {
-				out->fk.lan_port = bpf_ntohs(udph->source);
-				out->fk.rem_port = bpf_ntohs(udph->dest);
-			} else {
-				out->fk.lan_port = bpf_ntohs(udph->dest);
-				out->fk.rem_port = bpf_ntohs(udph->source);
+		} else if (out->fk.proto == IPPROTO_UDP) {
+			struct udphdr *udph = data + off;
+			if ((void *)(udph + 1) <= data_end) {
+				if (is_ingress) {
+					out->fk.lan_port = bpf_ntohs(udph->source);
+					out->fk.rem_port = bpf_ntohs(udph->dest);
+				} else {
+					out->fk.lan_port = bpf_ntohs(udph->dest);
+					out->fk.rem_port = bpf_ntohs(udph->source);
+				}
 			}
 		}
 	}
@@ -486,8 +501,21 @@ int netbee_lan_ingress(struct __sk_buff *skb)
 	__u64 pkt_len = (__u64)skb->len;
 	__u16 len16 = pkt_len > 65535 ? 65535 : (__u16)pkt_len;
 
+	// Skip flow-table insertion and port-based DSCP promotion for non-first IPv4
+	// fragments so payload bytes can neither pollute flow_state nor spoof priority ports.
+	if (pkt.is_frag) {
+		struct device_counters *dc = bpf_map_lookup_elem(&device_stats, &dk);
+		if (dc) {
+			dc->tx_bytes += pkt_len;
+			dc->tx_packets += 1;
+			dc->last_seen_ns = now;
+			add_tin_bytes(dc, DSCP_CS0, pkt_len);
+		}
+		return TC_ACT_OK;
+	}
+
 	// Update per-flow EWMA packet length, PPS window, and byte/packet totals
-	struct flow_meta *fm = bpf_map_lookup_elem(&flow_state, &pkt.fk);
+	struct flow_meta *fm = pkt.is_frag ? NULL : bpf_map_lookup_elem(&flow_state, &pkt.fk);
 	if (!fm) {
 		struct flow_meta init_fm = {};
 		init_fm.tx_bytes = pkt_len;
@@ -581,7 +609,7 @@ int netbee_lan_egress(struct __sk_buff *skb)
 	__u64 pkt_len = (__u64)skb->len;
 	__u8 eff_dscp = pkt.cur_dscp;
 
-	struct flow_meta *fm = bpf_map_lookup_elem(&flow_state, &pkt.fk);
+	struct flow_meta *fm = pkt.is_frag ? NULL : bpf_map_lookup_elem(&flow_state, &pkt.fk);
 	if (fm) {
 		fm->rx_bytes += pkt_len;
 		fm->rx_packets += 1;

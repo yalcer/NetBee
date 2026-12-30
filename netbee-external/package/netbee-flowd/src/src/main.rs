@@ -16,19 +16,23 @@ mod aggregator;
 mod libbpf;
 mod types;
 
-use aggregator::{json_escape, serialize_snapshot, FullSnapshot, RateAggregator};
+use aggregator::{json_escape, monotonic_now_ns, serialize_snapshot, FullSnapshot, RateAggregator};
 use libbpf::BpfEngine;
 use std::collections::HashMap;
 use std::env;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use types::{parse_mac, profile_from_str, DeviceKey, DevicePolicy, EngineConfig, POLICY_AUTO};
+
+const MAX_IPC_LINE_BYTES: u64 = 4096;
+const FLOW_STATE_MAX_SCAN: usize = 16384;
 
 static RUNNING: AtomicBool = AtomicBool::new(true);
 
@@ -45,7 +49,6 @@ const SIGINT: i32 = 2;
 const SIGTERM: i32 = 15;
 
 struct SharedState {
-    engine: BpfEngine,
     config: EngineConfig,
     policies: HashMap<DeviceKey, DevicePolicy>,
     latest: FullSnapshot,
@@ -110,7 +113,7 @@ fn extract_json_u64(line: &str, key: &str) -> Option<u64> {
 }
 
 #[cfg(not(test))]
-fn handle_client(stream: UnixStream, state: &Arc<Mutex<SharedState>>) {
+fn handle_client(stream: UnixStream, engine: &Arc<BpfEngine>, state: &Arc<Mutex<SharedState>>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
 
@@ -118,7 +121,7 @@ fn handle_client(stream: UnixStream, state: &Arc<Mutex<SharedState>>) {
         Ok(s) => s,
         Err(_) => return,
     };
-    let mut reader = BufReader::new(stream);
+    let mut reader = BufReader::new(stream.take(MAX_IPC_LINE_BYTES));
     let mut line = String::new();
     if reader.read_line(&mut line).unwrap_or(0) == 0 {
         return;
@@ -147,7 +150,7 @@ fn handle_client(stream: UnixStream, state: &Arc<Mutex<SharedState>>) {
                     st.config.game_min_pps = (pps as u32).clamp(4, 200);
                 }
                 let cfg = st.config;
-                match st.engine.set_config(&cfg) {
+                match engine.set_config(&cfg) {
                     Ok(()) => {
                         st.latest.dscp_enabled = cfg.dscp_enabled != 0;
                         st.latest.bulk_threshold_mb = cfg.bulk_threshold_bytes / (1024 * 1024);
@@ -169,7 +172,7 @@ fn handle_client(stream: UnixStream, state: &Arc<Mutex<SharedState>>) {
                         let dk = DeviceKey::from_mac(mac);
                         let res = if profile == POLICY_AUTO {
                             st.policies.remove(&dk);
-                            st.engine.set_device_policy(&dk, None)
+                            engine.set_device_policy(&dk, None)
                         } else {
                             let pol = DevicePolicy {
                                 profile,
@@ -177,7 +180,7 @@ fn handle_client(stream: UnixStream, state: &Arc<Mutex<SharedState>>) {
                                 pad: [0; 6],
                             };
                             st.policies.insert(dk, pol);
-                            st.engine.set_device_policy(&dk, Some(&pol))
+                            engine.set_device_policy(&dk, Some(&pol))
                         };
                         match res {
                             Ok(()) => "{\"ok\":true}".to_string(),
@@ -193,7 +196,7 @@ fn handle_client(stream: UnixStream, state: &Arc<Mutex<SharedState>>) {
             Ok(mut st) => {
                 let keys: Vec<DeviceKey> = st.policies.keys().copied().collect();
                 for k in keys {
-                    let _ = st.engine.set_device_policy(&k, None);
+                    let _ = engine.set_device_policy(&k, None);
                 }
                 st.policies.clear();
                 "{\"ok\":true}".to_string()
@@ -209,7 +212,7 @@ fn handle_client(stream: UnixStream, state: &Arc<Mutex<SharedState>>) {
 }
 
 #[cfg(not(test))]
-fn main() {
+fn main() -> ExitCode {
     let mut iface = "eth0".to_string();
     let mut bpf_path = "/usr/lib/netbee/flowd_tc.bpf.o".to_string();
     let mut sock_path = "/run/netbee-flowd.sock".to_string();
@@ -240,10 +243,10 @@ fn main() {
     }
 
     let engine = match BpfEngine::load_and_attach(&iface, &bpf_path) {
-        Ok(e) => e,
+        Ok(e) => Arc::new(e),
         Err(err) => {
             eprintln!("netbee-flowd: failed to initialize eBPF on {}: {}", iface, err);
-            std::process::exit(1);
+            return ExitCode::FAILURE;
         }
     };
 
@@ -252,7 +255,8 @@ fn main() {
         Ok(l) => l,
         Err(err) => {
             eprintln!("netbee-flowd: failed to bind {}: {}", sock_path, err);
-            std::process::exit(1);
+            // Returning ExitCode instead of process::exit(1) runs BpfEngine::drop() cleanly.
+            return ExitCode::FAILURE;
         }
     };
     let _ = fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o600));
@@ -260,17 +264,27 @@ fn main() {
 
     let cfg = EngineConfig::default();
     let mut agg = RateAggregator::new();
-    let init_snap = agg.build_snapshot(&iface, engine.is_attached(), &cfg, &HashMap::new(), &[], &[], Instant::now());
+    let init_snap = agg.build_snapshot(
+        &iface,
+        engine.is_attached(),
+        &cfg,
+        &HashMap::new(),
+        &[],
+        &[],
+        Instant::now(),
+        monotonic_now_ns(),
+    );
 
     let shared = Arc::new(Mutex::new(SharedState {
-        engine,
         config: cfg,
         policies: HashMap::new(),
         latest: init_snap,
     }));
 
-    // Background 1-second eBPF map sampler (keeps /run/netbee-flowd.sock responses <0.5ms)
+    // Background 1-second eBPF map sampler: performs all kernel map scans and snapshot
+    // construction OUTSIDE SharedState lock so IPC snapshot queries stay sub-millisecond.
     let poll_state = Arc::clone(&shared);
+    let poll_engine = Arc::clone(&engine);
     let poll_iface = iface.clone();
     let sampler = thread::spawn(move || {
         while RUNNING.load(Ordering::SeqCst) {
@@ -278,18 +292,23 @@ fn main() {
             if !RUNNING.load(Ordering::SeqCst) {
                 break;
             }
+            let raw_devs = poll_engine.read_device_stats();
+            let raw_flows = poll_engine.read_flows(FLOW_STATE_MAX_SCAN);
+            let (cfg_snap, pol_snap) = match poll_state.lock() {
+                Ok(st) => (st.config, st.policies.clone()),
+                Err(_) => continue,
+            };
+            let snap = agg.build_snapshot(
+                &poll_iface,
+                poll_engine.is_attached(),
+                &cfg_snap,
+                &pol_snap,
+                &raw_devs,
+                &raw_flows,
+                Instant::now(),
+                monotonic_now_ns(),
+            );
             if let Ok(mut st) = poll_state.lock() {
-                let raw_devs = st.engine.read_device_stats();
-                let raw_flows = st.engine.read_flows(2048);
-                let snap = agg.build_snapshot(
-                    &poll_iface,
-                    st.engine.is_attached(),
-                    &st.config,
-                    &st.policies,
-                    &raw_devs,
-                    &raw_flows,
-                    Instant::now(),
-                );
                 st.latest = snap;
             }
         }
@@ -298,7 +317,7 @@ fn main() {
     while RUNNING.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, _)) => {
-                handle_client(stream, &shared);
+                handle_client(stream, &engine, &shared);
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(25));
@@ -311,6 +330,7 @@ fn main() {
 
     let _ = sampler.join();
     let _ = fs::remove_file(&sock_path);
+    ExitCode::SUCCESS
 }
 
 #[cfg(test)]

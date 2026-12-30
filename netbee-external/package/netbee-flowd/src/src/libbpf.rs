@@ -117,9 +117,12 @@ pub struct BpfEngine {
     attached_egress: bool,
 }
 
-// Safety: BpfEngine is exclusively owned inside Arc<Mutex<SharedState>>, so
-// libbpf handle and map fd calls are always serialized across threads.
+// Safety: BpfEngine is shared via Arc<BpfEngine>. All runtime map operations
+// (`bpf_map_lookup_elem`, `bpf_map_update_elem`, `bpf_map_delete_elem`,
+// `bpf_map_get_next_key`) are kernel-synchronized syscalls on immutable fds, and
+// `obj` is closed exclusively in Drop when the last Arc reference is released.
 unsafe impl Send for BpfEngine {}
+unsafe impl Sync for BpfEngine {}
 
 impl BpfEngine {
     #[cfg(not(test))]
