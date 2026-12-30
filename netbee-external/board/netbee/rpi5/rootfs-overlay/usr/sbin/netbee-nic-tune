@@ -116,6 +116,11 @@ tune_one() {
 
 	disable_dev_pm "$iface"
 
+	# TODO(netbee-nic-tune): On RPi 5 BCM54213PE (eth0), running `ethtool --set-eee`
+	# before `tune_ring_buffers` (`ethtool -G` resets macb/PHY) and leaving EEE link modes
+	# advertised can trigger 1-2 extra PHY autonegotiation link flaps (~10s) right after boot.
+	# Deferring change until explicitly requested: reorder `tune_ring_buffers` before
+	# `--set-eee` and skip `--set-eee` if EEE is already disabled.
 	if command -v ethtool >/dev/null 2>&1; then
 		# Disable Energy Efficient Ethernet (EEE) to prevent 1000->100 Mbps link downshifts
 		ethtool --set-eee "$iface" eee off >/dev/null 2>&1 || true
