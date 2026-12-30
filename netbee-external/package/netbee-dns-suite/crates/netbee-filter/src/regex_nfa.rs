@@ -149,19 +149,10 @@ impl NfaRegex {
         Self::compile(&rx)
     }
 
-    /// Evaluates whether `haystack` (assumed lowercase domain) matches the NFA.
+    /// Evaluates whether `haystack` (assumed lowercase domain) matches the NFA
+    /// in a single linear O(n * m) Thompson pass with one reusable scratch allocation.
     pub fn is_match(&self, haystack: &str) -> bool {
         let bytes = haystack.as_bytes();
-        let max_start = if self.anchored_start { 0 } else { bytes.len() };
-        for start_idx in 0..=max_start {
-            if self.matches_from(bytes, start_idx) {
-                return true;
-            }
-        }
-        false
-    }
-
-    fn matches_from(&self, bytes: &[u8], start_idx: usize) -> bool {
         let n = self.states.len();
         let mut cur = Vec::with_capacity(16);
         let mut next = Vec::with_capacity(16);
@@ -171,13 +162,13 @@ impl NfaRegex {
             gen: 1,
         };
 
-        self.add_state(self.start, bytes, start_idx, &mut cur, &mut scratch);
+        self.add_state(self.start, bytes, 0, &mut cur, &mut scratch);
 
-        for pos in start_idx..=bytes.len() {
+        for pos in 0..=bytes.len() {
             if cur.iter().any(|&s| matches!(self.states[s], State::Match)) {
                 return true;
             }
-            if pos == bytes.len() || cur.is_empty() {
+            if pos == bytes.len() {
                 break;
             }
             let b = bytes[pos].to_ascii_lowercase();
@@ -193,6 +184,11 @@ impl NfaRegex {
                         self.add_state(target, bytes, pos + 1, &mut next, &mut scratch);
                     }
                 }
+            }
+            if !self.anchored_start {
+                self.add_state(self.start, bytes, pos + 1, &mut next, &mut scratch);
+            } else if next.is_empty() {
+                break;
             }
             std::mem::swap(&mut cur, &mut next);
         }
@@ -633,16 +629,17 @@ impl Compiler {
                         if seq.is_empty() && extra == 0 {
                             return self.emit(&Ast::Empty);
                         }
-                        let (mut start, mut exits) = if seq.is_empty() {
+                        let (start, mut exits, remaining) = if seq.is_empty() {
                             let (is, ie) = self.emit(inner)?;
                             let sp = self.push(State::Split(is, usize::MAX))?;
                             let mut ex = ie;
                             ex.push((sp, true));
-                            return Ok((sp, ex));
+                            (sp, ex, extra.saturating_sub(1))
                         } else {
-                            self.emit(&Ast::Concat(seq))?
+                            let (s, e) = self.emit(&Ast::Concat(seq))?;
+                            (s, e, extra)
                         };
-                        for _ in 0..extra {
+                        for _ in 0..remaining {
                             let (is, ie) = self.emit(inner)?;
                             let sp = self.push(State::Split(is, usize::MAX))?;
                             self.patch(&exits, sp);
@@ -650,7 +647,6 @@ impl Compiler {
                             next_exits.push((sp, true));
                             exits = next_exits;
                         }
-                        let _ = &mut start;
                         Ok((start, exits))
                     }
                 }
@@ -676,6 +672,15 @@ mod tests {
         assert!(wc.is_match("redlib.catsarch.com"));
         assert!(wc.is_match("sub.redlib.org"));
         assert!(!wc.is_match("notredlib.com"));
+
+        // `{0,n}` repeat compilation and linear unanchored matching
+        let r03 = NfaRegex::compile("^a{0,3}b$").unwrap();
+        assert!(r03.is_match("b"));
+        assert!(r03.is_match("ab"));
+        assert!(r03.is_match("aab"));
+        assert!(r03.is_match("aaab"));
+        assert!(!r03.is_match("aaaab"));
+        assert!(NfaRegex::compile(r"track[0-9]{0,2}\.io").unwrap().is_match("cdn.track42.io"));
     }
 
     #[test]

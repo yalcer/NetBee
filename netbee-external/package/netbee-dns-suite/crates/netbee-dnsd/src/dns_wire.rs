@@ -17,7 +17,31 @@ pub const RCODE_NOERROR: u8 = 0;
 pub const RCODE_FORMERR: u8 = 1;
 pub const RCODE_SERVFAIL: u8 = 2;
 pub const RCODE_NXDOMAIN: u8 = 3;
+pub const RCODE_NOTIMP: u8 = 4;
 pub const RCODE_REFUSED: u8 = 5;
+
+/// Generates a random 16-bit DNS transaction ID using `/dev/urandom` with a
+/// monotonic-clock + atomic fallback (never a predictable constant TXID).
+pub fn random_txid() -> u16 {
+    use std::io::Read;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+        let mut b = [0u8; 2];
+        if f.read_exact(&mut b).is_ok() {
+            let id = u16::from_be_bytes(b);
+            if id != 0 {
+                return id;
+            }
+        }
+    }
+    static FALLBACK_SEQ: AtomicU64 = AtomicU64::new(0x9e37_79b9);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(0);
+    let mix = FALLBACK_SEQ.fetch_add(0x517c_c1b7, Ordering::Relaxed) ^ nanos;
+    ((mix ^ (mix >> 16)) as u16).max(1)
+}
 
 // Common DNS QTYPE / RRTYPE constants
 pub const TYPE_A: u16 = 1;
@@ -56,6 +80,9 @@ pub struct DnsHeader {
 impl DnsHeader {
     pub fn qr(&self) -> bool {
         (self.flags & 0x8000) != 0
+    }
+    pub fn opcode(&self) -> u8 {
+        ((self.flags >> 11) & 0x0f) as u8
     }
     pub fn rcode(&self) -> u8 {
         (self.flags & 0x000f) as u8
@@ -173,8 +200,8 @@ pub fn parse_query(buf: &[u8]) -> Result<DnsQuery, &'static str> {
     if header.qr() {
         return Err("DNS packet is a response (QR=1), not a query");
     }
-    if header.qdcount == 0 {
-        return Err("DNS query has zero questions");
+    if header.qdcount != 1 {
+        return Err("DNS query must contain exactly one question");
     }
 
     let (name, mut offset) = read_name(buf, DNS_HEADER_LEN)?;
@@ -490,6 +517,156 @@ pub fn build_single_answer_response(
         append_edns_opt(&mut pkt, 1232, query.dnssec_ok, None);
     }
     pkt
+}
+
+/// Strips EDNS0 `OPT` records when the requesting client did not send EDNS0
+/// (RFC 6891 §6.1.1) and strips unsolicited DNSSEC RRs (`RRSIG`, `NSEC`, `NSEC3`)
+/// plus the `AD` bit when the client did not set `DO=1` (RFC 4035 §3.2.1).
+pub fn sanitize_response_for_client(
+    wire: &[u8],
+    client_has_edns: bool,
+    client_dnssec_ok: bool,
+    client_qtype: u16,
+) -> Vec<u8> {
+    if client_has_edns && client_dnssec_ok {
+        return wire.to_vec();
+    }
+    let Ok(hdr) = parse_header(wire) else {
+        return wire.to_vec();
+    };
+    const TYPE_NSEC3: u16 = 50;
+    let is_unsolicited_dnssec = |rtype: u16| -> bool {
+        !client_dnssec_ok
+            && rtype != client_qtype
+            && matches!(rtype, TYPE_RRSIG | TYPE_NSEC | TYPE_NSEC3)
+    };
+
+    // Quick scan: if nothing needs stripping and AD bit doesn't need clearing, return as-is.
+    let mut off = DNS_HEADER_LEN;
+    for _ in 0..hdr.qdcount {
+        let Ok((_, next)) = read_name(wire, off) else {
+            return wire.to_vec();
+        };
+        if next + 4 > wire.len() {
+            return wire.to_vec();
+        }
+        off = next + 4;
+    }
+    let q_end = off;
+
+    let mut need_rebuild = !client_dnssec_ok && (hdr.flags & 0x0020) != 0;
+    let mut scan_off = q_end;
+    let total_rrs = hdr.ancount as usize + hdr.nscount as usize + hdr.arcount as usize;
+    for idx in 0..total_rrs {
+        let Ok((_, after_name)) = read_name(wire, scan_off) else {
+            return wire.to_vec();
+        };
+        if after_name + 10 > wire.len() {
+            return wire.to_vec();
+        }
+        let rtype = u16::from_be_bytes([wire[after_name], wire[after_name + 1]]);
+        let rdlen = u16::from_be_bytes([wire[after_name + 8], wire[after_name + 9]]) as usize;
+        let next = after_name + 10 + rdlen;
+        if next > wire.len() {
+            return wire.to_vec();
+        }
+        let is_additional = idx >= (hdr.ancount as usize + hdr.nscount as usize);
+        if (is_additional && rtype == TYPE_OPT && !client_has_edns) || is_unsolicited_dnssec(rtype)
+        {
+            need_rebuild = true;
+            break;
+        }
+        scan_off = next;
+    }
+    if !need_rebuild {
+        return wire.to_vec();
+    }
+
+    // Rebuild packet decompressing owner names & domain-bearing RDATA cleanly so
+    // stripping OPT / RRSIG / NSEC records never invalidates compression pointers.
+    let mut out = Vec::with_capacity(wire.len());
+    out.extend_from_slice(&wire[..q_end]);
+    let mut flags = hdr.flags;
+    if !client_dnssec_ok {
+        flags &= !0x0020; // Clear AD bit when client did not request DNSSEC
+    }
+    out[2..4].copy_from_slice(&flags.to_be_bytes());
+
+    let mut cur = q_end;
+    let mut new_counts = [0u16; 3];
+    let sec_counts = [hdr.ancount, hdr.nscount, hdr.arcount];
+
+    for (sec_idx, &cnt) in sec_counts.iter().enumerate() {
+        for _ in 0..cnt {
+            let Ok((owner, after_name)) = read_name(wire, cur) else {
+                return wire.to_vec();
+            };
+            if after_name + 10 > wire.len() {
+                return wire.to_vec();
+            }
+            let rtype = u16::from_be_bytes([wire[after_name], wire[after_name + 1]]);
+            let rclass = u16::from_be_bytes([wire[after_name + 2], wire[after_name + 3]]);
+            let ttl = &wire[after_name + 4..after_name + 8];
+            let rdlen = u16::from_be_bytes([wire[after_name + 8], wire[after_name + 9]]) as usize;
+            let rdata_start = after_name + 10;
+            let next = rdata_start + rdlen;
+            if next > wire.len() {
+                return wire.to_vec();
+            }
+            cur = next;
+
+            if (sec_idx == 2 && rtype == TYPE_OPT && !client_has_edns)
+                || is_unsolicited_dnssec(rtype)
+            {
+                continue;
+            }
+
+            let expanded_rdata: Option<Vec<u8>> = match rtype {
+                TYPE_CNAME | TYPE_NS | TYPE_PTR => read_name(wire, rdata_start).ok().map(|(n, _)| {
+                    let mut v = Vec::new();
+                    write_name(&mut v, &n);
+                    v
+                }),
+                TYPE_MX if rdlen >= 2 => read_name(wire, rdata_start + 2).ok().map(|(n, _)| {
+                    let mut v = Vec::new();
+                    v.extend_from_slice(&wire[rdata_start..rdata_start + 2]);
+                    write_name(&mut v, &n);
+                    v
+                }),
+                TYPE_SOA => (|| {
+                    let (mname, p1) = read_name(wire, rdata_start).ok()?;
+                    let (rname, p2) = read_name(wire, p1).ok()?;
+                    if p2 + 20 > next {
+                        return None;
+                    }
+                    let mut v = Vec::new();
+                    write_name(&mut v, &mname);
+                    write_name(&mut v, &rname);
+                    v.extend_from_slice(&wire[p2..p2 + 20]);
+                    Some(v)
+                })(),
+                _ => None,
+            };
+
+            write_name(&mut out, &owner);
+            out.extend_from_slice(&rtype.to_be_bytes());
+            out.extend_from_slice(&rclass.to_be_bytes());
+            out.extend_from_slice(ttl);
+            if let Some(rd) = expanded_rdata {
+                out.extend_from_slice(&(rd.len() as u16).to_be_bytes());
+                out.extend_from_slice(&rd);
+            } else {
+                out.extend_from_slice(&(rdlen as u16).to_be_bytes());
+                out.extend_from_slice(&wire[rdata_start..next]);
+            }
+            new_counts[sec_idx] = new_counts[sec_idx].saturating_add(1);
+        }
+    }
+
+    out[6..8].copy_from_slice(&new_counts[0].to_be_bytes());
+    out[8..10].copy_from_slice(&new_counts[1].to_be_bytes());
+    out[10..12].copy_from_slice(&new_counts[2].to_be_bytes());
+    out
 }
 
 pub fn build_a_response(query: &DnsQuery, ip: Ipv4Addr, ttl: u32) -> Vec<u8> {

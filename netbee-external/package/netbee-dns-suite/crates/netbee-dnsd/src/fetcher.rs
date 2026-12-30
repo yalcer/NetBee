@@ -290,7 +290,13 @@ fn resolve_host_ip(
         return Ok(ip);
     }
     // Use our bootstrap DNS forwarder so downloads never deadlock if local :53 isn't ready yet.
-    let q = crate::dns_wire::build_query_packet(0x55aa, &spec.host, crate::dns_wire::TYPE_A, false, None);
+    let q = crate::dns_wire::build_query_packet(
+        crate::dns_wire::random_txid(),
+        &spec.host,
+        crate::dns_wire::TYPE_A,
+        false,
+        None,
+    );
     let boot_list = if bootstrap_dns.is_empty() {
         vec!["1.1.1.1".to_string(), "9.9.9.9".to_string()]
     } else {

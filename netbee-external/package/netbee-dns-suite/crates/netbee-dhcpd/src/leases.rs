@@ -13,7 +13,7 @@ use std::net::Ipv4Addr;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use netbee_ipc::atomic_io::write_atomic;
@@ -41,46 +41,72 @@ pub fn lock_runtime(state: &Mutex<DhcpRuntime>) -> std::sync::MutexGuard<'_, Dhc
     state.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Broadcasts live NDJSON `LeaseEvent` lines to connected subscribers (`netbee-dnsd`).
-#[derive(Default)]
+enum HubCommand {
+    AddSubscriber(UnixStream, String),
+    Broadcast(String),
+}
+
+/// Broadcasts live NDJSON `LeaseEvent` lines to connected subscribers (`netbee-dnsd`)
+/// over a bounded non-blocking channel so slow/stalled readers never block UDP `:67`.
 pub struct EventHub {
-    subscribers: Mutex<Vec<UnixStream>>,
+    tx: mpsc::SyncSender<HubCommand>,
+}
+
+impl Default for EventHub {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl EventHub {
     pub fn new() -> Self {
-        Self::default()
+        let (tx, rx) = mpsc::sync_channel::<HubCommand>(128);
+        let _ = std::thread::Builder::new()
+            .name("dhcp-events-hub".to_string())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let mut subs: Vec<UnixStream> = Vec::new();
+                while let Ok(cmd) = rx.recv() {
+                    match cmd {
+                        HubCommand::AddSubscriber(mut stream, snapshot_line) => {
+                            let _ = stream.set_nonblocking(false);
+                            let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                            if stream.write_all(snapshot_line.as_bytes()).is_ok()
+                                && stream.flush().is_ok()
+                                && subs.len() < 16
+                            {
+                                subs.push(stream);
+                            }
+                        }
+                        HubCommand::Broadcast(payload) => {
+                            if subs.is_empty() {
+                                continue;
+                            }
+                            let bytes = payload.as_bytes();
+                            subs.retain_mut(|stream| {
+                                stream.write_all(bytes).is_ok() && stream.flush().is_ok()
+                            });
+                        }
+                    }
+                }
+            });
+        Self { tx }
     }
 
-    pub fn add_subscriber(&self, mut stream: UnixStream, initial_snapshot: &LeaseEvent) {
-        let _ = stream.set_nonblocking(false);
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    pub fn add_subscriber(&self, stream: UnixStream, initial_snapshot: &LeaseEvent) {
         let line = format!("{}\n", initial_snapshot.to_json_line());
-        if stream.write_all(line.as_bytes()).is_ok() && stream.flush().is_ok() {
-            if let Ok(mut subs) = self.subscribers.lock() {
-                // Cap subscribers so a runaway local client cannot exhaust FDs.
-                if subs.len() < 16 {
-                    subs.push(stream);
-                }
-            }
-        }
+        let _ = self.tx.try_send(HubCommand::AddSubscriber(stream, line));
     }
 
     pub fn broadcast(&self, event: &LeaseEvent) {
-        let Ok(mut subs) = self.subscribers.lock() else {
-            return;
-        };
-        if subs.is_empty() {
-            return;
-        }
         let payload = format!("{}\n", event.to_json_line());
-        let bytes = payload.as_bytes();
-        subs.retain_mut(|stream| stream.write_all(bytes).is_ok() && stream.flush().is_ok());
+        let _ = self.tx.try_send(HubCommand::Broadcast(payload));
     }
 }
 
-/// Spawns the `/run/netbee-dhcp-events.sock` accept thread that immediately pushes
-/// a full `LeaseEvent::Snapshot` to newly connected subscribers (`netbee-dnsd`).
+/// Spawns the `/run/netbee-dhcp-events.sock` accept thread that atomically
+/// snapshots the lease table and queues subscriber registration under the same
+/// lock so no lease mutation can slip between snapshot creation and subscription.
 pub fn spawn_events_listener(
     listener: UnixListener,
     running: Arc<AtomicBool>,
@@ -91,11 +117,10 @@ pub fn spawn_events_listener(
         while running.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((stream, _)) => {
-                    let snapshot = {
-                        let guard = lock_runtime(&state);
-                        guard.snapshot_event()
-                    };
+                    let guard = lock_runtime(&state);
+                    let snapshot = guard.snapshot_event();
                     hub.add_subscriber(stream, &snapshot);
+                    drop(guard);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(25));

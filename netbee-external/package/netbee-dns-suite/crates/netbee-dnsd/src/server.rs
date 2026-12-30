@@ -32,9 +32,10 @@ use crate::dns_wire::{
     build_a_response, build_aaaa_response, build_blocked_response, build_cname_chain_response,
     build_cname_response, build_empty_response, build_ptr_response, build_query_packet,
     inspect_response, is_local_only_domain, is_localhost_domain, is_private_ipv4,
-    is_private_reverse_domain, parse_in_addr_arpa, parse_query, prepare_upstream_query, qtype_name,
-    rewrite_cached_response, truncate_udp_response, DnsQuery, MAX_TCP_DNS_LEN, MAX_UDP_DNS_LEN,
-    RCODE_FORMERR,
+    is_private_reverse_domain, parse_header, parse_in_addr_arpa, parse_query,
+    prepare_upstream_query, qtype_name, rewrite_cached_response, sanitize_response_for_client,
+    truncate_udp_response, DnsQuery, MAX_TCP_DNS_LEN, MAX_UDP_DNS_LEN, RCODE_FORMERR,
+    RCODE_NOTIMP,
     RCODE_NOERROR, RCODE_NXDOMAIN, RCODE_REFUSED, RCODE_SERVFAIL, TYPE_A, TYPE_AAAA, TYPE_CNAME,
     TYPE_PTR,
 };
@@ -719,6 +720,28 @@ impl DnsRuntime {
 
     fn resolve_query_inner(self: &Arc<Self>, raw_query: &[u8], client_ip: IpAddr) -> ResolvedDns {
         let started = Instant::now();
+        // Return NOTIMP for non-standard DNS opcodes (UPDATE/NOTIFY/IQUERY) per RFC 1035.
+        if let Ok(hdr) = parse_header(raw_query) {
+            if !hdr.qr() && hdr.opcode() != 0 {
+                let mut wire = vec![0u8; 12];
+                wire[0..2].copy_from_slice(&hdr.id.to_be_bytes());
+                wire[2] = 0x80 | ((hdr.opcode() & 0x0f) << 3);
+                wire[3] = RCODE_NOTIMP;
+                return ResolvedDns {
+                    wire,
+                    reason: "NotFilteredNotFound",
+                    filter_id: None,
+                    rule: String::new(),
+                    service_name: String::new(),
+                    upstream: String::new(),
+                    cached: false,
+                    elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+                    client_name: String::new(),
+                    ignore_querylog: false,
+                    ignore_statistics: false,
+                };
+            }
+        }
         let query = match parse_query(raw_query) {
             Ok(q) => q,
             Err(_) => {
@@ -1046,7 +1069,12 @@ impl DnsRuntime {
             ) {
                 CacheLookup::Fresh { wire, upstream } => {
                     return ResolvedDns {
-                        wire,
+                        wire: sanitize_response_for_client(
+                            &wire,
+                            query.has_edns,
+                            query.dnssec_ok,
+                            query.question.qtype,
+                        ),
                         reason: pass_reason,
                         filter_id: pass_filter_id,
                         rule: pass_rule,
@@ -1060,6 +1088,12 @@ impl DnsRuntime {
                     };
                 }
                 CacheLookup::StaleOptimistic { wire, upstream } => {
+                    let client_wire = sanitize_response_for_client(
+                        &wire,
+                        query.has_edns,
+                        query.dnssec_ok,
+                        query.question.qtype,
+                    );
                     self.spawn_optimistic_refresh(
                         raw_query.to_vec(),
                         query,
@@ -1068,7 +1102,7 @@ impl DnsRuntime {
                         client_ip,
                     );
                     return ResolvedDns {
-                        wire,
+                        wire: client_wire,
                         reason: pass_reason,
                         filter_id: pass_filter_id,
                         rule: pass_rule,
@@ -1134,7 +1168,12 @@ impl DnsRuntime {
                     }
                 }
                 ResolvedDns {
-                    wire: resp_wire,
+                    wire: sanitize_response_for_client(
+                        &resp_wire,
+                        query.has_edns,
+                        query.dnssec_ok,
+                        query.question.qtype,
+                    ),
                     reason: pass_reason,
                     filter_id: pass_filter_id,
                     rule: pass_rule,

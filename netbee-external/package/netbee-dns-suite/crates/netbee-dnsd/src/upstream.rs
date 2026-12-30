@@ -223,48 +223,74 @@ struct PooledSlot<T> {
 
 type TlsConnPool = Arc<Mutex<HashMap<String, Vec<PooledSlot<TlsClientStream>>>>>;
 
-/// Evicts expired idle connections across all upstream keys so sockets for
-/// rotated secondary IPs or replaced upstreams never linger past `ttl`.
+/// Evicts expired idle connections across all upstream keys and returns them
+/// so the caller can drop (and run blocking `SSL_shutdown`) OUTSIDE the pool mutex.
 fn prune_expired_pool_entries<T>(
     map: &mut HashMap<String, Vec<PooledSlot<T>>>,
     now: Instant,
     ttl: Duration,
-) {
+) -> Vec<T> {
+    let mut expired = Vec::new();
     map.retain(|_, list| {
-        list.retain(|e| now.saturating_duration_since(e.last_used) <= ttl);
+        let mut keep = Vec::with_capacity(list.len());
+        for slot in list.drain(..) {
+            if now.saturating_duration_since(slot.last_used) <= ttl {
+                keep.push(slot);
+            } else {
+                expired.push(slot.item);
+            }
+        }
+        *list = keep;
         !list.is_empty()
     });
+    expired
 }
 
 fn checkout_tls(pool: &TlsConnPool, key: &str, timeout: Duration) -> Option<TlsClientStream> {
-    let mut map = pool.lock().ok()?;
-    let now = Instant::now();
-    let mut found = None;
-    if let Some(list) = map.get_mut(key) {
-        while let Some(entry) = list.pop() {
-            if now.saturating_duration_since(entry.last_used) <= TLS_POOL_IDLE_TTL {
-                entry.item.set_timeouts(timeout);
-                found = Some(entry.item);
-                break;
+    let (found, expired) = {
+        let mut map = pool.lock().ok()?;
+        let now = Instant::now();
+        let mut found = None;
+        let mut expired = Vec::new();
+        if let Some(list) = map.get_mut(key) {
+            while let Some(entry) = list.pop() {
+                if now.saturating_duration_since(entry.last_used) <= TLS_POOL_IDLE_TTL {
+                    entry.item.set_timeouts(timeout);
+                    found = Some(entry.item);
+                    break;
+                }
+                expired.push(entry.item);
             }
         }
-    }
-    prune_expired_pool_entries(&mut map, now, TLS_POOL_IDLE_TTL);
+        expired.extend(prune_expired_pool_entries(&mut map, now, TLS_POOL_IDLE_TTL));
+        (found, expired)
+    };
+    // Drop expired TLS streams outside tls_pool mutex so SSL_shutdown never stalls peers.
+    drop(expired);
     found
 }
 
 fn checkin_tls(pool: &TlsConnPool, key: String, stream: TlsClientStream) {
-    if let Ok(mut map) = pool.lock() {
-        let now = Instant::now();
-        prune_expired_pool_entries(&mut map, now, TLS_POOL_IDLE_TTL);
-        let list = map.entry(key).or_default();
-        if list.len() < MAX_IDLE_TLS_PER_UPSTREAM {
-            list.push(PooledSlot {
-                item: stream,
-                last_used: now,
-            });
+    let (expired, rejected) = match pool.lock() {
+        Ok(mut map) => {
+            let now = Instant::now();
+            let expired = prune_expired_pool_entries(&mut map, now, TLS_POOL_IDLE_TTL);
+            let list = map.entry(key).or_default();
+            let rejected = if list.len() < MAX_IDLE_TLS_PER_UPSTREAM {
+                list.push(PooledSlot {
+                    item: stream,
+                    last_used: now,
+                });
+                None
+            } else {
+                Some(stream)
+            };
+            (expired, rejected)
         }
-    }
+        Err(_) => (Vec::new(), Some(stream)),
+    };
+    drop(expired);
+    drop(rejected);
 }
 
 pub struct ForwardConfig<'a> {
@@ -497,15 +523,23 @@ impl UpstreamPool {
         let ips = self.resolve_upstream_ips(spec, bootstrap_raw, timeout)?;
         let started = Instant::now();
         let res = exchange_with_ips(spec, &ips, query_wire, deadline, &self.tls_pool);
-        if res.is_ok() {
-            let rtt_us = started.elapsed().as_micros() as u64;
-            if let Ok(mut map) = self.ema_rtt_us.lock() {
-                if !map.contains_key(&spec.raw) && map.len() >= 256 {
-                    map.clear();
-                }
-                let entry = map.entry(spec.raw.clone()).or_insert(rtt_us);
-                *entry = (*entry * 3 + rtt_us) / 4;
+        let sample_us = if res.is_ok() {
+            started.elapsed().as_micros() as u64
+        } else {
+            // Penalize failing/unreachable upstreams so fastest_addr immediately
+            // demotes dead resolvers instead of sticking to a stale fast EMA.
+            (timeout.as_micros() as u64).max(2_000_000)
+        };
+        if let Ok(mut map) = self.ema_rtt_us.lock() {
+            if !map.contains_key(&spec.raw) && map.len() >= 256 {
+                map.clear();
             }
+            let entry = map.entry(spec.raw.clone()).or_insert(sample_us);
+            *entry = if res.is_ok() {
+                (*entry * 3 + sample_us) / 4
+            } else {
+                (*entry + sample_us * 3) / 4
+            };
         }
         res
     }
@@ -585,7 +619,7 @@ impl UpstreamPool {
 
         let mut ips = Vec::new();
         let mut min_ttl = 300u32;
-        let qpkt = build_query_packet(0x7a31, &spec.host, TYPE_A, false, None);
+        let qpkt = build_query_packet(crate::dns_wire::random_txid(), &spec.host, TYPE_A, false, None);
         for srv in &servers {
             if let Ok(resp) = exchange_udp(*srv, &qpkt, timeout.min(Duration::from_secs(3))) {
                 let (_, ttl, answers) = inspect_response(&resp);
@@ -693,6 +727,33 @@ fn validate_upstream_dns_reply(query: &[u8], resp: &[u8], check_txid: bool) -> i
             io::ErrorKind::InvalidData,
             "upstream DNS transaction ID mismatch",
         ));
+    }
+    // Verify Question section matches the outbound query when QDCOUNT >= 1
+    // to defend against off-path spoofing or keep-alive stream desynchronization.
+    let resp_qd = u16::from_be_bytes([resp[4], resp[5]]);
+    if resp_qd >= 1 {
+        if let Ok(q) = crate::dns_wire::parse_query(query) {
+            let (rname, next) = crate::dns_wire::read_name(resp, 12).map_err(|e| {
+                io::Error::new(io::ErrorKind::InvalidData, format!("bad reply qname: {e}"))
+            })?;
+            if next + 4 > resp.len() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "truncated DNS reply question",
+                ));
+            }
+            let rqtype = u16::from_be_bytes([resp[next], resp[next + 1]]);
+            let rqclass = u16::from_be_bytes([resp[next + 2], resp[next + 3]]);
+            if !rname.eq_ignore_ascii_case(&q.question.name)
+                || rqtype != q.question.qtype
+                || rqclass != q.question.qclass
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "upstream DNS question mismatch",
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -862,16 +923,20 @@ fn exchange_doh_once(
                 "DoH response exceeds 128 KiB limit",
             ));
         }
-        if body.len() < clen {
+        let exact_frame = if body.len() < clen {
             let need = clen - body.len();
             let start = body.len();
             body.resize(clen, 0);
             tls.read_exact_tls(&mut body[start..start + need])?;
+            true
         } else {
+            let exact = body.len() == clen;
             body.truncate(clen);
-        }
-        (body, !conn_close)
+            exact
+        };
+        (body, !conn_close && exact_frame)
     } else if is_chunked {
+        let mut hit_eof = false;
         let decoded = loop {
             if let Some(done) = try_decode_http_chunked(&body)? {
                 break done;
@@ -884,11 +949,13 @@ fn exchange_doh_once(
             }
             let n = tls.read(&mut chunk)?;
             if n == 0 {
+                hit_eof = true;
                 break decode_http_chunked(&body)?;
             }
             body.extend_from_slice(&chunk[..n]);
         };
-        (decoded, !conn_close)
+        // Only keep chunked DoH stream alive if framing ended cleanly without EOF or trailing junk.
+        (decoded, !conn_close && !hit_eof && body.ends_with(b"0\r\n\r\n"))
     } else {
         loop {
             match tls.read(&mut chunk) {
