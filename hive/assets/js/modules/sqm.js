@@ -313,12 +313,12 @@
         '<form class="ui form" id="q-sqm-form" data-q-dirty-track novalidate>' +
         '  <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '    <div class="q-card-header">' +
-        '      <div>' +
+        '      <div style="flex:1 1 260px;min-width:0;">' +
         '        <h2 class="q-card-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>Bandwidth &amp; Link Framing</span></h2>' +
         '        <p class="q-card-subtitle">Enabling SQM CAKE automatically suspends fastpath flow offload so packets traverse traffic shaping queues; disabling SQM restores full gigabit offload.</p>' +
         '      </div>' +
-        '      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">' +
-        '        <div class="ui toggle checkbox" id="q-sqm-enabled-chk">' +
+        '      <div style="display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;flex-shrink:0;margin-left:auto;">' +
+        '        <div class="ui toggle checkbox" id="q-sqm-enabled-chk" style="white-space:nowrap;">' +
         '          <input type="checkbox" id="q-sqm-enabled">' +
         '          <label for="q-sqm-enabled">Enable Smart Queue (QoS)</label>' +
         '        </div>' +

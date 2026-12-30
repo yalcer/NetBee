@@ -1233,6 +1233,19 @@ body.q-drawer-scroll-lock {
     justify-content: flex-end;
   }
 
+  table.ui.table.q-table-cards .q-dev-activity-col,
+  table.ui.table.q-table-cards .q-dev-activity-cell {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+
+  table.ui.table.q-table-cards .q-dev-activity-wrap {
+    align-items: flex-end;
+    min-height: 0;
+    white-space: normal;
+  }
+
   /* ---- Interfaces ---- */
   .q-iface-card-grid {
     grid-template-columns: 1fr;

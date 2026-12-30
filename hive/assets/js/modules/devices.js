@@ -260,14 +260,21 @@
       var activityHtml;
       if (hasLiveRate) {
         activityHtml =
-          '<span class="q-mono" style="font-size:12px;">↓ ' + esc(fmtRateShort(sd.rx_bps)) + ' / ↑ ' + esc(fmtRateShort(sd.tx_bps)) + '</span>' +
-          '<span class="q-rule-desc q-mono">' + flowCount + ' flow' + (flowCount === 1 ? '' : 's') + ' · ' + esc(fmtBytes(totalBytes)) + (tinChip ? (' ' + tinChip) : '') + '</span>';
+          '<div class="q-dev-activity-wrap">' +
+          '  <span class="q-mono q-dev-activity-line">↓ ' + esc(fmtRateShort(sd.rx_bps)) + ' / ↑ ' + esc(fmtRateShort(sd.tx_bps)) + '</span>' +
+          '  <span class="q-rule-desc q-mono q-dev-activity-sub">' + flowCount + ' flow' + (flowCount === 1 ? '' : 's') + ' · ' + esc(fmtBytes(totalBytes)) + (tinChip ? (' ' + tinChip) : '') + '</span>' +
+          '</div>';
       } else if (flowCount > 0) {
         activityHtml =
-          '<span class="q-mono" style="font-size:12.5px;">' + flowCount + ' flow' + (flowCount === 1 ? '' : 's') + (tinChip ? (' ' + tinChip) : '') + '</span>' +
-          '<span class="q-rule-desc q-mono">' + esc(fmtBytes(totalBytes)) + '</span>';
+          '<div class="q-dev-activity-wrap">' +
+          '  <span class="q-mono q-dev-activity-line">' + flowCount + ' flow' + (flowCount === 1 ? '' : 's') + (tinChip ? (' ' + tinChip) : '') + '</span>' +
+          '  <span class="q-rule-desc q-mono q-dev-activity-sub">' + esc(fmtBytes(totalBytes)) + '</span>' +
+          '</div>';
       } else {
-        activityHtml = '<span class="q-text-muted" style="font-size:12px;">No active traffic</span>';
+        activityHtml =
+          '<div class="q-dev-activity-wrap">' +
+          '  <span class="q-text-muted q-dev-activity-idle">No active traffic</span>' +
+          '</div>';
       }
 
       var curPolicy = (macKey && state.smartPolicies[macKey]) || (sd && sd.policy) || 'auto';
@@ -307,7 +314,7 @@
           : '<span class="q-text-muted q-mono">—</span>') +
         '  </td>' +
         '  <td>' + fmtConnectedAt(d.connectedAt, d.connectedSource).html + '</td>' +
-        '  <td>' + activityHtml + '</td>' +
+        '  <td class="q-dev-activity-cell">' + activityHtml + '</td>' +
         '  <td>' + qosCellHtml + '</td>' +
         '  <td>' +
         '    <div class="q-row-actions">' +
@@ -663,7 +670,7 @@
         '  </div>' +
         '  <div class="q-table-wrap">' +
         '    <table class="ui selectable striped table">' +
-        '      <thead><tr><th>Device</th><th style="width:112px;">Status</th><th style="width:168px;">IP Address</th><th style="width:144px;">MAC Address</th><th style="width:114px;">Connected</th><th style="width:160px;">Live Activity</th><th style="width:112px;">QoS</th><th style="width:180px;">Actions</th></tr></thead>' +
+        '      <thead><tr><th>Device</th><th style="width:112px;">Status</th><th style="width:168px;">IP Address</th><th style="width:144px;">MAC Address</th><th style="width:114px;">Connected</th><th class="q-dev-activity-col">Live Activity</th><th style="width:112px;">QoS</th><th style="width:180px;">Actions</th></tr></thead>' +
         '      <tbody id="q-dev-tbody"></tbody>' +
         '    </table>' +
         '  </div>' +

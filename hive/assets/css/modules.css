@@ -2273,3 +2273,38 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+/* Lock Connected Devices "Live Activity" cell geometry so live rate / flow
+   transitions never widen/shrink the column or bounce row heights. */
+.q-dev-activity-col,
+.q-dev-activity-cell {
+  width: 210px;
+  min-width: 210px;
+  max-width: 210px;
+}
+
+.q-dev-activity-wrap {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 36px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.q-dev-activity-line {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.q-dev-activity-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.q-dev-activity-idle {
+  font-size: 12px;
+}
