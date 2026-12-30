@@ -42,7 +42,7 @@ func newUnixHTTPClient(socketPath string) *http.Client {
 			},
 			MaxIdleConns:        16,
 			MaxIdleConnsPerHost: 16,
-			IdleConnTimeout:     60 * time.Second,
+			IdleConnTimeout:     20 * time.Second,
 			ForceAttemptHTTP2:   false,
 		},
 	}
@@ -545,8 +545,9 @@ func ValidateDHCPOptionLine(raw string) (string, error) {
 		}
 		val = lv
 	case "dur":
-		if _, err := time.ParseDuration(val); err != nil {
-			return "", fmt.Errorf("DHCP option %d dur value must be a valid duration (e.g. 12h)", code)
+		d, err := time.ParseDuration(val)
+		if err != nil || d <= 0 || d > 365*24*time.Hour || d%time.Second != 0 {
+			return "", fmt.Errorf("DHCP option %d dur value must be a positive whole-second duration (e.g. 12h)", code)
 		}
 	case "u8":
 		n, err := strconv.ParseUint(val, 10, 8)
@@ -609,25 +610,32 @@ func (s *Server) handleDHCPOptionsSet(w http.ResponseWriter, r *http.Request) {
 		cleaned = append(cleaned, norm)
 	}
 
-	if err := s.Store.Update(func(st *config.State) error {
-		st.DHCPOptions = cleaned
-		return nil
-	}); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	// Apply live via netbee-dhcpd Unix socket without any daemon restart.
+	// Apply live via netbee-dhcpd Unix socket BEFORE persisting to state.json so
+	// rejected options or live daemon failures never diverge from persisted state.
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	if code, body, err := s.doBackendJSON(ctx, s.DHCPCli, "netbee-dhcpd", http.MethodPut, "/control/dhcp/options", map[string]any{
+	code, body, err := s.doBackendJSON(ctx, s.DHCPCli, "netbee-dhcpd", http.MethodPut, "/control/dhcp/options", map[string]any{
 		"options": cleaned,
-	}); err == nil && (code < 200 || code >= 300) {
+	})
+	if err != nil {
+		if _, statErr := os.Stat(s.Cfg.DHCPSocketPath); statErr == nil {
+			writeErr(w, http.StatusBadGateway, "netbee-dhcpd failed to apply DHCP options: "+err.Error())
+			return
+		}
+	} else if code < 200 || code >= 300 {
 		msg := strings.TrimSpace(string(body))
 		if msg == "" {
 			msg = fmt.Sprintf("netbee-dhcpd rejected DHCP options (HTTP %d)", code)
 		}
 		writeErr(w, code, msg)
+		return
+	}
+
+	if err := s.Store.Update(func(st *config.State) error {
+		st.DHCPOptions = cleaned
+		return nil
+	}); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 

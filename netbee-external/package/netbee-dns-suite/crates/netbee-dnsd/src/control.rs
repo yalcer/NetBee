@@ -454,7 +454,24 @@ fn handle_filtering_add_url(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResp
             .map(|f| f.id)
             .max()
             .unwrap_or(0);
-        (max_id + 1, cfg.bootstrap_dns.clone())
+        // Allocate a collision-free filter ID across concurrent add_url requests.
+        static FILTER_ID_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let id = loop {
+            let cur = FILTER_ID_SEQ.load(std::sync::atomic::Ordering::Acquire);
+            let next = cur.max(max_id).saturating_add(1);
+            if FILTER_ID_SEQ
+                .compare_exchange(
+                    cur,
+                    next,
+                    std::sync::atomic::Ordering::AcqRel,
+                    std::sync::atomic::Ordering::Relaxed,
+                )
+                .is_ok()
+            {
+                break next;
+            }
+        };
+        (id, cfg.bootstrap_dns.clone())
     };
 
     // Fetch and validate the subscription before committing it to config.
@@ -1264,6 +1281,8 @@ fn handle_bind_hosts(req: &HttpRequest, rt: &Arc<DnsRuntime>) -> HttpResponse {
         }
     }
     rt.listener_gen
+        .fetch_add(1, std::sync::atomic::Ordering::Release);
+    rt.tls_gen
         .fetch_add(1, std::sync::atomic::Ordering::Release);
 
     let mut out = JsonValue::object();
