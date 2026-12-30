@@ -10,6 +10,10 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
+  function tr(k, p, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, p, fb) : (typeof p === 'string' ? p : (fb || k));
+  }
+
   /**
    * Automatically enhance standalone password/secret inputs with a show/hide eye toggle,
    * skipping inputs that already have an explicit .ui.action.input wrapper or opt-out flag.
@@ -25,8 +29,9 @@
       ) {
         return;
       }
+      var showLbl = safeEscape(tr('common.show_password', 'Show password'));
       var $btn = $(
-        '<button type="button" class="q-pw-toggle-btn" aria-label="Show password" aria-pressed="false" title="Show password">' +
+        '<button type="button" class="q-pw-toggle-btn" aria-label="' + showLbl + '" aria-pressed="false" title="' + showLbl + '">' +
         '<i data-lucide="eye" class="q-icon q-icon-sm"></i>' +
         '</button>'
       );
@@ -51,10 +56,11 @@
       if (!$input.length) return;
       var revealing = $input.attr('type') === 'password';
       $input.attr('type', revealing ? 'text' : 'password');
+      var pwLbl = revealing ? tr('common.hide_password', 'Hide password') : tr('common.show_password', 'Show password');
       $btn
         .attr('aria-pressed', revealing ? 'true' : 'false')
-        .attr('aria-label', revealing ? 'Hide password' : 'Show password')
-        .attr('title', revealing ? 'Hide password' : 'Show password')
+        .attr('aria-label', pwLbl)
+        .attr('title', pwLbl)
         .html('<i data-lucide="' + (revealing ? 'eye-off' : 'eye') + '" class="q-icon q-icon-sm"></i>');
       if (Hive.icons) Hive.icons.render($btn[0]);
     });
@@ -582,15 +588,15 @@
       ).appendTo('body');
     }
 
-    $modal.find('#q-global-confirm-title').text(opts.title || 'Confirm Action');
-    $modal.find('#q-global-confirm-msg').text(opts.message || 'Are you sure you want to proceed?');
-    $modal.find('#q-global-confirm-cancel').text(opts.cancelText || 'Cancel');
+    $modal.find('#q-global-confirm-title').text(opts.title || tr('ui.confirm_action', 'Confirm Action'));
+    $modal.find('#q-global-confirm-msg').text(opts.message || tr('ui.confirm_proceed', 'Are you sure you want to proceed?'));
+    $modal.find('#q-global-confirm-cancel').text(opts.cancelText || tr('common.cancel', 'Cancel'));
 
     var isDanger = opts.danger !== false;
     var $okBtn = $modal.find('#q-global-confirm-ok');
     $okBtn
       .attr('class', isDanger ? 'ui negative button' : 'ui primary button')
-      .html(safeEscape(opts.confirmText || 'Confirm'));
+      .html(safeEscape(opts.confirmText || tr('common.confirm', 'Confirm')));
 
     $okBtn.off('click.qConfirm').on('click.qConfirm', function () {
       $modal.modal('hide');
@@ -627,7 +633,7 @@
     var o = opts || {};
     var cols = Math.max(1, Number(o.colspan || 1));
     var icon = safeEscape(o.icon || 'inbox');
-    var title = safeEscape(o.title || 'Nothing configured yet');
+    var title = safeEscape(o.title || tr('ui.nothing_configured', 'Nothing configured yet'));
     var msg = safeEscape(o.message || '');
     var ctaHtml = o.ctaLabel && o.ctaTrigger
       ? '<button type="button" class="ui mini secondary button" data-q-trigger="' + safeEscape(o.ctaTrigger) + '" style="margin-top:4px;"><i data-lucide="plus" class="q-icon q-icon-xs"></i><span>' + safeEscape(o.ctaLabel) + '</span></button>'
@@ -737,8 +743,8 @@
     } catch (e) {}
     var sameOrigin = targetOrigin === window.location.origin;
 
-    var title = String(opts.title || 'Reconnecting to Router');
-    var message = String(opts.message || 'NetBee OS is restarting. This page will automatically reconnect once the router is back online.');
+    var title = String(opts.title || tr('ui.reconnecting_title', 'Reconnecting to Router'));
+    var message = String(opts.message || tr('ui.reconnecting_msg', 'NetBee OS is restarting. This page will automatically reconnect once the router is back online.'));
     var waitBeforePollMs = Math.max(0, Number(opts.waitBeforePollMs !== undefined ? opts.waitBeforePollMs : 8000));
     var pollIntervalMs = Math.max(1500, Number(opts.pollIntervalMs || 2500));
     var maxWaitMs = Math.max(30000, Number(opts.maxWaitMs || 180000));
@@ -757,14 +763,14 @@
       '    <p id="q-recon-msg" style="margin:0 0 14px;font-size:13.5px;line-height:1.5;color:var(--q-text-secondary,#b6bcc6);">' + safeEscape(message) + '</p>' +
       '    <div style="padding:10px 12px;border-radius:8px;background:var(--q-elevated,rgba(255,255,255,0.04));border:1px solid var(--q-border,rgba(255,255,255,0.08));margin-bottom:16px;">' +
       '      <div class="q-mono" style="font-size:12px;color:var(--q-text,#f4f5f7);margin-bottom:4px;word-break:break-all;">' + safeEscape(targetUrl) + '</div>' +
-      '      <div id="q-recon-status" style="font-size:12px;color:var(--q-text-muted,#8e96a3);">Waiting before checking router…</div>' +
+      '      <div id="q-recon-status" style="font-size:12px;color:var(--q-text-muted,#8e96a3);">' + safeEscape(tr('ui.recon_waiting', 'Waiting before checking router…')) + '</div>' +
       '    </div>' +
       '    <div id="q-recon-cert-hint" style="font-size:12px;line-height:1.45;color:var(--q-warning-text,#f0b429);margin-bottom:14px;" hidden>' +
-      '      If your browser blocks the new self-signed HTTPS certificate during background polling, click <strong>Open URL Directly</strong> below to accept it.' +
+      '      ' + safeEscape(tr('ui.recon_cert_hint', 'If your browser blocks the new self-signed HTTPS certificate during background polling, click Open URL Directly below to accept it.')) +
       '    </div>' +
       '    <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">' +
-      '      <button type="button" class="ui secondary small button" id="q-recon-retry-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Check Now</span></button>' +
-      '      <a href="' + safeEscape(targetUrl) + '" rel="noopener" class="ui primary small button" id="q-recon-open-btn"><i data-lucide="external-link" class="q-icon q-icon-sm"></i><span>Open URL Directly</span></a>' +
+      '      <button type="button" class="ui secondary small button" id="q-recon-retry-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + safeEscape(tr('ui.check_now', 'Check Now')) + '</span></button>' +
+      '      <a href="' + safeEscape(targetUrl) + '" rel="noopener" class="ui primary small button" id="q-recon-open-btn"><i data-lucide="external-link" class="q-icon q-icon-sm"></i><span>' + safeEscape(tr('ui.open_url_directly', 'Open URL Directly')) + '</span></a>' +
       '    </div>' +
       '  </div>' +
       '</div>'
@@ -780,9 +786,9 @@
       }
       var remGrace = Math.ceil((startedAt + waitBeforePollMs - Date.now()) / 1000);
       if (remGrace > 0) {
-        $('#q-recon-status').text('Waiting for router restart (' + remGrace + 's before polling)…');
+        $('#q-recon-status').text(tr('ui.recon_waiting_sec', { sec: remGrace }, 'Waiting for router restart ({sec}s before polling)…'));
       } else {
-        $('#q-recon-status').text('Checking router availability… (' + elapsedSec + 's elapsed)');
+        $('#q-recon-status').text(tr('ui.recon_checking_sec', { sec: elapsedSec }, 'Checking router availability… ({sec}s elapsed)'));
       }
     }
 
@@ -791,7 +797,7 @@
       reconnectState.active = false;
       $('#q-recon-spinner').html('<i data-lucide="check-circle-2" class="q-icon" style="width:40px;height:40px;color:var(--q-success,#22c55e);"></i>');
       if (Hive.icons) Hive.icons.render($('#q-recon-spinner')[0]);
-      updateStatusLine('Router is back online! Reconnecting…');
+      updateStatusLine(tr('ui.recon_back_online', 'Router is back online! Reconnecting…'));
       window.setTimeout(function () {
         if (sameOrigin && targetUrl === window.location.href) {
           window.location.reload();
@@ -805,7 +811,7 @@
       if (!reconnectState.active) return;
       if (Date.now() - startedAt >= maxWaitMs) {
         clearReconnectTimers();
-        updateStatusLine('Still waiting after ' + Math.round(maxWaitMs / 1000) + 's. Check cables or click Open URL Directly.');
+        updateStatusLine(tr('ui.recon_still_waiting', { sec: Math.round(maxWaitMs / 1000) }, 'Still waiting after {sec}s. Check cables or click Open URL Directly.'));
         if (!sameOrigin) $('#q-recon-cert-hint').removeAttr('hidden');
         return;
       }
@@ -903,10 +909,10 @@
   function renderErrorState($container, opts) {
     if (!$container || !$container.length) return;
     var o = opts || {};
-    var title = safeEscape(o.title || 'Failed to Load View');
-    var msg = safeEscape(o.message || 'Could not reach the router API. Check your connection and try again.');
+    var title = safeEscape(o.title || tr('ui.load_failed_title', 'Failed to Load View'));
+    var msg = safeEscape(o.message || tr('ui.load_failed_msg', 'Could not reach the router API. Check your connection and try again.'));
     var retryHtml = typeof o.onRetry === 'function'
-      ? '<button type="button" class="ui small primary button q-error-retry-btn" style="margin-top:8px;"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Retry</span></button>'
+      ? '<button type="button" class="ui small primary button q-error-retry-btn" style="margin-top:8px;"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + safeEscape(tr('common.retry', 'Retry')) + '</span></button>'
       : '';
     $container.html(
       '<div class="q-card" role="alert">' +
@@ -931,9 +937,9 @@
    */
   function copyText(text, label) {
     var str = String(text === undefined || text === null ? '' : text);
-    var what = label || 'Text';
+    var what = label || tr('common.text', 'Text');
     var ok = function () {
-      notify({ title: 'Copied', message: what + ' copied to clipboard.', type: 'success', displayTime: 2000 });
+      notify({ title: tr('common.copied', 'Copied'), message: tr('ui.copied_to_clipboard', { item: what }, '{item} copied to clipboard.'), type: 'success', displayTime: 2000 });
     };
     var fallback = function () {
       try {
@@ -948,7 +954,7 @@
         document.body.removeChild(ta);
         if (copied) { ok(); return; }
       } catch (e) {}
-      notify({ title: 'Clipboard Unavailable', message: 'Select and copy the text manually.', type: 'warning', displayTime: 3000 });
+      notify({ title: tr('ui.clipboard_unavailable', 'Clipboard Unavailable'), message: tr('ui.clipboard_manual', 'Select and copy the text manually.'), type: 'warning', displayTime: 3000 });
     };
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       navigator.clipboard.writeText(str).then(ok).catch(fallback);

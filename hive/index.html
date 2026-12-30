@@ -31,12 +31,12 @@
   <script src="assets/js/core/theme-boot.js"></script>
 </head>
 <body data-q-page="shell">
-  <a href="#main-content" class="q-skip-link">Skip to main content</a>
+  <a href="#main-content" class="q-skip-link" data-i18n="shell.skip_to_content">Skip to main content</a>
 
   <!-- Simple Theme-Aware Login Screen (Shown when unauthenticated) -->
   <section class="q-login-screen" id="q-login-screen" aria-labelledby="q-login-heading" hidden>
     <div class="q-login-topbar">
-      <button type="button" class="ui small icon button q-btn-ghost q-theme-toggle" data-q-theme-toggle aria-label="Switch theme" data-tooltip="Switch theme (Alt+T)" data-position="bottom right">
+      <button type="button" class="ui small icon button q-btn-ghost q-theme-toggle" data-q-theme-toggle aria-label="Switch theme" data-i18n-aria-label="shell.switch_theme" data-tooltip="Switch theme (Alt+T)" data-i18n-tooltip="shell.switch_theme_tip" data-position="bottom right">
         <i data-lucide="sun" class="q-icon q-icon-md q-theme-icon-light"></i>
         <i data-lucide="moon" class="q-icon q-icon-md q-theme-icon-dark"></i>
       </button>
@@ -54,7 +54,7 @@
         </svg>
         <div>
           <h1 class="q-login-title" id="q-login-heading">Hive</h1>
-          <p class="q-login-subtitle">NetBee OS Home Router &amp; Firewall</p>
+          <p class="q-login-subtitle" data-i18n="login.subtitle">NetBee OS Home Router &amp; Firewall</p>
         </div>
       </div>
 
@@ -62,35 +62,35 @@
 
       <form class="ui form" id="q-login-form" autocomplete="on">
         <div class="field">
-          <label for="q-login-user">Username</label>
+          <label for="q-login-user" data-i18n="login.username">Username</label>
           <input type="text" id="q-login-user" name="username" value="admin" autocomplete="username" required>
         </div>
         <div class="field">
-          <label for="q-login-pass">Password</label>
+          <label for="q-login-pass" data-i18n="login.password">Password</label>
           <div class="q-pw-wrap">
-            <input type="password" id="q-login-pass" name="password" placeholder="Enter administrator password" autocomplete="current-password" required>
-            <button type="button" class="q-pw-toggle-btn" id="q-login-toggle-pw" aria-label="Show password" aria-pressed="false" title="Show password">
+            <input type="password" id="q-login-pass" name="password" placeholder="Enter administrator password" data-i18n-placeholder="login.password_placeholder" autocomplete="current-password" required>
+            <button type="button" class="q-pw-toggle-btn" id="q-login-toggle-pw" aria-label="Show password" data-i18n-aria-label="common.show_password" aria-pressed="false" title="Show password" data-i18n-title="common.show_password">
               <i data-lucide="eye" class="q-icon q-icon-sm"></i>
             </button>
           </div>
         </div>
         <button type="submit" class="ui fluid primary button" id="q-login-submit" style="margin-top: var(--q-space-4);">
           <i data-lucide="log-in" class="q-icon q-icon-sm"></i>
-          <span>Sign In</span>
+          <span data-i18n="login.sign_in">Sign In</span>
         </button>
       </form>
 
       <details style="margin-top: var(--q-space-3); font-size: 12px; color: var(--q-text-muted);">
-        <summary style="cursor: pointer; user-select: none;">Forgot password or locked out?</summary>
+        <summary style="cursor: pointer; user-select: none;" data-i18n="login.forgot_summary">Forgot password or locked out?</summary>
         <div style="margin-top: 8px; padding: 10px 12px; border-radius: var(--q-radius-sm); background: var(--q-elevated); border: 1px solid var(--q-border-subtle); line-height: 1.5; color: var(--q-text-secondary);">
-          <div><strong>Option 1 (SSH / UART console):</strong> Run <code class="q-mono">netbee-passwd</code> as <code class="q-mono">root</code> to reset the Hive admin password.</div>
-          <div style="margin-top: 4px;"><strong>Option 2 (Physical microSD reset):</strong> Power off the Raspberry Pi 5, create an empty file named <code class="q-mono">FACTORY_RESET</code> on the card's FAT32 <code class="q-mono">AUTOBOOT</code> partition, and power back on.</div>
+          <div><strong data-i18n="login.recovery_opt1_title">Option 1 (SSH / UART console):</strong> <span data-i18n="login.recovery_opt1_body">Run netbee-passwd as root to reset the Hive admin password.</span></div>
+          <div style="margin-top: 4px;"><strong data-i18n="login.recovery_opt2_title">Option 2 (Physical microSD reset):</strong> <span data-i18n="login.recovery_opt2_body">Power off the Raspberry Pi 5, create an empty file named FACTORY_RESET on the card's FAT32 AUTOBOOT partition, and power back on.</span></div>
         </div>
       </details>
 
       <div class="q-login-footer">
         <span class="q-mono" data-q-login-host>netbee.lan</span>
-        <span>Local HTTPS · 100% Offline</span>
+        <span data-i18n="login.local_https_offline">Local HTTPS · 100% Offline</span>
       </div>
     </div>
   </section>
@@ -117,17 +117,17 @@
           </span>
           <span class="q-brand-text">
             <span class="q-brand-name">Hive</span>
-            <span class="q-brand-slogan">NetBee OS Firewall</span>
+            <span class="q-brand-slogan" data-i18n="shell.brand_slogan">NetBee OS Firewall</span>
           </span>
         </a>
 
-        <button type="button" class="ui small icon button q-btn-ghost q-mobile-menu-btn" data-q-drawer-close aria-label="Close navigation menu">
+        <button type="button" class="ui small icon button q-btn-ghost q-mobile-menu-btn" data-q-drawer-close aria-label="Close navigation menu" data-i18n-aria-label="shell.close_nav">
           <i data-lucide="x" class="q-icon"></i>
         </button>
       </div>
 
       <!-- Navigation Groups (populated by shell.js from config.js) -->
-      <nav class="q-sidebar-nav" id="q-sidebar-nav-groups" aria-label="Modules"></nav>
+      <nav class="q-sidebar-nav" id="q-sidebar-nav-groups" aria-label="Modules" data-i18n-aria-label="shell.modules_nav"></nav>
 
       <!-- Sidebar Footer -->
       <div class="q-sidebar-footer">
@@ -143,12 +143,12 @@
       <!-- Top Navigation Header -->
       <header class="q-topbar" role="banner">
         <div class="q-topbar-left">
-          <button type="button" class="ui small icon button q-btn-ghost q-mobile-menu-btn" data-q-mobile-menu aria-controls="q-sidebar" aria-expanded="false" aria-label="Open navigation menu">
+          <button type="button" class="ui small icon button q-btn-ghost q-mobile-menu-btn" data-q-mobile-menu aria-controls="q-sidebar" aria-expanded="false" aria-label="Open navigation menu" data-i18n-aria-label="shell.open_nav">
             <i data-lucide="menu" class="q-icon q-icon-md"></i>
           </button>
 
           <!-- Mobile-only NetBee Logo + Green WAN IP Indicator (<= 768px) -->
-          <a href="#/overview/system" class="q-mobile-topbar-brand" aria-label="Hive system overview">
+          <a href="#/overview/system" class="q-mobile-topbar-brand" aria-label="Hive system overview" data-i18n-aria-label="nav.overview-home">
             <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
               <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="8.25" fill="var(--q-primary-soft)" stroke="var(--q-primary-border)" stroke-width="1.5"/>
               <polygon points="18,7.2 23.4,10.3 23.4,16.5 18,19.6 12.6,16.5 12.6,10.3" fill="var(--q-sidebar)" stroke="var(--q-primary)" stroke-width="1.8" stroke-linejoin="round"/>
@@ -158,98 +158,106 @@
               <circle cx="18" cy="19.6" r="1.7" fill="var(--q-accent)"/>
             </svg>
           </a>
-          <a href="#/network/interfaces" class="q-host-chip q-mobile-wan-chip" data-q-wan-chip-mobile aria-label="WAN internet status">
+          <a href="#/network/interfaces" class="q-host-chip q-mobile-wan-chip" data-q-wan-chip-mobile aria-label="WAN internet status" data-i18n-aria-label="shell.wan_status_aria">
             <span class="q-status-dot is-success" data-q-wan-dot aria-hidden="true"></span>
             <span class="q-mono" data-q-wan-ip-label>WAN</span>
           </a>
 
-          <button type="button" class="ui small icon button q-btn-ghost q-sidebar-toggle-btn" data-q-sidebar-toggle aria-controls="q-sidebar" aria-expanded="true" aria-label="Toggle sidebar width" data-tooltip="Toggle sidebar ( [ )" data-position="bottom left">
+          <button type="button" class="ui small icon button q-btn-ghost q-sidebar-toggle-btn" data-q-sidebar-toggle aria-controls="q-sidebar" aria-expanded="true" aria-label="Toggle sidebar width" data-i18n-aria-label="shell.toggle_sidebar_aria" data-tooltip="Toggle sidebar ( [ )" data-i18n-tooltip="shell.toggle_sidebar_tip" data-position="bottom left">
             <i data-lucide="panel-left-close" class="q-icon q-icon-md q-icon-collapse"></i>
             <i data-lucide="panel-left-open" class="q-icon q-icon-md q-icon-expand"></i>
           </button>
 
-          <nav class="q-breadcrumb" aria-label="Breadcrumb" data-q-breadcrumbs></nav>
+          <nav class="q-breadcrumb" aria-label="Breadcrumb" data-i18n-aria-label="shell.breadcrumb_aria" data-q-breadcrumbs></nav>
         </div>
 
         <div class="q-topbar-right">
           <!-- Quick Command Palette Trigger -->
-          <button type="button" class="q-topbar-cmd-btn" data-q-open-cmd aria-label="Open quick command palette (Ctrl+K)">
+          <button type="button" class="q-topbar-cmd-btn" data-q-open-cmd aria-label="Open quick command palette (Ctrl+K)" data-i18n-aria-label="shell.open_cmd_aria">
             <i data-lucide="search" class="q-icon q-icon-sm"></i>
-            <span class="q-cmd-label">Jump to...</span>
+            <span class="q-cmd-label" data-i18n="shell.jump_to">Jump to...</span>
             <kbd>Ctrl K</kbd>
           </button>
 
           <!-- Unapplied Changes Indicator -->
-          <button type="button" class="q-pending-btn" id="q-pending-btn" data-q-open-staged hidden aria-label="Review unapplied configuration changes">
+          <button type="button" class="q-pending-btn" id="q-pending-btn" data-q-open-staged hidden aria-label="Review unapplied configuration changes" data-i18n-aria-label="shell.review_unapplied_aria">
             <i data-lucide="layers" class="q-icon q-icon-sm"></i>
-            <span><span data-q-pending-count>0</span> Unapplied</span>
+            <span><span data-q-pending-count>0</span> <span data-i18n="shell.unapplied">Unapplied</span></span>
           </button>
 
           <!-- Live WAN Status Indicator -->
-          <a href="#/network/interfaces" class="q-host-chip" data-q-wan-chip data-tooltip="WAN uplink status" data-position="bottom center" aria-label="WAN internet status">
+          <a href="#/network/interfaces" class="q-host-chip" data-q-wan-chip data-tooltip="WAN uplink status" data-i18n-tooltip="shell.wan_uplink_tip" data-position="bottom center" aria-label="WAN internet status" data-i18n-aria-label="shell.wan_status_aria">
             <span class="q-status-dot is-success" data-q-wan-dot aria-hidden="true"></span>
             <span data-q-wan-label>WAN</span>
           </a>
 
           <!-- Dynamic Router Health Notices Dropdown -->
           <div class="ui top right pointing dropdown q-header-dropdown q-notif-dropdown" data-q-manual-init>
-            <button type="button" class="ui small icon button q-btn-ghost q-notif-btn" aria-label="Router health status">
+            <button type="button" class="ui small icon button q-btn-ghost q-notif-btn" aria-label="Router health status" data-i18n-aria-label="shell.router_health_aria">
               <i data-lucide="heart-pulse" class="q-icon q-icon-md"></i>
               <span class="q-notif-dot" id="q-notif-dot" hidden aria-hidden="true"></span>
             </button>
             <div class="menu">
               <div class="q-notif-header">
-                <span class="q-notif-header-title">Router Health</span>
+                <span class="q-notif-header-title" data-i18n="shell.router_health">Router Health</span>
                 <span class="ui mini label q-mono" id="q-notif-count-badge">OK</span>
               </div>
               <div class="q-notif-list" id="q-notif-list">
                 <div class="item q-notif-item">
                   <span class="q-status-dot is-success" style="margin-top: 6px;"></span>
                   <div>
-                    <div class="q-notif-item-title">All Systems Healthy</div>
-                    <div class="q-notif-item-meta">No active WAN, thermal, or security alerts.</div>
+                    <div class="q-notif-item-title" data-i18n="shell.all_healthy">All Systems Healthy</div>
+                    <div class="q-notif-item-meta" data-i18n="shell.no_active_alerts">No active WAN, thermal, or security alerts.</div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
 
+          <!-- Quick Language Switcher (shown only when >1 language pack is installed) -->
+          <div class="ui top right pointing dropdown q-header-dropdown" id="q-topbar-lang-dd" data-q-manual-init hidden>
+            <button type="button" class="ui small icon button q-btn-ghost" aria-label="Switch interface language" data-i18n-aria-label="shell.switch_language_aria" data-tooltip="Language" data-i18n-tooltip="shell.language_tip" data-position="bottom right">
+              <i data-lucide="globe" class="q-icon q-icon-md"></i>
+            </button>
+            <div class="menu" id="q-topbar-lang-menu"></div>
+          </div>
+
           <!-- Theme Switcher -->
-          <button type="button" class="ui small icon button q-btn-ghost q-theme-toggle" data-q-theme-toggle aria-label="Switch to Light Honey theme" aria-pressed="false" data-tooltip="Switch theme (Alt+T)" data-position="bottom right">
+          <button type="button" class="ui small icon button q-btn-ghost q-theme-toggle" data-q-theme-toggle aria-label="Switch to Light Honey theme" aria-pressed="false" data-tooltip="Switch theme (Alt+T)" data-i18n-tooltip="shell.switch_theme_tip" data-position="bottom right">
             <i data-lucide="sun" class="q-icon q-icon-md q-theme-icon-light"></i>
             <i data-lucide="moon" class="q-icon q-icon-md q-theme-icon-dark"></i>
           </button>
 
           <!-- User / System Profile Menu -->
-          <div class="ui top right pointing dropdown q-profile-trigger q-header-dropdown" data-q-manual-init tabindex="0" role="button" aria-haspopup="menu" aria-label="Operator profile menu">
+          <div class="ui top right pointing dropdown q-profile-trigger q-header-dropdown" data-q-manual-init tabindex="0" role="button" aria-haspopup="menu" aria-label="Operator profile menu" data-i18n-aria-label="shell.profile_menu_aria">
             <span class="q-avatar" data-q-user-initials aria-hidden="true">AD</span>
             <span class="q-profile-meta">
               <span class="q-profile-name" data-q-user-name>admin</span>
-              <span class="q-profile-role">Administrator</span>
+              <span class="q-profile-role" data-i18n="shell.role_admin">Administrator</span>
             </span>
             <i data-lucide="chevron-down" class="q-icon q-icon-sm q-text-muted"></i>
             <div class="menu">
-              <div class="header">System Operator</div>
+              <div class="header" data-i18n="shell.system_operator">System Operator</div>
               <div class="item" data-q-action="open-session">
                 <i data-lucide="terminal" class="q-icon"></i>
-                <span>Session Details</span>
+                <span data-i18n="shell.session_details">Session Details</span>
               </div>
               <div class="item" data-q-action="open-shortcuts">
                 <i data-lucide="keyboard" class="q-icon"></i>
-                <span>Keyboard Shortcuts</span>
+                <span data-i18n="shell.keyboard_shortcuts">Keyboard Shortcuts</span>
               </div>
               <div class="divider"></div>
               <div class="item" data-q-action="reboot-router">
                 <i data-lucide="refresh-cw" class="q-icon q-text-warning"></i>
-                <span>Reboot Router</span>
+                <span data-i18n="shell.reboot_router">Reboot Router</span>
               </div>
               <div class="item" data-q-action="poweroff-router">
                 <i data-lucide="power" class="q-icon q-text-danger"></i>
-                <span>Power Off Router</span>
+                <span data-i18n="shell.poweroff_router">Power Off Router</span>
               </div>
               <div class="item" data-q-action="sign-out">
                 <i data-lucide="log-out" class="q-icon q-text-danger"></i>
-                <span class="q-text-danger">Sign Out</span>
+                <span class="q-text-danger" data-i18n="shell.sign_out">Sign Out</span>
               </div>
             </div>
           </div>
@@ -266,15 +274,15 @@
           <div class="q-page-header">
             <div>
               <div style="margin-bottom: 8px;">
-                <span class="ui primary label" id="q-placeholder-group">Route</span>
+                <span class="ui primary label" id="q-placeholder-group" data-i18n="router.route">Route</span>
                 <span class="ui label q-badge-square q-mono" id="q-placeholder-route">/unknown</span>
               </div>
-              <h1 id="q-placeholder-title" class="q-page-title">Route Not Found</h1>
+              <h1 id="q-placeholder-title" class="q-page-title" data-i18n="router.not_found_title">Route Not Found</h1>
             </div>
             <div class="q-page-actions">
               <button type="button" class="ui primary button" id="q-return-shell-btn">
                 <i data-lucide="arrow-left" class="q-icon"></i>
-                <span>System Overview</span>
+                <span data-i18n="nav.overview-home">System Overview</span>
               </button>
             </div>
           </div>
@@ -283,8 +291,8 @@
             <div class="q-placeholder-icon" id="q-placeholder-icon-wrap" aria-hidden="true">
               <i data-lucide="compass" class="q-icon q-icon-xl"></i>
             </div>
-            <h2 style="margin: 0;">Module Not Found</h2>
-            <p id="q-placeholder-desc" style="max-width: 520px; margin: 0;">
+            <h2 style="margin: 0;" data-i18n="router.module_not_found">Module Not Found</h2>
+            <p id="q-placeholder-desc" style="max-width: 520px; margin: 0;" data-i18n="router.module_not_found_desc">
               No management module is registered at this hash path. Return to System Overview or press Ctrl+K to jump to any module.
             </p>
           </div>
@@ -293,26 +301,26 @@
     </div>
 
     <!-- Mobile Bottom Quick Navigation Bar (<= 768px) -->
-    <nav class="q-mobile-bottom-nav" id="q-mobile-bottom-nav" aria-label="Quick mobile navigation">
+    <nav class="q-mobile-bottom-nav" id="q-mobile-bottom-nav" aria-label="Quick mobile navigation" data-i18n-aria-label="shell.mobile_nav_aria">
       <a href="#/overview/system" class="q-bottom-nav-item" data-q-route="/overview/system">
         <i data-lucide="layout-dashboard" class="q-icon"></i>
-        <span>Overview</span>
+        <span data-i18n="shell.mobile_overview">Overview</span>
       </a>
       <a href="#/overview/devices" class="q-bottom-nav-item" data-q-route="/overview/devices">
         <i data-lucide="monitor-smartphone" class="q-icon"></i>
-        <span>Devices</span>
+        <span data-i18n="shell.mobile_devices">Devices</span>
       </a>
       <button type="button" class="q-bottom-nav-item q-bottom-nav-menu" data-q-mobile-menu aria-controls="q-sidebar" aria-expanded="false">
         <i data-lucide="layout-grid" class="q-icon"></i>
-        <span>Menu</span>
+        <span data-i18n="shell.mobile_menu">Menu</span>
       </button>
       <a href="#/security/adblock" class="q-bottom-nav-item" data-q-route="/security/adblock">
         <i data-lucide="shield-ban" class="q-icon"></i>
-        <span>AdBlock</span>
+        <span data-i18n="shell.mobile_adblock">AdBlock</span>
       </a>
       <a href="#/security/firewall" class="q-bottom-nav-item" data-q-route="/security/firewall">
         <i data-lucide="shield" class="q-icon"></i>
-        <span>Firewall</span>
+        <span data-i18n="shell.mobile_firewall">Firewall</span>
       </a>
     </nav>
   </div>
@@ -325,12 +333,12 @@
       </div>
       <div class="q-staged-dock-meta">
         <div class="q-staged-dock-title-row">
-          <span class="q-staged-dock-title">Ready to Apply</span>
+          <span class="q-staged-dock-title" data-i18n="shell.ready_to_apply">Ready to Apply</span>
           <span class="q-staged-dock-count" data-q-pending-count>0</span>
         </div>
-        <div class="q-staged-dock-summary" data-q-pending-summary>Click Apply Changes to activate on your router.</div>
+        <div class="q-staged-dock-summary" data-q-pending-summary data-i18n="shell.staged_default_summary">Click Apply Changes to activate on your router.</div>
       </div>
-      <button type="button" class="ui mini icon button q-btn-ghost q-staged-min-btn" data-q-staged-minimize aria-expanded="true" aria-label="Minimize pending changes panel" title="Minimize / Expand">
+      <button type="button" class="ui mini icon button q-btn-ghost q-staged-min-btn" data-q-staged-minimize aria-expanded="true" aria-label="Minimize pending changes panel" data-i18n-aria-label="shell.minimize_staged_aria" title="Minimize / Expand" data-i18n-title="shell.minimize_expand">
         <i data-lucide="chevron-down" class="q-icon q-icon-sm"></i>
       </button>
     </div>
@@ -338,13 +346,13 @@
       <div class="q-staged-dock-left">
         <button type="button" class="ui mini button q-btn-ghost" data-q-open-staged>
           <i data-lucide="list" class="q-icon q-icon-sm"></i>
-          <span>Review</span>
+          <span data-i18n="common.review">Review</span>
         </button>
-        <button type="button" class="ui mini button q-btn-ghost q-text-danger" data-q-discard-staged>Discard</button>
+        <button type="button" class="ui mini button q-btn-ghost q-text-danger" data-q-discard-staged data-i18n="common.discard">Discard</button>
       </div>
       <button type="button" class="ui mini primary button" data-q-apply-staged>
         <i data-lucide="check" class="q-icon q-icon-sm"></i>
-        <span>Apply Changes</span>
+        <span data-i18n="common.apply_changes">Apply Changes</span>
       </button>
     </div>
   </aside>
@@ -357,20 +365,20 @@
       </div>
       <div class="q-staged-dock-meta">
         <div class="q-staged-dock-title-row">
-          <span class="q-staged-dock-title">Confirm Changes</span>
+          <span class="q-staged-dock-title" data-i18n="shell.confirm_changes">Confirm Changes</span>
           <span class="q-staged-dock-count" id="q-rollback-countdown">60s</span>
         </div>
-        <div class="q-staged-dock-summary" id="q-rollback-reason">Auto-rollback armed to prevent lockout.</div>
+        <div class="q-staged-dock-summary" id="q-rollback-reason" data-i18n="shell.rollback_default_reason">Auto-rollback armed to prevent lockout.</div>
       </div>
     </div>
     <div class="q-staged-dock-actions">
       <button type="button" class="ui mini basic negative button" id="q-rollback-revert-btn">
         <i data-lucide="undo-2" class="q-icon q-icon-sm"></i>
-        <span>Revert Now</span>
+        <span data-i18n="shell.revert_now">Revert Now</span>
       </button>
       <button type="button" class="ui mini positive button" id="q-rollback-confirm-btn">
         <i data-lucide="check-circle-2" class="q-icon q-icon-sm"></i>
-        <span>Confirm &amp; Keep</span>
+        <span data-i18n="shell.confirm_keep">Confirm &amp; Keep</span>
       </button>
     </div>
   </aside>
@@ -380,22 +388,22 @@
     <div class="header">
       <span class="q-modal-header-title" id="q-cmd-title">
         <i data-lucide="search" class="q-icon q-text-accent"></i>
-        <span>Quick Jump &amp; Actions</span>
+        <span data-i18n="shell.cmd_title">Quick Jump &amp; Actions</span>
       </span>
-      <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close">
+      <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close" data-i18n-aria-label="common.close">
         <i data-lucide="x" class="q-icon"></i>
       </button>
     </div>
     <div class="content">
       <div class="ui fluid input q-input-icon">
         <i data-lucide="search" class="q-icon"></i>
-        <input type="search" id="q-cmd-input" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="q-cmd-list" aria-label="Search routes, interfaces, peers, services, or actions" placeholder="Search routes, interfaces, peers, services, or actions..." autocomplete="off">
+        <input type="search" id="q-cmd-input" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="q-cmd-list" aria-label="Search routes, interfaces, peers, services, or actions" data-i18n-aria-label="shell.cmd_placeholder" placeholder="Search routes, interfaces, peers, services, or actions..." data-i18n-placeholder="shell.cmd_placeholder" autocomplete="off">
       </div>
-      <div class="q-cmd-list" id="q-cmd-list" role="listbox" aria-label="Search results"></div>
+      <div class="q-cmd-list" id="q-cmd-list" role="listbox" aria-label="Search results" data-i18n-aria-label="shell.cmd_results_aria"></div>
     </div>
     <div class="actions" style="justify-content:space-between;">
-      <span class="q-text-muted" style="font-size:12px;"><kbd>↑</kbd> <kbd>↓</kbd> navigate · <kbd>Enter</kbd> select · <kbd>Esc</kbd> close</span>
-      <button type="button" class="ui secondary cancel button">Close</button>
+      <span class="q-text-muted" style="font-size:12px;"><kbd>↑</kbd> <kbd>↓</kbd> <span data-i18n="shell.cmd_hint_nav">navigate</span> · <kbd>Enter</kbd> <span data-i18n="shell.cmd_hint_select">select</span> · <kbd>Esc</kbd> <span data-i18n="shell.cmd_hint_close">close</span></span>
+      <button type="button" class="ui secondary cancel button" data-i18n="common.close">Close</button>
     </div>
   </div>
 
@@ -404,22 +412,22 @@
     <div class="header">
       <span class="q-modal-header-title" id="q-staged-title">
         <i data-lucide="layers" class="q-icon q-text-accent"></i>
-        <span>Review Changes Before Applying</span>
+        <span data-i18n="shell.staged_modal_title">Review Changes Before Applying</span>
       </span>
-      <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close">
+      <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close" data-i18n-aria-label="common.close">
         <i data-lucide="x" class="q-icon"></i>
       </button>
     </div>
     <div class="content">
-      <p style="margin-bottom: var(--q-space-3);">
+      <p style="margin-bottom: var(--q-space-3);" data-i18n="shell.staged_modal_desc">
         Applying activates all listed settings on your router. Network, firewall, and SSH changes automatically arm a 60-second anti-lockout rollback timer until you confirm.
       </p>
       <div class="q-diff-list" id="q-staged-diff-list"></div>
     </div>
     <div class="actions">
-      <button type="button" class="ui basic negative button" data-q-discard-staged>Discard All</button>
-      <button type="button" class="ui secondary cancel button">Keep Editing</button>
-      <button type="button" class="ui primary button" data-q-apply-staged>Apply Changes</button>
+      <button type="button" class="ui basic negative button" data-q-discard-staged data-i18n="shell.discard_all">Discard All</button>
+      <button type="button" class="ui secondary cancel button" data-i18n="shell.keep_editing">Keep Editing</button>
+      <button type="button" class="ui primary button" data-q-apply-staged data-i18n="common.apply_changes">Apply Changes</button>
     </div>
   </div>
 
@@ -428,38 +436,38 @@
     <div class="header">
       <span class="q-modal-header-title" id="q-shortcuts-title">
         <i data-lucide="keyboard" class="q-icon q-text-accent"></i>
-        <span>Keyboard Shortcuts</span>
+        <span data-i18n="shell.keyboard_shortcuts">Keyboard Shortcuts</span>
       </span>
-      <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close">
+      <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close" data-i18n-aria-label="common.close">
         <i data-lucide="x" class="q-icon"></i>
       </button>
     </div>
     <div class="content">
       <div class="q-kv-list">
         <div class="q-kv-row">
-          <span class="q-kv-label">Open Quick Command Palette</span>
+          <span class="q-kv-label" data-i18n="shell.shortcut_cmd">Open Quick Command Palette</span>
           <span class="q-kv-value"><kbd>Ctrl</kbd> + <kbd>K</kbd></span>
         </div>
         <div class="q-kv-row">
-          <span class="q-kv-label">Review &amp; Apply Pending Changes</span>
+          <span class="q-kv-label" data-i18n="shell.shortcut_apply">Review &amp; Apply Pending Changes</span>
           <span class="q-kv-value"><kbd>Ctrl</kbd> + <kbd>S</kbd></span>
         </div>
         <div class="q-kv-row">
-          <span class="q-kv-label">Collapse / Expand Sidebar (Desktop)</span>
+          <span class="q-kv-label" data-i18n="shell.shortcut_sidebar">Collapse / Expand Sidebar (Desktop)</span>
           <span class="q-kv-value"><kbd>[</kbd></span>
         </div>
         <div class="q-kv-row">
-          <span class="q-kv-label">Toggle Dark Honey / Light Honey Theme</span>
+          <span class="q-kv-label" data-i18n="shell.shortcut_theme">Toggle Dark Honey / Light Honey Theme</span>
           <span class="q-kv-value"><kbd>Alt</kbd> + <kbd>T</kbd></span>
         </div>
         <div class="q-kv-row">
-          <span class="q-kv-label">Close Mobile Drawer or Active Modal</span>
+          <span class="q-kv-label" data-i18n="shell.shortcut_esc">Close Mobile Drawer or Active Modal</span>
           <span class="q-kv-value"><kbd>Esc</kbd></span>
         </div>
       </div>
     </div>
     <div class="actions">
-      <button type="button" class="ui secondary cancel button">Close</button>
+      <button type="button" class="ui secondary cancel button" data-i18n="common.close">Close</button>
     </div>
   </div>
 
@@ -468,38 +476,38 @@
     <div class="header">
       <span class="q-modal-header-title" id="q-session-title">
         <i data-lucide="terminal" class="q-icon q-text-accent"></i>
-        <span>Router Session Info</span>
+        <span data-i18n="shell.session_modal_title">Router Session Info</span>
       </span>
-      <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close">
+      <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="Close" data-i18n-aria-label="common.close">
         <i data-lucide="x" class="q-icon"></i>
       </button>
     </div>
     <div class="content">
       <div class="q-kv-list">
         <div class="q-kv-row">
-          <span class="q-kv-label">Operator</span>
+          <span class="q-kv-label" data-i18n="shell.session_operator">Operator</span>
           <span class="q-kv-value q-mono" data-q-session-user>admin</span>
         </div>
         <div class="q-kv-row">
-          <span class="q-kv-label">Host Identifier</span>
+          <span class="q-kv-label" data-i18n="shell.session_host">Host Identifier</span>
           <span class="q-kv-value q-mono" data-q-fqdn-label>netbee.lan</span>
         </div>
         <div class="q-kv-row">
-          <span class="q-kv-label">Management Endpoint</span>
+          <span class="q-kv-label" data-i18n="shell.session_endpoint">Management Endpoint</span>
           <span class="q-kv-value q-mono" data-q-mgmt-endpoint>192.168.10.1:443</span>
         </div>
         <div class="q-kv-row">
-          <span class="q-kv-label">Session Expires</span>
+          <span class="q-kv-label" data-i18n="shell.session_expires">Session Expires</span>
           <span class="q-kv-value q-mono" data-q-session-exp>—</span>
         </div>
         <div class="q-kv-row">
-          <span class="q-kv-label">Web Interface</span>
+          <span class="q-kv-label" data-i18n="shell.session_web_iface">Web Interface</span>
           <span class="q-kv-value"><span class="ui label q-status-success">netbeed Live HTTPS + SSE</span></span>
         </div>
       </div>
     </div>
     <div class="actions">
-      <button type="button" class="ui secondary cancel button">Close</button>
+      <button type="button" class="ui secondary cancel button" data-i18n="common.close">Close</button>
     </div>
   </div>
 

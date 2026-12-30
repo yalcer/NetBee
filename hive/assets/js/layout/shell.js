@@ -21,6 +21,14 @@
   var dismissedRollbackAtMs = 0;
   var routerStarted = false;
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+
+  function tn(k, count, params, fbOne, fbOther) {
+    return Hive.i18n ? Hive.i18n.tn(k, count, params, fbOne, fbOther) : (count === 1 ? fbOne : fbOther);
+  }
+
   function safeEscape(str) {
     if (Hive.format && Hive.format.escapeHtml) return Hive.format.escapeHtml(str);
     return String(str === undefined || str === null ? '' : str)
@@ -39,12 +47,14 @@
     var html = '';
 
     groups.forEach(function (group) {
+      var gLabel = safeEscape(tr('nav.group.' + group.id, group.label));
       html += '<div class="q-nav-group" role="group" aria-labelledby="q-nav-group-' + group.id + '">';
-      html += '<div class="q-nav-group-label" id="q-nav-group-' + group.id + '">' + group.label + '</div>';
+      html += '<div class="q-nav-group-label" id="q-nav-group-' + group.id + '">' + gLabel + '</div>';
       html += '<ul class="q-nav-list">';
 
       group.items.forEach(function (item) {
         var href = '#' + item.route;
+        var iLabel = safeEscape(tr('nav.' + item.id, item.label));
         html += '<li>';
         html +=
           '<a href="' +
@@ -52,12 +62,12 @@
           '" class="q-nav-item" data-q-route="' +
           item.route +
           '" data-q-label="' +
-          item.label +
+          iLabel +
           '" title="' +
-          item.label +
+          iLabel +
           '">';
         html += '<i data-lucide="' + item.icon + '" class="q-icon"></i>';
-        html += '<span class="q-nav-label">' + item.label + '</span>';
+        html += '<span class="q-nav-label">' + iLabel + '</span>';
         html += '</a>';
         html += '</li>';
       });
@@ -66,6 +76,37 @@
     });
 
     $container.html(html);
+  }
+
+  function syncQuickLangSwitcher() {
+    var $dd = $('#q-topbar-lang-dd');
+    var $menu = $('#q-topbar-lang-menu');
+    if (!$dd.length || !$menu.length || !Hive.i18n || typeof Hive.i18n.getMeta !== 'function') return;
+    var meta = Hive.i18n.getMeta();
+    var installed = Array.isArray(meta.installed) ? meta.installed : [];
+    if (installed.length <= 1) {
+      $dd.attr('hidden', true);
+      return;
+    }
+    var cur = meta.code || 'en';
+    var itemsHtml = '<div class="header">' + safeEscape(tr('shell.language_menu_title', 'Interface Language')) + '</div>';
+    installed.forEach(function (lang) {
+      var code = lang.code || 'en';
+      var label = lang.native_name || lang.name || code;
+      var active = code === cur;
+      itemsHtml +=
+        '<div class="item' + (active ? ' active selected' : '') + '" data-q-switch-lang="' + safeEscape(code) + '">' +
+        '  <span style="display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;">' +
+        '    <span>' + safeEscape(label) + '</span>' +
+        '    <span class="q-mono q-text-muted" style="font-size:11px;">' + safeEscape(code.toUpperCase()) + (active ? ' ✓' : '') + '</span>' +
+        '  </span>' +
+        '</div>';
+    });
+    itemsHtml += '<div class="divider"></div>';
+    itemsHtml += '<div class="item" data-q-action="open-lang-settings"><i data-lucide="download" class="q-icon"></i><span>' + safeEscape(tr('shell.manage_languages', 'Manage Languages…')) + '</span></div>';
+    $menu.html(itemsHtml);
+    $dd.removeAttr('hidden');
+    if (Hive.icons) Hive.icons.render($dd[0]);
   }
 
   function updateBreadcrumbs(segments) {
@@ -229,7 +270,7 @@
       $('[data-q-user-name]').text(uname);
       $('[data-q-session-user]').text(uname);
       $('[data-q-user-initials]').text(uname.slice(0, 2).toUpperCase());
-      $('[data-q-session-exp]').text(sess.expiresAt ? String(sess.expiresAt).replace('T', ' ').slice(0, 19) : 'Active');
+      $('[data-q-session-exp]').text(sess.expiresAt ? String(sess.expiresAt).replace('T', ' ').slice(0, 19) : tr('common.active', 'Active'));
     }
     syncRouterHealthIndicators();
   }
@@ -294,35 +335,35 @@
 
     var $wanDot = $('[data-q-wan-dot]');
     $wanDot.removeClass('is-success is-warning is-danger').addClass(wanUp ? 'is-success' : 'is-warning');
-    $('[data-q-wan-label]').text(wanUp ? (ipv6Detected ? 'WAN · IPv4/v6' : 'WAN Online') : (wanEntry ? 'WAN Offline' : 'No WAN'));
-    $('[data-q-wan-ip-label]').text(wanUp ? (wanIp || wanV6 || 'Online') : (wanEntry ? 'Offline' : 'No WAN'));
+    $('[data-q-wan-label]').text(wanUp ? (ipv6Detected ? tr('shell.wan_v4v6', 'WAN · IPv4/v6') : tr('shell.wan_online', 'WAN Online')) : (wanEntry ? tr('shell.wan_offline', 'WAN Offline') : tr('shell.no_wan', 'No WAN')));
+    $('[data-q-wan-ip-label]').text(wanUp ? (wanIp || wanV6 || tr('common.online', 'Online')) : (wanEntry ? tr('common.offline', 'Offline') : tr('shell.no_wan', 'No WAN')));
     $('[data-q-wan-chip]').attr(
       'data-tooltip',
       wanUp
-        ? ('WAN ' + wanEntry.device + (wanIp ? (' · ' + wanIp) : ' · Online') + (wanV6 ? (' · IPv6 ' + wanV6) : (ipv6Detected ? ' · IPv6 Active' : '')))
-        : (wanEntry ? ('WAN offline on ' + wanEntry.device + ' (no IP / session)') : 'No WAN adapter detected')
+        ? ('WAN ' + wanEntry.device + (wanIp ? (' · ' + wanIp) : (' · ' + tr('common.online', 'Online'))) + (wanV6 ? (' · IPv6 ' + wanV6) : (ipv6Detected ? (' · ' + tr('shell.ipv6_active', 'IPv6 Active')) : '')))
+        : (wanEntry ? tr('shell.wan_offline_tip', { dev: wanEntry.device }, 'WAN offline on {dev} (no IP / session)') : tr('shell.no_wan_adapter', 'No WAN adapter detected'))
     );
 
     // Build real live router health notices for the topbar bell
     var notices = [];
     if (!wanEntry) {
-      notices.push({ sev: 'warning', title: 'WAN Adapter Not Detected', meta: 'Plug a USB-Ethernet or PCIe adapter into Raspberry Pi 5.', route: '/network/interfaces' });
+      notices.push({ sev: 'warning', title: tr('health.no_wan_title', 'WAN Adapter Not Detected'), meta: tr('health.no_wan_meta', 'Plug a USB-Ethernet or PCIe adapter into Raspberry Pi 5.'), route: '/network/interfaces' });
     } else if (!wanUp) {
-      notices.push({ sev: 'warning', title: 'WAN Offline (' + wanEntry.device + ')', meta: 'Check the Ethernet cable or ISP PPPoE/DHCP settings.', route: '/network/interfaces' });
+      notices.push({ sev: 'warning', title: tr('health.wan_offline_title', { dev: wanEntry.device }, 'WAN Offline ({dev})'), meta: tr('health.wan_offline_meta', 'Check the Ethernet cable or ISP PPPoE/DHCP settings.'), route: '/network/interfaces' });
     }
     if (sys.undervoltage) {
-      notices.push({ sev: 'danger', title: 'PSU Undervoltage Detected', meta: 'Use an official 27W USB-C power adapter for stable routing.', route: '/overview/system' });
+      notices.push({ sev: 'danger', title: tr('health.undervoltage_title', 'PSU Undervoltage Detected'), meta: tr('health.undervoltage_meta', 'Use an official 27W USB-C power adapter for stable routing.'), route: '/overview/system' });
     }
     if (sys.cpuTempC !== null && sys.cpuTempC !== undefined && Number(sys.cpuTempC) >= 75) {
-      notices.push({ sev: Number(sys.cpuTempC) >= 82 ? 'danger' : 'warning', title: 'High SoC Temperature (' + Number(sys.cpuTempC).toFixed(1) + ' °C)', meta: 'Check Active Cooler fan and airflow.', route: '/overview/system' });
+      notices.push({ sev: Number(sys.cpuTempC) >= 82 ? 'danger' : 'warning', title: tr('health.high_temp_title', { temp: Number(sys.cpuTempC).toFixed(1) }, 'High SoC Temperature ({temp} °C)'), meta: tr('health.high_temp_meta', 'Check Active Cooler fan and airflow.'), route: '/overview/system' });
     }
     if (Hive.auth && Hive.auth.getSession().mustChangePassword) {
-      notices.push({ sev: 'warning', title: 'Default Password Active', meta: 'Change the default admin password immediately.', route: '/system/access' });
+      notices.push({ sev: 'warning', title: tr('health.default_pw_title', 'Default Password Active'), meta: tr('health.default_pw_meta', 'Change the default admin password immediately.'), route: '/system/access' });
     } else if (Hive.auth && Hive.auth.getSession().rootPasswordDefault) {
-      notices.push({ sev: 'danger', title: 'Default Root SSH Password Active', meta: 'Linux root SSH/console still uses factory password (netbee).', route: '/system/access' });
+      notices.push({ sev: 'danger', title: tr('health.default_root_title', 'Default Root SSH Password Active'), meta: tr('health.default_root_meta', 'Linux root SSH/console still uses factory password (netbee).'), route: '/system/access' });
     }
     if ($('#q-rollback-banner').hasClass('is-visible')) {
-      notices.push({ sev: 'warning', title: 'Confirmation Required (60s Rollback)', meta: 'Confirm recent network/firewall changes to keep them.', route: '' });
+      notices.push({ sev: 'warning', title: tr('health.rollback_title', 'Confirmation Required (60s Rollback)'), meta: tr('health.rollback_meta', 'Confirm recent network/firewall changes to keep them.'), route: '' });
     }
 
     var $dot = $('#q-notif-dot');
@@ -333,7 +374,7 @@
     syncRouterHealthIndicators._lastNoticeKey = noticeKey;
     if (notices.length > 0) {
       $dot.removeAttr('hidden');
-      $badge.removeClass('q-status-success').addClass('q-status-warning').text(notices.length + ' alert' + (notices.length > 1 ? 's' : ''));
+      $badge.removeClass('q-status-success').addClass('q-status-warning').text(tn('shell.alert_count', notices.length, null, '{count} alert', '{count} alerts'));
       $list.html(notices.map(function (n) {
         var dotCls = n.sev === 'danger' ? 'is-danger' : 'is-warning';
         return (
@@ -353,8 +394,8 @@
         '<div class="item q-notif-item">' +
         '  <span class="q-status-dot is-success" style="margin-top:6px;"></span>' +
         '  <div>' +
-        '    <div class="q-notif-item-title">All Systems Healthy</div>' +
-        '    <div class="q-notif-item-meta">WAN link, thermal rail, and firewall are operating normally.</div>' +
+        '    <div class="q-notif-item-title">' + safeEscape(tr('shell.all_healthy', 'All Systems Healthy')) + '</div>' +
+        '    <div class="q-notif-item-meta">' + safeEscape(tr('shell.all_healthy_detail', 'WAN link, thermal rail, and firewall are operating normally.')) + '</div>' +
         '  </div>' +
         '</div>'
       );
@@ -391,7 +432,9 @@
       });
       var summary = count === 1 && latest
         ? latest.summary
-        : (mods.length ? (mods.join(', ') + ' — ' + count + ' changes ready') : (count + ' changes ready to apply'));
+        : (mods.length
+          ? tr('shell.staged_mods_ready', { mods: mods.join(', '), count: count }, '{mods} — {count} changes ready')
+          : tn('shell.staged_ready', count, null, '{count} change ready to apply', '{count} changes ready to apply'));
       $('[data-q-pending-summary]').text(summary).attr('title', summary);
       $btn.removeAttr('hidden');
       if (!wasVisible) {
@@ -436,7 +479,7 @@
     activeRollbackExpiresAt = expKey;
     var rem = Math.max(1, Number(status.remaining_seconds || 60));
     rollbackExpiresMs = Date.now() + rem * 1000;
-    $('#q-rollback-reason').text((status.reason || 'Configuration change') + ' — confirm or auto-reverts.');
+    $('#q-rollback-reason').text(tr('shell.rollback_reason_fmt', { reason: status.reason || tr('shell.config_change', 'Configuration change') }, '{reason} — confirm or auto-reverts.'));
     $('#q-rollback-countdown').text(rem + 's');
     $('#q-staged-banner').removeClass('is-visible').attr('aria-hidden', 'true');
     $('#q-rollback-banner').addClass('is-visible').attr('aria-hidden', 'false');
@@ -452,8 +495,8 @@
         dismissedRollbackAtMs = Date.now();
         clearRollbackTimer();
         Hive.ui.notify({
-          title: 'Auto-Rollback Triggered',
-          message: 'Unconfirmed changes expired and reverted on the router.',
+          title: tr('shell.rollback_triggered_title', 'Auto-Rollback Triggered'),
+          message: tr('shell.rollback_triggered_msg', 'Unconfirmed changes expired and reverted on the router.'),
           type: 'warning',
           displayTime: 5500
         });
@@ -473,7 +516,7 @@
     var $list = $('#q-staged-diff-list');
 
     if (!list.length) {
-      $list.html('<p class="q-text-muted" style="margin:0;">No pending configuration changes.</p>');
+      $list.html('<p class="q-text-muted" style="margin:0;">' + safeEscape(tr('shell.no_pending_changes', 'No pending configuration changes.')) + '</p>');
     } else {
       var badgeMap = {
         ADD: 'q-status-success',
@@ -530,7 +573,7 @@
 
     sseSource.onopen = function () {
       $('[data-q-stream-dot]').removeClass('is-warning is-danger').addClass('is-success');
-      $('#q-ov-sim-badge').html('<span class="q-status-dot is-success"></span>Live Telemetry');
+      $('#q-ov-sim-badge').html('<span class="q-status-dot is-success"></span>' + safeEscape(tr('shell.live_telemetry', 'Live Telemetry')));
     };
 
     sseSource.onmessage = function (ev) {
@@ -595,7 +638,7 @@
 
     sseSource.onerror = function () {
       $('[data-q-stream-dot]').removeClass('is-success').addClass('is-warning');
-      $('#q-ov-sim-badge').html('<span class="q-status-dot is-warning"></span>Reconnecting...');
+      $('#q-ov-sim-badge').html('<span class="q-status-dot is-warning"></span>' + safeEscape(tr('shell.reconnecting', 'Reconnecting...')));
       stopTelemetryStream();
       if (Hive.auth && Hive.auth.isAuthenticated()) {
         sseReconnectTimer = window.setTimeout(function () {
@@ -710,14 +753,17 @@
     var all = [];
 
     var groups = (Hive.config && Hive.config.navigation) || [];
+    var grpNav = tr('cmd.group_navigation', 'Navigation');
     groups.forEach(function (g) {
+      var gLbl = tr('nav.group.' + g.id, g.label);
       (g.items || []).forEach(function (item) {
+        var iLbl = tr('nav.' + item.id, item.label);
         all.push({
-          group: 'Navigation',
-          label: g.label + ' → ' + item.label,
+          group: grpNav,
+          label: gLbl + ' → ' + iLbl,
           sub: item.route,
           icon: item.icon,
-          keywords: (g.label + ' ' + item.label + ' ' + item.route + ' ' + (item.description || '')).toLowerCase(),
+          keywords: (g.label + ' ' + gLbl + ' ' + item.label + ' ' + iLbl + ' ' + item.route + ' ' + (item.description || '')).toLowerCase(),
           run: function () {
             if (Hive.router) Hive.router.navigate(item.route);
           }
@@ -824,11 +870,12 @@
     });
 
     // Live Operational Quick Actions
+    var grpAct = tr('cmd.group_actions', 'Actions');
     var adblockActive = !(Hive.store && Hive.store.getState().adblock && Hive.store.getState().adblock.enabled === false);
     all.push({
-      group: 'Actions',
-      label: adblockActive ? 'Pause Ad/Tracker Block (15 minutes)' : 'Resume Ad/Tracker Block Protection',
-      sub: adblockActive ? 'Instant 15m Pause' : 'Re-enable DNS Shield',
+      group: grpAct,
+      label: adblockActive ? tr('cmd.pause_adblock', 'Pause Ad/Tracker Block (15 minutes)') : tr('cmd.resume_adblock', 'Resume Ad/Tracker Block Protection'),
+      sub: adblockActive ? tr('cmd.pause_15m', 'Instant 15m Pause') : tr('cmd.reenable_shield', 'Re-enable DNS Shield'),
       icon: adblockActive ? 'pause-circle' : 'play-circle',
       keywords: 'adblock pause resume protection disable enable 15m shield dns',
       run: function () {
@@ -858,8 +905,8 @@
     });
 
     all.push({
-      group: 'Actions',
-      label: 'Flush DNS Cache',
+      group: grpAct,
+      label: tr('cmd.flush_dns', 'Flush DNS Cache'),
       sub: 'NetBee DNS Resolver',
       icon: 'eraser',
       keywords: 'flush clear dns cache resolver adblock refresh',
@@ -874,9 +921,9 @@
     });
 
     all.push({
-      group: 'Actions',
-      label: 'Reconnect WAN Uplink',
-      sub: 'Renew DHCP / PPPoE',
+      group: grpAct,
+      label: tr('cmd.reconnect_wan', 'Reconnect WAN Uplink'),
+      sub: tr('cmd.renew_wan', 'Renew DHCP / PPPoE'),
       icon: 'plug-zap',
       keywords: 'wan reconnect renew dhcp pppoe internet uplink reset',
       run: function () {
@@ -890,9 +937,9 @@
     });
 
     all.push({
-      group: 'Actions',
-      label: 'Reload Firewall Policy',
-      sub: 'nftables Live Reload',
+      group: grpAct,
+      label: tr('cmd.reload_firewall', 'Reload Firewall Policy'),
+      sub: tr('cmd.nftables_reload', 'nftables Live Reload'),
       icon: 'shield-check',
       keywords: 'reload firewall nftables rules policy apply refresh',
       run: function () {
@@ -906,9 +953,9 @@
     });
 
     all.push({
-      group: 'Actions',
-      label: 'Reboot Router',
-      sub: 'Restart Device',
+      group: grpAct,
+      label: tr('shell.reboot_router', 'Reboot Router'),
+      sub: tr('cmd.restart_device', 'Restart Device'),
       icon: 'refresh-cw',
       keywords: 'reboot restart router power cycle',
       run: function () {
@@ -917,9 +964,9 @@
     });
 
     all.push({
-      group: 'Actions',
-      label: 'Power Off Router',
-      sub: 'Clean Shutdown',
+      group: grpAct,
+      label: tr('shell.poweroff_router', 'Power Off Router'),
+      sub: tr('cmd.clean_shutdown', 'Clean Shutdown'),
       icon: 'power',
       keywords: 'power off shutdown halt router',
       run: function () {
@@ -928,8 +975,8 @@
     });
 
     all.push({
-      group: 'Actions',
-      label: 'Toggle Theme (Dark Honey / Light Honey)',
+      group: grpAct,
+      label: tr('cmd.toggle_theme', 'Toggle Theme (Dark Honey / Light Honey)'),
       sub: 'Alt+T',
       icon: 'contrast',
       keywords: 'theme dark light honey switch appearance',
@@ -939,9 +986,9 @@
     });
 
     all.push({
-      group: 'Actions',
-      label: 'Sign Out',
-      sub: 'End Session',
+      group: grpAct,
+      label: tr('shell.sign_out', 'Sign Out'),
+      sub: tr('cmd.end_session', 'End Session'),
       icon: 'log-out',
       keywords: 'logout sign out exit session',
       run: function () {
@@ -963,7 +1010,7 @@
     cmdState.selectedIdx = 0;
 
     if (!cmdState.items.length) {
-      $list.html('<div class="q-empty-state" style="padding:24px;">No matching routes, interfaces, or actions.</div>');
+      $list.html('<div class="q-empty-state" style="padding:24px;">' + safeEscape(tr('cmd.no_matches', 'No matching routes, interfaces, or actions.')) + '</div>');
       return;
     }
 
@@ -1036,7 +1083,7 @@
           enterAuthenticatedShell(sess, { fromLogin: true });
         })
         .catch(function (err) {
-          $('#q-login-error').text(err && err.message ? err.message : 'Invalid username or password.').removeAttr('hidden');
+          $('#q-login-error').text(err && err.message ? err.message : tr('login.invalid_credentials', 'Invalid username or password.')).removeAttr('hidden');
         })
         .then(function () {
           $btn.removeClass('loading disabled').prop('disabled', false);
@@ -1045,7 +1092,7 @@
 
     window.addEventListener('hive:unauthorized', function (e) {
       var manual = Boolean(e && e.detail && e.detail.manual);
-      showLoginScreen(manual ? '' : 'Your session has ended. Please sign in again.');
+      showLoginScreen(manual ? '' : tr('login.session_ended', 'Your session has ended. Please sign in again.'));
     });
 
     window.addEventListener('hive:pendingcommit', function (e) {
@@ -1109,16 +1156,16 @@
             }
             if (result.newUrl) {
               Hive.ui.showReconnectOverlay({
-                title: 'LAN IP Address Updated',
-                message: 'Router management moved to the new LAN address below. Open it and confirm your changes within 60 seconds to prevent automatic rollback.',
+                title: tr('shell.lan_ip_updated_title', 'LAN IP Address Updated'),
+                message: tr('shell.lan_ip_updated_msg', 'Router management moved to the new LAN address below. Open it and confirm your changes within 60 seconds to prevent automatic rollback.'),
                 targetUrl: result.newUrl,
                 waitBeforePollMs: 3000,
                 maxWaitMs: 90000
               });
             } else {
               Hive.ui.notify({
-                title: 'Changes Applied',
-                message: 'Activated ' + result.count + ' configuration ' + (result.count === 1 ? 'change' : 'changes') + ' on your router.',
+                title: tr('shell.changes_applied_title', 'Changes Applied'),
+                message: tn('shell.changes_applied_msg', result.count, null, 'Activated {count} configuration change on your router.', 'Activated {count} configuration changes on your router.'),
                 type: 'success'
               });
             }
@@ -1126,8 +1173,8 @@
           })
           .catch(function (err) {
             Hive.ui.notify({
-              title: 'Apply Failed',
-              message: err && err.message ? err.message : 'Backend rejected configuration update.',
+              title: tr('shell.apply_failed_title', 'Apply Failed'),
+              message: err && err.message ? err.message : tr('shell.apply_failed_msg', 'Backend rejected configuration update.'),
               type: 'error',
               displayTime: 5500
             });
@@ -1148,18 +1195,18 @@
             if (Hive.ui && Hive.ui.clearDirtyCards) Hive.ui.clearDirtyCards();
             if (!discarded) return;
             Hive.ui.notify({
-              title: 'Changes Discarded',
-              message: 'Reverted ' + discarded + ' unapplied ' + (discarded === 1 ? 'change' : 'changes') + '.',
+              title: tr('shell.changes_discarded_title', 'Changes Discarded'),
+              message: tn('shell.changes_discarded_msg', discarded, null, 'Reverted {count} unapplied change.', 'Reverted {count} unapplied changes.'),
               type: 'warning'
             });
           }).catch(function (err) {
-            Hive.ui.notify({ title: 'Discard Failed', message: (err && err.message) || 'Could not discard changes.', type: 'error' });
+            Hive.ui.notify({ title: tr('shell.discard_failed_title', 'Discard Failed'), message: (err && err.message) || tr('shell.discard_failed_msg', 'Could not discard changes.'), type: 'error' });
           });
         };
         Hive.ui.confirm({
-          title: 'Discard Unapplied Changes?',
-          message: 'Revert ' + count + ' unapplied ' + (count === 1 ? 'change' : 'changes') + ' back to the router\'s currently running configuration? This cannot be undone.',
-          confirmText: 'Discard Changes',
+          title: tr('shell.discard_confirm_title', 'Discard Unapplied Changes?'),
+          message: tn('shell.discard_confirm_msg', count, null, "Revert {count} unapplied change back to the router's currently running configuration? This cannot be undone.", "Revert {count} unapplied changes back to the router's currently running configuration? This cannot be undone."),
+          confirmText: tr('shell.discard_confirm_btn', 'Discard Changes'),
           danger: true,
           onConfirm: doDiscard
         });
@@ -1179,13 +1226,13 @@
             dismissedRollbackAtMs = Date.now();
             clearRollbackTimer();
             Hive.ui.notify({
-              title: 'Changes Confirmed',
-              message: 'Settings saved permanently; auto-rollback timer disarmed.',
+              title: tr('shell.changes_confirmed_title', 'Changes Confirmed'),
+              message: tr('shell.changes_confirmed_msg', 'Settings saved permanently; auto-rollback timer disarmed.'),
               type: 'success'
             });
           })
           .catch(function (err) {
-            Hive.ui.notify({ title: 'Confirm Failed', message: err.message, type: 'error' });
+            Hive.ui.notify({ title: tr('shell.confirm_failed_title', 'Confirm Failed'), message: err.message, type: 'error' });
           })
           .then(function () {
             $btn.removeClass('loading');
@@ -1206,13 +1253,13 @@
             dismissedRollbackAtMs = Date.now();
             clearRollbackTimer();
             Hive.ui.notify({
-              title: 'Reverted Previous Configuration',
-              message: 'Restored pre-change router state immediately.',
+              title: tr('shell.reverted_title', 'Reverted Previous Configuration'),
+              message: tr('shell.reverted_msg', 'Restored pre-change router state immediately.'),
               type: 'warning'
             });
           })
           .catch(function (err) {
-            Hive.ui.notify({ title: 'Rollback Failed', message: err.message, type: 'error' });
+            Hive.ui.notify({ title: tr('shell.rollback_failed_title', 'Rollback Failed'), message: err.message, type: 'error' });
           })
           .then(function () {
             $btn.removeClass('loading');
@@ -1349,6 +1396,25 @@
       Hive.auth.logout();
     });
 
+    $(document).on('click', '[data-q-action="open-lang-settings"]', function () {
+      if (Hive.router) Hive.router.navigate('/system/settings');
+    });
+
+    $(document).on('click', '[data-q-switch-lang]', function () {
+      var code = $(this).attr('data-q-switch-lang');
+      if (!code || (Hive.i18n && Hive.i18n.getLang() === code)) return;
+      if (!Hive.services || !Hive.services.i18n) return;
+      Hive.services.i18n.setActive(code).then(function () {
+        Hive.i18n.reloadWithLanguage();
+      }).catch(function (err) {
+        Hive.ui.notify({
+          title: tr('i18n.switch_failed_title', 'Language Switch Failed'),
+          message: (err && err.message) || tr('i18n.switch_failed_msg', 'Could not switch interface language.'),
+          type: 'error'
+        });
+      });
+    });
+
     // Quick Command Palette
     $(document).on('click', '[data-q-open-cmd]', openCommandPalette);
     $(document).on('input', '#q-cmd-input', function () {
@@ -1464,56 +1530,73 @@
   function init() {
     var pageType = document.body.getAttribute('data-q-page') || 'shell';
 
-    renderSidebarNav(pageType);
     if (window.innerWidth <= MOBILE_BREAKPOINT) {
       $('#q-sidebar').attr('aria-hidden', 'true');
     }
 
-    if (Hive.theme) Hive.theme.init();
-    if (Hive.icons) Hive.icons.render();
-    if (Hive.ui) Hive.ui.init(document);
+    var i18nReady = (Hive.i18n && typeof Hive.i18n.init === 'function')
+      ? Hive.i18n.init()
+      : Promise.resolve('en');
 
-    $('.q-header-dropdown').dropdown({
-      action: 'hide',
-      transition: 'fade down',
-      duration: 140
-    });
+    var sessionReady = Hive.auth.checkSession().then(
+      function (sess) { return { ok: true, sess: sess }; },
+      function () { return { ok: false, sess: null }; }
+    );
 
-    bindShellEvents(pageType);
-    syncCollapsedTooltips(document.documentElement.classList.contains('q-sidebar-collapsed'));
+    Promise.all([i18nReady, sessionReady]).then(function (results) {
+      var authRes = results[1];
 
-    // Probe active netbeed session before revealing shell or login screen
-    Hive.auth.checkSession().then(function (sess) {
-      if (sess && sess.authenticated) {
-        enterAuthenticatedShell(sess);
-      } else {
-        showLoginScreen();
+      if (Hive.i18n && typeof Hive.i18n.translateDom === 'function') {
+        Hive.i18n.translateDom(document);
       }
-    }).catch(function () {
-      showLoginScreen('Unable to reach router API. Please check your connection and try again.');
+      renderSidebarNav(pageType);
+      syncQuickLangSwitcher();
+
+      if (Hive.theme) Hive.theme.init();
+      if (Hive.icons) Hive.icons.render();
+      if (Hive.ui) Hive.ui.init(document);
+
+      $('.q-header-dropdown').dropdown({
+        action: 'hide',
+        transition: 'fade down',
+        duration: 140
+      });
+
+      bindShellEvents(pageType);
+      syncCollapsedTooltips(document.documentElement.classList.contains('q-sidebar-collapsed'));
+
+      if (authRes && authRes.ok) {
+        if (authRes.sess && authRes.sess.authenticated) {
+          enterAuthenticatedShell(authRes.sess);
+        } else {
+          showLoginScreen();
+        }
+      } else {
+        showLoginScreen(tr('login.api_unreachable', 'Unable to reach router API. Please check your connection and try again.'));
+      }
     });
   }
 
   function confirmReboot() {
     Hive.ui.confirm({
-      title: 'Reboot NetBee OS Router',
-      message: 'Active LAN/WAN sessions will pause briefly (~25 seconds) while the Raspberry Pi 5 restarts.',
-      confirmText: 'Reboot Now',
+      title: tr('shell.reboot_confirm_title', 'Reboot NetBee OS Router'),
+      message: tr('shell.reboot_confirm_msg', 'Active LAN/WAN sessions will pause briefly (~25 seconds) while the Raspberry Pi 5 restarts.'),
+      confirmText: tr('shell.reboot_now', 'Reboot Now'),
       danger: true,
       onConfirm: function () {
         Hive.services.settings
           .reboot()
           .then(function () {
             Hive.ui.showReconnectOverlay({
-              title: 'Router Is Rebooting',
-              message: 'NetBee OS is restarting (~25 seconds). This page will automatically reconnect once the router is back online.',
+              title: tr('shell.rebooting_title', 'Router Is Rebooting'),
+              message: tr('shell.rebooting_msg', 'NetBee OS is restarting (~25 seconds). This page will automatically reconnect once the router is back online.'),
               targetUrl: window.location.origin + '/',
               waitBeforePollMs: 8000,
               maxWaitMs: 180000
             });
           })
           .catch(function (err) {
-            Hive.ui.notify({ title: 'Reboot Failed', message: err.message, type: 'error' });
+            Hive.ui.notify({ title: tr('shell.reboot_failed', 'Reboot Failed'), message: err.message, type: 'error' });
           });
       }
     });
@@ -1521,23 +1604,23 @@
 
   function confirmPoweroff() {
     Hive.ui.confirm({
-      title: 'Power Off NetBee OS Router',
-      message: 'Warning: Shutting down the router halts all internet routing and web/SSH access until you cycle physical power.',
-      confirmText: 'Power Off',
+      title: tr('shell.poweroff_confirm_title', 'Power Off NetBee OS Router'),
+      message: tr('shell.poweroff_confirm_msg', 'Warning: Shutting down the router halts all internet routing and web/SSH access until you cycle physical power.'),
+      confirmText: tr('shell.poweroff_btn', 'Power Off'),
       danger: true,
       onConfirm: function () {
         Hive.services.settings
           .poweroff()
           .then(function () {
             Hive.ui.notify({
-              title: 'Shutting Down Router',
-              message: 'NetBee OS is powering off cleanly.',
+              title: tr('shell.shutting_down_title', 'Shutting Down Router'),
+              message: tr('shell.shutting_down_msg', 'NetBee OS is powering off cleanly.'),
               type: 'warning',
               displayTime: 8000
             });
           })
           .catch(function (err) {
-            Hive.ui.notify({ title: 'Shutdown Failed', message: err.message, type: 'error' });
+            Hive.ui.notify({ title: tr('shell.shutdown_failed', 'Shutdown Failed'), message: err.message, type: 'error' });
           });
       }
     });
@@ -1551,6 +1634,7 @@
     syncStagedIndicator: syncStagedIndicator,
     syncRollbackBanner: syncRollbackBanner,
     syncRouterHealthIndicators: syncRouterHealthIndicators,
+    syncQuickLangSwitcher: syncQuickLangSwitcher,
     stopTelemetryStream: stopTelemetryStream,
     pickActiveWanEntry: pickActiveWanEntry,
     isWanOnline: isWanOnline,

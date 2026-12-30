@@ -391,7 +391,8 @@
       return window.fetch(url, fetchOpts)
         .catch(function (err) {
           if (err && err.name === 'AbortError') {
-            throw new Error('Request timed out after ' + Math.round(timeoutMs / 1000) + 's — router may be reloading.');
+            var _t = Hive.i18n ? Hive.i18n.t : function (_k, _p, fb) { return fb || _k; };
+          throw new Error(_t('api.timeout', { sec: Math.round(timeoutMs / 1000) }, 'Request timed out after {sec}s — router may be reloading.'));
           }
           throw err;
         })
@@ -399,7 +400,8 @@
           if (timeoutId) { window.clearTimeout(timeoutId); timeoutId = null; }
         if (resp.status === 401 && !opts.skipAuthRedirect) {
           Hive.auth.handleUnauthorized();
-          throw new Error('Authentication required — please sign in.');
+          var _tAuth = Hive.i18n ? Hive.i18n.t : function (_k, fb) { return fb || _k; };
+          throw new Error(_tAuth('api.auth_required', 'Authentication required — please sign in.'));
         }
 
         if (opts.responseType === 'blob') {
@@ -440,7 +442,7 @@
             var errMsg =
               (data && (data.error || data.message)) ||
               (rawErr ? rawErr.slice(0, 240) : '') ||
-              ('Request failed (HTTP ' + resp.status + ')');
+              (Hive.i18n ? Hive.i18n.t('api.request_failed', { status: resp.status }, 'Request failed (HTTP {status})') : ('Request failed (HTTP ' + resp.status + ')'));
             var err = new Error(errMsg);
             err.status = resp.status;
             err.data = data;

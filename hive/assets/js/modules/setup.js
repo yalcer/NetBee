@@ -11,12 +11,18 @@
 
   var Hive = (window.Hive = window.Hive || {});
 
-  var STEPS = [
-    { id: 0, kicker: 'Step 1', label: 'Security', icon: 'shield-check' },
-    { id: 1, kicker: 'Step 2', label: 'Identity & Clock', icon: 'clock' },
-    { id: 2, kicker: 'Step 3', label: 'WAN & Protection', icon: 'globe' },
-    { id: 3, kicker: 'Step 4', label: 'Review & Finish', icon: 'sparkles' }
-  ];
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+
+  function getSteps() {
+    return [
+      { id: 0, kicker: tr('setup.step_1', 'Step 1'), label: tr('setup.step_security', 'Security'), icon: 'shield-check' },
+      { id: 1, kicker: tr('setup.step_2', 'Step 2'), label: tr('setup.step_identity', 'Identity & Clock'), icon: 'clock' },
+      { id: 2, kicker: tr('setup.step_3', 'Step 3'), label: tr('setup.step_wan', 'WAN & Protection'), icon: 'globe' },
+      { id: 3, kicker: tr('setup.step_4', 'Step 4'), label: tr('setup.step_review', 'Review & Finish'), icon: 'sparkles' }
+    ];
+  }
 
   var state = {
     $root: null,
@@ -60,7 +66,7 @@
 
   function evaluatePasswordStrength(pw) {
     var s = String(pw || '');
-    if (!s) return { pct: 0, cls: '', label: 'Not set' };
+    if (!s) return { pct: 0, cls: '', label: tr('setup.pw_not_set', 'Not set') };
     var score = 0;
     if (s.length >= 8) score += 1;
     if (s.length >= 12) score += 1;
@@ -68,10 +74,10 @@
     if (/\d/.test(s)) score += 1;
     if (/[^A-Za-z0-9]/.test(s)) score += 1;
 
-    if (s.length < 8 || score <= 1) return { pct: 24, cls: '', label: 'Weak' };
-    if (score === 2) return { pct: 50, cls: 'is-fair', label: 'Fair' };
-    if (score === 3 || score === 4) return { pct: 78, cls: 'is-good', label: 'Strong' };
-    return { pct: 100, cls: 'is-strong', label: 'Excellent' };
+    if (s.length < 8 || score <= 1) return { pct: 24, cls: '', label: tr('setup.pw_weak', 'Weak') };
+    if (score === 2) return { pct: 50, cls: 'is-fair', label: tr('setup.pw_fair', 'Fair') };
+    if (score === 3 || score === 4) return { pct: 78, cls: 'is-good', label: tr('setup.pw_strong', 'Strong') };
+    return { pct: 100, cls: 'is-strong', label: tr('setup.pw_excellent', 'Excellent') };
   }
 
   function updatePasswordMeter() {
@@ -120,22 +126,22 @@
       var changing = state.mustChangePassword || Boolean(state.form.newPass) || Boolean(state.form.cfmPass);
       if (changing) {
         if (!state.form.curPass) {
-          showStepError('Enter your current administrator password (default: netbee).');
+          showStepError(tr('setup.err_cur_pass', 'Enter your current administrator password (default: netbee).'));
           $('#q-wiz-cur-pass').trigger('focus');
           return false;
         }
         if (state.form.newPass.length < 8) {
-          showStepError('New administrator password must be at least 8 characters long.');
+          showStepError(tr('setup.err_new_pass_len', 'New administrator password must be at least 8 characters long.'));
           $('#q-wiz-new-pass').trigger('focus');
           return false;
         }
         if (state.form.newPass === 'netbee') {
-          showStepError('Please choose a new password different from the factory default.');
+          showStepError(tr('setup.err_default_pass', 'Please choose a new password different from the factory default.'));
           $('#q-wiz-new-pass').trigger('focus');
           return false;
         }
         if (state.form.newPass !== state.form.cfmPass) {
-          showStepError('New password and confirmation do not match.');
+          showStepError(tr('setup.err_pass_mismatch', 'New password and confirmation do not match.'));
           $('#q-wiz-cfm-pass').trigger('focus');
           return false;
         }
@@ -302,7 +308,8 @@
   }
 
   function goToStep(idx) {
-    state.step = Math.max(0, Math.min(STEPS.length - 1, idx));
+    var stepsLen = getSteps().length;
+    state.step = Math.max(0, Math.min(stepsLen - 1, idx));
     if (state.step > state.maxVisited) state.maxVisited = state.step;
     showStepError('');
 
@@ -325,8 +332,8 @@
     });
 
     $('#q-wiz-back-btn').prop('hidden', state.step === 0 || state.completed);
-    $('#q-wiz-next-btn').prop('hidden', state.step === STEPS.length - 1 || state.completed);
-    $('#q-wiz-finish-btn').prop('hidden', state.step !== STEPS.length - 1 || state.completed);
+    $('#q-wiz-next-btn').prop('hidden', state.step === stepsLen - 1 || state.completed);
+    $('#q-wiz-finish-btn').prop('hidden', state.step !== stepsLen - 1 || state.completed);
 
     if (state.step === 2) {
       renderWanHardwareBanner();
@@ -621,8 +628,42 @@
     });
   }
 
+  function renderSetupLangMenu(catalog) {
+    var $menu = $('#q-wiz-lang-menu');
+    if (!$menu.length) return;
+    var meta = Hive.i18n && Hive.i18n.getMeta ? Hive.i18n.getMeta() : { code: 'en', installed: [{ code: 'en', name: 'English', native_name: 'English' }] };
+    var cur = meta.code || 'en';
+    var installed = Array.isArray(meta.installed) ? meta.installed : [{ code: 'en', name: 'English', native_name: 'English' }];
+    var installedMap = {};
+    var html = '<div class="header">' + esc(tr('shell.language_menu_title', 'Interface Language')) + '</div>';
+    installed.forEach(function (l) {
+      installedMap[l.code] = true;
+      var active = l.code === cur;
+      html += '<div class="item' + (active ? ' active selected' : '') + '" data-wiz-lang-use="' + esc(l.code) + '">' + esc(l.native_name || l.name || l.code) + (active ? ' ✓' : '') + '</div>';
+    });
+    html += '<div class="divider"></div>';
+    if (catalog && !catalog.offline && Array.isArray(catalog.languages)) {
+      var downloadable = catalog.languages.filter(function (l) { return !installedMap[l.code]; });
+      if (downloadable.length) {
+        html += '<div class="header">' + esc(tr('setup.lang_download_hdr', 'Download from GitHub')) + '</div>';
+        downloadable.forEach(function (l) {
+          html += '<div class="item" data-wiz-lang-install="' + esc(l.code) + '"><i data-lucide="download" class="q-icon q-icon-xs"></i><span>' + esc(l.native_name || l.name) + ' (' + Number(l.coverage || 0) + '%)</span></div>';
+        });
+      } else {
+        html += '<div class="disabled item">' + esc(tr('setup.lang_all_installed', 'All catalog languages installed')) + '</div>';
+      }
+    } else if (catalog && catalog.offline) {
+      html += '<div class="disabled item" style="white-space:normal;max-width:220px;font-size:12px;">' + esc(tr('setup.lang_offline_hint', 'More languages can be downloaded in Settings once WAN is connected.')) + '</div>';
+    } else {
+      html += '<div class="item" id="q-wiz-lang-browse"><i data-lucide="download-cloud" class="q-icon q-icon-xs"></i><span>' + esc(tr('setup.lang_browse', 'Download more languages…')) + '</span></div>';
+    }
+    $menu.html(html);
+    if (Hive.icons) Hive.icons.render($menu[0]);
+  }
+
   function renderWizardHtml() {
-    var stepButtons = STEPS.map(function (s, idx) {
+    var curLangCode = (Hive.i18n && Hive.i18n.getLang ? Hive.i18n.getLang() : 'en').toUpperCase();
+    var stepButtons = getSteps().map(function (s, idx) {
       return (
         '<button type="button" class="q-setup-step' + (idx === 0 ? ' is-active' : '') + '" data-step="' + s.id + '"' + (idx > 0 ? ' disabled' : '') + '>' +
         '  <span class="q-setup-step-num">' + (idx + 1) + '</span>' +
@@ -635,8 +676,8 @@
     }).join('');
 
     var pwHint = state.mustChangePassword
-      ? 'Set a strong administrator password to replace the factory default (<code>netbee</code>) before exposing your router to daily LAN traffic.'
-      : 'Your default password is already updated. You may optionally rotate it here, or click <strong>Next</strong> to continue.';
+      ? esc(tr('setup.pw_hint_required', 'Set a strong administrator password to replace the factory default (netbee) before exposing your router to daily LAN traffic.'))
+      : esc(tr('setup.pw_hint_optional', 'Your default password is already updated. You may optionally rotate it here, or click Next to continue.'));
 
     return (
       '<div class="q-setup-shell">' +
@@ -651,23 +692,30 @@
       '        <circle cx="18" cy="19.6" r="1.7" fill="var(--q-accent)"/>' +
       '      </svg>' +
       '      <div>' +
-      '        <div class="q-setup-brand-title">NetBee OS Setup</div>' +
-      '        <div class="q-setup-brand-sub">Raspberry Pi 5 Home Firewall &amp; Router</div>' +
+      '        <div class="q-setup-brand-title">' + esc(tr('setup.brand_title', 'NetBee OS Setup')) + '</div>' +
+      '        <div class="q-setup-brand-sub">' + esc(tr('setup.brand_sub', 'Raspberry Pi 5 Home Firewall & Router')) + '</div>' +
       '      </div>' +
       '    </div>' +
       '    <div class="q-setup-topbar-actions">' +
-      '      <button type="button" class="ui small icon button q-btn-ghost q-theme-toggle" data-q-theme-toggle aria-label="Switch theme" title="Switch theme (Alt+T)">' +
+      '      <div class="ui top right pointing dropdown q-header-dropdown" id="q-wiz-lang-dd" data-q-manual-init>' +
+      '        <button type="button" class="ui small button q-btn-ghost" aria-label="' + esc(tr('shell.switch_language_aria', 'Switch interface language')) + '" style="display:inline-flex;align-items:center;gap:6px;">' +
+      '          <i data-lucide="globe" class="q-icon q-icon-sm"></i>' +
+      '          <span class="q-mono" style="font-size:12px;">' + esc(curLangCode) + '</span>' +
+      '        </button>' +
+      '        <div class="menu" id="q-wiz-lang-menu"></div>' +
+      '      </div>' +
+      '      <button type="button" class="ui small icon button q-btn-ghost q-theme-toggle" data-q-theme-toggle aria-label="' + esc(tr('shell.switch_theme', 'Switch theme')) + '" title="' + esc(tr('shell.switch_theme_tip', 'Switch theme (Alt+T)')) + '">' +
       '        <i data-lucide="sun" class="q-icon q-icon-md q-theme-icon-light"></i>' +
       '        <i data-lucide="moon" class="q-icon q-icon-md q-theme-icon-dark"></i>' +
       '      </button>' +
       (state.mustChangePassword
-        ? '      <span class="ui small label q-status-warning q-mono"><span class="q-status-dot is-warning"></span>Initial Setup Required</span>'
-        : '      <button type="button" class="ui small secondary button" id="q-setup-back-dash-btn"><span>Back to Dashboard</span><i data-lucide="arrow-right" class="q-icon q-icon-sm"></i></button>') +
+        ? '      <span class="ui small label q-status-warning q-mono"><span class="q-status-dot is-warning"></span>' + esc(tr('setup.initial_required', 'Initial Setup Required')) + '</span>'
+        : '      <button type="button" class="ui small secondary button" id="q-setup-back-dash-btn"><span>' + esc(tr('setup.back_to_dashboard', 'Back to Dashboard')) + '</span><i data-lucide="arrow-right" class="q-icon q-icon-sm"></i></button>') +
       '    </div>' +
       '  </div>' +
 
       '  <div class="q-setup-card">' +
-      '    <nav class="q-setup-stepper" aria-label="Setup steps">' + stepButtons + '</nav>' +
+      '    <nav class="q-setup-stepper" aria-label="' + esc(tr('setup.steps_aria', 'Setup steps')) + '">' + stepButtons + '</nav>' +
 
       '    <div class="q-setup-body">' +
       '      <div class="ui negative message" id="q-wiz-error" hidden style="margin-top:0;margin-bottom:16px;"></div>' +
@@ -675,29 +723,29 @@
       // Step 1: Security & Password
       '      <div class="q-setup-pane" data-pane="0">' +
       '        <div class="q-setup-pane-head">' +
-      '          <h1 class="q-setup-pane-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>Secure Administrator Access</span></h1>' +
+      '          <h1 class="q-setup-pane-title"><i data-lucide="shield-check" class="q-icon q-text-accent"></i><span>' + esc(tr('setup.pane1_title', 'Secure Administrator Access')) + '</span></h1>' +
       '          <p class="q-setup-pane-desc">' + pwHint + '</p>' +
       '        </div>' +
       '        <div class="ui form">' +
       '          <div class="field">' +
-      '            <label for="q-wiz-cur-pass">Current Password</label>' +
-      '            <input id="q-wiz-cur-pass" type="password" autocomplete="current-password" placeholder="Default: netbee">' +
+      '            <label for="q-wiz-cur-pass">' + esc(tr('setup.cur_pass_label', 'Current Password')) + '</label>' +
+      '            <input id="q-wiz-cur-pass" type="password" autocomplete="current-password" placeholder="' + esc(tr('setup.cur_pass_placeholder', 'Default: netbee')) + '">' +
       '          </div>' +
       '          <div class="two fields">' +
       '            <div class="field">' +
-      '              <label for="q-wiz-new-pass">New Administrator Password</label>' +
-      '              <input id="q-wiz-new-pass" type="password" autocomplete="new-password" placeholder="Minimum 8 characters">' +
-      '              <div class="q-pw-meter"><div class="q-pw-meter-track"><div class="q-pw-meter-fill" id="q-wiz-pw-fill"></div></div><span class="q-pw-meter-label" id="q-wiz-pw-label">Not set</span></div>' +
+      '              <label for="q-wiz-new-pass">' + esc(tr('setup.new_pass_label', 'New Administrator Password')) + '</label>' +
+      '              <input id="q-wiz-new-pass" type="password" autocomplete="new-password" placeholder="' + esc(tr('setup.new_pass_placeholder', 'Minimum 8 characters')) + '">' +
+      '              <div class="q-pw-meter"><div class="q-pw-meter-track"><div class="q-pw-meter-fill" id="q-wiz-pw-fill"></div></div><span class="q-pw-meter-label" id="q-wiz-pw-label">' + esc(tr('setup.pw_not_set', 'Not set')) + '</span></div>' +
       '            </div>' +
       '            <div class="field">' +
-      '              <label for="q-wiz-cfm-pass">Confirm New Password</label>' +
-      '              <input id="q-wiz-cfm-pass" type="password" autocomplete="new-password" placeholder="Repeat new password">' +
+      '              <label for="q-wiz-cfm-pass">' + esc(tr('setup.cfm_pass_label', 'Confirm New Password')) + '</label>' +
+      '              <input id="q-wiz-cfm-pass" type="password" autocomplete="new-password" placeholder="' + esc(tr('setup.cfm_pass_placeholder', 'Repeat new password')) + '">' +
       '            </div>' +
       '          </div>' +
       '          <div class="q-setup-subpanel" style="margin-bottom:0;">' +
       '            <div class="ui toggle checkbox" id="q-wiz-sync-root-chk">' +
       '              <input type="checkbox" id="q-wiz-sync-root" checked>' +
-      '              <label for="q-wiz-sync-root">Also synchronize <code class="q-mono">root</code> SSH &amp; console password (recommended)</label>' +
+      '              <label for="q-wiz-sync-root">' + esc(tr('setup.sync_root_label', 'Also synchronize root SSH & console password (recommended)')) + '</label>' +
       '            </div>' +
       '            <div class="ui warning message" id="q-wiz-root-warn" style="margin-top:10px;margin-bottom:0;font-size:12.5px;" hidden>' +
       '              <i data-lucide="alert-triangle" class="q-icon q-icon-sm q-message-icon"></i>' +
@@ -710,18 +758,18 @@
       // Step 2: Identity & Local Clock
       '      <div class="q-setup-pane" data-pane="1" hidden>' +
       '        <div class="q-setup-pane-head">' +
-      '          <h1 class="q-setup-pane-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span>Router Identity &amp; Local Clock</span></h1>' +
-      '          <p class="q-setup-pane-desc">Name your appliance on the local network and align its clock for accurate firewall schedules, logs, and TLS verification.</p>' +
+      '          <h1 class="q-setup-pane-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span>' + esc(tr('setup.pane2_title', 'Router Identity & Local Clock')) + '</span></h1>' +
+      '          <p class="q-setup-pane-desc">' + esc(tr('setup.pane2_desc', 'Name your appliance on the local network and align its clock for accurate firewall schedules, logs, and TLS verification.')) + '</p>' +
       '        </div>' +
       '        <div class="ui form">' +
       '          <div class="two fields">' +
       '            <div class="field">' +
-      '              <label for="q-wiz-hostname">Router Hostname</label>' +
+      '              <label for="q-wiz-hostname">' + esc(tr('settings.hostname_label', 'Router Hostname')) + '</label>' +
       '              <input id="q-wiz-hostname" type="text" class="q-mono" value="' + esc(state.form.hostname) + '" placeholder="netbee">' +
-      '              <small class="q-text-muted">Accessible on LAN as <code class="q-mono" id="q-wiz-fqdn-preview">' + esc(state.form.hostname) + '.lan</code></small>' +
+      '              <small class="q-text-muted">' + esc(tr('setup.lan_accessible_as', 'Accessible on LAN as')) + ' <code class="q-mono" id="q-wiz-fqdn-preview">' + esc(state.form.hostname) + '.lan</code></small>' +
       '            </div>' +
       '            <div class="field">' +
-      '              <label>Local Timezone</label>' +
+      '              <label>' + esc(tr('setup.local_timezone', 'Local Timezone')) + '</label>' +
       '              <div class="ui fluid search selection dropdown" id="q-wiz-tz-dd" data-q-manual-init>' +
       '                <input type="hidden" id="q-wiz-tz" value="' + esc(state.form.timezone) + '">' +
       '                <i class="dropdown icon"></i>' +
@@ -747,26 +795,26 @@
       // Step 3: WAN Uplink & Protection
       '      <div class="q-setup-pane" data-pane="2" hidden>' +
       '        <div class="q-setup-pane-head">' +
-      '          <h1 class="q-setup-pane-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>WAN Uplink &amp; Home Protection</span></h1>' +
-      '          <p class="q-setup-pane-desc">Verify your physical WAN adapter and choose how NetBee OS connects to your ISP modem or Fiber ONT.</p>' +
+      '          <h1 class="q-setup-pane-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>' + esc(tr('setup.pane3_title', 'WAN Uplink & Home Protection')) + '</span></h1>' +
+      '          <p class="q-setup-pane-desc">' + esc(tr('setup.pane3_desc', 'Verify your physical WAN adapter and choose how NetBee OS connects to your ISP modem or Fiber ONT.')) + '</p>' +
       '        </div>' +
-      '        <div class="q-setup-info-box" id="q-wiz-wan-status">Checking physical WAN link...</div>' +
+      '        <div class="q-setup-info-box" id="q-wiz-wan-status">' + esc(tr('setup.checking_wan', 'Checking physical WAN link...')) + '</div>' +
       '        <div class="q-setup-mode-grid">' +
       '          <button type="button" class="q-setup-mode-card" id="q-wiz-keep-wan-card" data-wan-choice="keep" aria-pressed="false" hidden>' +
-      '            <div class="q-setup-mode-title"><span>Keep Current WAN</span><span class="ui mini label q-status-info" id="q-wiz-keep-wan-badge">Static</span></div>' +
-      '            <div class="q-setup-mode-desc">Leave your existing Static / custom WAN configuration untouched.</div>' +
+      '            <div class="q-setup-mode-title"><span>' + esc(tr('setup.wan_keep_title', 'Keep Current WAN')) + '</span><span class="ui mini label q-status-info" id="q-wiz-keep-wan-badge">' + esc(tr('common.static', 'Static')) + '</span></div>' +
+      '            <div class="q-setup-mode-desc">' + esc(tr('setup.wan_keep_desc', 'Leave your existing Static / custom WAN configuration untouched.')) + '</div>' +
       '          </button>' +
       '          <button type="button" class="q-setup-mode-card is-selected" data-wan-choice="dhcp" aria-pressed="true">' +
-      '            <div class="q-setup-mode-title"><span>Automatic DHCP (Cable / Modem)</span><span class="ui mini label q-status-success">Default</span></div>' +
-      '            <div class="q-setup-mode-desc">Best for cable modems, bridged ISP routers, or standard Ethernet WAN links.</div>' +
+      '            <div class="q-setup-mode-title"><span>' + esc(tr('setup.wan_dhcp_title', 'Automatic DHCP (Cable / Modem)')) + '</span><span class="ui mini label q-status-success">' + esc(tr('common.default', 'Default')) + '</span></div>' +
+      '            <div class="q-setup-mode-desc">' + esc(tr('setup.wan_dhcp_desc', 'Best for cable modems, bridged ISP routers, or standard Ethernet WAN links.')) + '</div>' +
       '          </button>' +
       '          <button type="button" class="q-setup-mode-card" data-wan-choice="pppoe" aria-pressed="false">' +
-      '            <div class="q-setup-mode-title"><span>PPPoE / Fiber ONT</span><span class="ui mini label">Fiber / DSL</span></div>' +
-      '            <div class="q-setup-mode-desc">Direct Fiber ONT or bridged DSL login with ISP username/password and optional VLAN tag.</div>' +
+      '            <div class="q-setup-mode-title"><span>' + esc(tr('setup.wan_pppoe_title', 'PPPoE / Fiber ONT')) + '</span><span class="ui mini label">Fiber / DSL</span></div>' +
+      '            <div class="q-setup-mode-desc">' + esc(tr('setup.wan_pppoe_desc', 'Direct Fiber ONT or bridged DSL login with ISP username/password and optional VLAN tag.')) + '</div>' +
       '          </button>' +
       '          <button type="button" class="q-setup-mode-card" data-wan-choice="static" aria-pressed="false">' +
-      '            <div class="q-setup-mode-title"><span>Static IPv4</span><span class="ui mini label">Fixed IP</span></div>' +
-      '            <div class="q-setup-mode-desc">Manually assigned ISP static IPv4 address, subnet mask, and default gateway.</div>' +
+      '            <div class="q-setup-mode-title"><span>' + esc(tr('setup.wan_static_title', 'Static IPv4')) + '</span><span class="ui mini label">' + esc(tr('setup.wan_fixed_ip', 'Fixed IP')) + '</span></div>' +
+      '            <div class="q-setup-mode-desc">' + esc(tr('setup.wan_static_desc', 'Manually assigned ISP static IPv4 address, subnet mask, and default gateway.')) + '</div>' +
       '          </button>' +
       '        </div>' +
       '        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px;">' +
@@ -811,8 +859,8 @@
       // Step 4: Review & Finish
       '      <div class="q-setup-pane" data-pane="3" hidden>' +
       '        <div class="q-setup-pane-head">' +
-      '          <h1 class="q-setup-pane-title"><i data-lucide="sparkles" class="q-icon q-text-accent"></i><span>Review &amp; Apply Configuration</span></h1>' +
-      '          <p class="q-setup-pane-desc">Confirm your initial settings below. You can fine-tune Firewall, AdBlock, WireGuard VPN, DDNS, and SQM QoS anytime in Hive.</p>' +
+      '          <h1 class="q-setup-pane-title"><i data-lucide="sparkles" class="q-icon q-text-accent"></i><span>' + esc(tr('setup.pane4_title', 'Review & Apply Configuration')) + '</span></h1>' +
+      '          <p class="q-setup-pane-desc">' + esc(tr('setup.pane4_desc', 'Confirm your initial settings below. You can fine-tune Firewall, AdBlock, WireGuard VPN, DDNS, and SQM QoS anytime in Hive.')) + '</p>' +
       '        </div>' +
       '        <div class="q-setup-summary" id="q-wiz-summary"></div>' +
       '        <div class="q-setup-apply-list" id="q-wiz-apply-list" hidden></div>' +
@@ -820,8 +868,8 @@
       '          <div class="q-setup-complete-head">' +
       '            <span class="q-setup-complete-icon"><i data-lucide="check" class="q-icon q-icon-md"></i></span>' +
       '            <div>' +
-      '              <div style="font-weight:600;color:var(--q-success-text);font-size:14px;">All Settings Applied Successfully</div>' +
-      '              <div style="font-size:12.5px;color:var(--q-text-secondary);">Redirecting to Hive Dashboard... Tip: Install the router Local Root CA under <strong>System &rarr; Users &amp; Access</strong> to remove browser HTTPS warnings permanently.</div>' +
+      '              <div style="font-weight:600;color:var(--q-success-text);font-size:14px;">' + esc(tr('setup.complete_title', 'All Settings Applied Successfully')) + '</div>' +
+      '              <div style="font-size:12.5px;color:var(--q-text-secondary);">' + esc(tr('setup.complete_desc', 'Redirecting to Hive Dashboard… Tip: Install the router Local Root CA under System → Users & Access to remove browser HTTPS warnings permanently.')) + '</div>' +
       '            </div>' +
       '          </div>' +
       '          <div class="q-setup-redirect-track"><div class="q-setup-redirect-fill"></div></div>' +
@@ -831,11 +879,11 @@
 
       '    <div class="q-setup-footer">' +
       '      <div>' +
-      '        <button type="button" class="ui secondary button" id="q-wiz-back-btn" hidden><i data-lucide="arrow-left" class="q-icon q-icon-sm"></i><span>Back</span></button>' +
+      '        <button type="button" class="ui secondary button" id="q-wiz-back-btn" hidden><i data-lucide="arrow-left" class="q-icon q-icon-sm"></i><span>' + esc(tr('common.back', 'Back')) + '</span></button>' +
       '      </div>' +
       '      <div style="display:flex;align-items:center;gap:10px;">' +
-      '        <button type="button" class="ui primary button" id="q-wiz-next-btn"><span>Next Step</span><i data-lucide="arrow-right" class="q-icon q-icon-sm"></i></button>' +
-      '        <button type="button" class="ui primary button" id="q-wiz-finish-btn" hidden><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Apply &amp; Complete Setup</span></button>' +
+      '        <button type="button" class="ui primary button" id="q-wiz-next-btn"><span>' + esc(tr('setup.next_step', 'Next Step')) + '</span><i data-lucide="arrow-right" class="q-icon q-icon-sm"></i></button>' +
+      '        <button type="button" class="ui primary button" id="q-wiz-finish-btn" hidden><i data-lucide="check" class="q-icon q-icon-sm"></i><span>' + esc(tr('setup.apply_complete', 'Apply & Complete Setup')) + '</span></button>' +
       '      </div>' +
       '    </div>' +
       '  </div>' +
@@ -979,6 +1027,8 @@
     if (Hive.ui) Hive.ui.init($container);
     $('#q-wiz-sync-root-chk').checkbox('set checked');
     $('#q-wiz-tz-dd').dropdown({ fullTextSearch: true });
+    renderSetupLangMenu(null);
+    $('#q-wiz-lang-dd').dropdown({ action: 'hide', transition: 'fade down', duration: 140 });
     updatePasswordMeter();
     goToStep(0);
     hydrateWizardData(token);
@@ -990,6 +1040,40 @@
     }, 60);
 
     // Event bindings
+    $container.on('click.qSetup', '#q-wiz-lang-browse', function (e) {
+      e.stopPropagation();
+      if (!Hive.services || !Hive.services.i18n) return;
+      $('#q-wiz-lang-menu').html('<div class="disabled item">' + esc(tr('i18n.fetching_catalog', 'Fetching available language packs from GitHub…')) + '</div>');
+      Hive.services.i18n.getCatalog(false).then(function (cat) {
+        if (!state.$root || token !== state.mountToken) return;
+        renderSetupLangMenu(cat);
+      }).catch(function () {
+        if (!state.$root || token !== state.mountToken) return;
+        renderSetupLangMenu({ offline: true });
+      });
+    });
+
+    $container.on('click.qSetup', '[data-wiz-lang-use]', function () {
+      var code = $(this).attr('data-wiz-lang-use');
+      if (!code || (Hive.i18n && Hive.i18n.getLang() === code)) return;
+      Hive.services.i18n.setActive(code).then(function () {
+        Hive.i18n.reloadWithLanguage();
+      }).catch(function (err) {
+        Hive.ui.notify({ title: tr('i18n.switch_failed_title', 'Language Switch Failed'), message: (err && err.message) || '', type: 'error' });
+      });
+    });
+
+    $container.on('click.qSetup', '[data-wiz-lang-install]', function () {
+      var code = $(this).attr('data-wiz-lang-install');
+      if (!code) return;
+      Hive.ui.notify({ title: tr('i18n.downloading_title', 'Downloading Language Pack'), message: tr('i18n.reloading_msg', 'Applying selected language and reloading Hive…'), type: 'info', displayTime: 4000 });
+      Hive.services.i18n.install(code, true).then(function () {
+        Hive.i18n.reloadWithLanguage();
+      }).catch(function (err) {
+        Hive.ui.notify({ title: tr('i18n.install_failed_title', 'Language Download Failed'), message: (err && err.message) || '', type: 'error', displayTime: 5000 });
+      });
+    });
+
     $container.on('click.qSetup', '#q-setup-back-dash-btn', function () {
       returnToDashboard();
     });
@@ -1063,7 +1147,7 @@
       if (e.key === 'Enter' && !state.applying && !state.completed) {
         if ($(this).closest('.ui.dropdown').length) return;
         e.preventDefault();
-        if (state.step < STEPS.length - 1) {
+        if (state.step < getSteps().length - 1) {
           if (validateStep(state.step)) goToStep(state.step + 1);
         } else {
           runApplyPipeline();
@@ -1087,7 +1171,9 @@
 
   Hive.router.register('/setup', {
     title: 'First-Boot Setup',
+    titleKey: 'setup.route_title',
     group: 'Setup',
+    groupKey: 'setup.route_group',
     mount: mount,
     unmount: unmount
   });

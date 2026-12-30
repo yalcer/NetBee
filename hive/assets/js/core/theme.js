@@ -26,9 +26,15 @@
     return normalizeTheme(attr);
   }
 
+  function tr(k, p, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, p, fb) : (typeof p === 'string' ? p : (fb || k));
+  }
+
   function syncControls(theme) {
     var isLight = theme === 'light-honey';
-    var nextLabel = isLight ? 'Switch to Dark Honey theme' : 'Switch to Light Honey theme';
+    var nextLabel = isLight
+      ? tr('theme.switch_dark', 'Switch to Dark Honey theme')
+      : tr('theme.switch_light', 'Switch to Light Honey theme');
     var activeLabel = themeDisplayName(theme);
 
     $('[data-q-theme-toggle]').each(function () {
@@ -91,8 +97,8 @@
 
     if (opts.notify && Hive.ui && typeof Hive.ui.notify === 'function') {
       Hive.ui.notify({
-        title: 'Theme Updated',
-        message: 'Active theme set to ' + themeDisplayName(next) + '.',
+        title: tr('theme.updated_title', 'Theme Updated'),
+        message: tr('theme.updated_msg', { theme: themeDisplayName(next) }, 'Active theme set to {theme}.'),
         type: 'info',
         displayTime: 2200
       });

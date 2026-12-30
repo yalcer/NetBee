@@ -81,6 +81,20 @@
     }
   }
 
+  function tr(k, p, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, p, fb) : (typeof p === 'string' ? p : (fb || k));
+  }
+
+  function localizeNavItem(item, groupObj) {
+    if (!item) return null;
+    var gId = (groupObj && groupObj.id) || String(item.group || '').toLowerCase();
+    return Object.assign({}, item, {
+      label: tr('nav.' + item.id, item.label),
+      group: tr('nav.group.' + gId, (groupObj && groupObj.label) || item.group),
+      description: tr('nav.desc.' + item.id, item.description || '')
+    });
+  }
+
   function findNavItem(route) {
     var lookup = route;
     if (route === '/system/service-logs' || route === '/system/kernel-logs') {
@@ -91,7 +105,7 @@
       var items = groups[i].items || [];
       for (var j = 0; j < items.length; j++) {
         if (items[j].route === lookup) {
-          return items[j];
+          return localizeNavItem(items[j], groups[i]);
         }
       }
     }
@@ -158,11 +172,11 @@
       Hive.lazy.renderRouteSkeleton($mount, route, title);
       return;
     }
-    var safeTitle = (Hive.format && Hive.format.escapeHtml) ? Hive.format.escapeHtml(title || 'Module') : 'Module';
+    var loadMsg = Hive.i18n ? Hive.i18n.tHtml('router.loading_module', { title: title || tr('router.module', 'Module') }, 'Loading {title}...') : ('Loading ' + (title || 'Module') + '...');
     $mount.html(
       '<div class="q-lazy-route-loader" role="status" aria-live="polite">' +
       '  <div class="ui active inline loader"></div>' +
-      '  <span class="q-text-muted">Loading ' + safeTitle + '...</span>' +
+      '  <span class="q-text-muted">' + loadMsg + '</span>' +
       '</div>'
     );
   }
@@ -181,8 +195,8 @@
       try { sidebarActive.scrollIntoView({ block: 'nearest' }); } catch (e) {}
     }
 
-    var groupName = mod.group || (navItem ? navItem.group : 'Module');
-    var title = mod.title || (navItem ? navItem.label : 'Hive');
+    var groupName = navItem ? navItem.group : (mod.groupKey ? tr(mod.groupKey, mod.group) : (mod.group || tr('router.module', 'Module')));
+    var title = navItem ? navItem.label : (mod.titleKey ? tr(mod.titleKey, mod.title) : (mod.title || 'Hive'));
 
     if (Hive.shell && Hive.shell.updateBreadcrumbs) {
       Hive.shell.updateBreadcrumbs([
@@ -228,18 +242,18 @@
       }
       document.title = navItem.label + ' — Hive';
     } else {
-      $('#q-placeholder-group').text('Route');
-      $('#q-placeholder-title').text('Module Not Found');
-      $('#q-placeholder-desc').text('No module is registered at this route.');
+      $('#q-placeholder-group').text(tr('router.route', 'Route'));
+      $('#q-placeholder-title').text(tr('router.module_not_found', 'Module Not Found'));
+      $('#q-placeholder-desc').text(tr('router.no_module_at_route', 'No module is registered at this route.'));
       $('#q-placeholder-route').text(route);
       $('#q-placeholder-icon-wrap').html('<i data-lucide="compass" class="q-icon q-icon-xl"></i>');
       if (Hive.shell && Hive.shell.updateBreadcrumbs) {
         Hive.shell.updateBreadcrumbs([
           { label: 'Hive', href: '#/overview/system' },
-          { label: 'Not Found' }
+          { label: tr('router.not_found', 'Not Found') }
         ]);
       }
-      document.title = 'Not Found — Hive';
+      document.title = tr('router.not_found', 'Not Found') + ' — Hive';
     }
 
     if (Hive.icons) Hive.icons.render();

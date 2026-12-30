@@ -65,11 +65,23 @@
     }
   };
 
+  function tr(k, params, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
+  }
+
+  function tn(k, count, params, fbOne, fbOther) {
+    return Hive.i18n ? Hive.i18n.tn(k, count, params, fbOne, fbOther) : (count === 1 ? fbOne : fbOther);
+  }
+
   var state = {
     $root: null,
     mountToken: 0,
     data: null,
     ddns: null,
+    i18nInstalled: null,
+    i18nCatalog: null,
+    i18nFilter: '',
+    i18nLoadingCatalog: false,
     editingCronId: null,
     pendingPowerAction: null,
     stateListener: null
@@ -304,6 +316,164 @@
   }
 
 
+  function formatPackSize(bytes) {
+    var b = Number(bytes || 0);
+    if (b <= 0) return '—';
+    if (b >= 1024) return (b / 1024).toFixed(1) + ' KB';
+    return b + ' B';
+  }
+
+  function renderLanguageSection() {
+    if (!state.$root) return;
+    var esc = Hive.format.escapeHtml;
+    var meta = Hive.i18n && Hive.i18n.getMeta ? Hive.i18n.getMeta() : { code: 'en', name: 'English', nativeName: 'English', installed: [] };
+    var instData = state.i18nInstalled || {};
+    var activeCode = instData.active || meta.code || 'en';
+    var installed = Array.isArray(instData.installed) && instData.installed.length
+      ? instData.installed
+      : [{ code: 'en', name: 'English', native_name: 'English', builtin: true, active: activeCode === 'en' }];
+
+    var activeObj = installed.find(function (l) { return l.code === activeCode; }) || installed[0];
+    var activeLabel = (activeObj ? (activeObj.native_name || activeObj.name || activeCode) : activeCode) +
+      (activeObj && activeObj.builtin ? (' · ' + tr('i18n.builtin', 'Built-in')) : (activeObj && activeObj.version ? (' · v' + activeObj.version) : ''));
+    state.$root.find('#q-lang-active-badge').text(activeLabel);
+
+    // Missing pack recovery banner (e.g. after restoring .nbak backup)
+    var $missing = state.$root.find('#q-lang-missing-banner');
+    if (meta.missingPack && meta.requestedCode) {
+      $missing.html(
+        '<i data-lucide="download-cloud" class="q-icon q-icon-sm q-message-icon"></i>' +
+        '<div class="q-message-body" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%;">' +
+        '  <span>' + esc(tr('i18n.missing_pack_notice', { code: meta.requestedCode }, 'Your restored configuration selected language "{code}", which is not installed on this device yet. Showing English until downloaded.')) + '</span>' +
+        '  <button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(meta.requestedCode) + '"><i data-lucide="download" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.download_apply', 'Download & Apply')) + '</span></button>' +
+        '</div>'
+      ).removeAttr('hidden');
+    } else {
+      $missing.attr('hidden', true).empty();
+    }
+
+    // Installed languages rows
+    var instHtml = installed.map(function (lang) {
+      var isAct = lang.code === activeCode;
+      var isBuiltin = Boolean(lang.builtin || lang.code === 'en');
+      var subMeta = isBuiltin
+        ? tr('i18n.default_offline_sub', 'Default · Built-in · Always available offline')
+        : (esc(lang.name || lang.code) + (lang.version ? (' · v' + esc(lang.version)) : '') + (lang.bytes ? (' · ' + formatPackSize(lang.bytes)) : ''));
+      var actionsHtml = isAct
+        ? '<span class="ui mini label q-status-success"><span class="q-status-dot is-success"></span>' + esc(tr('common.active', 'Active')) + '</span>'
+        : '<button type="button" class="ui mini secondary button q-lang-activate-btn" data-code="' + esc(lang.code) + '">' + esc(tr('i18n.activate', 'Use')) + '</button>';
+      if (!isBuiltin) {
+        actionsHtml += ' <button type="button" class="ui mini icon button q-btn-ghost q-lang-del-btn" data-code="' + esc(lang.code) + '" data-name="' + esc(lang.native_name || lang.name || lang.code) + '" title="' + esc(tr('i18n.delete_pack', 'Delete language pack')) + '" aria-label="' + esc(tr('i18n.delete_pack', 'Delete language pack')) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>';
+      }
+      return (
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:var(--q-radius-sm);background:var(--q-elevated);border:1px solid var(--q-border-subtle);flex-wrap:wrap;">' +
+        '  <div style="min-width:0;">' +
+        '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '      <strong>' + esc(lang.native_name || lang.name || lang.code) + '</strong>' +
+        '      <span class="ui mini label q-badge-square q-mono">' + esc(lang.code.toUpperCase()) + '</span>' +
+        '    </div>' +
+        '    <div class="q-text-muted" style="font-size:12px;margin-top:2px;">' + subMeta + '</div>' +
+        '  </div>' +
+        '  <div style="display:flex;align-items:center;gap:6px;">' + actionsHtml + '</div>' +
+        '</div>'
+      );
+    }).join('');
+    state.$root.find('#q-lang-installed-list').html(instHtml);
+
+    // GitHub Catalog area
+    var $catWrap = state.$root.find('#q-lang-catalog-wrap');
+    if (state.i18nLoadingCatalog) {
+      $catWrap.html('<div class="q-text-muted" style="padding:16px;text-align:center;font-size:13px;"><div class="ui active mini inline loader" style="margin-right:8px;"></div>' + esc(tr('i18n.fetching_catalog', 'Fetching available language packs from GitHub…')) + '</div>');
+    } else if (!state.i18nCatalog) {
+      $catWrap.html('<div class="q-text-muted" style="padding:12px 14px;border-radius:var(--q-radius-sm);background:var(--q-elevated);border:1px dashed var(--q-border-subtle);font-size:12.5px;">' + esc(tr('i18n.catalog_idle_hint', 'Click "Check for Languages / Updates" to fetch verified LTR language packs from GitHub. Downloaded packs are stored persistently on /data and survive firmware updates.')) + '</div>');
+    } else if (state.i18nCatalog.offline) {
+      $catWrap.html(
+        '<div class="ui warning message" style="margin:0;font-size:12.5px;">' +
+        '  <i data-lucide="wifi-off" class="q-icon q-icon-sm q-message-icon"></i>' +
+        '  <div class="q-message-body"><strong>' + esc(tr('i18n.offline_title', 'GitHub Language Catalog Unavailable')) + '</strong> — ' + esc(tr('i18n.offline_desc', 'Internet connectivity is required to download new language packs. You can still switch freely between installed languages offline.')) + '</div>' +
+        '</div>'
+      );
+    } else {
+      var filterQ = String(state.i18nFilter || '').toLowerCase().trim();
+      var langs = (state.i18nCatalog.languages || []).filter(function (l) {
+        if (!filterQ) return true;
+        return (String(l.code || '') + ' ' + String(l.name || '') + ' ' + String(l.native_name || '')).toLowerCase().indexOf(filterQ) !== -1;
+      });
+      if (!langs.length) {
+        $catWrap.html('<div class="q-text-muted" style="padding:14px;text-align:center;font-size:12.5px;">' + esc(tr('i18n.catalog_empty', 'No matching language packs found.')) + '</div>');
+      } else {
+        var catHtml = langs.map(function (l) {
+          var cov = Math.max(0, Math.min(100, Number(l.coverage || 0)));
+          var covCls = cov >= 100 ? 'q-status-success' : (cov >= 80 ? 'q-status-warning' : 'q-status-info');
+          var btnHtml = '';
+          if (l.installed && !l.update_available) {
+            btnHtml = l.active
+              ? '<span class="ui mini label q-status-success">' + esc(tr('common.active', 'Active')) + '</span>'
+              : '<button type="button" class="ui mini secondary button q-lang-activate-btn" data-code="' + esc(l.code) + '">' + esc(tr('i18n.activate', 'Use')) + '</button>';
+          } else if (l.installed && l.update_available) {
+            btnHtml = '<button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(l.code) + '"><i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.update_pack', 'Update')) + '</span></button>';
+          } else {
+            btnHtml = '<button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(l.code) + '"><i data-lucide="download" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.download_apply', 'Download & Apply')) + '</span></button>';
+          }
+          var partialNote = cov < 100
+            ? (' · ' + esc(tr('i18n.partial_fallback_note', 'Untranslated labels fall back to English')))
+            : '';
+          return (
+            '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:var(--q-radius-sm);background:var(--q-elevated);border:1px solid var(--q-border-subtle);flex-wrap:wrap;">' +
+            '  <div style="min-width:0;">' +
+            '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+            '      <strong>' + esc(l.native_name || l.name) + '</strong>' +
+            '      <span class="q-text-muted" style="font-size:12px;">' + esc(l.name) + '</span>' +
+            '      <span class="ui mini label q-badge-square q-mono">' + esc(l.code.toUpperCase()) + '</span>' +
+            '      <span class="ui mini label ' + covCls + ' q-mono">' + cov + '%</span>' +
+            '    </div>' +
+            '    <div class="q-text-muted" style="font-size:12px;margin-top:2px;">v' + esc(l.version || '1') + ' · ' + formatPackSize(l.bytes) + partialNote + '</div>' +
+            '  </div>' +
+            '  <div>' + btnHtml + '</div>' +
+            '</div>'
+          );
+        }).join('');
+        $catWrap.html('<div style="display:flex;flex-direction:column;gap:8px;">' + catHtml + '</div>');
+      }
+    }
+
+    if (Hive.icons) Hive.icons.render(state.$root.find('#q-lang-card')[0]);
+  }
+
+  function loadInstalledLanguages() {
+    if (!Hive.services || !Hive.services.i18n) return Promise.resolve();
+    var token = state.mountToken;
+    return Hive.services.i18n.getInstalled().then(function (res) {
+      if (!state.$root || token !== state.mountToken) return;
+      state.i18nInstalled = res;
+      renderLanguageSection();
+    }).catch(function () {});
+  }
+
+  function fetchLanguageCatalog(forceRefresh) {
+    if (!Hive.services || !Hive.services.i18n) return;
+    var token = state.mountToken;
+    state.i18nLoadingCatalog = true;
+    renderLanguageSection();
+    var $btn = state.$root ? state.$root.find('#q-lang-check-btn').addClass('loading disabled') : $();
+    Hive.services.i18n.getCatalog(Boolean(forceRefresh)).then(function (res) {
+      if (!state.$root || token !== state.mountToken) return;
+      state.i18nCatalog = res;
+      if (res && Array.isArray(res.installed)) {
+        state.i18nInstalled = { active: res.active, installed: res.installed };
+      }
+    }).catch(function (err) {
+      if (!state.$root || token !== state.mountToken) return;
+      state.i18nCatalog = { offline: true, error: (err && err.message) || '' };
+    }).finally(function () {
+      state.i18nLoadingCatalog = false;
+      if (state.$root && token === state.mountToken) {
+        $btn.removeClass('loading disabled');
+        renderLanguageSection();
+      }
+    });
+  }
+
   function renderAll() {
     if (!state.$root || !state.data) return;
     var d = state.data;
@@ -506,6 +676,8 @@
       $('#q-wd-reboot-after').val(wdc.rebootAfterChecks || 20);
       syncWatchdogRebootField(wdc.action || 'wan_reconnect');
     }
+
+    renderLanguageSection();
 
     // Tab 5: Dynamic DNS (DDNS)
     renderDdnsSection();
@@ -815,49 +987,73 @@
       state.data = arr[0];
       state.ddns = arr[1] || null;
 
+      var esc = Hive.format.escapeHtml;
       var html =
         '<div class="q-page-header">' +
         '  <div>' +
-        '    <h1 class="q-page-title">General &amp; Services</h1>' +
-        '    <p class="q-page-subtitle">Manage router identity, NTP time, system services, schedules, watchdog, and kernel tuning.</p>' +
+        '    <h1 class="q-page-title">' + esc(tr('settings.page_title', 'General & Services')) + '</h1>' +
+        '    <p class="q-page-subtitle">' + esc(tr('settings.page_subtitle', 'Manage router identity, language, NTP time, system services, schedules, watchdog, and kernel tuning.')) + '</p>' +
         '  </div>' +
         '</div>' +
 
         '<div id="q-set-tabs-ctx">' +
         '  <div class="q-zone-tabs-bar">' +
         '    <div class="ui secondary pointing menu" data-tab-context="#q-set-tabs-ctx">' +
-        '      <a class="item active" data-tab="general">Time &amp; Identity</a>' +
-        '      <a class="item" data-tab="daemons">System Daemons <span class="ui label q-mono" data-set-count="daemons">0</span></a>' +
-        '      <a class="item" data-tab="cron">Scheduled Tasks <span class="ui label q-mono" data-set-count="cron">0</span></a>' +
-        '      <a class="item" data-tab="watchdog">Connectivity Watchdog</a>' +
-        '      <a class="item" data-tab="ddns">Dynamic DNS (DDNS)</a>' +
-        '      <a class="item" data-tab="sysctl">Kernel Tuning</a>' +
+        '      <a class="item active" data-tab="general">' + esc(tr('settings.tab_general', 'Time & Identity')) + '</a>' +
+        '      <a class="item" data-tab="daemons">' + esc(tr('settings.tab_daemons', 'System Daemons')) + ' <span class="ui label q-mono" data-set-count="daemons">0</span></a>' +
+        '      <a class="item" data-tab="cron">' + esc(tr('settings.tab_cron', 'Scheduled Tasks')) + ' <span class="ui label q-mono" data-set-count="cron">0</span></a>' +
+        '      <a class="item" data-tab="watchdog">' + esc(tr('settings.tab_watchdog', 'Connectivity Watchdog')) + '</a>' +
+        '      <a class="item" data-tab="ddns">' + esc(tr('settings.tab_ddns', 'Dynamic DNS (DDNS)')) + '</a>' +
+        '      <a class="item" data-tab="sysctl">' + esc(tr('settings.tab_sysctl', 'Kernel Tuning')) + '</a>' +
         '    </div>' +
         '  </div>' +
 
-        // Tab 1: General Identity & Time
+        // Tab 1: General Identity, Language & Time
         '  <div class="ui tab active q-tab-plain" data-tab="general">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>Hostname, Timezone &amp; Chrony NTP</span></h2><p class="q-card-subtitle">Configure router identity, local time zone, and authoritative NTP time servers.</p></div><span class="ui small label q-mono" title="Current router system clock"><i data-lucide="clock" class="q-icon q-icon-xs" style="margin-right:4px;"></i><span id="q-set-clock-now">—</span></span></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="sliders-horizontal" class="q-icon q-text-accent"></i><span>' + esc(tr('settings.identity_card_title', 'Hostname, Timezone & Chrony NTP')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('settings.identity_card_sub', 'Configure router identity, local time zone, and authoritative NTP time servers.')) + '</p></div><span class="ui small label q-mono" title="' + esc(tr('settings.current_clock_tip', 'Current router system clock')) + '"><i data-lucide="clock" class="q-icon q-icon-xs" style="margin-right:4px;"></i><span id="q-set-clock-now">—</span></span></div>' +
         '      <form class="ui form" id="q-set-general-form" novalidate>' +
         '        <div class="two fields">' +
-        '          <div class="field required" id="q-set-host-field"><label for="q-set-host">Router Hostname</label><input id="q-set-host" type="text" class="q-mono" placeholder="netbee"><span class="q-field-error" id="q-set-host-err" hidden>Enter a valid single-label RFC hostname (letters, digits, hyphens).</span></div>' +
-        '          <div class="field"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;"><label style="margin:0;">Installed Timezone</label><button type="button" class="ui mini button q-btn-ghost" id="q-set-browser-tz-btn" style="padding:2px 6px;font-size:11px;">Match Browser TZ</button></div><div class="ui fluid search selection dropdown" id="q-set-tz-dd"><input type="hidden" id="q-set-tz" value="UTC"><i class="dropdown icon"></i><div class="text">UTC</div><div class="menu"></div></div></div>' +
+        '          <div class="field required" id="q-set-host-field"><label for="q-set-host">' + esc(tr('settings.hostname_label', 'Router Hostname')) + '</label><input id="q-set-host" type="text" class="q-mono" placeholder="netbee"><span class="q-field-error" id="q-set-host-err" hidden>' + esc(tr('settings.hostname_err', 'Enter a valid single-label RFC hostname (letters, digits, hyphens).')) + '</span></div>' +
+        '          <div class="field"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;"><label style="margin:0;">' + esc(tr('settings.timezone_label', 'Installed Timezone')) + '</label><button type="button" class="ui mini button q-btn-ghost" id="q-set-browser-tz-btn" style="padding:2px 6px;font-size:11px;">' + esc(tr('settings.match_browser_tz', 'Match Browser TZ')) + '</button></div><div class="ui fluid search selection dropdown" id="q-set-tz-dd"><input type="hidden" id="q-set-tz" value="UTC"><i class="dropdown icon"></i><div class="text">UTC</div><div class="menu"></div></div></div>' +
         '        </div>' +
         '        <div class="field required" id="q-set-ntp-field">' +
-        '          <label for="q-set-ntp-list">Upstream NTP Servers (Comma-Separated)</label>' +
+        '          <label for="q-set-ntp-list">' + esc(tr('settings.ntp_servers_label', 'Upstream NTP Servers (Comma-Separated)')) + '</label>' +
         '          <input id="q-set-ntp-list" type="text" class="q-mono" placeholder="0.pool.ntp.org, 1.pool.ntp.org, time.cloudflare.com">' +
-        '          <span class="q-field-error" id="q-set-ntp-err" hidden>Enter one or more valid NTP hostnames or IP addresses.</span>' +
+        '          <span class="q-field-error" id="q-set-ntp-err" hidden>' + esc(tr('settings.ntp_servers_err', 'Enter one or more valid NTP hostnames or IP addresses.')) + '</span>' +
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
-        '          <div class="ui toggle checkbox" id="q-set-ntp-lan-chk"><input type="checkbox" id="q-set-ntp-lan"><label for="q-set-ntp-lan">Serve NTP time to LAN clients on <span class="q-mono" id="q-set-ntp-lan-subnet">192.168.10.0/24</span> (UDP/123)</label></div>' +
-        '          <button type="submit" class="ui primary small button">Save Identity &amp; NTP</button>' +
+        '          <div class="ui toggle checkbox" id="q-set-ntp-lan-chk"><input type="checkbox" id="q-set-ntp-lan"><label for="q-set-ntp-lan">' + esc(tr('settings.serve_ntp_lan', 'Serve NTP time to LAN clients on')) + ' <span class="q-mono" id="q-set-ntp-lan-subnet">192.168.10.0/24</span> (UDP/123)</label></div>' +
+        '          <button type="submit" class="ui primary small button">' + esc(tr('settings.save_identity_ntp', 'Save Identity & NTP')) + '</button>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
 
+        // Interface Language & Region Card (On-Demand GitHub LTR Packs)
+        '    <div class="q-card" id="q-lang-card" style="margin-bottom:var(--q-space-4);">' +
+        '      <div class="q-card-header">' +
+        '        <div><h2 class="q-card-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>' + esc(tr('i18n.card_title', 'Interface Language')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('i18n.card_subtitle', 'English is built in for offline use. Download additional LTR language packs on demand from GitHub — saved persistently on /data across firmware updates.')) + '</p></div>' +
+        '        <span class="ui small label q-status-info q-mono" id="q-lang-active-badge">English</span>' +
+        '      </div>' +
+        '      <div class="ui warning message" id="q-lang-missing-banner" hidden style="margin-top:0;margin-bottom:var(--q-space-3);font-size:12.5px;"></div>' +
+        '      <div style="margin-bottom:var(--q-space-4);">' +
+        '        <div class="q-text-muted" style="font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px;">' + esc(tr('i18n.installed_heading', 'Installed Languages')) + '</div>' +
+        '        <div id="q-lang-installed-list" style="display:flex;flex-direction:column;gap:8px;"></div>' +
+        '      </div>' +
+        '      <div style="padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
+        '        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">' +
+        '          <div class="q-text-muted" style="font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;">' + esc(tr('i18n.catalog_heading', 'Available on GitHub (LTR)')) + '</div>' +
+        '          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '            <div class="ui mini icon input" style="width:190px;"><input type="search" id="q-lang-search" placeholder="' + esc(tr('i18n.filter_placeholder', 'Filter languages…')) + '" data-q-no-dirty><i class="search icon"></i></div>' +
+        '            <button type="button" class="ui mini secondary button" id="q-lang-check-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.check_catalog', 'Check for Languages / Updates')) + '</span></button>' +
+        '          </div>' +
+        '        </div>' +
+        '        <div id="q-lang-catalog-wrap"></div>' +
+        '      </div>' +
+        '    </div>' +
+
         '    <div class="q-card">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span>Live Chrony Synchronization Status</span></h2><p class="q-card-subtitle">Real-time clock stratum, reference offset, and upstream NTP peer reachability.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span>' + esc(tr('settings.chrony_card_title', 'Live Chrony Synchronization Status')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('settings.chrony_card_sub', 'Real-time clock stratum, reference offset, and upstream NTP peer reachability.')) + '</p></div></div>' +
         '      <pre class="q-code-block" id="q-set-ntp-status" style="max-height:240px;"></pre>' +
         '    </div>' +
         '  </div>' +
@@ -865,19 +1061,19 @@
         // Tab 2: System Daemons & Custom Boot Script
         '  <div class="ui tab q-tab-plain" data-tab="daemons">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="cpu" class="q-icon q-text-accent"></i><span>Managed System Services</span></h2><p class="q-card-subtitle">Monitor active userland daemons, in-kernel subsystems, boot autostart policies, and service lifecycle controls.</p></div><button type="button" class="ui mini secondary button" id="q-set-svc-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Refresh Status</span></button></div>' +
-        '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Service &amp; Role</th><th style="width:116px;">Status</th><th style="width:124px;">Boot Autostart</th><th style="width:98px;">PID / Scope</th><th style="width:250px;">Actions</th></tr></thead><tbody id="q-set-daemons-tbody"></tbody></table></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="cpu" class="q-icon q-text-accent"></i><span>' + esc(tr('settings.daemons_title', 'Managed System Services')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('settings.daemons_sub', 'Monitor active userland daemons, in-kernel subsystems, boot autostart policies, and service lifecycle controls.')) + '</p></div><button type="button" class="ui mini secondary button" id="q-set-svc-refresh"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('common.refresh_status', 'Refresh Status')) + '</span></button></div>' +
+        '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>' + esc(tr('settings.col_service_role', 'Service & Role')) + '</th><th style="width:116px;">' + esc(tr('common.status', 'Status')) + '</th><th style="width:124px;">' + esc(tr('settings.col_boot_autostart', 'Boot Autostart')) + '</th><th style="width:98px;">' + esc(tr('settings.col_pid_scope', 'PID / Scope')) + '</th><th style="width:250px;">' + esc(tr('common.actions', 'Actions')) + '</th></tr></thead><tbody id="q-set-daemons-tbody"></tbody></table></div>' +
         '    </div>' +
 
         '    <div class="q-card">' +
         '      <div class="q-card-header">' +
-        '        <div><h2 class="q-card-title"><i data-lucide="file-terminal" class="q-icon q-text-accent"></i><span>Custom Startup Script</span></h2><p class="q-card-subtitle">Executed automatically at the end of system startup. Validated for POSIX shell syntax prior to saving and included in configuration backups.</p></div>' +
+        '        <div><h2 class="q-card-title"><i data-lucide="file-terminal" class="q-icon q-text-accent"></i><span>' + esc(tr('settings.rclocal_title', 'Custom Startup Script')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('settings.rclocal_sub', 'Executed automatically at the end of system startup. Validated for POSIX shell syntax prior to saving and included in configuration backups.')) + '</p></div>' +
         '      </div>' +
         '      <div class="ui form">' +
         '        <div class="field"><textarea id="q-rclocal-editor" rows="7" class="q-mono" spellcheck="false"></textarea></div>' +
         '        <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">' +
-        '          <button type="button" class="ui secondary small button" id="q-rclocal-run-btn"><i data-lucide="play" class="q-icon q-icon-sm"></i><span>Save &amp; Run Now</span></button>' +
-        '          <button type="button" class="ui primary small button" id="q-rclocal-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>Save &amp; Apply Script</span></button>' +
+        '          <button type="button" class="ui secondary small button" id="q-rclocal-run-btn"><i data-lucide="play" class="q-icon q-icon-sm"></i><span>' + esc(tr('settings.save_run_now', 'Save & Run Now')) + '</span></button>' +
+        '          <button type="button" class="ui primary small button" id="q-rclocal-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>' + esc(tr('settings.save_apply_script', 'Save & Apply Script')) + '</span></button>' +
         '        </div>' +
         '      </div>' +
         '      <pre class="q-code-block" id="q-rclocal-out" style="margin-top:var(--q-space-3);" hidden></pre>' +
@@ -888,13 +1084,13 @@
         '  <div class="ui tab q-tab-plain" data-tab="cron">' +
         '    <div class="q-card">' +
         '      <div class="q-card-header">' +
-        '        <div><h2 class="q-card-title">Automated Maintenance &amp; Custom Scripts</h2><p class="q-card-subtitle">Schedule built-in router actions or your own POSIX shell scripts with syntax validation and instant test execution.</p></div>' +
+        '        <div><h2 class="q-card-title">' + esc(tr('settings.cron_title', 'Automated Maintenance & Custom Scripts')) + '</h2><p class="q-card-subtitle">' + esc(tr('settings.cron_sub', 'Schedule built-in router actions or your own POSIX shell scripts with syntax validation and instant test execution.')) + '</p></div>' +
         '        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
         '          <span class="ui label q-mono" id="q-cron-daemon-badge">—</span>' +
-        '          <button type="button" class="ui primary small button" id="q-cron-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>Add Task</span></button>' +
+        '          <button type="button" class="ui primary small button" id="q-cron-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>' + esc(tr('settings.add_task', 'Add Task')) + '</span></button>' +
         '        </div>' +
         '      </div>' +
-        '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>Task Name</th><th style="width:210px;">Schedule</th><th>Action</th><th style="width:100px;">Status</th><th style="width:118px;">Actions</th></tr></thead><tbody id="q-cron-tbody"></tbody></table></div>' +
+        '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>' + esc(tr('settings.col_task_name', 'Task Name')) + '</th><th style="width:210px;">' + esc(tr('settings.col_schedule', 'Schedule')) + '</th><th>' + esc(tr('settings.col_action', 'Action')) + '</th><th style="width:100px;">' + esc(tr('common.status', 'Status')) + '</th><th style="width:118px;">' + esc(tr('common.actions', 'Actions')) + '</th></tr></thead><tbody id="q-cron-tbody"></tbody></table></div>' +
         '      <div id="q-cron-run-panel" style="margin-top:var(--q-space-4);padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);" hidden>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">' +
         '          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong id="q-cron-run-title">Last Execution Output</strong><span class="ui mini label q-mono" id="q-cron-run-badge">—</span></div>' +
@@ -908,14 +1104,14 @@
         // Tab 4: Connectivity Watchdog (Watchcat)
         '  <div class="ui tab q-tab-plain" data-tab="watchdog">' +
         '    <div class="q-kpi-grid q-kpi-grid-3">' +
-        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Watchdog Engine</span><span class="q-kpi-icon"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wd-kpi-state">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-wd-kpi-intv"></span></div></div>' +
-        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">WAN Reachability</span><span class="q-kpi-icon"><i data-lucide="activity" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wd-kpi-health">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-wd-kpi-probe"></span></div></div>' +
-        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Auto-Recoveries</span><span class="q-kpi-icon"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wd-kpi-rec">0</div><div class="q-kpi-sub"><span class="q-mono" id="q-wd-kpi-lastact"></span></div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('settings.wd_kpi_engine', 'Watchdog Engine')) + '</span><span class="q-kpi-icon"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wd-kpi-state">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-wd-kpi-intv"></span></div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('settings.wd_kpi_reach', 'WAN Reachability')) + '</span><span class="q-kpi-icon"><i data-lucide="activity" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wd-kpi-health">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-wd-kpi-probe"></span></div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('settings.wd_kpi_recoveries', 'Auto-Recoveries')) + '</span><span class="q-kpi-icon"><i data-lucide="rotate-cw" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wd-kpi-rec">0</div><div class="q-kpi-sub"><span class="q-mono" id="q-wd-kpi-lastact"></span></div></div>' +
         '    </div>' +
         '    <div class="q-card">' +
         '      <div class="q-card-header">' +
-        '        <div><h2 class="q-card-title"><i data-lucide="heart-pulse" class="q-icon q-text-accent"></i><span>WAN Connectivity Watchdog</span></h2><p class="q-card-subtitle">Continuously monitors upstream reachability and automatically triggers DHCP renewal or PPPoE reconnection upon link loss. Reboot escalation enforces a 10-minute minimum uptime guard.</p></div>' +
-        '        <button type="button" class="ui secondary small button" id="q-wd-probe-btn"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>Probe Now</span></button>' +
+        '        <div><h2 class="q-card-title"><i data-lucide="heart-pulse" class="q-icon q-text-accent"></i><span>' + esc(tr('settings.wd_title', 'WAN Connectivity Watchdog')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('settings.wd_sub', 'Continuously monitors upstream reachability and automatically triggers DHCP renewal or PPPoE reconnection upon link loss. Reboot escalation enforces a 10-minute minimum uptime guard.')) + '</p></div>' +
+        '        <button type="button" class="ui secondary small button" id="q-wd-probe-btn"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>' + esc(tr('settings.wd_probe_now', 'Probe Now')) + '</span></button>' +
         '      </div>' +
         '      <form class="ui form" id="q-wd-form" novalidate>' +
         '        <div class="two fields">' +
@@ -942,7 +1138,7 @@
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
         '          <div class="ui toggle checkbox" id="q-wd-enabled-chk"><input type="checkbox" id="q-wd-enabled"><label for="q-wd-enabled">Enable background connectivity watchdog</label></div>' +
-        '          <button type="submit" class="ui primary small button" id="q-wd-save-btn">Save &amp; Apply Watchdog</button>' +
+        '          <button type="submit" class="ui primary small button" id="q-wd-save-btn">' + esc(tr('settings.wd_save', 'Save & Apply Watchdog')) + '</button>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
@@ -951,14 +1147,14 @@
         // Tab 5: Dynamic DNS (DDNS)
         '  <div class="ui tab q-tab-plain" data-tab="ddns">' +
         '    <div class="q-kpi-grid q-kpi-grid-3">' +
-        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">DDNS Client</span><span class="q-kpi-icon"><i data-lucide="globe" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-ddns-kpi-state">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-ddns-kpi-prov"></span></div></div>' +
-        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Published WAN IP</span><span class="q-kpi-icon"><i data-lucide="network" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-mono" id="q-ddns-kpi-ip">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-ddns-kpi-host"></span></div></div>' +
-        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">Last Sync Result</span><span class="q-kpi-icon"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-ddns-kpi-result">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-ddns-kpi-msg"></span></div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('settings.ddns_kpi_client', 'DDNS Client')) + '</span><span class="q-kpi-icon"><i data-lucide="globe" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-ddns-kpi-state">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-ddns-kpi-prov"></span></div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('settings.ddns_kpi_ip', 'Published WAN IP')) + '</span><span class="q-kpi-icon"><i data-lucide="network" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-mono" id="q-ddns-kpi-ip">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-ddns-kpi-host"></span></div></div>' +
+        '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('settings.ddns_kpi_result', 'Last Sync Result')) + '</span><span class="q-kpi-icon"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-ddns-kpi-result">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-ddns-kpi-msg"></span></div></div>' +
         '    </div>' +
         '    <div class="q-card">' +
         '      <div class="q-card-header">' +
-        '        <div><h2 class="q-card-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>Dynamic DNS (DDNS) Updater</span></h2><p class="q-card-subtitle">Automatically keep a public hostname pointed at your dynamic ISP WAN IP for reliable remote WireGuard VPN access.</p></div>' +
-        '        <button type="button" class="ui secondary small button" id="q-ddns-update-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>Update Now</span></button>' +
+        '        <div><h2 class="q-card-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>' + esc(tr('settings.ddns_title', 'Dynamic DNS (DDNS) Updater')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('settings.ddns_sub', 'Automatically keep a public hostname pointed at your dynamic ISP WAN IP for reliable remote WireGuard VPN access.')) + '</p></div>' +
+        '        <button type="button" class="ui secondary small button" id="q-ddns-update-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('settings.ddns_update_now', 'Update Now')) + '</span></button>' +
         '      </div>' +
         '      <form class="ui form" id="q-ddns-form" novalidate>' +
         '        <div class="two fields">' +
@@ -1003,7 +1199,7 @@
         '        </div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
         '          <div class="ui toggle checkbox" id="q-ddns-enabled-chk"><input type="checkbox" id="q-ddns-enabled"><label for="q-ddns-enabled">Enable background Dynamic DNS updates</label></div>' +
-        '          <button type="submit" class="ui primary small button" id="q-ddns-save-btn">Save &amp; Apply DDNS</button>' +
+        '          <button type="submit" class="ui primary small button" id="q-ddns-save-btn">' + esc(tr('settings.ddns_save', 'Save & Apply DDNS')) + '</button>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
@@ -1013,7 +1209,7 @@
         // Tab 7: Kernel Tuning & Power
         '  <div class="ui tab q-tab-plain" data-tab="sysctl">' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>Router Kernel Parameters &amp; Multi-Core Packet Steering</span></h2><p class="q-card-subtitle">Connection tracking table capacity, anti-spoofing reverse-path validation, and multi-core RPS/XPS packet steering applied immediately and persisted across reboots.</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>' + esc(tr('settings.sysctl_title', 'Router Kernel Parameters & Multi-Core Packet Steering')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('settings.sysctl_sub', 'Connection tracking table capacity, anti-spoofing reverse-path validation, and multi-core RPS/XPS packet steering applied immediately and persisted across reboots.')) + '</p></div></div>' +
         '      <form class="ui form" id="q-sysctl-form" novalidate>' +
         '        <div class="three fields">' +
         '          <div class="field">' +
@@ -1053,7 +1249,7 @@
         '            <div class="ui toggle disabled checkbox" id="q-sc-v4fwd-chk" title="Required for router LAN-to-WAN forwarding"><input type="checkbox" id="q-sc-v4fwd" checked disabled><label for="q-sc-v4fwd">IPv4 Packet Forwarding <span class="q-text-muted">(Required)</span></label></div>' +
         '            <div class="ui toggle checkbox" id="q-sc-v6fwd-chk"><input type="checkbox" id="q-sc-v6fwd"><label for="q-sc-v6fwd">IPv6 Packet Forwarding <span class="q-text-muted">(requires IPv6 enabled in <a href="#/network/interfaces" style="text-decoration:underline;">Interfaces</a>)</span></label></div>' +
         '          </div>' +
-        '          <button type="submit" class="ui primary small button" id="q-sc-save-btn">Apply Kernel Parameters</button>' +
+        '          <button type="submit" class="ui primary small button" id="q-sc-save-btn">' + esc(tr('settings.sysctl_save', 'Apply Kernel Parameters')) + '</button>' +
         '        </div>' +
         '      </form>' +
         '    </div>' +
@@ -1067,12 +1263,100 @@
       $('#q-wd-action-dd').dropdown({ onChange: syncWatchdogRebootField });
       $('#q-ddns-provider-dd').dropdown({ onChange: syncDdnsProviderFields });
       renderAll();
+      loadInstalledLanguages();
     }).catch(function (err) {
       if (!state.$root || token !== state.mountToken) return;
       Hive.ui.renderErrorState($container, {
         title: 'Failed to Load General & Services',
         message: (err && err.message) || 'Could not load system settings and daemon status.',
         onRetry: function () { mount($container); }
+      });
+    });
+
+    // Language & Region Manager events
+    $container.on('click.qSettings', '#q-lang-check-btn', function () {
+      fetchLanguageCatalog(true);
+    });
+    $container.on('input.qSettings', '#q-lang-search', function () {
+      state.i18nFilter = $(this).val() || '';
+      renderLanguageSection();
+    });
+    $container.on('click.qSettings', '.q-lang-install-btn', function () {
+      var $btn = $(this);
+      var code = $btn.attr('data-code');
+      if (!code || $btn.hasClass('loading')) return;
+      $btn.addClass('loading disabled');
+      Hive.services.i18n.install(code, true).then(function () {
+        Hive.ui.notify({
+          title: tr('i18n.installed_title', 'Language Pack Installed'),
+          message: tr('i18n.reloading_msg', 'Applying selected language and reloading Hive…'),
+          type: 'success',
+          displayTime: 2500
+        });
+        window.setTimeout(function () {
+          Hive.i18n.reloadWithLanguage();
+        }, 400);
+      }).catch(function (err) {
+        $btn.removeClass('loading disabled');
+        Hive.ui.notify({
+          title: tr('i18n.install_failed_title', 'Language Download Failed'),
+          message: (err && err.message) || tr('i18n.install_failed_msg', 'Could not download or verify language pack.'),
+          type: 'error',
+          displayTime: 5500
+        });
+      });
+    });
+    $container.on('click.qSettings', '.q-lang-activate-btn', function () {
+      var $btn = $(this);
+      var code = $btn.attr('data-code');
+      if (!code || $btn.hasClass('loading')) return;
+      $btn.addClass('loading disabled');
+      Hive.services.i18n.setActive(code).then(function () {
+        Hive.i18n.reloadWithLanguage();
+      }).catch(function (err) {
+        $btn.removeClass('loading disabled');
+        Hive.ui.notify({
+          title: tr('i18n.switch_failed_title', 'Language Switch Failed'),
+          message: (err && err.message) || tr('i18n.switch_failed_msg', 'Could not switch interface language.'),
+          type: 'error'
+        });
+      });
+    });
+    $container.on('click.qSettings', '.q-lang-del-btn', function () {
+      var code = $(this).attr('data-code');
+      var name = $(this).attr('data-name') || code;
+      if (!code || code === 'en') return;
+      Hive.ui.confirm({
+        title: tr('i18n.delete_confirm_title', 'Delete Language Pack?'),
+        message: tr('i18n.delete_confirm_msg', { name: name }, 'Remove "{name}" from /data/i18n/? If it is currently active, Hive will switch back to English.'),
+        confirmText: tr('common.delete', 'Delete'),
+        danger: true,
+        onConfirm: function () {
+          Hive.services.i18n.deletePack(code).then(function (res) {
+            if (res && res.reverted_to_english) {
+              Hive.i18n.reloadWithLanguage();
+              return;
+            }
+            Hive.ui.notify({
+              title: tr('i18n.deleted_title', 'Language Pack Deleted'),
+              message: tr('i18n.deleted_msg', { name: name }, 'Removed "{name}" from device storage.'),
+              type: 'warning'
+            });
+            loadInstalledLanguages();
+            if (state.i18nCatalog && !state.i18nCatalog.offline) {
+              fetchLanguageCatalog(false);
+            }
+            if (Hive.shell && Hive.shell.syncQuickLangSwitcher) {
+              Hive.i18n.init().then(Hive.shell.syncQuickLangSwitcher);
+            }
+          }).catch(function (err) {
+            Hive.ui.notify({
+              title: tr('i18n.delete_failed_title', 'Delete Failed'),
+              message: (err && err.message) || tr('i18n.delete_failed_msg', 'Could not delete language pack.'),
+              type: 'error'
+            });
+          });
+        }
       });
     });
 

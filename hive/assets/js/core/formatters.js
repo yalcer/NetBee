@@ -19,7 +19,14 @@
       .replace(/'/g, '&#39;');
   }
 
+  function tr(k, p, fb) {
+    return Hive.i18n ? Hive.i18n.t(k, p, fb) : (typeof p === 'string' ? p : (fb || k));
+  }
+
   function formatNumber(n) {
+    if (Hive.i18n && typeof Hive.i18n.formatNumber === 'function') {
+      return Hive.i18n.formatNumber(Number(n || 0));
+    }
     return Number(n || 0).toLocaleString('en-US');
   }
 
@@ -136,9 +143,9 @@
       if (cand && cand.indexOf(childPrefix) === 0) {
         var vid = cand.slice(childPrefix.length);
         return {
-          text: 'VLAN ' + vid + ' Carrier',
+          text: tr('fmt.vlan_carrier', { vid: vid }, 'VLAN {vid} Carrier'),
           isMeta: true,
-          title: 'Layer-2 physical uplink carrying ' + cand
+          title: tr('fmt.vlan_carrier_title', { dev: cand }, 'Layer-2 physical uplink carrying {dev}')
         };
       }
     }
@@ -147,25 +154,25 @@
     var dotIdx = dev.indexOf('.');
     if (dotIdx > 0 && hasPpp) {
       return {
-        text: 'PPPoE Carrier (' + pppDev + ')',
+        text: tr('fmt.pppoe_carrier', { dev: pppDev }, 'PPPoE Carrier ({dev})'),
         isMeta: true,
-        title: '802.1Q VLAN ' + dev.slice(dotIdx + 1) + ' transport for ' + pppDev
+        title: tr('fmt.pppoe_vlan_title', { vid: dev.slice(dotIdx + 1), dev: pppDev }, '802.1Q VLAN {vid} transport for {dev}')
       };
     }
     if (iface.zone === 'wan' && dev.indexOf('ppp') !== 0 && hasPpp) {
       return {
-        text: 'PPPoE Carrier (' + pppDev + ')',
+        text: tr('fmt.pppoe_carrier', { dev: pppDev }, 'PPPoE Carrier ({dev})'),
         isMeta: true,
-        title: 'Layer-2 WAN transport for ' + pppDev
+        title: tr('fmt.pppoe_l2_title', { dev: pppDev }, 'Layer-2 WAN transport for {dev}')
       };
     }
     if (iface.status === 'down') {
-      return { text: 'Link Down', isMeta: true, title: 'No carrier signal' };
+      return { text: tr('fmt.link_down', 'Link Down'), isMeta: true, title: tr('fmt.no_carrier', 'No carrier signal') };
     }
     if (dotIdx > 0) {
-      return { text: 'VLAN L2 Link', isMeta: true, title: 'No IPv4 assigned on ' + dev };
+      return { text: tr('fmt.vlan_l2_link', 'VLAN L2 Link'), isMeta: true, title: tr('fmt.no_ipv4_on', { dev: dev }, 'No IPv4 assigned on {dev}') };
     }
-    return { text: 'Layer-2 Only', isMeta: true, title: 'No IPv4 address assigned' };
+    return { text: tr('fmt.l2_only', 'Layer-2 Only'), isMeta: true, title: tr('fmt.no_ipv4', 'No IPv4 address assigned') };
   }
 
   Hive.format = {
