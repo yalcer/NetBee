@@ -50,8 +50,10 @@ type Server struct {
 	peaks      *trafficPeakTracker
 	hub        *telemetryHub
 	telemetry  *localTelemetry
-	presence   *neighborPresenceTracker
-	dnsMu      sync.Mutex // serializes live netbee-dnsd / netbee-dhcpd control RPCs
+	presence     *neighborPresenceTracker
+	bindHookMu   sync.RWMutex
+	bindSyncHook func()
+	dnsMu        sync.Mutex // serializes live netbee-dnsd / netbee-dhcpd control RPCs
 	netApplyMu sync.Mutex // serializes WAN/LAN/IPv6 interface reconfigurations and rollback hooks
 	fwMu       sync.Mutex // serializes nftables drop-in generation, validation, and reloads
 	cronMu     sync.Mutex // serializes root crontab and custom script synchronization
@@ -399,6 +401,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
 		if r.TLS != nil {
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 		}
@@ -488,6 +491,23 @@ func isSameOrigin(r *http.Request, origin string) bool {
 	return normalizeHostPort(u.Host, strings.ToLower(u.Scheme)) == normalizeHostPort(r.Host, reqScheme)
 }
 
+// SetBindSyncHook registers a callback invoked whenever LAN IP or WireGuard server
+// interface bindings change so netbeed re-scopes its HTTP/HTTPS listeners immediately.
+func (s *Server) SetBindSyncHook(fn func()) {
+	s.bindHookMu.Lock()
+	s.bindSyncHook = fn
+	s.bindHookMu.Unlock()
+}
+
+func (s *Server) notifyBindTargetsChanged() {
+	s.bindHookMu.RLock()
+	fn := s.bindSyncHook
+	s.bindHookMu.RUnlock()
+	if fn != nil {
+		go fn()
+	}
+}
+
 func (s *Server) RestoreRuntimeOnBoot() {
 	// Recover any unconfirmed anti-lockout rollback journal left behind by a
 	// power cut or crash before reading state.json or restoring runtime services.
@@ -517,9 +537,13 @@ func (s *Server) RestoreRuntimeOnBoot() {
 	if _, err := os.Stat(nftVarsPath); err == nil {
 		_ = syncNetIfConfigs(st)
 		ipv6Enabled := st.WAN.IPv6PD || radvdConfExists()
-		// Upgrade legacy PPPoE dhcpcd.conf (which requested ia_na on ppp0) cleanly on boot after OTA
-		if st.WAN.IPv6PD && wanUsesPPPoE(st.WAN) {
-			if rawDhcpcd, dErr := os.ReadFile("/etc/dhcpcd.conf"); dErr == nil && strings.Contains(string(rawDhcpcd), "ia_na 1") {
+		// Reconcile legacy dhcpcd.conf on upgraded appliances: remove ia_na on PPPoE PD
+		// and ensure noipv6/noipv6rs are present when IPv6-PD is disabled so WAN RS stops.
+		if rawDhcpcd, dErr := os.ReadFile("/etc/dhcpcd.conf"); dErr == nil {
+			curDhcpcd := string(rawDhcpcd)
+			needsDhcpcdSync := (st.WAN.IPv6PD && wanUsesPPPoE(st.WAN) && strings.Contains(curDhcpcd, "ia_na 1")) ||
+				(!st.WAN.IPv6PD && (!strings.Contains(curDhcpcd, "noipv6\n") || !strings.Contains(curDhcpcd, "noipv6rs\n")))
+			if needsDhcpcdSync {
 				_ = config.AtomicWriteFile("/etc/dhcpcd.conf", []byte(RenderDHCPCDConf(st.LAN, st.WAN)), 0644)
 				_, _ = sys.RunInitScript(10*time.Second, "/etc/init.d/S41dhcpcd", "restart")
 			}
@@ -542,6 +566,7 @@ func (s *Server) RestoreRuntimeOnBoot() {
 					_, _ = sys.Run(8*time.Second, dnsInit, "start")
 				}
 			}
+			s.notifyBindTargetsChanged()
 		}
 	}
 	if st.WireGuardClient.Enabled && st.WireGuardClient.PrivateKey != "" {

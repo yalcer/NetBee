@@ -5,6 +5,7 @@
 package auth
 
 import (
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -185,5 +186,39 @@ func TestAuthSessionExpirationAndLogout(t *testing.T) {
 	checkReq2.Header.Set("Authorization", "Bearer "+sess2.Token)
 	if _, ok := mgr.Authenticate(checkReq2); ok {
 		t.Fatalf("logged-out session must be rejected")
+	}
+}
+
+func TestLoginUpgradesLegacyPBKDF2Iterations(t *testing.T) {
+	dir := t.TempDir()
+	authPath := filepath.Join(dir, "auth.json")
+	mgr, err := NewManager(authPath)
+	if err != nil {
+		t.Fatalf("NewManager failed: %v", err)
+	}
+	// Simulate pre-0.4.9 legacy 100,000-iteration auth.json on disk
+	salt := []byte("0123456789abcdef")
+	dk := pbkdf2SHA256([]byte("netbee"), salt, 100000, 32)
+	legacy := Credentials{
+		Username:           "admin",
+		SaltHex:            "30313233343536373839616263646566",
+		HashHex:            hex.EncodeToString(dk),
+		Iterations:         100000,
+		MustChangePassword: false,
+	}
+	mgr.mu.Lock()
+	mgr.creds = legacy
+	mgr.mu.Unlock()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	req.RemoteAddr = "192.168.10.99:55555"
+	if _, err := mgr.Login(req, "admin", "netbee"); err != nil {
+		t.Fatalf("Login with legacy 100k hash failed: %v", err)
+	}
+	mgr.mu.RLock()
+	gotIter := mgr.creds.Iterations
+	mgr.mu.RUnlock()
+	if gotIter != pbkdf2Iterations {
+		t.Fatalf("expected transparent upgrade to %d iterations, got %d", pbkdf2Iterations, gotIter)
 	}
 }

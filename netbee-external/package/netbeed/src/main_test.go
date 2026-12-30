@@ -15,8 +15,12 @@ import (
 	"net"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/yalcer/netbee/netbeed/internal/config"
 )
 
 func TestBuildHTTPSRedirectURL(t *testing.T) {
@@ -95,6 +99,41 @@ func TestEnsureSelfSignedTLSRegeneratesOnLANIPChangeOnlyForAutoCert(t *testing.T
 	after, _ := os.ReadFile(certPath)
 	if string(after) != string(customPEM) {
 		t.Fatal("custom user TLS certificate was unexpectedly overwritten")
+	}
+}
+
+func TestComputeLocalBindHostsAndLegacyConfigScrub(t *testing.T) {
+	st := config.DefaultState()
+	st.LAN.IP = "192.168.10.1"
+	st.WireGuard.Enabled = false
+	hosts := computeLocalBindHosts(st)
+	if len(hosts) != 2 || hosts[0] != "127.0.0.1" || hosts[1] != "192.168.10.1" {
+		t.Fatalf("unexpected LAN-only bind hosts: %v", hosts)
+	}
+
+	st.WireGuard.Enabled = true
+	st.WireGuard.Address = "10.66.66.1/24"
+	hostsWG := computeLocalBindHosts(st)
+	if len(hostsWG) != 3 || hostsWG[2] != "10.66.66.1" {
+		t.Fatalf("expected WireGuard server IP in bind hosts, got %v", hostsWG)
+	}
+
+	// Verify LoadRuntimeConfig strips retired adguard_pass/url/user from persisted netbeed.json
+	dir := t.TempDir()
+	cfgFile := filepath.Join(dir, "netbeed.json")
+	legacy := `{"https_addr":":443","http_addr":":80","web_dir":"/usr/share/netbee/web","adguard_pass":"oldsecret","adguard_url":"http://127.0.0.1:3000","adguard_user":"admin"}`
+	if err := os.WriteFile(cfgFile, []byte(legacy), 0600); err != nil {
+		t.Fatalf("write legacy cfg: %v", err)
+	}
+	if _, err := config.LoadRuntimeConfig(cfgFile); err != nil {
+		t.Fatalf("LoadRuntimeConfig failed: %v", err)
+	}
+	cleaned, err := os.ReadFile(cfgFile)
+	if err != nil {
+		t.Fatalf("read scrubbed cfg: %v", err)
+	}
+	if strings.Contains(string(cleaned), "adguard_pass") || strings.Contains(string(cleaned), "oldsecret") {
+		t.Fatalf("expected legacy adguard_* keys to be scrubbed, got: %s", string(cleaned))
 	}
 }
 

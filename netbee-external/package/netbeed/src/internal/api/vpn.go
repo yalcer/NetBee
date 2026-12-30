@@ -277,6 +277,7 @@ func (s *Server) handleSetWireGuard(w http.ResponseWriter, r *http.Request) {
 		_ = config.AtomicWriteFile(uiNftDropInPath, []byte(RenderCustomNFTForLAN(fullState.Firewall, fullState.LAN)), 0644)
 		_ = s.reloadFirewallAndAux(fullState)
 	}
+	s.notifyBindTargetsChanged()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "config": redactWGState(next)})
 }
 

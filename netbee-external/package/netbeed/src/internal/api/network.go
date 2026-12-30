@@ -158,10 +158,9 @@ func syncNetIfConfigs(st config.State) error {
 	return nil
 }
 
-// routerResolvConf keeps local netbee-dnsd first (glibc queries sequentially, so filtering
-// still applies) and adds public fallbacks so router-local OTA/DDNS/NTP lookups survive
-// a netbee-dnsd stop or crash.
-const routerResolvConf = "search lan\nnameserver 127.0.0.1\nnameserver 1.1.1.1\nnameserver 9.9.9.9\noptions timeout:2 attempts:2\n"
+// routerResolvConf points router-local lookups strictly to local netbee-dnsd (127.0.0.1)
+// so router processes never leak plaintext UDP:53 queries directly to WAN.
+const routerResolvConf = "search lan\nnameserver 127.0.0.1\noptions timeout:2 attempts:2\n"
 
 func syncCustomWANDNS(wan config.WANState) {
 	// Keep router-local /etc/resolv.conf pointing at local netbee-dnsd (127.0.0.1)
@@ -1192,7 +1191,7 @@ func (s *Server) handleSetWAN(w http.ResponseWriter, r *http.Request) {
 		flushGlobalIPv6Addresses(st)
 	}
 	if wanUsesPPPoE(req) {
-		if err := config.AtomicWriteFile("/etc/ppp/peers/wan-pppoe", []byte(RenderPPPoEPeer(req)), 0644); err != nil {
+		if err := config.AtomicWriteFile("/etc/ppp/peers/wan-pppoe", []byte(RenderPPPoEPeer(req)), 0600); err != nil {
 			revertWAN()
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
@@ -1437,12 +1436,14 @@ func (s *Server) handleSetLAN(w http.ResponseWriter, r *http.Request) {
 			}
 			if rawChrony, cErr := os.ReadFile("/etc/chrony.conf"); cErr == nil {
 				updatedChrony := strings.ReplaceAll(string(rawChrony), "allow "+lanCIDR(prevLAN), "allow "+lanCIDR(nextLAN))
+				updatedChrony = strings.ReplaceAll(updatedChrony, "bindaddress "+prevLAN.IP, "bindaddress "+nextLAN.IP)
 				_ = config.AtomicWriteFile("/etc/chrony.conf", []byte(updatedChrony), 0644)
 				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S49chronyd", "restart")
 			}
 			restartDropbearIfEnabled()
 			_ = s.reloadFirewallAndAux(stateSnap)
 			s.syncLANDNSAndDHCP(stateSnap, nextLAN)
+			s.notifyBindTargetsChanged()
 			restorePersistedRoutes(stateSnap.StaticRoutes)
 		}(oldLAN, req, st)
 	}
@@ -1669,10 +1670,12 @@ func (s *Server) handleSwapNetworkRoles(w http.ResponseWriter, r *http.Request) 
 			}
 			if rawChrony, cErr := os.ReadFile("/etc/chrony.conf"); cErr == nil {
 				updatedChrony := strings.ReplaceAll(string(rawChrony), "allow "+lanCIDR(prevLAN), "allow "+lanCIDR(curLAN))
+				updatedChrony = strings.ReplaceAll(updatedChrony, "bindaddress "+prevLAN.IP, "bindaddress "+curLAN.IP)
 				_ = config.AtomicWriteFile("/etc/chrony.conf", []byte(updatedChrony), 0644)
 				_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S49chronyd", "restart")
 			}
 			restartDropbearIfEnabled()
+			s.notifyBindTargetsChanged()
 			if runSQM {
 				_, _ = sys.Run(5*time.Second, "/usr/sbin/netbee-sqm", "restart")
 			}

@@ -38,8 +38,8 @@ start() {
 			renice -n -5 "$pid" >/dev/null 2>&1 || true
 			echo -800 > "/proc/$pid/oom_score_adj" 2>/dev/null || true
 		fi
-		# Point local router resolver to 127.0.0.1 with public fallback
-		printf "nameserver 127.0.0.1\nnameserver 1.1.1.1\nnameserver 9.9.9.9\n" > /run/resolv.conf.tmp \
+		# Point local router resolver strictly to local netbee-dnsd (zero plaintext WAN DNS leak)
+		printf "search lan\nnameserver 127.0.0.1\noptions timeout:2 attempts:2\n" > /run/resolv.conf.tmp \
 			&& mv /run/resolv.conf.tmp /run/resolv.conf
 		echo "OK"
 	else

@@ -79,15 +79,21 @@ func RenderChronyConf(servers []string, serveLAN bool, lan config.LANState, wgSu
 			fmt.Fprintf(&b, "pool %s iburst\n", srv)
 		}
 	}
-	b.WriteString("driftfile /var/lib/chrony/drift\nmakestep 1.0 -1\nrtcsync\n")
+	b.WriteString("driftfile /var/lib/chrony/drift\nmakestep 1.0 -1\nrtcsync\nbindcmdaddress 127.0.0.1\nbindcmdaddress ::1\n")
 	if serveLAN {
+		lanIP := strings.TrimSpace(lan.IP)
+		if net.ParseIP(lanIP) == nil {
+			lanIP = "192.168.10.1"
+		}
 		wgAllow := "10.66.66.0/24"
 		if len(wgSubnet) > 0 && strings.TrimSpace(wgSubnet[0]) != "" {
 			if _, ipNet, err := net.ParseCIDR(strings.TrimSpace(wgSubnet[0])); err == nil && ipNet != nil {
 				wgAllow = ipNet.String()
 			}
 		}
-		fmt.Fprintf(&b, "allow %s\nallow %s\nlocal stratum 10\n", lanCIDR(lan), wgAllow)
+		fmt.Fprintf(&b, "bindaddress %s\nallow %s\nallow %s\nlocal stratum 10\n", lanIP, lanCIDR(lan), wgAllow)
+	} else {
+		b.WriteString("port 0\n")
 	}
 	return b.String(), nil
 }
@@ -406,7 +412,7 @@ func (s *Server) handleSetIPv6(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if wanUsesPPPoE(st.WAN) && prevIPv6PD != req.IPv6PD {
-		if err := config.AtomicWriteFile("/etc/ppp/peers/wan-pppoe", []byte(RenderPPPoEPeer(st.WAN)), 0644); err != nil {
+		if err := config.AtomicWriteFile("/etc/ppp/peers/wan-pppoe", []byte(RenderPPPoEPeer(st.WAN)), 0600); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}

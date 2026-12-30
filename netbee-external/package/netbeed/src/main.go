@@ -317,6 +317,83 @@ func main() {
 	appCtx, appCancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer appCancel()
 
+	apiSrv := api.NewServer(cfg, store, authMgr, version)
+
+	httpsGroup := newScopedServerGroup("HTTPS", cfg.HTTPSAddr, true, func(bindAddr string) *http.Server {
+		return &http.Server{
+			Addr:              bindAddr,
+			Handler:           apiSrv.Handler(),
+			ReadHeaderTimeout: 10 * time.Second,
+			// Leave ReadTimeout/WriteTimeout unbounded at the server level so HTTP/2
+			// SSE streams and large 64-350 MB OTA .raucb uploads are not terminated
+			// mid-transfer; individual handlers enforce explicit deadlines/contexts.
+			ReadTimeout:    0,
+			WriteTimeout:   0,
+			IdleTimeout:    60 * time.Second,
+			MaxHeaderBytes: 64 << 10,
+			BaseContext: func(_ net.Listener) context.Context {
+				return appCtx
+			},
+			TLSConfig: &tls.Config{
+				MinVersion:     tls.VersionTLS12,
+				GetCertificate: certReloader.GetCertificate,
+				CipherSuites: []uint16{
+					tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+					tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+					tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+					tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+					tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+					tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+				},
+			},
+		}
+	})
+
+	var httpGroup *scopedServerGroup
+	if cfg.HTTPAddr != "" {
+		httpGroup = newScopedServerGroup("HTTP", cfg.HTTPAddr, false, func(bindAddr string) *http.Server {
+			return &http.Server{
+				Addr: bindAddr,
+				Handler: apiSrv.LANOnlyGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					target := buildHTTPSRedirectURL(r, cfg.HTTPSAddr, store.Get().LAN.IP)
+					http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+				})),
+				ReadHeaderTimeout: 5 * time.Second,
+				ReadTimeout:       10 * time.Second,
+				WriteTimeout:      10 * time.Second,
+				IdleTimeout:       30 * time.Second,
+				MaxHeaderBytes:    16 << 10,
+			}
+		})
+	}
+
+	syncBindTargets := func() {
+		st := store.Get()
+		targets := computeLocalBindHosts(st)
+		if err := httpsGroup.Sync(targets); err != nil {
+			log.Printf("HTTPS listener sync warning: %v", err)
+		}
+		if httpGroup != nil {
+			if err := httpGroup.Sync(targets); err != nil {
+				log.Printf("HTTP redirect listener sync warning: %v", err)
+			}
+		}
+	}
+
+	// Initial LAN-scoped bind (never wildcard WAN)
+	if err := httpsGroup.Sync(computeLocalBindHosts(store.Get())); err != nil {
+		log.Fatalf("HTTPS server startup error: %v", err)
+	}
+	log.Printf("netbeed %s HTTPS API bound to %v (web_dir=%s)", version, httpsGroup.ActiveAddrs(), cfg.WebDir)
+	if httpGroup != nil {
+		if err := httpGroup.Sync(computeLocalBindHosts(store.Get())); err != nil {
+			log.Printf("HTTP redirect startup warning: %v", err)
+		} else {
+			log.Printf("netbeed HTTP->HTTPS redirect bound to %v", httpGroup.ActiveAddrs())
+		}
+	}
+	apiSrv.SetBindSyncHook(syncBindTargets)
+
 	// External CLI utilities (netbee-passwd, netbee-backup) send SIGHUP after
 	// mutating state.json or auth.json on disk so the daemon refreshes in place.
 	hupCh := make(chan os.Signal, 1)
@@ -334,12 +411,12 @@ func main() {
 				if err := authMgr.ReloadIfChanged(); err != nil {
 					log.Printf("failed to reload auth credentials via SIGHUP: %v", err)
 				}
-				log.Printf("processed SIGHUP state/auth reload")
+				syncBindTargets()
+				log.Printf("processed SIGHUP state/auth/listener reload")
 			}
 		}
 	}()
 
-	apiSrv := api.NewServer(cfg, store, authMgr, version)
 	// Restore persisted runtime interfaces (e.g. WireGuard wg0, RPS) and monitor physical link & WAN reachability
 	go apiSrv.RestoreRuntimeOnBoot()
 	go apiSrv.StartLinkMonitor(appCtx)
@@ -348,70 +425,158 @@ func main() {
 	go apiSrv.StartSmartQoSSync(appCtx)
 	apiSrv.StartTelemetryMonitor(appCtx)
 
-	httpsSrv := &http.Server{
-		Addr:              cfg.HTTPSAddr,
-		Handler:           apiSrv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		// Leave ReadTimeout/WriteTimeout unbounded at the server level so HTTP/2
-		// SSE streams and large 64-350 MB OTA .raucb uploads are not terminated
-		// mid-transfer; individual handlers enforce explicit deadlines/contexts.
-		ReadTimeout:    0,
-		WriteTimeout:   0,
-		IdleTimeout:    60 * time.Second,
-		MaxHeaderBytes: 64 << 10,
-		BaseContext: func(_ net.Listener) context.Context {
-			return appCtx
-		},
-		TLSConfig: &tls.Config{
-			MinVersion:     tls.VersionTLS12,
-			GetCertificate: certReloader.GetCertificate,
-			CipherSuites: []uint16{
-				tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-				tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-				tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
-				tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-				tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
-				tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
-			},
-		},
-	}
-
-	var httpSrv *http.Server
-	if cfg.HTTPAddr != "" {
-		httpSrv = &http.Server{
-			Addr: cfg.HTTPAddr,
-			Handler: apiSrv.LANOnlyGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				target := buildHTTPSRedirectURL(r, cfg.HTTPSAddr, store.Get().LAN.IP)
-				http.Redirect(w, r, target, http.StatusTemporaryRedirect)
-			})),
-			ReadHeaderTimeout: 5 * time.Second,
-			ReadTimeout:       10 * time.Second,
-			WriteTimeout:      10 * time.Second,
-			IdleTimeout:       30 * time.Second,
-			MaxHeaderBytes:    16 << 10,
-		}
-		go func() {
-			log.Printf("netbeed HTTP->HTTPS redirect listening on %s", cfg.HTTPAddr)
-			if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				log.Printf("HTTP redirect server error: %v", err)
-			}
-		}()
-	}
-
-	go func() {
-		log.Printf("netbeed %s HTTPS API listening on %s (web_dir=%s)", version, cfg.HTTPSAddr, cfg.WebDir)
-		if err := httpsSrv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("HTTPS server error: %v", err)
-		}
-	}()
-
 	<-appCtx.Done()
 
 	apiSrv.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = httpsSrv.Shutdown(ctx)
-	if httpSrv != nil {
-		_ = httpSrv.Shutdown(ctx)
+	httpsGroup.ShutdownAll(ctx)
+	if httpGroup != nil {
+		httpGroup.ShutdownAll(ctx)
+	}
+}
+
+// computeLocalBindHosts returns the exact non-WAN local IPv4 hosts (loopback, LAN IP,
+// and active WireGuard Server IP) on which netbeed should listen when configured with
+// a wildcard port (":443" / ":80"), eliminating WAN listening exposure as defense-in-depth.
+func computeLocalBindHosts(st config.State) []string {
+	hosts := []string{"127.0.0.1"}
+	seen := map[string]bool{"127.0.0.1": true}
+	addIP := func(raw string) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			return
+		}
+		if idx := strings.IndexByte(raw, '/'); idx != -1 {
+			raw = raw[:idx]
+		}
+		ip := net.ParseIP(raw)
+		if ip == nil || ip.IsUnspecified() || ip.IsMulticast() {
+			return
+		}
+		s := ip.String()
+		if !seen[s] {
+			seen[s] = true
+			hosts = append(hosts, s)
+		}
+	}
+	addIP(st.LAN.IP)
+	if st.WireGuard.Enabled {
+		addIP(st.WireGuard.Address)
+	}
+	return hosts
+}
+
+type scopedServerGroup struct {
+	label    string
+	cfgAddr  string
+	isTLS    bool
+	makeSrv  func(bindAddr string) *http.Server
+	mu       sync.Mutex
+	active   map[string]*http.Server
+}
+
+func newScopedServerGroup(label, cfgAddr string, isTLS bool, makeSrv func(string) *http.Server) *scopedServerGroup {
+	return &scopedServerGroup{
+		label:   label,
+		cfgAddr: strings.TrimSpace(cfgAddr),
+		isTLS:   isTLS,
+		makeSrv: makeSrv,
+		active:  make(map[string]*http.Server),
+	}
+}
+
+func (g *scopedServerGroup) desiredAddrs(localHosts []string) []string {
+	host, port, err := net.SplitHostPort(g.cfgAddr)
+	if err != nil || port == "" {
+		return []string{g.cfgAddr}
+	}
+	// Honor explicit host bindings (e.g. 127.0.0.1:8443 in custom configs/tests)
+	if host != "" && host != "0.0.0.0" && host != "::" {
+		return []string{g.cfgAddr}
+	}
+	addrs := make([]string, 0, len(localHosts))
+	for _, h := range localHosts {
+		addrs = append(addrs, net.JoinHostPort(h, port))
+	}
+	return addrs
+}
+
+func (g *scopedServerGroup) Sync(localHosts []string) error {
+	desiredList := g.desiredAddrs(localHosts)
+	desiredSet := make(map[string]bool, len(desiredList))
+	for _, a := range desiredList {
+		desiredSet[a] = true
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	var firstErr error
+	for _, addr := range desiredList {
+		if _, already := g.active[addr]; already {
+			continue
+		}
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			log.Printf("%s listener skip %s: %v", g.label, addr, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		srv := g.makeSrv(addr)
+		g.active[addr] = srv
+		go func(a string, s *http.Server, l net.Listener) {
+			var serveErr error
+			if g.isTLS {
+				serveErr = s.ServeTLS(l, "", "")
+			} else {
+				serveErr = s.Serve(l)
+			}
+			if serveErr != nil && serveErr != http.ErrServerClosed {
+				log.Printf("%s server error on %s: %v", g.label, a, serveErr)
+			}
+		}(addr, srv, ln)
+	}
+
+	// Close listeners for removed addresses only after desired listeners are active
+	for addr, srv := range g.active {
+		if !desiredSet[addr] {
+			delete(g.active, addr)
+			go func(s *http.Server) {
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer cancel()
+				_ = s.Shutdown(ctx)
+			}(srv)
+		}
+	}
+
+	if len(g.active) == 0 && firstErr != nil {
+		return firstErr
+	}
+	return nil
+}
+
+func (g *scopedServerGroup) ActiveAddrs() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make([]string, 0, len(g.active))
+	for a := range g.active {
+		out = append(out, a)
+	}
+	return out
+}
+
+func (g *scopedServerGroup) ShutdownAll(ctx context.Context) {
+	g.mu.Lock()
+	srvs := make([]*http.Server, 0, len(g.active))
+	for a, s := range g.active {
+		srvs = append(srvs, s)
+		delete(g.active, a)
+	}
+	g.mu.Unlock()
+	for _, s := range srvs {
+		_ = s.Shutdown(ctx)
 	}
 }

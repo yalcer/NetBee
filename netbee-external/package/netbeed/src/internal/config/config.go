@@ -66,6 +66,18 @@ func LoadRuntimeConfig(path string) (RuntimeConfig, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return cfg, err
 	}
+	// Scrub retired pre-0.4.0 AdGuard Home fields (adguard_pass/user/url) from persisted netbeed.json
+	var rawKeys map[string]json.RawMessage
+	if json.Unmarshal(data, &rawKeys) == nil {
+		_, hasPass := rawKeys["adguard_pass"]
+		_, hasURL := rawKeys["adguard_url"]
+		_, hasUser := rawKeys["adguard_user"]
+		if hasPass || hasURL || hasUser {
+			if clean, mErr := json.MarshalIndent(cfg, "", "  "); mErr == nil {
+				_ = AtomicWriteFile(path, append(clean, '\n'), 0600)
+			}
+		}
+	}
 	if cfg.WebDir == "" {
 		cfg.WebDir = "/usr/share/netbee/web"
 	}

@@ -227,6 +227,18 @@ start() {
 	if [ -f /etc/cron/crontabs/root ] && ! grep -q "netbee-supervisor" /etc/cron/crontabs/root 2>/dev/null; then
 		printf '\n# Recover crashed critical router daemons (respects deliberate operator stops)\n* * * * * /usr/sbin/netbee-supervisor >/dev/null 2>&1\n' >> /etc/cron/crontabs/root 2>/dev/null || true
 	fi
+	# Remove retired legacy AdGuard Home migration marker if present on upgraded /data
+	rm -f /etc/netbee/.aghome-migrated 2>/dev/null || true
+	# Ensure upgraded appliances bind chronyd strictly to LAN IP instead of wildcard 0.0.0.0:123
+	if [ -f /etc/chrony.conf ] && ! grep -qE '^[[:space:]]*bindaddress[[:space:]]+' /etc/chrony.conf 2>/dev/null; then
+		lan_ip="192.168.10.1"
+		if [ -r /etc/netbee/netif.env ]; then
+			# shellcheck disable=SC1091
+			. /etc/netbee/netif.env
+			[ -n "${LAN_IP:-}" ] && lan_ip="$LAN_IP"
+		fi
+		printf '\n# Defense-in-depth: bind NTP strictly to LAN IP (never WAN)\nbindaddress %s\nbindcmdaddress 127.0.0.1\nbindcmdaddress ::1\n' "$lan_ip" >> /etc/chrony.conf 2>/dev/null || true
+	fi
 	chmod 0600 \
 		/etc/netbee/dns.json \
 		/etc/netbee/dhcp.json \
@@ -235,6 +247,7 @@ start() {
 		/etc/netbee/state.json \
 		/etc/netbee/tls/ca.key \
 		/etc/netbee/tls/server.key \
+		/etc/ppp/peers/wan-pppoe \
 		/etc/ppp/pap-secrets \
 		/etc/ppp/chap-secrets \
 		/etc/cron/crontabs/root \

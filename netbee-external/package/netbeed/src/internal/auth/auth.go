@@ -26,7 +26,7 @@ import (
 const (
 	SessionCookieName = "netbee_session"
 	sessionTTL        = 12 * time.Hour
-	pbkdf2Iterations  = 100000
+	pbkdf2Iterations  = 210000
 	maxActiveSessions = 64
 	maxRateEntries    = 1024
 )
@@ -300,6 +300,27 @@ func (m *Manager) Login(r *http.Request, username, password string) (Session, er
 
 	if !m.VerifyPassword(username, password) {
 		return Session{}, errors.New("invalid username or password")
+	}
+
+	// Transparently upgrade legacy lower-iteration PBKDF2 hashes (e.g. 100k -> 210k)
+	// on successful login without invalidating sessions or changing the user's password.
+	m.mu.RLock()
+	needsRehash := m.creds.Iterations < pbkdf2Iterations
+	mustChange := m.creds.MustChangePassword
+	rootDefault := m.creds.RootPasswordDefault
+	curUser := m.creds.Username
+	m.mu.RUnlock()
+	if needsRehash {
+		if upgraded, uErr := hashPassword(curUser, password, mustChange); uErr == nil {
+			upgraded.RootPasswordDefault = rootDefault
+			m.mu.Lock()
+			if m.creds.Iterations < pbkdf2Iterations {
+				if wErr := config.AtomicWriteJSON(m.path, upgraded, 0600); wErr == nil {
+					m.creds = upgraded
+				}
+			}
+			m.mu.Unlock()
+		}
 	}
 
 	tok, err := randomToken(32)

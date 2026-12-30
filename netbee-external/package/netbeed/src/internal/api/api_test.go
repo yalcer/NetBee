@@ -2452,6 +2452,8 @@ func TestPhase3And4HardeningRegressions(t *testing.T) {
 		`ip daddr != 192.168.10.1 udp dport 53 redirect to :53`,
 		`meta nfproto ipv6 udp dport 53 drop comment "nb-transparent-dns-v6"`,
 		`meta nfproto ipv6 tcp dport 53 drop comment "nb-transparent-dns-v6"`,
+		`tcp dport 853 drop comment "nb-transparent-dns-dot"`,
+		`udp dport 853 drop comment "nb-transparent-dns-dot"`,
 	} {
 		if !strings.Contains(tdns, want) {
 			t.Fatalf("TransparentDNS missing %q in:\n%s", want, tdns)
