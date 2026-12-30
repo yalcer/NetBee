@@ -40,6 +40,7 @@ pub const OPT_PARAM_REQ_LIST: u8 = 55;
 pub const OPT_MESSAGE: u8 = 56;
 pub const OPT_RENEWAL_TIME: u8 = 58;
 pub const OPT_REBINDING_TIME: u8 = 59;
+pub const OPT_VENDOR_CLASS: u8 = 60;
 pub const OPT_CLIENT_FQDN: u8 = 81;
 pub const OPT_END: u8 = 255;
 
@@ -88,6 +89,184 @@ pub struct DhcpPacket {
     pub server_id: Option<Ipv4Addr>,
     pub client_id: Option<Vec<u8>>,
     pub hostname: String,
+    pub vendor_class: String,
+    pub param_req_list: Vec<u8>,
+}
+
+fn sanitize_vendor_class(raw: &[u8]) -> String {
+    let s = String::from_utf8_lossy(raw);
+    let mut out = String::with_capacity(s.len().min(64));
+    for ch in s.trim().chars() {
+        if out.len() >= 64 {
+            break;
+        }
+        if ch.is_ascii() && !ch.is_ascii_control() {
+            out.push(ch);
+        }
+    }
+    out.trim().to_string()
+}
+
+/// Decodes RFC 4702 Option 81 client FQDN payload (both canonical DNS wire-format
+/// labels when flag bit `E` (`0x04`) is set, and legacy ASCII when `E` is clear).
+fn decode_option81_hostname(data: &[u8]) -> String {
+    if data.len() <= 3 {
+        return String::new();
+    }
+    let flags = data[0];
+    let payload = &data[3..];
+    if (flags & 0x04) != 0 {
+        // RFC 4702 §2.1: canonical DNS wire-format label sequence ([len][label]...[0])
+        let Some(&first_len) = payload.first() else {
+            return String::new();
+        };
+        let llen = first_len as usize;
+        if llen == 0 || llen > 63 || 1 + llen > payload.len() {
+            return String::new();
+        }
+        String::from_utf8_lossy(&payload[1..1 + llen]).into_owned()
+    } else {
+        String::from_utf8_lossy(payload).into_owned()
+    }
+}
+
+/// Infers a coarse device category (`smartphone`, `tablet`, `laptop`, `tv`,
+/// `printer`, `server`, `iot`, or `""`) from DHCP Option 60 Vendor Class,
+/// Option 55 Parameter Request List, hostname, and IEEE 802.3 randomized MAC bit.
+pub fn infer_device_hint(
+    hostname: &str,
+    vendor_class: &str,
+    prl: &[u8],
+    mac: &[u8; 6],
+) -> &'static str {
+    let host = hostname.to_ascii_lowercase();
+    let vc = vendor_class.to_ascii_lowercase();
+
+    // 1. Explicit hostname cues take priority over generic OS fingerprints
+    // (e.g., an iPad or MacBook shares Apple's Option 55 with iPhone; Xbox shares MSFT).
+    if host.contains("ipad")
+        || host.contains("tablet")
+        || host.contains("galaxy-tab")
+        || host.contains("mi-pad")
+        || host.contains("matepad")
+        || host.starts_with("sm-t")
+        || host.starts_with("sm-x")
+        || host.starts_with("sm-p")
+    {
+        return "tablet";
+    }
+    if host.contains("macbook")
+        || host.contains("imac")
+        || host.contains("macmini")
+        || host.contains("mac-mini")
+        || host.contains("macpro")
+        || host.contains("mac-studio")
+        || host.contains("desktop")
+        || host.contains("laptop")
+        || host.contains("thinkpad")
+        || host.contains("workstation")
+    {
+        return "laptop";
+    }
+    if host.contains("appletv")
+        || host.contains("apple-tv")
+        || host.contains("xbox")
+        || host.contains("playstation")
+        || host.contains("ps5")
+        || host.contains("ps4")
+        || host.contains("nintendo")
+        || host.contains("chromecast")
+        || host.contains("firetv")
+        || host.contains("firestick")
+        || host.contains("roku")
+        || host.contains("mibox")
+        || host.contains("mi-box")
+    {
+        return "tv";
+    }
+    if host.contains("printer")
+        || host.contains("epson")
+        || host.contains("brother")
+        || host.contains("canon")
+        || host.starts_with("hp-")
+        || host.starts_with("npi")
+    {
+        return "printer";
+    }
+    if host.contains("iphone")
+        || host.contains("android")
+        || host.contains("pixel")
+        || host.contains("galaxy")
+        || host.contains("redmi")
+        || host.contains("xiaomi")
+        || host.contains("poco")
+        || host.contains("oneplus")
+        || host.contains("oppo")
+        || host.contains("realme")
+        || host.contains("vivo")
+        || host.contains("honor")
+        || host.contains("huawei")
+        || host.starts_with("sm-s")
+        || host.starts_with("sm-a")
+        || host.starts_with("sm-g")
+        || host.starts_with("sm-f")
+        || host.starts_with("sm-n")
+        || host.starts_with("cph")
+        || host.starts_with("rmx")
+    {
+        return "smartphone";
+    }
+
+    // 2. DHCP Option 60 Vendor Class Identifier (most reliable OS signal)
+    if vc.contains("android") || vc.contains("huawei") || vc.contains("oppo") || vc.contains("xiaomi") {
+        return "smartphone";
+    }
+    if vc.contains("xbox") || vc.contains("playstation") || vc.contains("nintendo") {
+        return "tv";
+    }
+    if vc.starts_with("msft") {
+        return "laptop";
+    }
+    if vc.contains("espressif") || vc.contains("lwip") || vc.contains("tuya") || vc.contains("shelly") {
+        return "iot";
+    }
+    if vc.contains("hp ") || vc.contains("epson") || vc.contains("brother") || vc.contains("canon") {
+        return "printer";
+    }
+
+    // 3. DHCP Option 55 Parameter Request List OS fingerprints
+    if !prl.is_empty() {
+        let has = |opt: u8| prl.contains(&opt);
+        // Apple iOS/iPadOS/macOS signature: requests 1, 121, 3, 6, 15, (108/114), 119, 252
+        let is_apple_prl = has(1) && has(121) && has(3) && has(6) && has(15) && has(119) && has(252);
+        if is_apple_prl {
+            // macOS typically sends a MacBook/iMac hostname (matched above) and uses hardware OUI;
+            // unnamed or locally-administered MAC Apple clients on Wi-Fi are overwhelmingly iPhones.
+            let is_randomized_mac = (mac[0] & 0x02) != 0;
+            if is_randomized_mac || host.is_empty() || has(108) || has(114) {
+                return "smartphone";
+            }
+            return "laptop";
+        }
+        // Android dhcpcd/NetworkStack signature: 1, 3, 6, 15, 26, 28, 51, 58, 59, (43/108/114)
+        let is_android_prl =
+            has(1) && has(3) && has(6) && has(26) && has(28) && has(51) && has(58) && has(59)
+                && (has(43) || has(108) || has(114));
+        if is_android_prl {
+            return "smartphone";
+        }
+        // Windows signature without Option 60: requests NetBIOS/MSFT options 44, 46, 47, 249
+        if has(44) && has(46) && has(47) && has(249) {
+            return "laptop";
+        }
+    }
+
+    // 4. Locally-administered (randomized) Wi-Fi MAC without a desktop OS fingerprint
+    if (mac[0] & 0x02) != 0 && vc.is_empty() {
+        return "smartphone";
+    }
+
+    ""
 }
 
 impl DhcpPacket {
@@ -120,6 +299,8 @@ impl DhcpPacket {
         let mut client_id: Option<Vec<u8>> = None;
         let mut raw_hostname = String::new();
         let mut fqdn_hostname = String::new();
+        let mut vendor_class = String::new();
+        let mut param_req_list: Vec<u8> = Vec::new();
 
         let mut parse_opts =
             |slice: &[u8], allow_overload: bool| -> Result<u8, &'static str> {
@@ -164,11 +345,14 @@ impl DhcpPacket {
                         OPT_HOSTNAME if len > 0 => {
                             raw_hostname = String::from_utf8_lossy(data).into_owned();
                         }
+                        OPT_PARAM_REQ_LIST if len > 0 => {
+                            param_req_list = data[..len.min(64)].to_vec();
+                        }
+                        OPT_VENDOR_CLASS if len > 0 => {
+                            vendor_class = sanitize_vendor_class(data);
+                        }
                         OPT_CLIENT_FQDN if len > 3 => {
-                            // RFC 4702: 3 header bytes (flags, rcode1, rcode2) followed by ASCII or wire domain
-                            if (data[0] & 0x04) == 0 {
-                                fqdn_hostname = String::from_utf8_lossy(&data[3..]).into_owned();
-                            }
+                            fqdn_hostname = decode_option81_hostname(data);
                         }
                         _ => {}
                     }
@@ -205,6 +389,8 @@ impl DhcpPacket {
             server_id,
             client_id,
             hostname: chosen_host,
+            vendor_class,
+            param_req_list,
         })
     }
 
@@ -450,5 +636,42 @@ mod tests {
         }
         assert!(!saw_15, "Option 15 should be suppressed by '15 del'");
         assert!(saw_42, "Option 42 NTP server should be encoded");
+    }
+
+    #[test]
+    fn parses_rfc4702_wire_option81_and_fingerprints_mobile_clients() {
+        // Build a DHCPREQUEST carrying Option 81 (E-bit 0x04 wire labels) + Option 60 + Option 55
+        let mac = [0x02, 0x11, 0x22, 0x33, 0x44, 0x55]; // randomized LAA MAC
+        let mut pkt = vec![0u8; BOOTP_HEADER_LEN + 4];
+        pkt[0] = BOOTP_REQUEST;
+        pkt[1] = HTYPE_ETHERNET;
+        pkt[2] = HLEN_ETHERNET;
+        pkt[28..34].copy_from_slice(&mac);
+        pkt[BOOTP_HEADER_LEN..BOOTP_HEADER_LEN + 4].copy_from_slice(&MAGIC_COOKIE);
+        push_opt(&mut pkt, OPT_MESSAGE_TYPE, &[DhcpMessageType::Request as u8]);
+        // Option 81 with E-bit (0x04) set: flags=0x05, rcode1=0, rcode2=0, \x07S24Plus\x03lan\x00
+        push_opt(&mut pkt, OPT_CLIENT_FQDN, b"\x05\x00\x00\x07S24Plus\x03lan\x00");
+        push_opt(&mut pkt, OPT_VENDOR_CLASS, b"android-dhcp-15");
+        push_opt(&mut pkt, OPT_PARAM_REQ_LIST, &[1, 3, 6, 15, 26, 28, 51, 58, 59, 43]);
+        pkt.push(OPT_END);
+
+        let parsed = DhcpPacket::parse(&pkt).unwrap();
+        assert_eq!(parsed.hostname, "S24Plus");
+        assert_eq!(parsed.vendor_class, "android-dhcp-15");
+        assert_eq!(
+            infer_device_hint(&parsed.hostname, &parsed.vendor_class, &parsed.param_req_list, &mac),
+            "smartphone"
+        );
+
+        // Unnamed Apple iOS Private Wi-Fi client (Option 55 only, no Option 12 or 60)
+        assert_eq!(
+            infer_device_hint("", "", &[1, 121, 3, 6, 15, 108, 114, 119, 252], &mac),
+            "smartphone"
+        );
+        // Windows PC with MSFT 5.0 stays laptop even with generic hostname
+        assert_eq!(
+            infer_device_hint("DESKTOP-ABC", "MSFT 5.0", &[1, 3, 6, 15, 44, 46, 47, 249], &[0x00, 0x11, 0x22, 0x33, 0x44, 0x55]),
+            "laptop"
+        );
     }
 }

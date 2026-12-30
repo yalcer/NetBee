@@ -19,6 +19,10 @@ pub struct DynamicLease {
     pub hostname: String,
     /// Expiration timestamp in UNIX seconds (UTC).
     pub expires_unix: u64,
+    /// Optional DHCP Option 60 Vendor Class Identifier (e.g. `android-dhcp-14`, `MSFT 5.0`).
+    pub vendor_class: String,
+    /// Optional OS/device category hint inferred from DHCP Options 60/55/12 & MAC (`smartphone`, `tablet`, `laptop`, `tv`, `printer`, `server`, `iot`, or `""`).
+    pub device_hint: String,
 }
 
 impl DynamicLease {
@@ -28,6 +32,12 @@ impl DynamicLease {
         obj.insert("ip", self.ip.clone().into());
         obj.insert("hostname", self.hostname.clone().into());
         obj.insert("expires", format_rfc3339_utc(self.expires_unix).into());
+        if !self.vendor_class.is_empty() {
+            obj.insert("vendor_class", self.vendor_class.clone().into());
+        }
+        if !self.device_hint.is_empty() {
+            obj.insert("device_hint", self.device_hint.clone().into());
+        }
         obj
     }
 
@@ -45,11 +55,15 @@ impl DynamicLease {
         } else {
             0
         };
+        let vendor_class = v.get_str("vendor_class").unwrap_or("").to_string();
+        let device_hint = v.get_str("device_hint").unwrap_or("").to_string();
         Some(Self {
             mac,
             ip,
             hostname,
             expires_unix,
+            vendor_class,
+            device_hint,
         })
     }
 }
@@ -209,6 +223,8 @@ mod tests {
                 ip: "192.168.10.105".to_string(),
                 hostname: "workstation".to_string(),
                 expires_unix: 1_798_500_000,
+                vendor_class: String::new(),
+                device_hint: String::new(),
             }],
             static_leases: vec![StaticLease {
                 mac: "aa:bb:cc:dd:ee:02".to_string(),

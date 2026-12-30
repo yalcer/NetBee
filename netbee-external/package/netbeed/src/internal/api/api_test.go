@@ -3125,6 +3125,25 @@ func TestNeighborPresenceTracker(t *testing.T) {
 	if list3[0]["connected_since"] != "2026-12-26T12:25:00Z" {
 		t.Fatalf("expected reset connected_since after 20m offline gap, got %v", list3[0]["connected_since"])
 	}
+
+	// Verify STALE neighbors do NOT receive connected_since and trigger rate-limited probe
+	probedCh := make(chan []string, 2)
+	tr.probeFn = func(ips []string) { probedCh <- ips }
+	staleRaw := []byte(`[{"dst":"192.168.10.110","dev":"eth0","lladdr":"02:00:5e:10:00:10","state":["STALE"]},{"dst":"10.0.2.2","dev":"eth1","lladdr":"52:54:00:12:34:02","state":["STALE"]}]`)
+	outStale := tr.enrichForIface(staleRaw, t0.Add(30*time.Minute), "eth0")
+	var listStale []map[string]any
+	_ = json.Unmarshal(outStale, &listStale)
+	if _, ok := listStale[0]["connected_since"]; ok {
+		t.Fatalf("expected STALE neighbor not to refresh connected_since")
+	}
+	select {
+	case got := <-probedCh:
+		if len(got) != 1 || got[0] != "192.168.10.110" {
+			t.Fatalf("expected only LAN eth0 STALE IPv4 to be probed, got %v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("expected STALE neighbor probe to fire")
+	}
 }
 
 func TestSmartQoSFlowdEndpoints(t *testing.T) {

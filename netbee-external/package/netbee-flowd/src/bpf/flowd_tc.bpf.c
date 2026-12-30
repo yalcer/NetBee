@@ -618,7 +618,12 @@ int netbee_lan_egress(struct __sk_buff *skb)
 	if (fm) {
 		__sync_fetch_and_add(&fm->rx_bytes, pkt_len);
 		__sync_fetch_and_add(&fm->rx_packets, 1);
-		fm->last_seen_ns = now;
+		// Only refresh flow last_seen_ns on WAN->LAN egress for pure one-way flows.
+		// For bidirectional TCP/QUIC/UDP flows (tx_packets > 0), require real LAN-originated
+		// ingress packets so unanswered internet retransmits toward a disconnected Wi-Fi
+		// client cannot keep stale flows alive past FLOW_STALE_NS.
+		if (fm->tx_packets == 0)
+			fm->last_seen_ns = now;
 		if (fm->reason != REASON_DEFAULT)
 			eff_dscp = fm->dscp;
 	}
@@ -628,7 +633,7 @@ int netbee_lan_egress(struct __sk_buff *skb)
 		struct device_counters init_dc = {};
 		init_dc.rx_bytes = pkt_len;
 		init_dc.rx_packets = 1;
-		init_dc.last_seen_ns = now;
+		init_dc.last_seen_ns = 0;
 		init_dc.ipv4 = pkt.ipv4_lan;
 		init_dc.active_dscp = eff_dscp;
 		add_tin_bytes(&init_dc, eff_dscp, pkt_len);
@@ -636,7 +641,7 @@ int netbee_lan_egress(struct __sk_buff *skb)
 	} else {
 		dc->rx_bytes += pkt_len;
 		dc->rx_packets += 1;
-		dc->last_seen_ns = now;
+		// Do not bump dc->last_seen_ns on egress; preserve it as last LAN-ingress proof of life.
 		if (pkt.ipv4_lan != 0)
 			dc->ipv4 = pkt.ipv4_lan;
 		dc->active_dscp = eff_dscp;

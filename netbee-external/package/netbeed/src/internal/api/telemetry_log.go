@@ -267,7 +267,7 @@ func (s *Server) StartTelemetryMonitor(ctx context.Context) {
 
 		// Seed in-memory neighbor presence tracker at boot and sample every 60s (RAM only)
 		s.sampleNeighborPresence()
-		presenceTicker := time.NewTicker(60 * time.Second)
+		presenceTicker := time.NewTicker(20 * time.Second)
 		defer presenceTicker.Stop()
 
 		// 2. Low-frequency anomaly poll (every 5 minutes; writes ONLY on fault with 30m cooldown)

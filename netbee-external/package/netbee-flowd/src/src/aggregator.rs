@@ -23,6 +23,8 @@ pub struct DeviceSnapshot {
     pub rx_bps: u64,
     pub tx_bps: u64,
     pub active_flows: u32,
+    /// Seconds since last LAN-originated ingress packet (`-1` if never observed on ingress).
+    pub last_seen_sec: i64,
     pub policy: String,
     pub dominant_tin: String,
     pub tin_voice_bytes: u64,
@@ -228,6 +230,12 @@ impl RateAggregator {
                 .map(|p| profile_to_str(p.profile))
                 .unwrap_or("auto");
 
+            let last_seen_sec = if now_mono_ns > 0 && dc.last_seen_ns > 0 {
+                (now_mono_ns.saturating_sub(dc.last_seen_ns) / 1_000_000_000) as i64
+            } else {
+                -1
+            };
+
             dev_snaps.push(DeviceSnapshot {
                 mac: dk.format_mac(),
                 ip: dc.ipv4_string(),
@@ -238,6 +246,7 @@ impl RateAggregator {
                 rx_bps,
                 tx_bps,
                 active_flows: *flows_per_mac.get(&dk.mac).unwrap_or(&0),
+                last_seen_sec,
                 policy: pol_str.to_string(),
                 dominant_tin: dc.dominant_tin().to_string(),
                 tin_voice_bytes: dc.tin_voice_bytes,
@@ -324,7 +333,7 @@ pub fn serialize_snapshot(s: &FullSnapshot) -> String {
             out.push(',');
         }
         out.push_str(&format!(
-            "{{\"mac\":\"{}\",\"ip\":\"{}\",\"rx_bytes\":{},\"tx_bytes\":{},\"rx_packets\":{},\"tx_packets\":{},\"rx_bps\":{},\"tx_bps\":{},\"active_flows\":{},\"policy\":\"{}\",\"dominant_tin\":\"{}\",\"tin_voice_bytes\":{},\"tin_video_bytes\":{},\"tin_be_bytes\":{},\"tin_bulk_bytes\":{}}}",
+            "{{\"mac\":\"{}\",\"ip\":\"{}\",\"rx_bytes\":{},\"tx_bytes\":{},\"rx_packets\":{},\"tx_packets\":{},\"rx_bps\":{},\"tx_bps\":{},\"active_flows\":{},\"last_seen_sec\":{},\"policy\":\"{}\",\"dominant_tin\":\"{}\",\"tin_voice_bytes\":{},\"tin_video_bytes\":{},\"tin_be_bytes\":{},\"tin_bulk_bytes\":{}}}",
             json_escape(&d.mac),
             json_escape(&d.ip),
             d.rx_bytes,
@@ -334,6 +343,7 @@ pub fn serialize_snapshot(s: &FullSnapshot) -> String {
             d.rx_bps,
             d.tx_bps,
             d.active_flows,
+            d.last_seen_sec,
             json_escape(&d.policy),
             json_escape(&d.dominant_tin),
             d.tin_voice_bytes,
@@ -411,16 +421,19 @@ mod tests {
         // +1 MB download in 1 second = 8,000,000 bps (8 Mbps)
         dc.rx_bytes += 1_000_000;
         dc.tx_bytes += 250_000;
+        dc.last_seen_ns = 90_000_000_000;
         let t1 = t0 + Duration::from_secs(1);
-        let s1 = agg.build_snapshot("eth0", true, &cfg, &policies, &[(dk, dc)], &[], t1, 0);
+        let s1 = agg.build_snapshot("eth0", true, &cfg, &policies, &[(dk, dc)], &[], t1, 100_000_000_000);
         assert_eq!(s1.devices[0].rx_bps, 8_000_000);
         assert_eq!(s1.devices[0].tx_bps, 2_000_000);
+        assert_eq!(s1.devices[0].last_seen_sec, 10);
         assert_eq!(s1.devices[0].policy, "gaming");
         assert_eq!(s1.devices[0].ip, "192.168.10.100");
 
         let json = serialize_snapshot(&s1);
         assert!(json.contains("\"ok\":true"));
         assert!(json.contains("\"rx_bps\":8000000"));
+        assert!(json.contains("\"last_seen_sec\":10"));
         assert!(json.contains("\"policy\":\"gaming\""));
     }
 

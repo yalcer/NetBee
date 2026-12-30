@@ -33,8 +33,18 @@ const PENDING_OFFER_TTL_SECS: u64 = 60;
 /// Upper bounds on transient offer/quarantine tracking tables to prevent memory churn.
 const MAX_PENDING_OFFERS: usize = 256;
 const MAX_DECLINED_IPS: usize = 256;
+/// Upper bound on remembered per-MAC DHCP client identities (hostname + OS fingerprint)
+/// so clients that omit Option 12/60/55 on renewals keep their names and device types.
+const MAX_KNOWN_CLIENTS: usize = 512;
 /// Threshold separating battery-less RPi 5 cold-boot epoch (`1970`) from valid NTP wall time.
 const MIN_SANE_UNIX_SECS: u64 = 1_700_000_000;
+
+#[derive(Debug, Clone, Default)]
+struct ClientIdentity {
+    hostname: String,
+    vendor_class: String,
+    device_hint: String,
+}
 
 /// Acquires the runtime mutex without panicking even if a previous holder poisoned it.
 pub fn lock_runtime(state: &Mutex<DhcpRuntime>) -> std::sync::MutexGuard<'_, DhcpRuntime> {
@@ -147,6 +157,9 @@ pub struct DhcpRuntime {
     /// Recently offered IPs keyed by IPv4 -> (recipient MAC, expiry unix timestamp)
     /// used to verify `DHCPDECLINE` ownership per RFC 2131 §4.3.3.
     pending_offers: HashMap<Ipv4Addr, (String, u64)>,
+    /// Last non-empty hostname/vendor/hint observed per MAC so renewals omitting
+    /// Option 12/81/60/55 never revert a device to unnamed ("LAN Device").
+    known_clients: HashMap<String, ClientIdentity>,
     /// Last observed `now_unix_secs()` used to rebase 1970-epoch cold-boot leases when NTP steps.
     last_clock_secs: u64,
     /// True whenever in-memory leases differ from on-disk `leases.json`.
@@ -166,6 +179,7 @@ impl DhcpRuntime {
             statics: HashMap::new(),
             declined: HashMap::new(),
             pending_offers: HashMap::new(),
+            known_clients: HashMap::new(),
             last_clock_secs: now_unix_secs(),
             dirty: false,
             reload_gen: 1,
@@ -198,6 +212,39 @@ impl DhcpRuntime {
             }
         }
         self.last_clock_secs = now;
+    }
+
+    fn remember_identity(
+        &mut self,
+        mac: &str,
+        hostname: &str,
+        vendor_class: &str,
+        device_hint: &str,
+    ) -> ClientIdentity {
+        let clean_host = sanitize_hostname(hostname);
+        let clean_vc = vendor_class.trim().to_string();
+        let clean_hint = device_hint.trim().to_string();
+        if !self.known_clients.contains_key(mac) && self.known_clients.len() >= MAX_KNOWN_CLIENTS {
+            // Evict entries that no longer have an active or static lease first.
+            let active_macs: std::collections::HashSet<String> = self
+                .dynamic
+                .keys()
+                .chain(self.statics.keys())
+                .cloned()
+                .collect();
+            self.known_clients.retain(|k, _| active_macs.contains(k));
+        }
+        let entry = self.known_clients.entry(mac.to_string()).or_default();
+        if !clean_host.is_empty() {
+            entry.hostname = clean_host;
+        }
+        if !clean_vc.is_empty() {
+            entry.vendor_class = clean_vc;
+        }
+        if !clean_hint.is_empty() {
+            entry.device_hint = clean_hint;
+        }
+        entry.clone()
     }
 
     fn record_pending_offer(&mut self, ip: Ipv4Addr, mac: String, now: u64) {
@@ -260,13 +307,17 @@ impl DhcpRuntime {
                 } else if let Some(dl) = DynamicLease::from_json(item) {
                     if dl.expires_unix > now {
                         if let Some(mac) = normalize_mac(&dl.mac) {
+                            let host = sanitize_hostname(&dl.hostname);
+                            self.remember_identity(&mac, &host, &dl.vendor_class, &dl.device_hint);
                             self.dynamic.insert(
                                 mac.clone(),
                                 DynamicLease {
                                     mac,
                                     ip: dl.ip,
-                                    hostname: sanitize_hostname(&dl.hostname),
+                                    hostname: host,
                                     expires_unix: dl.expires_unix,
+                                    vendor_class: dl.vendor_class,
+                                    device_hint: dl.device_hint,
                                 },
                             );
                         }
@@ -384,11 +435,25 @@ impl DhcpRuntime {
     }
 
     /// Selects an IPv4 address to offer in response to `DHCPDISCOVER`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn select_offer(
         &mut self,
         mac_bytes: &[u8; 6],
         requested_ip: Option<Ipv4Addr>,
         client_hostname: &str,
+    ) -> Option<(Ipv4Addr, String, u32)> {
+        self.select_offer_with_meta(mac_bytes, requested_ip, client_hostname, "", "")
+    }
+
+    /// Selects an IPv4 address to offer in response to `DHCPDISCOVER`, remembering
+    /// any non-empty client hostname and OS fingerprint for the subsequent `DHCPREQUEST`.
+    pub fn select_offer_with_meta(
+        &mut self,
+        mac_bytes: &[u8; 6],
+        requested_ip: Option<Ipv4Addr>,
+        client_hostname: &str,
+        vendor_class: &str,
+        device_hint: &str,
     ) -> Option<(Ipv4Addr, String, u32)> {
         if !is_valid_client_mac(mac_bytes) {
             return None;
@@ -397,6 +462,7 @@ impl DhcpRuntime {
         let now = now_unix_secs();
         self.sync_clock(now);
         let lease_secs = self.config.v4.lease_duration;
+        let remembered = self.remember_identity(&mac, client_hostname, vendor_class, device_hint);
 
         // 1. Static reservation always takes precedence.
         if let Some(sl) = self.statics.get(&mac).cloned() {
@@ -405,7 +471,7 @@ impl DhcpRuntime {
                     let host = if !sl.hostname.is_empty() {
                         sl.hostname
                     } else {
-                        client_hostname.to_string()
+                        remembered.hostname
                     };
                     self.record_pending_offer(ip, mac, now);
                     return Some((ip, host, lease_secs));
@@ -418,8 +484,8 @@ impl DhcpRuntime {
             if existing.expires_unix > now {
                 if let Ok(ip) = existing.ip.parse::<Ipv4Addr>() {
                     if self.is_in_dynamic_pool(ip) && !self.is_ip_taken_by_other(ip, &mac, now) {
-                        let host = if !client_hostname.is_empty() {
-                            client_hostname.to_string()
+                        let host = if !remembered.hostname.is_empty() {
+                            remembered.hostname
                         } else {
                             existing.hostname
                         };
@@ -434,24 +500,39 @@ impl DhcpRuntime {
         if let Some(req_ip) = requested_ip {
             if self.is_in_dynamic_pool(req_ip) && !self.is_ip_taken_by_other(req_ip, &mac, now) {
                 self.record_pending_offer(req_ip, mac, now);
-                return Some((req_ip, client_hostname.to_string(), lease_secs));
+                return Some((req_ip, remembered.hostname, lease_secs));
             }
         }
 
         // 4. Deterministic hash-seeded scan across dynamic pool for sticky allocation.
         let ip = self.find_free_pool_ip(mac_bytes, &mac, now)?;
         self.record_pending_offer(ip, mac, now);
-        Some((ip, client_hostname.to_string(), lease_secs))
+        Some((ip, remembered.hostname, lease_secs))
     }
 
     /// Commits a lease on `DHCPREQUEST`; returns `Ok((ip, hostname, lease_secs, event))`
     /// for `DHCPACK`, or `Err(reason)` when `DHCPNAK` must be sent.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn commit_request(
         &mut self,
         mac_bytes: &[u8; 6],
         requested_ip: Option<Ipv4Addr>,
         ciaddr: Ipv4Addr,
         client_hostname: &str,
+    ) -> Result<(Ipv4Addr, String, u32, LeaseEvent), &'static str> {
+        self.commit_request_with_meta(mac_bytes, requested_ip, ciaddr, client_hostname, "", "")
+    }
+
+    /// Commits a lease on `DHCPREQUEST`, preserving previously learned hostname,
+    /// Option 60 vendor class, and inferred device hint when renewals omit them.
+    pub fn commit_request_with_meta(
+        &mut self,
+        mac_bytes: &[u8; 6],
+        requested_ip: Option<Ipv4Addr>,
+        ciaddr: Ipv4Addr,
+        client_hostname: &str,
+        vendor_class: &str,
+        device_hint: &str,
     ) -> Result<(Ipv4Addr, String, u32, LeaseEvent), &'static str> {
         if !is_valid_client_mac(mac_bytes) {
             return Err("invalid client MAC");
@@ -471,6 +552,8 @@ impl DhcpRuntime {
             return Err("requested IP is outside configured LAN subnet");
         }
 
+        let remembered = self.remember_identity(&mac, client_hostname, vendor_class, device_hint);
+
         // If client has a static reservation, enforce that exact IP (NAK any mismatch).
         if let Some(sl) = self.statics.get(&mac).cloned() {
             let Ok(reserved_ip) = sl.ip.parse::<Ipv4Addr>() else {
@@ -482,7 +565,7 @@ impl DhcpRuntime {
             let host = if !sl.hostname.is_empty() {
                 sl.hostname.clone()
             } else {
-                client_hostname.to_string()
+                remembered.hostname
             };
             let ev = LeaseEvent::Upsert {
                 mac,
@@ -502,13 +585,40 @@ impl DhcpRuntime {
             return Err("requested IP is already allocated to another host");
         }
 
-        let clean_host = sanitize_hostname(client_hostname);
+        let existing = self.dynamic.get(&mac).cloned();
+        let clean_host = if !remembered.hostname.is_empty() {
+            remembered.hostname
+        } else {
+            existing
+                .as_ref()
+                .map(|e| e.hostname.clone())
+                .unwrap_or_default()
+        };
+        let eff_vc = if !remembered.vendor_class.is_empty() {
+            remembered.vendor_class
+        } else {
+            existing
+                .as_ref()
+                .map(|e| e.vendor_class.clone())
+                .unwrap_or_default()
+        };
+        let eff_hint = if !remembered.device_hint.is_empty() {
+            remembered.device_hint
+        } else {
+            existing
+                .as_ref()
+                .map(|e| e.device_hint.clone())
+                .unwrap_or_default()
+        };
+
         let expires_unix = now.saturating_add(lease_secs as u64);
         let lease = DynamicLease {
             mac: mac.clone(),
             ip: target_ip.to_string(),
             hostname: clean_host.clone(),
             expires_unix,
+            vendor_class: eff_vc,
+            device_hint: eff_hint,
         };
         self.dynamic.insert(mac.clone(), lease);
         self.pending_offers.remove(&target_ip);
@@ -522,6 +632,48 @@ impl DhcpRuntime {
             expires_unix,
         };
         Ok((target_ip, clean_host, lease_secs, ev))
+    }
+
+    /// Backfills hostname and OS fingerprint metadata learned from a `DHCPINFORM`
+    /// packet onto an active dynamic lease when the lease was previously unnamed.
+    pub fn record_inform(
+        &mut self,
+        mac_bytes: &[u8; 6],
+        client_hostname: &str,
+        vendor_class: &str,
+        device_hint: &str,
+    ) -> Option<LeaseEvent> {
+        if !is_valid_client_mac(mac_bytes) {
+            return None;
+        }
+        let mac = format_mac(mac_bytes);
+        let remembered = self.remember_identity(&mac, client_hostname, vendor_class, device_hint);
+        let lease = self.dynamic.get_mut(&mac)?;
+        let mut hostname_changed = false;
+        if lease.hostname.is_empty() && !remembered.hostname.is_empty() {
+            lease.hostname = remembered.hostname;
+            hostname_changed = true;
+            self.dirty = true;
+        }
+        if lease.vendor_class.is_empty() && !remembered.vendor_class.is_empty() {
+            lease.vendor_class = remembered.vendor_class;
+            self.dirty = true;
+        }
+        if lease.device_hint.is_empty() && !remembered.device_hint.is_empty() {
+            lease.device_hint = remembered.device_hint;
+            self.dirty = true;
+        }
+        if hostname_changed {
+            Some(LeaseEvent::Upsert {
+                mac: lease.mac.clone(),
+                ip: lease.ip.clone(),
+                hostname: lease.hostname.clone(),
+                is_static: false,
+                expires_unix: lease.expires_unix,
+            })
+        } else {
+            None
+        }
     }
 
     /// Handles `DHCPRELEASE` for a dynamic lease owned by `mac_bytes`.
@@ -891,6 +1043,8 @@ mod tests {
                 ip: "192.168.10.120".to_string(),
                 hostname: "coldboot-pc".to_string(),
                 expires_unix: 10 + 43_200,
+                vendor_class: String::new(),
+                device_hint: String::new(),
             },
         );
         // Simulate chronyd stepping system clock to 2026
@@ -933,6 +1087,35 @@ mod tests {
         assert_ne!(offered_ip, victim_ip);
         assert!(rt.handle_decline(&victim, Some(offered_ip)).is_none());
         assert!(rt.declined.contains_key(&offered_ip));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn preserves_hostname_and_fingerprint_across_empty_renewals() {
+        let (mut rt, dir) = temp_runtime();
+        let phone = [0x02, 0x55, 0x66, 0x77, 0x88, 0x99];
+
+        // DISCOVER sends Turkish hostname + Android vendor class; REQUEST omits them
+        let (ip, offer_host, _) = rt
+            .select_offer_with_meta(&phone, None, "Ömer'in Telefonu", "android-dhcp-15", "smartphone")
+            .unwrap();
+        assert_eq!(offer_host, "Omerin-Telefonu");
+
+        let (_, ack_host, _, _) = rt
+            .commit_request_with_meta(&phone, Some(ip), Ipv4Addr::UNSPECIFIED, "", "", "")
+            .unwrap();
+        assert_eq!(ack_host, "Omerin-Telefonu");
+
+        // T1 unicast renewal also omits Option 12/60 -> hostname & device_hint MUST remain intact
+        let (_, renew_host, _, _) = rt
+            .commit_request_with_meta(&phone, None, ip, "", "", "")
+            .unwrap();
+        assert_eq!(renew_host, "Omerin-Telefonu");
+        let saved = rt.dynamic.get("02:55:66:77:88:99").unwrap();
+        assert_eq!(saved.hostname, "Omerin-Telefonu");
+        assert_eq!(saved.vendor_class, "android-dhcp-15");
+        assert_eq!(saved.device_hint, "smartphone");
 
         let _ = fs::remove_dir_all(&dir);
     }

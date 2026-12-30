@@ -101,15 +101,69 @@
     return n + ' B';
   }
 
+  function isRandomizedMac(mac) {
+    var s = String(mac || '').trim();
+    if (!/^[0-9A-Fa-f]{2}:/.test(s)) return false;
+    var firstByte = parseInt(s.slice(0, 2), 16);
+    return Number.isFinite(firstByte) && (firstByte & 0x02) !== 0;
+  }
+
   function pickDeviceIcon(dev) {
     if (dev.kind === 'vpn') return 'lock-keyhole';
-    var name = String(dev.displayName || '').toLowerCase();
-    if (/iphone|android|phone|pixel|galaxy|redmi|xiaomi/.test(name)) return 'smartphone';
-    if (/ipad|tablet|tab/.test(name)) return 'tablet';
-    if (/tv|roku|chromecast|appletv|firestick|playstation|ps5|xbox|nintendo/.test(name)) return 'tv';
-    if (/printer|epson|hp-|canon|brother/.test(name)) return 'printer';
-    if (/nas|server|pi|proxmox|synology|ubuntu|debian/.test(name)) return 'server';
-    return 'laptop';
+    var name = (
+      String(dev.profileName || '') + ' ' +
+      String(dev.hostname || '') + ' ' +
+      String(dev.displayName || '')
+    ).toLowerCase();
+
+    // 1. Explicit hostname / user profile cues (specific models & Turkish/EN labels)
+    if (/ipad|tablet|galaxy[-_ ]?tab|mi[-_ ]?pad|matepad|surface|\bsm-[txp]\d/.test(name)) return 'tablet';
+    if (/\btv\b|smarttv|bravia|webos|tizen|roku|chromecast|apple[-_ ]?tv|fire[-_ ]?tv|firestick|mi[-_ ]?box|mibox|shield|playstation|\bps[345]\b|xbox|nintendo|steamdeck/.test(name)) return 'tv';
+    if (/printer|epson|canon|brother|xerox|kyocera|lexmark|\bhp-[a-z0-9]*(jet|laser|print|desk|envy|office)|\bnpi[0-9a-f]/.test(name)) return 'printer';
+    if (/\bnas\b|server|proxmox|synology|qnap|truenas|ubuntu|debian|raspberry|\brpi\b|homeassistant|unifi|openwrt|mikrotik|omada|\bdeco\b|\barcher\b|\beap\d|tplink|tp-link/.test(name)) return 'server';
+    if (/\besp\b|esp32|esp8266|espressif|tuya|shelly|sonoff|tasmota|wled|roborock|dreame|vacuum|supurge|\btapo\b|ezviz|\bcam(era)?\b|homepod|\becho\b|alexa|smartplug|thermostat/.test(name)) return 'cpu';
+    if (/iphone|android|phone|pixel|galaxy|redmi|xiaomi|poco|\bmi[-_ ]?(9|10|11|12|13|14|15|a\d|mix|note|lite)|oneplus|oppo|realme|vivo|honor|huawei|nova|motorola|\bmoto[-_ ]|xperia|nothing[-_ ]?phone|tecno|infinix|general[-_ ]?mobile|\bgm[-_ ]?\d|telefon|\bcep\b|mobil|mobile|\bsm-[sgafnmj]\d|\bcph\d{4}\b|\brmx\d{4}\b|\b2[1-6]\d{4,6}[a-z0-9]{1,3}\b|\bm2[01]\d{3}[a-z0-9]+\b/.test(name)) return 'smartphone';
+    if (/desktop|laptop|macbook|imac|mac[-_ ]?(mini|pro|studio)|thinkpad|ideapad|zenbook|vivobook|\bxps\b|latitude|inspiron|pavilion|elitebook|probook|omen|legion|\brog\b|\btuf\b|acer|lenovo|dell|workstation|\bwin[-_ ]|\bpc\b|computer|bilgisayar|masaustu|masaüstü/.test(name)) return 'laptop';
+
+    // 2. DHCP Option 60/55 OS fingerprint from netbee-dhcpd
+    var hint = String(dev.deviceHint || '').toLowerCase();
+    if (hint === 'smartphone') return 'smartphone';
+    if (hint === 'tablet') return 'tablet';
+    if (hint === 'tv') return 'tv';
+    if (hint === 'printer') return 'printer';
+    if (hint === 'server') return 'server';
+    if (hint === 'iot') return 'cpu';
+    if (hint === 'laptop') return 'laptop';
+
+    var vc = String(dev.vendorClass || '').toLowerCase();
+    if (vc) {
+      if (/android|huawei|oppo|xiaomi/.test(vc)) return 'smartphone';
+      if (/xbox|playstation|nintendo/.test(vc)) return 'tv';
+      if (/^msft/.test(vc)) return 'laptop';
+      if (/espressif|lwip|tuya|shelly/.test(vc)) return 'cpu';
+    }
+
+    // 3. Locally-administered (randomized) Wi-Fi MAC without a desktop fingerprint
+    if (isRandomizedMac(dev.mac)) return 'smartphone';
+
+    // 4. Neutral fallback rather than mislabeling unknown devices as PCs
+    return 'monitor-smartphone';
+  }
+
+  function reconcileDevicesWithSmart(devices) {
+    if (!Array.isArray(devices) || !state.smartRunning) return;
+    devices.forEach(function (d) {
+      if (!d || d.kind === 'vpn' || !d.mac) return;
+      var sd = state.smartMap[String(d.mac).toLowerCase()];
+      if (!sd) return;
+      var seenSec = typeof sd.last_seen_sec === 'number' ? sd.last_seen_sec : -1;
+      // Only treat recent LAN-originated ingress traffic (<=30s) as live proof of presence
+      // when the host is not already failed in ARP.
+      if (seenSec >= 0 && seenSec <= 30 && d.arpState && d.arpState.indexOf('FAILED') === -1) {
+        d.online = true;
+        d.idle = false;
+      }
+    });
   }
 
   function getFilteredDevices() {
@@ -191,16 +245,24 @@
 
       var macKey = String(d.mac || '').toLowerCase();
       var sd = macKey ? state.smartMap[macKey] : null;
+      var isLiveLan = d.kind !== 'vpn' && state.smartRunning;
       var totalBytes = sd ? ((sd.rx_bytes || 0) + (sd.tx_bytes || 0)) : ((d.bytesRx || 0) + (d.bytesTx || 0));
-      var flowCount = sd && sd.active_flows > 0 ? sd.active_flows : (d.flows || 0);
-      var hasLiveRate = Boolean(sd && ((sd.rx_bps || 0) >= 1000 || (sd.tx_bps || 0) >= 1000));
-      var tinChip = sd ? fmtTinLabel(sd.dominant_tin) : '';
+      // When eBPF flowd is active on LAN, never fall back to zombie conntrack counts once active_flows expires to 0.
+      var flowCount = isLiveLan ? (sd ? (sd.active_flows || 0) : 0) : ((d.online || d.idle) ? (d.flows || 0) : 0);
+      var seenSec = (sd && typeof sd.last_seen_sec === 'number') ? sd.last_seen_sec : -1;
+      var isRecentlyActive = d.online && (!isLiveLan || seenSec < 0 || seenSec <= 30);
+      var hasLiveRate = Boolean(isRecentlyActive && sd && ((sd.rx_bps || 0) >= 1000 || (sd.tx_bps || 0) >= 1000));
+      if (!d.online && !d.idle) {
+        flowCount = 0;
+        hasLiveRate = false;
+      }
+      var tinChip = (flowCount > 0 && sd) ? fmtTinLabel(sd.dominant_tin) : '';
       var activityHtml;
       if (hasLiveRate) {
         activityHtml =
           '<span class="q-mono" style="font-size:12px;">↓ ' + esc(fmtRateShort(sd.rx_bps)) + ' / ↑ ' + esc(fmtRateShort(sd.tx_bps)) + '</span>' +
           '<span class="q-rule-desc q-mono">' + flowCount + ' flow' + (flowCount === 1 ? '' : 's') + ' · ' + esc(fmtBytes(totalBytes)) + (tinChip ? (' ' + tinChip) : '') + '</span>';
-      } else if (flowCount > 0 || totalBytes > 0) {
+      } else if (flowCount > 0) {
         activityHtml =
           '<span class="q-mono" style="font-size:12.5px;">' + flowCount + ' flow' + (flowCount === 1 ? '' : 's') + (tinChip ? (' ' + tinChip) : '') + '</span>' +
           '<span class="q-rule-desc q-mono">' + esc(fmtBytes(totalBytes)) + '</span>';
@@ -538,6 +600,7 @@
       var data = arr[0];
       applySmartSnapshot(arr[1]);
       state.devices = (data && data.devices) || [];
+      reconcileDevicesWithSmart(state.devices);
       state.lanIf = (data && data.lanIf) || 'eth0';
       renderTable();
     }).catch(function (err) {
@@ -564,6 +627,7 @@
       var data = arr[0];
       applySmartSnapshot(arr[1]);
       state.devices = (data && data.devices) || [];
+      reconcileDevicesWithSmart(state.devices);
       state.lanIf = (data && data.lanIf) || 'eth0';
 
       var html =

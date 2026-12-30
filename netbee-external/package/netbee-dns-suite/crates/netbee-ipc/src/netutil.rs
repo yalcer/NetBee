@@ -116,7 +116,10 @@ pub fn derive_default_dhcp_range(gateway: Ipv4Addr, mask: Ipv4Addr) -> (Ipv4Addr
     (Ipv4Addr::from(s), Ipv4Addr::from(e))
 }
 
-/// Sanitizes an untrusted DHCP client hostname into a safe single DNS label.
+/// Sanitizes an untrusted DHCP client hostname into a safe single DNS label,
+/// transliterating common Latin/Turkish diacritics and collapsing spaces so
+/// non-ASCII phone names (e.g. `"Ömer'in iPhone'u"`, `"Galaxy S24"`) remain
+/// recognizable instead of collapsing to empty strings.
 pub fn sanitize_hostname(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -125,16 +128,49 @@ pub fn sanitize_hostname(raw: &str) -> String {
     // Strip trailing domain suffix if client sent FQDN in Option 12/81.
     let label = trimmed.split('.').next().unwrap_or("");
     let mut out = String::with_capacity(label.len().min(63));
+    let mut prev_dash = false;
     for ch in label.chars() {
         if out.len() >= 63 {
             break;
         }
-        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-            out.push(if ch == '_' { '-' } else { ch });
+        let mapped = match ch {
+            'a'..='z' | 'A'..='Z' | '0'..='9' => Some(ch),
+            '-' | '_' | ' ' => Some('-'),
+            'ç' => Some('c'),
+            'Ç' => Some('C'),
+            'ğ' => Some('g'),
+            'Ğ' => Some('G'),
+            'ı' => Some('i'),
+            'İ' => Some('I'),
+            'ö' | 'ô' | 'ò' | 'ó' | 'õ' => Some('o'),
+            'Ö' | 'Ô' | 'Ò' | 'Ó' | 'Õ' => Some('O'),
+            'ş' => Some('s'),
+            'Ş' => Some('S'),
+            'ü' | 'û' | 'ù' | 'ú' => Some('u'),
+            'Ü' | 'Û' | 'Ù' | 'Ú' => Some('U'),
+            'ä' | 'â' | 'à' | 'á' | 'ã' => Some('a'),
+            'Ä' | 'Â' | 'À' | 'Á' | 'Ã' => Some('A'),
+            'ë' | 'ê' | 'è' | 'é' => Some('e'),
+            'Ë' | 'Ê' | 'È' | 'É' => Some('E'),
+            'ï' | 'î' | 'ì' | 'í' => Some('i'),
+            'Ï' | 'Î' | 'Ì' | 'Í' => Some('I'),
+            'ñ' => Some('n'),
+            'Ñ' => Some('N'),
+            _ => None,
+        };
+        if let Some(c) = mapped {
+            if c == '-' {
+                if !out.is_empty() && !prev_dash {
+                    out.push('-');
+                    prev_dash = true;
+                }
+            } else {
+                out.push(c);
+                prev_dash = false;
+            }
         }
     }
-    let trimmed_dash = out.trim_matches('-').to_string();
-    trimmed_dash
+    out.trim_matches('-').to_string()
 }
 
 /// Validates safe printable ASCII strings (matching `netbeed`'s `sys.ValidSafeString`).

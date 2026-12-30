@@ -569,12 +569,17 @@ type neighborPresenceEntry struct {
 }
 
 type neighborPresenceTracker struct {
-	mu      sync.Mutex
-	entries map[string]neighborPresenceEntry
+	mu        sync.Mutex
+	entries   map[string]neighborPresenceEntry
+	lastProbe time.Time
+	probeFn   func([]string)
 }
 
 func newNeighborPresenceTracker() *neighborPresenceTracker {
-	return &neighborPresenceTracker{entries: make(map[string]neighborPresenceEntry)}
+	return &neighborPresenceTracker{
+		entries: make(map[string]neighborPresenceEntry),
+		probeFn: probeStaleIPv4Neighbors,
+	}
 }
 
 func neighborIsActiveState(raw any) bool {
@@ -582,20 +587,61 @@ func neighborIsActiveState(raw any) bool {
 	case []any:
 		for _, item := range v {
 			s := strings.ToUpper(fmt.Sprint(item))
-			if s == "REACHABLE" || s == "DELAY" || s == "PROBE" || s == "PERMANENT" || s == "STALE" {
+			if s == "REACHABLE" || s == "PERMANENT" {
 				return true
 			}
 		}
 	case string:
 		s := strings.ToUpper(v)
-		return strings.Contains(s, "REACHABLE") || strings.Contains(s, "DELAY") || strings.Contains(s, "PROBE") || strings.Contains(s, "PERMANENT") || strings.Contains(s, "STALE")
+		return strings.Contains(s, "REACHABLE") || strings.Contains(s, "PERMANENT")
 	}
 	return false
 }
 
-// Enrich updates first-seen timestamps for active LAN neighbors in memory and
-// annotates each JSON neighbor object with connected_since (RFC3339) and first_seen_unix.
+func neighborIsStaleState(raw any) bool {
+	switch v := raw.(type) {
+	case []any:
+		for _, item := range v {
+			if strings.ToUpper(fmt.Sprint(item)) == "STALE" {
+				return true
+			}
+		}
+	case string:
+		return strings.Contains(strings.ToUpper(v), "STALE")
+	}
+	return false
+}
+
+// probeStaleIPv4Neighbors nudges the Linux kernel NUD state machine
+// (STALE -> DELAY -> PROBE -> REACHABLE | FAILED) for quiet LAN hosts by
+// sending a 1-byte UDP discard packet (port 9) to each stale neighbor.
+// Sleeping Wi-Fi clients answer the kernel's unicast ARP and return to
+// REACHABLE; disconnected Wi-Fi clients fail ARP and transition to FAILED.
+func probeStaleIPv4Neighbors(ips []string) {
+	conn, err := net.ListenPacket("udp4", ":0")
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	_ = conn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
+	payload := []byte{0}
+	for _, rawIP := range ips {
+		ip := net.ParseIP(rawIP)
+		if ip == nil || ip.To4() == nil || ip.IsLoopback() || ip.IsMulticast() || ip.IsUnspecified() {
+			continue
+		}
+		_, _ = conn.WriteTo(payload, &net.UDPAddr{IP: ip.To4(), Port: 9})
+	}
+}
+
+// Enrich updates first-seen timestamps for active LAN neighbors in memory,
+// schedules rate-limited NUD probes for STALE LAN IPv4 neighbors, and
+// annotates each active neighbor with connected_since and first_seen_unix.
 func (t *neighborPresenceTracker) Enrich(raw []byte, now time.Time) []byte {
+	return t.enrichForIface(raw, now, "")
+}
+
+func (t *neighborPresenceTracker) enrichForIface(raw []byte, now time.Time, lanIf string) []byte {
 	if t == nil {
 		return raw
 	}
@@ -604,20 +650,34 @@ func (t *neighborPresenceTracker) Enrich(raw []byte, now time.Time) []byte {
 		return raw
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
 
 	const offlineResetWindow = 15 * time.Minute
+	const probeMinInterval = 15 * time.Second
+	const maxProbeBatch = 64
+
+	var staleIPs []string
 	for _, item := range list {
+		dst := strings.TrimSpace(fmt.Sprint(item["dst"]))
+		if dst == "<NIL>" {
+			dst = ""
+		}
+		dev := strings.TrimSpace(fmt.Sprint(item["dev"]))
+		if dev == "<NIL>" {
+			dev = ""
+		}
+
+		if neighborIsStaleState(item["state"]) && dst != "" && len(staleIPs) < maxProbeBatch {
+			if (lanIf == "" || dev == lanIf) && net.ParseIP(dst) != nil && net.ParseIP(dst).To4() != nil {
+				staleIPs = append(staleIPs, dst)
+			}
+		}
+
 		if !neighborIsActiveState(item["state"]) {
 			continue
 		}
 		mac := strings.ToUpper(strings.TrimSpace(fmt.Sprint(item["lladdr"])))
 		if mac == "<NIL>" {
 			mac = ""
-		}
-		dst := strings.TrimSpace(fmt.Sprint(item["dst"]))
-		if dst == "<NIL>" {
-			dst = ""
 		}
 		key := mac
 		if key == "" {
@@ -646,6 +706,17 @@ func (t *neighborPresenceTracker) Enrich(raw []byte, now time.Time) []byte {
 		}
 	}
 
+	var runProbe func([]string)
+	if len(staleIPs) > 0 && t.probeFn != nil && (t.lastProbe.IsZero() || now.Sub(t.lastProbe) >= probeMinInterval) {
+		t.lastProbe = now
+		runProbe = t.probeFn
+	}
+	t.mu.Unlock()
+
+	if runProbe != nil {
+		go runProbe(staleIPs)
+	}
+
 	out, err := json.Marshal(list)
 	if err != nil {
 		return raw
@@ -653,12 +724,21 @@ func (t *neighborPresenceTracker) Enrich(raw []byte, now time.Time) []byte {
 	return out
 }
 
+func (s *Server) activeLANIface() string {
+	if s != nil && s.Store != nil {
+		if iface := strings.TrimSpace(s.Store.Get().LAN.Interface); iface != "" {
+			return iface
+		}
+	}
+	return "eth0"
+}
+
 func (s *Server) sampleNeighborPresence() {
 	if s.presence == nil {
 		return
 	}
 	if res, err := sys.Run(4*time.Second, "ip", "-j", "neigh", "show"); err == nil && strings.TrimSpace(res.Stdout) != "" {
-		_ = s.presence.Enrich([]byte(res.Stdout), time.Now())
+		_ = s.presence.enrichForIface([]byte(res.Stdout), time.Now(), s.activeLANIface())
 	}
 }
 
@@ -670,7 +750,7 @@ func (s *Server) handleNeighbors(w http.ResponseWriter, r *http.Request) {
 	}
 	body := []byte(res.Stdout)
 	if s.presence != nil {
-		body = s.presence.Enrich(body, time.Now())
+		body = s.presence.enrichForIface(body, time.Now(), s.activeLANIface())
 	}
 	writeValidatedRawJSON(w, http.StatusOK, body, "[]")
 }

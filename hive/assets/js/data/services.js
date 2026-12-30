@@ -4920,7 +4920,10 @@
 
 
     devices: {
+      _lastDhcpRes: null,
+
       getOverview: function () {
+        var self = this;
         return ensureDomain('adblock').catch(function () {}).then(function () {
           return Promise.all([
             safeGet('/network/neighbors'),
@@ -4932,7 +4935,10 @@
           ]);
         }).then(function (arr) {
           var neighRes = arr[0] || {};
-          var dhcpRes = arr[1] || {};
+          if (arr[1] && (Array.isArray(arr[1].leases) || Array.isArray(arr[1].static_leases))) {
+            self._lastDhcpRes = arr[1];
+          }
+          var dhcpRes = arr[1] || self._lastDhcpRes || {};
           var ctRes = arr[2] || {};
           var fwRes = arr[3] || {};
           var cliRes = arr[4] || {};
@@ -4972,6 +4978,8 @@
                 ipv6: '',
                 hostname: '',
                 profileName: '',
+                vendorClass: '',
+                deviceHint: '',
                 iface: kind === 'vpn' ? 'wg0' : lanIf,
                 kind: kind || 'lan',
                 online: false,
@@ -5020,7 +5028,8 @@
             var d = ensureDev(l.mac, l.ip, 'lan');
             if (!d) return;
             d.dhcpLease = true;
-            d.idle = true;
+            if (l.vendor_class && !d.vendorClass) d.vendorClass = String(l.vendor_class);
+            if (l.device_hint && !d.deviceHint) d.deviceHint = String(l.device_hint);
             if (l.expires) {
               d.leaseExpires = l.expires;
               var expMs = Date.parse(l.expires);
@@ -5059,9 +5068,9 @@
               d.connectedAt = seenMs;
               d.connectedSource = d.connectedSource || 'LAN presence';
             }
-            if (stateUp.indexOf('REACHABLE') !== -1 || stateUp.indexOf('DELAY') !== -1 || stateUp.indexOf('PROBE') !== -1 || stateUp.indexOf('PERMANENT') !== -1) {
+            if (stateUp.indexOf('REACHABLE') !== -1 || stateUp.indexOf('PERMANENT') !== -1) {
               d.online = true;
-            } else if (stateUp.indexOf('STALE') !== -1) {
+            } else if (stateUp.indexOf('STALE') !== -1 || stateUp.indexOf('DELAY') !== -1 || stateUp.indexOf('PROBE') !== -1) {
               d.idle = true;
             }
           });
@@ -5099,20 +5108,30 @@
             d.bytesTx += Number(live.tx_bytes !== undefined ? live.tx_bytes : (live.transfer_tx || 0));
           });
 
-          // 5. Active conntrack flows (per-IP flow count & session bytes)
+          // 5. Active conntrack flows (per-IP fallback count when eBPF flowd is off).
+          // Do NOT force d.online = true from conntrack: zombie TCP ESTABLISHED tuples
+          // persist in nf_conntrack long after a Wi-Fi client disconnects without FIN/RST.
           (ctRes.flows || []).forEach(function (f) {
             var src = String(f.src || '').trim();
             if (!src || src === lanIp) return;
             var key = ipToKey[src];
-            var d = key ? byKey[key] : (src.indexOf(lanPrefix) === 0 ? ensureDev('', src, 'lan') : null);
-            if (!d) return;
+            var d = key ? byKey[key] : null;
+            if (!d || (!d.online && !d.idle)) return;
             d.flows += 1;
-            d.online = true;
             d.bytesTx += Number(f.bytes_orig || f.bytes || 0);
             d.bytesRx += Number(f.reply_bytes || f.bytes_reply || 0);
           });
 
-          // 6. Persistent DNS client profiles (friendly names & parental controls)
+          // 6. Persistent & auto-discovered DNS client profiles (friendly names & parental controls)
+          var autoClients = (cliRes && Array.isArray(cliRes.auto_clients)) ? cliRes.auto_clients : [];
+          autoClients.forEach(function (ac) {
+            if (!ac || !ac.name) return;
+            var acIp = String(ac.ip || '').trim();
+            var key = acIp ? ipToKey[acIp] : '';
+            if (key && byKey[key] && !byKey[key].hostname) {
+              byKey[key].hostname = String(ac.name).trim();
+            }
+          });
           var persistentClients = (cliRes && Array.isArray(cliRes.clients)) ? cliRes.clients : [];
           persistentClients.forEach(function (c) {
             var ids = Array.isArray(c.ids) ? c.ids : [];
@@ -5266,7 +5285,7 @@
             if (stateUp.indexOf('FAILED') !== -1 || stateUp.indexOf('INCOMPLETE') !== -1) return;
             var d = ensureEntry(n.mac || n.lladdr, ip, 'lan');
             if (!d) return;
-            if (stateUp.indexOf('REACHABLE') !== -1 || stateUp.indexOf('DELAY') !== -1 || stateUp.indexOf('PROBE') !== -1 || stateUp.indexOf('PERMANENT') !== -1) {
+            if (stateUp.indexOf('REACHABLE') !== -1 || stateUp.indexOf('PERMANENT') !== -1) {
               d.online = true;
             }
           });
@@ -5289,14 +5308,6 @@
             var live = (p.public_key && wgLiveMap[p.public_key]) || p;
             var hs = Number(live.latest_handshake || 0);
             if (hs > 0 && (Date.now() / 1000 - hs) < 300) d.online = true;
-          });
-
-          (ctRes.flows || []).forEach(function (f) {
-            var src = String(f.src || '').trim();
-            if (!src || src === lanIp) return;
-            var key = ipToKey[src];
-            var d = key ? byKey[key] : (src.indexOf(lanPrefix) === 0 ? ensureEntry('', src, 'lan') : null);
-            if (d) d.online = true;
           });
 
           var fwCfgObj = (fwRes && fwRes.config && typeof fwRes.config === 'object') ? fwRes.config : (fwRes || {});

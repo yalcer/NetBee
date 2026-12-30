@@ -155,6 +155,8 @@ impl LeaseDirectory {
                             ip,
                             hostname,
                             expires_unix,
+                            vendor_class: String::new(),
+                            device_hint: String::new(),
                         },
                     );
                 }
@@ -339,6 +341,8 @@ mod tests {
                 ip: "192.168.10.105".to_string(),
                 hostname: "Gaming-PC".to_string(),
                 expires_unix: 9_999_999_999,
+                vendor_class: String::new(),
+                device_hint: String::new(),
             }],
             static_leases: vec![StaticLease {
                 mac: "aa:bb:cc:dd:ee:02".to_string(),

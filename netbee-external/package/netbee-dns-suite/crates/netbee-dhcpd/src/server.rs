@@ -18,8 +18,8 @@ use netbee_ipc::netutil::interface_index;
 
 use crate::leases::{lock_runtime, DhcpRuntime, EventHub};
 use crate::wire::{
-    build_nak, build_reply, DhcpMessageType, DhcpPacket, BOOTP_REQUEST, DHCP_CLIENT_PORT,
-    DHCP_SERVER_PORT,
+    build_nak, build_reply, infer_device_hint, DhcpMessageType, DhcpPacket, BOOTP_REQUEST,
+    DHCP_CLIENT_PORT, DHCP_SERVER_PORT,
 };
 
 const SOL_SOCKET: c_int = 1;
@@ -281,10 +281,22 @@ pub fn handle_dhcp_packet(
             }
         }
 
+        let hint = infer_device_hint(
+            &pkt.hostname,
+            &pkt.vendor_class,
+            &pkt.param_req_list,
+            &pkt.chaddr,
+        );
+
         match pkt.msg_type {
             DhcpMessageType::Discover => {
-                let (ip, host, lease_secs) =
-                    guard.select_offer(&pkt.chaddr, pkt.requested_ip, &pkt.hostname)?;
+                let (ip, host, lease_secs) = guard.select_offer_with_meta(
+                    &pkt.chaddr,
+                    pkt.requested_ip,
+                    &pkt.hostname,
+                    &pkt.vendor_class,
+                    hint,
+                )?;
                 let wire = build_reply(
                     pkt,
                     DhcpMessageType::Offer,
@@ -296,11 +308,13 @@ pub fn handle_dhcp_packet(
                 );
                 Some((wire, gw, pkt.ciaddr.is_unspecified()))
             }
-            DhcpMessageType::Request => match guard.commit_request(
+            DhcpMessageType::Request => match guard.commit_request_with_meta(
                 &pkt.chaddr,
                 pkt.requested_ip,
                 pkt.ciaddr,
                 &pkt.hostname,
+                &pkt.vendor_class,
+                hint,
             ) {
                 Ok((ip, host, lease_secs, ev)) => {
                     pending_event = Some(ev);
@@ -321,6 +335,12 @@ pub fn handle_dhcp_packet(
                 }
             },
             DhcpMessageType::Inform => {
+                pending_event = guard.record_inform(
+                    &pkt.chaddr,
+                    &pkt.hostname,
+                    &pkt.vendor_class,
+                    hint,
+                );
                 let wire = build_reply(
                     pkt,
                     DhcpMessageType::Ack,
