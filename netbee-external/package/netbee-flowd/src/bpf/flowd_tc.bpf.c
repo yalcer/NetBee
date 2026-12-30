@@ -133,7 +133,7 @@ struct engine_config {
 };
 
 struct {
-	__uint(type, BPF_MAP_TYPE_PERCPU_HASH);
+	__uint(type, BPF_MAP_TYPE_LRU_PERCPU_HASH);
 	__uint(max_entries, 512);
 	__type(key, struct device_key);
 	__type(value, struct device_counters);
@@ -367,10 +367,13 @@ static __always_inline void classify_flow(
 			return;
 		}
 		if (pol->profile == POLICY_GAMING) {
-			if ((total_bytes > bulk_thresh && is_bulk_pkt) || (is_quic_web && is_heavy_dl)) {
+			if (total_bytes > bulk_thresh && is_bulk_pkt) {
+				*out_dscp = DSCP_CS1;
+				*out_reason = REASON_BULK;
+			} else if (is_heavy_dl || (is_quic_web && is_heavy_dl)) {
 				*out_dscp = DSCP_CS0;
 				*out_reason = REASON_DEFAULT;
-			} else if (fk->proto == IPPROTO_UDP || fm->avg_pkt_len <= 512) {
+			} else if ((fk->proto == IPPROTO_UDP && !is_quic_web) || fm->avg_pkt_len <= 512) {
 				*out_dscp = DSCP_EF;
 				*out_reason = REASON_POLICY;
 			} else {
@@ -410,13 +413,15 @@ static __always_inline void classify_flow(
 	}
 
 	// Real-time video conferencing & screen sharing (Zoom, Meet, Teams, Discord, FaceTime):
-	// matches both outgoing camera frames (560..1250 B) and camera-off incoming HD video streams (is_video_dl).
+	// matches outgoing camera frames (560..1250 B) and camera-off incoming HD video streams
+	// (is_video_dl), while excluding MTU-sized bulk UDP transfers (e.g. uTP BitTorrent).
 	if (fk->proto == IPPROTO_UDP &&
 	    !is_quic_web &&
+	    !is_bulk_pkt &&
 	    total_pkts >= 20 &&
-	    fm->pps_est >= 15 && fm->pps_est <= 600 &&
+	    fm->pps_est >= 15 && fm->pps_est <= 250 &&
 	    total_bytes < bulk_thresh &&
-	    ((fm->avg_pkt_len > max_game_pkt && fm->avg_pkt_len <= 1250) || is_video_dl)) {
+	    ((fm->avg_pkt_len > max_game_pkt && fm->avg_pkt_len <= 1250) || (is_video_dl && fm->avg_pkt_len >= 40))) {
 		*out_dscp = DSCP_AF41;
 		*out_reason = REASON_VIDEO;
 		return;
@@ -529,12 +534,12 @@ int netbee_lan_ingress(struct __sk_buff *skb)
 		bpf_map_update_elem(&flow_state, &pkt.fk, &init_fm, BPF_ANY);
 		fm = bpf_map_lookup_elem(&flow_state, &pkt.fk);
 	} else {
-		fm->tx_bytes += pkt_len;
-		fm->tx_packets += 1;
+		__sync_fetch_and_add(&fm->tx_bytes, pkt_len);
+		__sync_fetch_and_add(&fm->tx_packets, 1);
 		fm->last_seen_ns = now;
 		// 1/8 EWMA smoothing for average packet size
 		fm->avg_pkt_len = (__u16)(((__u32)fm->avg_pkt_len * 7 + (__u32)len16) >> 3);
-		if (now - fm->win_start_ns >= 1000000000ULL) {
+		if (now >= fm->win_start_ns && now - fm->win_start_ns >= 1000000000ULL) {
 			fm->pps_est = fm->win_packets;
 			fm->win_start_ns = now;
 			fm->win_packets = 1;
@@ -611,10 +616,10 @@ int netbee_lan_egress(struct __sk_buff *skb)
 
 	struct flow_meta *fm = pkt.is_frag ? NULL : bpf_map_lookup_elem(&flow_state, &pkt.fk);
 	if (fm) {
-		fm->rx_bytes += pkt_len;
-		fm->rx_packets += 1;
+		__sync_fetch_and_add(&fm->rx_bytes, pkt_len);
+		__sync_fetch_and_add(&fm->rx_packets, 1);
 		fm->last_seen_ns = now;
-		if (fm->dscp != 0)
+		if (fm->reason != REASON_DEFAULT)
 			eff_dscp = fm->dscp;
 	}
 

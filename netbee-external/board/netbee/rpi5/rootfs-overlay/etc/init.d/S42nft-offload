@@ -51,7 +51,7 @@ start() {
 	/usr/sbin/nft -f - <<EOF
 add flowtable inet netbee_fw fastpath { hook ingress priority 0; devices = { "$LAN_IF", "$EFF_WAN_IF" }; }
 flush chain inet netbee_fw forward_fastpath
-add rule inet netbee_fw forward_fastpath meta l4proto { tcp, udp } ct state established flow add @fastpath
+add rule inet netbee_fw forward_fastpath meta mark & 0x80 == 0 meta l4proto { tcp, udp } ct state established flow add @fastpath
 EOF
 	status=$?
 	if [ "$status" -eq 0 ]; then

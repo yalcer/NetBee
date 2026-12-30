@@ -212,6 +212,19 @@ FORCE=0
 [ "${2:-}" = "--force" ] && FORCE=1
 
 case "$1" in
+	start|stop|restart)
+		if command -v flock >/dev/null 2>&1; then
+			mkdir -p /run
+			exec 9>/run/netbee-sqm.lock
+			flock -w 15 9 || {
+				echo "Error: Timed out waiting for SQM lock (/run/netbee-sqm.lock)." >&2
+				exit 1
+			}
+		fi
+		;;
+esac
+
+case "$1" in
 	start)
 		start_sqm "$FORCE"
 		;;

@@ -337,13 +337,31 @@ func RenderCustomNFTForLAN(fw config.FirewallState, lan config.LANState) string 
 			}
 		}
 
+		hasSchedule := false
 		if len(rule.Weekdays) > 0 {
 			if days, ok := normalizeWeekdays(rule.Weekdays); ok && len(days) < 7 {
 				parts = append(parts, fmt.Sprintf("meta day %s", formatNftQuotedSetOrSingle(days)))
+				hasSchedule = true
 			}
 		}
 		if rule.StartTime != "" && rule.StopTime != "" && sys.ValidTimeHHMM(rule.StartTime) && sys.ValidTimeHHMM(rule.StopTime) {
 			parts = append(parts, fmt.Sprintf("meta hour %q-%q", rule.StartTime, rule.StopTime))
+			hasSchedule = true
+		}
+		// Keep flows of devices subject to scheduled forward rules out of @fastpath
+		// so bedtime/schedule transitions take effect immediately on established sessions.
+		if hasSchedule && (rule.Chain == "forward" || rule.Chain == "outbound") && (rule.Action == "drop" || rule.Action == "reject") {
+			if macs, ok := sys.ValidMACSpec(rule.SrcMAC); ok {
+				fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward ether saddr %s meta mark set meta mark | 0x80 comment \"nb-no-offload:%s\"\n",
+					formatNftSetOrSingle(macs), rule.ID)
+			} else if srcItems, isV6Src, ok := parseFirewallAddrSpec(rule.SrcAddr); ok {
+				fam := "ip"
+				if isV6Src {
+					fam = "ip6"
+				}
+				fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward %s saddr %s meta mark set meta mark | 0x80 comment \"nb-no-offload:%s\"\n",
+					fam, formatNftSetOrSingle(srcItems), rule.ID)
+			}
 		}
 
 		suffix := []string{"counter"}
