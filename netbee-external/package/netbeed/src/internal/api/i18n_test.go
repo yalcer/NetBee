@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -220,5 +222,48 @@ func TestI18nLifecycleSecurityAndFallback(t *testing.T) {
 	h.ServeHTTP(delENRec, delEN)
 	if delENRec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 deleting built-in en, got %d", delENRec.Code)
+	}
+}
+
+func TestI18nRealRepoPacks(t *testing.T) {
+	// Locate repository root i18n/ directory relative to internal/api
+	repoI18nDir := filepath.Join("..", "..", "..", "..", "..", "..", "i18n")
+	manPath := filepath.Join(repoI18nDir, "manifest.json")
+	manBytes, err := os.ReadFile(manPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("repo i18n/manifest.json not present in isolated build context")
+		}
+		t.Fatalf("read manifest: %v", err)
+	}
+	var man I18nManifest
+	if err := json.Unmarshal(manBytes, &man); err != nil {
+		t.Fatalf("parse manifest: %v", err)
+	}
+	if man.SchemaVersion != 1 || len(man.Languages) == 0 {
+		t.Fatalf("unexpected manifest schema=%d langs=%d", man.SchemaVersion, len(man.Languages))
+	}
+	for _, entry := range man.Languages {
+		if !ValidLangCode(entry.Code) {
+			t.Fatalf("invalid lang code in manifest: %q", entry.Code)
+		}
+		if entry.Dir != "ltr" {
+			t.Fatalf("non-LTR dir in manifest for %s: %q", entry.Code, entry.Dir)
+		}
+		raw, err := os.ReadFile(filepath.Join(repoI18nDir, entry.File))
+		if err != nil {
+			t.Fatalf("read pack %s: %v", entry.File, err)
+		}
+		sum := sha256.Sum256(raw)
+		if got := hex.EncodeToString(sum[:]); !strings.EqualFold(got, entry.SHA256) {
+			t.Fatalf("sha256 mismatch for %s: got %s want %s", entry.File, got, entry.SHA256)
+		}
+		pack, err := ValidateI18nPack(raw, entry.Code)
+		if err != nil {
+			t.Fatalf("ValidateI18nPack(%s) failed: %v", entry.File, err)
+		}
+		if len(pack.Strings) < 2000 {
+			t.Fatalf("expected full catalog in %s, got only %d strings", entry.File, len(pack.Strings))
+		}
 	}
 }

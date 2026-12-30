@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "source_version": "0.4.8",
+  "total_keys": 3115,
+  "languages": [
+    {
+      "code": "tr",
+      "name": "Turkish",
+      "native_name": "Türkçe",
+      "dir": "ltr",
+      "version": "0.5.0-r1",
+      "min_os_version": "0.5.0",
+      "translated_keys": 3115,
+      "coverage": 100,
+      "bytes": 228827,
+      "sha256": "88f76bf39ae2d5678afa3b6296d2b7fe0167db20ac882a46303cd292344cfcd2",
+      "file": "tr.json",
+      "authors": [
+        "yalcer"
+      ]
+    }
+  ]
+}

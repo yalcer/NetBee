@@ -59,6 +59,9 @@ jobs:
             node --check "$f"
           done
 
+      - name: Validate Hive i18n language packs & manifest
+        run: node scripts/i18n-check.mjs
+
       - name: Check POSIX sh & bash script syntax
         run: |
           sh -n netbee-external/board/netbee/rpi5/post-build.sh
