@@ -4,6 +4,86 @@
   "total_keys": 3708,
   "languages": [
     {
+      "code": "de",
+      "name": "German",
+      "native_name": "Deutsch",
+      "dir": "ltr",
+      "version": "0.5.0-r1",
+      "min_os_version": "0.5.0",
+      "translated_keys": 3708,
+      "coverage": 100,
+      "bytes": 278680,
+      "sha256": "2a5461191fe84c459469395954c0f2167f349a091d9929e65582d28df9dd58bc",
+      "file": "de.json",
+      "authors": [
+        "NetBee contributors"
+      ]
+    },
+    {
+      "code": "ja",
+      "name": "Japanese",
+      "native_name": "日本語",
+      "dir": "ltr",
+      "version": "0.5.0-r1",
+      "min_os_version": "0.5.0",
+      "translated_keys": 3708,
+      "coverage": 100,
+      "bytes": 309747,
+      "sha256": "4ff1ed72bc6c4170be208f15f3907d39b51206d6fa82509db2dde0d06b21da5a",
+      "file": "ja.json",
+      "authors": [
+        "NetBee contributors"
+      ]
+    },
+    {
+      "code": "ko",
+      "name": "Korean",
+      "native_name": "한국어",
+      "dir": "ltr",
+      "version": "0.5.0-r1",
+      "min_os_version": "0.5.0",
+      "translated_keys": 3708,
+      "coverage": 100,
+      "bytes": 279333,
+      "sha256": "19b2008b2941eca705eb6af2443d0704959347b7f67fb6005e00104a1024a1ec",
+      "file": "ko.json",
+      "authors": [
+        "NetBee contributors"
+      ]
+    },
+    {
+      "code": "pl",
+      "name": "Polish",
+      "native_name": "Polski",
+      "dir": "ltr",
+      "version": "0.5.0-r1",
+      "min_os_version": "0.5.0",
+      "translated_keys": 3708,
+      "coverage": 100,
+      "bytes": 278990,
+      "sha256": "8bfc2f15df83bab5272047e56530018a8c7767be86bc8d389f7c6cdbe0822368",
+      "file": "pl.json",
+      "authors": [
+        "NetBee contributors"
+      ]
+    },
+    {
+      "code": "ru",
+      "name": "Russian",
+      "native_name": "Русский",
+      "dir": "ltr",
+      "version": "0.5.0-r1",
+      "min_os_version": "0.5.0",
+      "translated_keys": 3708,
+      "coverage": 100,
+      "bytes": 382641,
+      "sha256": "b526c8fdf0787a1e0644a7fd89fdc73dde079b33e64b6721122d214fa6e13fcd",
+      "file": "ru.json",
+      "authors": [
+        "NetBee contributors"
+      ]
+    },
+    {
       "code": "tr",
       "name": "Turkish",
       "native_name": "Türkçe",
@@ -12,11 +92,27 @@
       "min_os_version": "0.5.0",
       "translated_keys": 3708,
       "coverage": 100,
-      "bytes": 271929,
-      "sha256": "c6d398fce7501e1f24c05f5c0bd7f59bf390e058bec8d4e9232ebec3d0de2ab3",
+      "bytes": 272395,
+      "sha256": "ae8f57ad92ecab793a8c150d6aac6f828de925209ebc7a8b61bf10a011a3e25d",
       "file": "tr.json",
       "authors": [
         "yalcer"
+      ]
+    },
+    {
+      "code": "zh-CN",
+      "name": "Chinese (Simplified)",
+      "native_name": "简体中文",
+      "dir": "ltr",
+      "version": "0.5.0-r1",
+      "min_os_version": "0.5.0",
+      "translated_keys": 3708,
+      "coverage": 100,
+      "bytes": 248199,
+      "sha256": "f7327a45e9a4a6c6eb8b0323c2f76d1a42e3b58803493cc6cfc0271d0ab2d8f1",
+      "file": "zh-CN.json",
+      "authors": [
+        "NetBee contributors"
       ]
     }
   ]
