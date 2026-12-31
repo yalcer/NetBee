@@ -415,89 +415,88 @@
       $missing.attr('hidden', true).empty();
     }
 
-    // Installed languages rows
+    // Installed languages compact horizontal pill strip
     var instHtml = installed.map(function (lang) {
       var isAct = lang.code === activeCode;
       var isBuiltin = Boolean(lang.built_in || lang.builtin || lang.code === 'en');
-      var subMeta = isBuiltin
-        ? esc(tr('i18n.default_offline_sub', 'Default · Built-in · Always available offline'))
-        : (esc(lang.name || lang.code) + (lang.version ? (' · v' + esc(lang.version)) : '') + (lang.bytes ? (' · ' + formatPackSize(lang.bytes)) : ''));
+      var tipMeta = isBuiltin
+        ? tr('i18n.default_offline_sub', 'Default · Built-in · Always available offline')
+        : ((lang.name || lang.code) + (lang.version ? (' · v' + lang.version) : '') + (lang.bytes ? (' · ' + formatPackSize(lang.bytes)) : ''));
       var actionsHtml = isAct
-        ? '<span class="ui mini label q-status-success"><span class="q-status-dot is-success"></span>' + esc(tr('common.active', 'Active')) + '</span>'
+        ? '<span class="ui mini label q-status-success q-lang-pill-state"><span class="q-status-dot is-success"></span>' + esc(tr('common.active', 'Active')) + '</span>'
         : '<button type="button" class="ui mini secondary button q-lang-activate-btn" data-code="' + esc(lang.code) + '">' + esc(tr('i18n.activate', 'Use')) + '</button>';
       if (!isBuiltin) {
-        actionsHtml += ' <button type="button" class="ui mini icon button q-btn-ghost q-lang-del-btn" data-code="' + esc(lang.code) + '" data-name="' + esc(lang.native_name || lang.name || lang.code) + '" title="' + esc(tr('i18n.delete_pack', 'Delete language pack')) + '" aria-label="' + esc(tr('i18n.delete_pack', 'Delete language pack')) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>';
+        actionsHtml += '<button type="button" class="ui mini icon button q-btn-ghost q-lang-del-btn" data-code="' + esc(lang.code) + '" data-name="' + esc(lang.native_name || lang.name || lang.code) + '" title="' + esc(tr('i18n.delete_pack', 'Delete language pack')) + '" aria-label="' + esc(tr('i18n.delete_pack', 'Delete language pack')) + '"><i data-lucide="trash-2" class="q-icon q-icon-xs q-text-danger"></i></button>';
       }
       return (
-        '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:var(--q-radius-sm);background:var(--q-elevated);border:1px solid var(--q-border-subtle);flex-wrap:wrap;">' +
-        '  <div style="min-width:0;">' +
-        '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-        '      <strong>' + esc(lang.native_name || lang.name || lang.code) + '</strong>' +
-        '      <span class="ui mini label q-badge-square q-mono">' + esc(lang.code.toUpperCase()) + '</span>' +
-        '    </div>' +
-        '    <div class="q-text-muted" style="font-size:12px;margin-top:2px;">' + subMeta + '</div>' +
-        '  </div>' +
-        '  <div style="display:flex;align-items:center;gap:6px;">' + actionsHtml + '</div>' +
+        '<div class="q-lang-pill' + (isAct ? ' is-active' : '') + '" title="' + esc(tipMeta) + '">' +
+        '  <span class="q-lang-pill-name">' + esc(lang.native_name || lang.name || lang.code) + '</span>' +
+        '  <span class="ui mini label q-badge-square q-mono">' + esc(lang.code.toUpperCase()) + '</span>' +
+        '  <span class="q-lang-pill-actions">' + actionsHtml + '</span>' +
         '</div>'
       );
     }).join('');
     state.$root.find('#q-lang-installed-list').html(instHtml);
 
-    // GitHub Catalog area
+    // Collapsible GitHub Catalog section (only shown when fetching or loaded)
+    var $catSec = state.$root.find('#q-lang-catalog-section');
     var $catWrap = state.$root.find('#q-lang-catalog-wrap');
-    if (state.i18nLoadingCatalog) {
-      $catWrap.html('<div class="q-text-muted" style="padding:16px;text-align:center;font-size:13px;"><div class="ui active mini inline loader" style="margin-right:8px;"></div>' + esc(tr('i18n.fetching_catalog', 'Fetching available language packs from GitHub…')) + '</div>');
-    } else if (!state.i18nCatalog) {
-      $catWrap.html('<div class="q-text-muted" style="padding:12px 14px;border-radius:var(--q-radius-sm);background:var(--q-elevated);border:1px dashed var(--q-border-subtle);font-size:12.5px;">' + esc(tr('i18n.catalog_idle_hint', 'Click "Check for Languages / Updates" to fetch verified LTR language packs from GitHub. Downloaded packs are stored persistently on /data and survive firmware updates.')) + '</div>');
-    } else if (state.i18nCatalog.offline) {
-      $catWrap.html(
-        '<div class="ui warning message" style="margin:0;font-size:12.5px;">' +
-        '  <i data-lucide="wifi-off" class="q-icon q-icon-sm q-message-icon"></i>' +
-        '  <div class="q-message-body"><strong>' + esc(tr('i18n.offline_title', 'GitHub Language Catalog Unavailable')) + '</strong> — ' + esc(tr('i18n.offline_desc', 'Internet connectivity is required to download new language packs. You can still switch freely between installed languages offline.')) + '</div>' +
-        '</div>'
-      );
+    if (!state.i18nLoadingCatalog && !state.i18nCatalog) {
+      $catSec.attr('hidden', true);
+      $catWrap.empty();
     } else {
-      var filterQ = String(state.i18nFilter || '').toLowerCase().trim();
-      var catalogList = Array.isArray(state.i18nCatalog.available) ? state.i18nCatalog.available : (Array.isArray(state.i18nCatalog.languages) ? state.i18nCatalog.languages : []);
-      var langs = catalogList.filter(function (l) {
-        if (!filterQ) return true;
-        return (String(l.code || '') + ' ' + String(l.name || '') + ' ' + String(l.native_name || '')).toLowerCase().indexOf(filterQ) !== -1;
-      });
-      if (!langs.length) {
-        $catWrap.html('<div class="q-text-muted" style="padding:14px;text-align:center;font-size:12.5px;">' + esc(tr('i18n.catalog_empty', 'No matching language packs found.')) + '</div>');
+      $catSec.removeAttr('hidden');
+      if (state.i18nLoadingCatalog) {
+        $catWrap.html('<div class="q-text-muted" style="padding:10px 8px;text-align:center;font-size:12.5px;"><div class="ui active mini inline loader" style="margin-right:8px;"></div>' + esc(tr('i18n.fetching_catalog', 'Fetching available language packs from GitHub…')) + '</div>');
+      } else if (state.i18nCatalog.offline) {
+        $catWrap.html(
+          '<div class="ui warning message" style="margin:0;padding:8px 12px;font-size:12.5px;">' +
+          '  <i data-lucide="wifi-off" class="q-icon q-icon-sm q-message-icon"></i>' +
+          '  <div class="q-message-body"><strong>' + esc(tr('i18n.offline_title', 'GitHub Language Catalog Unavailable')) + '</strong> — ' + esc(tr('i18n.offline_desc', 'Internet connectivity is required to download new language packs. You can still switch freely between installed languages offline.')) + '</div>' +
+          '</div>'
+        );
       } else {
-        var catHtml = langs.map(function (l) {
-          var cov = Math.max(0, Math.min(100, Number(l.coverage || 0)));
-          var covCls = cov >= 100 ? 'q-status-success' : (cov >= 80 ? 'q-status-warning' : 'q-status-info');
-          var btnHtml = '';
-          if (l.installed && !l.update_available) {
-            btnHtml = l.active
-              ? '<span class="ui mini label q-status-success">' + esc(tr('common.active', 'Active')) + '</span>'
-              : '<button type="button" class="ui mini secondary button q-lang-activate-btn" data-code="' + esc(l.code) + '">' + esc(tr('i18n.activate', 'Use')) + '</button>';
-          } else if (l.installed && l.update_available) {
-            btnHtml = '<button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(l.code) + '"><i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.update_pack', 'Update')) + '</span></button>';
-          } else {
-            btnHtml = '<button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(l.code) + '"><i data-lucide="download" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.download_apply', 'Download & Apply')) + '</span></button>';
-          }
-          var partialNote = cov < 100
-            ? (' · ' + esc(tr('i18n.partial_fallback_note', 'Untranslated labels fall back to English')))
-            : '';
-          return (
-            '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:var(--q-radius-sm);background:var(--q-elevated);border:1px solid var(--q-border-subtle);flex-wrap:wrap;">' +
-            '  <div style="min-width:0;">' +
-            '    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-            '      <strong>' + esc(l.native_name || l.name) + '</strong>' +
-            '      <span class="q-text-muted" style="font-size:12px;">' + esc(l.name) + '</span>' +
-            '      <span class="ui mini label q-badge-square q-mono">' + esc(l.code.toUpperCase()) + '</span>' +
-            '      <span class="ui mini label ' + covCls + ' q-mono">' + cov + '%</span>' +
-            '    </div>' +
-            '    <div class="q-text-muted" style="font-size:12px;margin-top:2px;">v' + esc(l.version || '1') + ' · ' + formatPackSize(l.bytes) + partialNote + '</div>' +
-            '  </div>' +
-            '  <div>' + btnHtml + '</div>' +
-            '</div>'
-          );
-        }).join('');
-        $catWrap.html('<div style="display:flex;flex-direction:column;gap:8px;">' + catHtml + '</div>');
+        var filterQ = String(state.i18nFilter || '').toLowerCase().trim();
+        var catalogList = Array.isArray(state.i18nCatalog.available) ? state.i18nCatalog.available : (Array.isArray(state.i18nCatalog.languages) ? state.i18nCatalog.languages : []);
+        var langs = catalogList.filter(function (l) {
+          if (!filterQ) return true;
+          return (String(l.code || '') + ' ' + String(l.name || '') + ' ' + String(l.native_name || '')).toLowerCase().indexOf(filterQ) !== -1;
+        });
+        if (!langs.length) {
+          $catWrap.html('<div class="q-text-muted" style="padding:10px;text-align:center;font-size:12.5px;">' + esc(tr('i18n.catalog_empty', 'No matching language packs found.')) + '</div>');
+        } else {
+          var catHtml = langs.map(function (l) {
+            var cov = Math.max(0, Math.min(100, Number(l.coverage || 0)));
+            var covCls = cov >= 100 ? 'q-status-success' : (cov >= 80 ? 'q-status-warning' : 'q-status-info');
+            var btnHtml = '';
+            if (l.installed && !l.update_available) {
+              btnHtml = l.active
+                ? '<span class="ui mini label q-status-success">' + esc(tr('common.active', 'Active')) + '</span>'
+                : '<button type="button" class="ui mini secondary button q-lang-activate-btn" data-code="' + esc(l.code) + '">' + esc(tr('i18n.activate', 'Use')) + '</button>';
+            } else if (l.installed && l.update_available) {
+              btnHtml = '<button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(l.code) + '"><i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.update_pack', 'Update')) + '</span></button>';
+            } else {
+              btnHtml = '<button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(l.code) + '"><i data-lucide="download" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.download_apply', 'Download & Apply')) + '</span></button>';
+            }
+            var partialTip = cov < 100
+              ? (' · ' + tr('i18n.partial_fallback_note', 'Untranslated labels fall back to English'))
+              : '';
+            return (
+              '<div class="q-lang-cat-item" title="' + esc((l.name || l.code) + partialTip) + '">' +
+              '  <div class="q-lang-cat-info">' +
+              '    <div class="q-lang-cat-top">' +
+              '      <strong class="q-lang-cat-native">' + esc(l.native_name || l.name) + '</strong>' +
+              '      <span class="ui mini label q-badge-square q-mono">' + esc(l.code.toUpperCase()) + '</span>' +
+              '      <span class="ui mini label ' + covCls + ' q-mono">' + cov + '%</span>' +
+              '    </div>' +
+              '    <div class="q-text-muted q-lang-cat-meta">' + esc(l.name) + ' · v' + esc(l.version || '1') + ' · ' + formatPackSize(l.bytes) + '</div>' +
+              '  </div>' +
+              '  <div class="q-lang-cat-act">' + btnHtml + '</div>' +
+              '</div>'
+            );
+          }).join('');
+          $catWrap.html('<div class="q-lang-catalog-grid">' + catHtml + '</div>');
+        }
       }
     }
 
@@ -1140,23 +1139,23 @@
         '      </form>' +
         '    </div>' +
 
-        // Interface Language & Region Card (On-Demand GitHub LTR Packs)
-        '    <div class="q-card" id="q-lang-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header">' +
-        '        <div><h2 class="q-card-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>' + esc(tr('i18n.card_title', 'Interface Language')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('i18n.card_subtitle', 'English is built in for offline use. Download additional LTR language packs on demand from GitHub — saved persistently on /data across firmware updates.')) + '</p></div>' +
-        '        <span class="ui small label q-status-info q-mono" id="q-lang-active-badge">English</span>' +
+        // Interface Language & Region Card (Compact, On-Demand GitHub LTR Packs)
+        '    <div class="q-card q-lang-card" id="q-lang-card" style="margin-bottom:var(--q-space-4);">' +
+        '      <div class="q-card-header q-lang-card-header">' +
+        '        <div style="min-width:0;">' +
+        '          <h2 class="q-card-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>' + esc(tr('i18n.card_title', 'Interface Language')) + '</span><span class="ui mini label q-status-info q-mono" id="q-lang-active-badge">English</span></h2>' +
+        '          <p class="q-card-subtitle">' + esc(tr('i18n.card_subtitle', 'English is built in for offline use. Download additional LTR language packs on demand from GitHub — saved persistently on /data across firmware updates.')) + '</p>' +
+        '        </div>' +
+        '        <button type="button" class="ui mini secondary button" id="q-lang-check-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.check_catalog', 'Check for Languages / Updates')) + '</span></button>' +
         '      </div>' +
         '      <div class="ui warning message" id="q-lang-missing-banner" hidden style="margin-top:0;margin-bottom:var(--q-space-3);font-size:12.5px;"></div>' +
-        '      <div style="margin-bottom:var(--q-space-4);">' +
-        '        <div class="q-text-muted" style="font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px;">' + esc(tr('i18n.installed_heading', 'Installed Languages')) + '</div>' +
-        '        <div id="q-lang-installed-list" style="display:flex;flex-direction:column;gap:8px;"></div>' +
-        '      </div>' +
-        '      <div style="padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
-        '        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">' +
-        '          <div class="q-text-muted" style="font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;">' + esc(tr('i18n.catalog_heading', 'Available on GitHub (LTR)')) + '</div>' +
-        '          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-        '            <div class="ui mini icon input" style="width:190px;"><input type="search" id="q-lang-search" placeholder="' + esc(tr('i18n.filter_placeholder', 'Filter languages…')) + '" data-q-no-dirty><i class="search icon"></i></div>' +
-        '            <button type="button" class="ui mini secondary button" id="q-lang-check-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.check_catalog', 'Check for Languages / Updates')) + '</span></button>' +
+        '      <div id="q-lang-installed-list" class="q-lang-installed-strip"></div>' +
+        '      <div id="q-lang-catalog-section" class="q-lang-catalog-section" hidden>' +
+        '        <div class="q-lang-catalog-bar">' +
+        '          <span class="q-text-muted q-lang-catalog-heading">' + esc(tr('i18n.catalog_heading', 'Available on GitHub (LTR)')) + '</span>' +
+        '          <div class="q-lang-catalog-tools">' +
+        '            <div class="ui mini icon input" style="width:175px;"><input type="search" id="q-lang-search" placeholder="' + esc(tr('i18n.filter_placeholder', 'Filter languages…')) + '" data-q-no-dirty><i class="search icon"></i></div>' +
+        '            <button type="button" class="ui mini icon button q-btn-ghost" id="q-lang-catalog-close" title="' + esc(tr('common.close', 'Close')) + '" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon q-icon-xs"></i></button>' +
         '          </div>' +
         '        </div>' +
         '        <div id="q-lang-catalog-wrap"></div>' +
@@ -1387,6 +1386,12 @@
     // Language & Region Manager events
     $container.on('click.qSettings', '#q-lang-check-btn', function () {
       fetchLanguageCatalog(true);
+    });
+    $container.on('click.qSettings', '#q-lang-catalog-close', function () {
+      state.i18nCatalog = null;
+      state.i18nFilter = '';
+      if (state.$root) state.$root.find('#q-lang-search').val('');
+      renderLanguageSection();
     });
     $container.on('input.qSettings', '#q-lang-search', function () {
       state.i18nFilter = $(this).val() || '';

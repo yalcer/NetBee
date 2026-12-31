@@ -2312,3 +2312,148 @@
 .q-dev-activity-idle {
   font-size: 12px;
 }
+
+/* Compact Interface Language Card (Settings -> General & Services) */
+.q-lang-card {
+  padding: 14px 16px;
+}
+
+.q-lang-card .q-lang-card-header {
+  margin-bottom: 10px;
+  gap: 10px;
+}
+
+.q-lang-card .q-card-subtitle {
+  margin-top: 2px;
+  font-size: 12px;
+}
+
+.q-lang-installed-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.q-lang-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px;
+  border-radius: var(--q-radius-sm);
+  background: var(--q-elevated);
+  border: 1px solid var(--q-border-subtle);
+  max-width: 100%;
+  transition: border-color var(--q-transition-fast), background-color var(--q-transition-fast);
+}
+
+.q-lang-pill.is-active {
+  border-color: var(--q-primary-border);
+  background: var(--q-primary-soft);
+}
+
+.q-lang-pill-name {
+  font-size: 13px;
+  font-weight: var(--q-weight-semibold);
+  color: var(--q-text);
+  white-space: nowrap;
+}
+
+.q-lang-pill-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 2px;
+}
+
+.q-lang-pill .ui.mini.button {
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+
+.q-lang-pill .ui.mini.icon.button {
+  padding: 4px;
+}
+
+.q-lang-catalog-section {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--q-border-subtle);
+}
+
+.q-lang-catalog-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.q-lang-catalog-heading {
+  font-size: 11px;
+  font-weight: var(--q-weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.q-lang-catalog-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.q-lang-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 8px;
+}
+
+.q-lang-cat-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--q-radius-sm);
+  background: var(--q-elevated);
+  border: 1px solid var(--q-border-subtle);
+  min-width: 0;
+}
+
+.q-lang-cat-info {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.q-lang-cat-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.q-lang-cat-native {
+  font-size: 13px;
+  color: var(--q-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.q-lang-cat-meta {
+  font-size: 11.5px;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.q-lang-cat-act {
+  flex: 0 0 auto;
+}
+
+.q-lang-cat-act .ui.mini.button {
+  padding: 5px 8px;
+  font-size: 11.5px;
+}
