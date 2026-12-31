@@ -446,8 +446,8 @@
 
     state.$root
       .find('#q-ov-throughput-chart')
-      .on('mouseenter', function () { state.chartHovering = true; })
-      .on('mouseleave', function () { state.chartHovering = false; });
+      .on('mouseenter touchstart', function () { state.chartHovering = true; })
+      .on('mouseleave touchend touchcancel', function () { state.chartHovering = false; });
 
     patchTelemetry(snapshot, true);
   }

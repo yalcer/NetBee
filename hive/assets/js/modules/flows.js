@@ -372,6 +372,8 @@
     var token = state.mountToken;
     state.timerId = window.setInterval(function () {
       if (document.hidden || !state.$root || token !== state.mountToken || $('#q-flow-inspect-modal').hasClass('active')) return;
+      if (state.$root.find('#q-fl-tbody:hover').length) return;
+      if (window.getSelection && String(window.getSelection() || '').trim()) return;
       Promise.all([
         Hive.services.flows.list(),
         (Hive.services.sqm && Hive.services.sqm.getSmart ? Hive.services.sqm.getSmart().catch(function () { return null; }) : Promise.resolve(null))

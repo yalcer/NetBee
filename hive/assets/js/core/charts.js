@@ -320,7 +320,9 @@
       };
       $existingWrap.data('qChartState', nextState);
 
+      var reduced = Hive.ui && typeof Hive.ui.prefersReducedMotion === 'function' && Hive.ui.prefersReducedMotion();
       var canMorph =
+        !reduced &&
         prevState &&
         prevState.rxPts &&
         prevState.rxPts.length === rxPts.length &&
@@ -988,7 +990,9 @@
       };
       $existingWrap.data('qDualAreaState', nextState);
 
+      var reducedDual = Hive.ui && typeof Hive.ui.prefersReducedMotion === 'function' && Hive.ui.prefersReducedMotion();
       var canMorph =
+        !reducedDual &&
         prevState &&
         prevState.aPts &&
         prevState.aPts.length === aPts.length &&

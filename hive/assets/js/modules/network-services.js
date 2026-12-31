@@ -472,13 +472,25 @@
       ? filteredLeases
           .map(function (l) {
             var pinned = reservations.some(function (r) { return r.mac.toLowerCase() === l.mac.toLowerCase(); });
+            var rawExp = l.expires || '';
+            var expText = rawExp || tr('common.active', 'Active');
+            if (rawExp && /^\d{4}-\d{2}-\d{2}T/.test(rawExp)) {
+              var expMs = Date.parse(rawExp);
+              if (!isNaN(expMs)) {
+                var remSec = Math.max(0, Math.floor((expMs - Date.now()) / 1000));
+                if (remSec <= 0) expText = '< 1m';
+                else if (remSec < 3600) expText = Math.ceil(remSec / 60) + 'm';
+                else if (remSec < 86400) expText = Math.floor(remSec / 3600) + 'h ' + Math.floor((remSec % 3600) / 60) + 'm';
+                else expText = Math.floor(remSec / 86400) + 'd ' + Math.floor((remSec % 86400) / 3600) + 'h';
+              }
+            }
             return (
               '<tr>' +
               '  <td class="q-mono"><strong>' + esc(l.ip) + '</strong></td>' +
               '  <td class="q-mono q-text-secondary">' + esc(l.mac) + '</td>' +
               '  <td>' + esc(l.hostname) + '</td>' +
               '  <td><span class="ui label q-net-lan q-badge-square q-mono">' + esc(l.iface) + '</span></td>' +
-              '  <td class="q-mono q-text-muted">' + esc(l.expires || tr('common.active', 'Active')) + '</td>' +
+              '  <td class="q-mono q-text-muted" title="' + esc(rawExp) + '">' + esc(expText) + '</td>' +
               '  <td>' +
               (pinned
                 ? '<span class="ui label q-status-success">' + esc(tr('netsvc.badge_pinned', 'Pinned')) + '</span>'

@@ -2263,6 +2263,10 @@
   border-color: var(--q-primary-border);
 }
 
+.q-dev-qos-select:focus-visible {
+  box-shadow: var(--q-focus-ring);
+}
+
 .q-dev-qos-select.is-override {
   border-color: var(--q-primary-border);
   background-color: var(--q-primary-soft);

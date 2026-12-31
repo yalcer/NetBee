@@ -167,16 +167,20 @@ body.q-drawer-scroll-lock {
 
   .q-topbar-right #q-topbar-lang-dd {
     order: 4;
-    height: 36px;
-    min-width: 36px;
-    padding: 0 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
   }
 
   .q-topbar-right .q-notif-btn,
+  .q-topbar-right #q-topbar-lang-dd > .ui.icon.button,
   .q-topbar-right .q-theme-toggle {
     height: 36px;
     min-width: 36px;
     width: 36px;
+    padding: 0;
+    margin: 0;
   }
 
   .q-topbar-right .q-theme-toggle {
@@ -452,6 +456,14 @@ body.q-drawer-scroll-lock {
       transform 100ms ease;
   }
 
+  .q-sidebar .q-nav-item .q-nav-label {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.25;
+  }
+
   .q-sidebar .q-nav-item:active {
     transform: scale(0.97);
   }
@@ -515,6 +527,14 @@ body.q-drawer-scroll-lock {
     position: relative;
     transition: color var(--q-transition-fast), background-color var(--q-transition-fast), transform 110ms ease;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  .q-bottom-nav-item > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.15;
   }
 
   .q-bottom-nav-item:active {
@@ -593,6 +613,22 @@ body.q-drawer-scroll-lock {
 
   .ui.toggle.checkbox {
     min-height: 28px;
+  }
+
+  /* Keep multi-language segmented range buttons (DE/RU/TR/JA) from overflowing 375px cards */
+  .q-card-header .ui.buttons {
+    width: 100%;
+    display: flex;
+  }
+
+  .q-card-header .ui.buttons > .ui.button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 8px 6px !important;
+    font-size: 11.5px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
@@ -1083,7 +1119,8 @@ body.q-drawer-scroll-lock {
 /* ==========================================================================
    Phase 4: Mobile KPI Grids, Filter Toolbars, Charts & Touch Firewall Reorder
    ========================================================================== */
-.q-chart-hit {
+.q-chart-hit,
+.q-bar-hit {
   touch-action: pan-y;
 }
 
@@ -1471,6 +1508,7 @@ body.q-drawer-scroll-lock {
 
   .q-topbar-right .q-topbar-cmd-btn,
   .q-topbar-right .q-notif-btn,
+  .q-topbar-right #q-topbar-lang-dd > .ui.icon.button,
   .q-topbar-right .q-theme-toggle {
     height: 34px;
     min-width: 34px;

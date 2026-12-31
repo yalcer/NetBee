@@ -293,6 +293,13 @@
       var r = match.route;
       state.matchedRouteId = r.id;
       renderContent();
+      window.requestAnimationFrame(function () {
+        var matched = state.$root && state.$root.find('tr.q-rule-matched')[0];
+        if (matched && typeof matched.scrollIntoView === 'function') {
+          var reduced = Hive.ui && Hive.ui.prefersReducedMotion && Hive.ui.prefersReducedMotion();
+          matched.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+        }
+      });
       $res
         .html(
           '<div><span class="ui primary label q-badge-square q-mono">/' + match.prefixLength + ' LPM</span> ' +

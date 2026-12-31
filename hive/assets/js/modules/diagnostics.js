@@ -78,7 +78,7 @@
         '<div class="q-kv-list" style="margin-bottom:12px;">' +
         '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('diag.iperf_srv_state', 'Server State')) + '</span><span class="q-kv-value"><span class="ui label q-status-success">' + esc(tr('diag.iperf_listening_pid', { pid: st.pid }, 'Listening (PID {pid})')) + '</span></span></div>' +
         '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('diag.iperf_auto_stop_ttl', 'Auto-Stop TTL')) + '</span><span class="q-kv-value q-mono">' + esc(tr('diag.seconds_remaining', { sec: st.remaining_seconds }, '{sec}s remaining')) + '</span></div>' +
-        '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('diag.iperf_lan_client_cmd', 'LAN Client Command')) + '</span><span class="q-kv-value q-mono">' + esc(st.client_command || ('iperf3 -c ' + st.bind_ip + ' -p ' + st.port)) + '</span></div>' +
+        '  <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('diag.iperf_lan_client_cmd', 'LAN Client Command')) + '</span><span class="q-kv-value q-mono" style="display:inline-flex;align-items:center;gap:6px;"><span>' + esc(st.client_command || ('iperf3 -c ' + st.bind_ip + ' -p ' + st.port)) + '</span><button type="button" class="q-copy-inline-btn" data-q-copy="' + esc(st.client_command || ('iperf3 -c ' + st.bind_ip + ' -p ' + st.port)) + '" data-q-copy-label="iperf3"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button></span></div>' +
         '</div>' +
         '<button type="button" class="ui negative small button" id="q-iperf-srv-stop-btn"><i data-lucide="square" class="q-icon q-icon-sm"></i><span>' + esc(tr('diag.iperf_stop_srv', 'Stop Local Server')) + '</span></button>'
       );

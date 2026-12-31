@@ -186,10 +186,11 @@
     $mount.removeAttr('hidden').empty();
 
     var navTarget = mod.navRoute || (navItem ? navItem.route : route);
-    $('.q-nav-item, .q-bottom-nav-item').removeClass('is-active');
+    $('.q-nav-item, .q-bottom-nav-item').removeClass('is-active').removeAttr('aria-current');
     var $activeNav = $('.q-nav-item, .q-bottom-nav-item')
       .filter(function () { return $(this).attr('data-q-route') === navTarget; })
-      .addClass('is-active');
+      .addClass('is-active')
+      .attr('aria-current', 'page');
     var sidebarActive = $activeNav.filter('.q-nav-item')[0];
     if (sidebarActive && typeof sidebarActive.scrollIntoView === 'function') {
       try { sidebarActive.scrollIntoView({ block: 'nearest' }); } catch (e) {}
@@ -206,6 +207,17 @@
       ]);
     }
     document.title = title + ' — Hive';
+    if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+    var ann = document.getElementById('q-route-announcer');
+    if (!ann) {
+      ann = document.createElement('div');
+      ann.id = 'q-route-announcer';
+      ann.setAttribute('aria-live', 'polite');
+      ann.setAttribute('aria-atomic', 'true');
+      ann.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;';
+      document.body.appendChild(ann);
+    }
+    ann.textContent = title;
 
     // Show structured shimmer immediately while async module getOverview() resolves
     renderLazyLoadingSkeleton($mount, title, route);

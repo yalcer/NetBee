@@ -83,11 +83,9 @@
     var $menu = $('#q-topbar-lang-menu');
     if (!$dd.length || !$menu.length || !Hive.i18n || typeof Hive.i18n.getMeta !== 'function') return;
     var meta = Hive.i18n.getMeta();
-    var installed = Array.isArray(meta.installed) ? meta.installed : [];
-    if (installed.length <= 1) {
-      $dd.attr('hidden', true);
-      return;
-    }
+    var installed = Array.isArray(meta.installed) && meta.installed.length
+      ? meta.installed
+      : [{ code: 'en', name: 'English', native_name: 'English' }];
     var cur = meta.code || 'en';
     var itemsHtml = '<div class="header">' + safeEscape(tr('shell.language_menu_title', 'Interface Language')) + '</div>';
     installed.forEach(function (lang) {
@@ -945,18 +943,26 @@
       keywords: 'wan reconnect renew dhcp pppoe internet uplink reset',
       run: function () {
         if (!Hive.services || !Hive.services.interfaces || !Hive.services.interfaces.reconnectWan) return;
-        Hive.services.interfaces.reconnectWan().then(function () {
-          Hive.ui.notify({
-            title: tr('cmd.wan_reconnected_title', 'WAN Reconnect Triggered'),
-            message: tr('cmd.wan_reconnected_msg', 'Renewing active WAN uplink session.'),
-            type: 'info'
-          });
-        }).catch(function (err) {
-          Hive.ui.notify({
-            title: tr('cmd.wan_reconnect_failed_title', 'WAN Reconnect Failed'),
-            message: (err && err.message) || tr('cmd.wan_reconnect_failed_msg', 'Could not reconnect WAN.'),
-            type: 'error'
-          });
+        Hive.ui.confirm({
+          title: tr('cmd.reconnect_wan', 'Reconnect WAN Uplink'),
+          message: tr('cmd.wan_reconnected_msg', 'Renewing active WAN uplink session.'),
+          confirmText: tr('common.confirm', 'Confirm'),
+          danger: true,
+          onConfirm: function () {
+            Hive.services.interfaces.reconnectWan().then(function () {
+              Hive.ui.notify({
+                title: tr('cmd.wan_reconnected_title', 'WAN Reconnect Triggered'),
+                message: tr('cmd.wan_reconnected_msg', 'Renewing active WAN uplink session.'),
+                type: 'info'
+              });
+            }).catch(function (err) {
+              Hive.ui.notify({
+                title: tr('cmd.wan_reconnect_failed_title', 'WAN Reconnect Failed'),
+                message: (err && err.message) || tr('cmd.wan_reconnect_failed_msg', 'Could not reconnect WAN.'),
+                type: 'error'
+              });
+            });
+          }
         });
       }
     });
@@ -1035,33 +1041,35 @@
     });
   }
 
-  function renderCommandList(query) {
+  function renderCommandList(query, preserveIdx) {
     var $list = $('#q-cmd-list');
     if (!$list.length) return;
     var esc = safeEscape;
     cmdState.items = buildCommandItems(query);
-    cmdState.selectedIdx = 0;
+    cmdState.selectedIdx = preserveIdx ? Math.min(cmdState.selectedIdx || 0, Math.max(0, cmdState.items.length - 1)) : 0;
 
     if (!cmdState.items.length) {
       $list.html('<div class="q-empty-state" style="padding:24px;">' + safeEscape(tr('cmd.no_matches', 'No matching routes, interfaces, or actions.')) + '</div>');
+      $('#q-cmd-input').attr('aria-activedescendant', '');
       return;
     }
 
     var lastGroup = '';
     var html = '';
+    var sel = cmdState.selectedIdx;
     cmdState.items.forEach(function (item, idx) {
       if (item.group !== lastGroup) {
         html += '<div class="q-cmd-group" role="presentation">' + esc(item.group) + '</div>';
         lastGroup = item.group;
       }
       html +=
-        '<button type="button" id="q-cmd-opt-' + idx + '" role="option" aria-selected="' + (idx === 0 ? 'true' : 'false') + '" class="q-cmd-item' + (idx === 0 ? ' is-selected' : '') + '" data-cmd-idx="' + idx + '">' +
+        '<button type="button" id="q-cmd-opt-' + idx + '" role="option" aria-selected="' + (idx === sel ? 'true' : 'false') + '" class="q-cmd-item' + (idx === sel ? ' is-selected' : '') + '" data-cmd-idx="' + idx + '">' +
         '  <span class="q-cmd-item-left"><i data-lucide="' + esc(item.icon) + '" class="q-icon q-icon-sm"></i><span>' + esc(item.label) + '</span></span>' +
         '  <span class="q-cmd-item-sub">' + esc(item.sub) + '</span>' +
         '</button>';
     });
     $list.html(html);
-    $('#q-cmd-input').attr('aria-activedescendant', cmdState.items.length ? 'q-cmd-opt-0' : '');
+    $('#q-cmd-input').attr('aria-activedescendant', 'q-cmd-opt-' + sel);
     if (Hive.icons) Hive.icons.render($list[0]);
   }
 
@@ -1087,7 +1095,7 @@
         Hive.services.ensureDomain('settings').catch(function () {})
       ]).then(function () {
         if ($('#q-cmd-modal').hasClass('active')) {
-          renderCommandList($('#q-cmd-input').val() || '');
+          renderCommandList($('#q-cmd-input').val() || '', true);
         }
       });
     }
@@ -1473,8 +1481,14 @@
       }
       var $items = $('#q-cmd-list .q-cmd-item');
       $items.removeClass('is-selected').attr('aria-selected', 'false');
-      $items.eq(cmdState.selectedIdx).addClass('is-selected').attr('aria-selected', 'true')[0].scrollIntoView({ block: 'nearest' });
+      var $active = $items.eq(cmdState.selectedIdx).addClass('is-selected').attr('aria-selected', 'true');
+      $('#q-cmd-input').attr('aria-activedescendant', 'q-cmd-opt-' + cmdState.selectedIdx);
+      if ($active[0]) $active[0].scrollIntoView({ block: 'nearest' });
     });
+
+    if (typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '')) {
+      $('.q-topbar-cmd-btn kbd').text('⌘ K');
+    }
 
     // Global Keyboard Shortcuts
     $(document).on('keydown', function (e) {

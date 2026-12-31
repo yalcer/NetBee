@@ -540,8 +540,12 @@
     }
   }
 
+  function prefersReducedMotion() {
+    return Boolean(typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
   /**
-   * Open a Fomantic-UI modal cleanly with accessible focus handling.
+   * Open a Fomantic-UI modal cleanly with accessible focus trap & reduced-motion support.
    */
   function openModal(selector, options) {
     var $modal = $(selector);
@@ -550,19 +554,45 @@
     var isTouchViewport =
       window.innerWidth <= 768 ||
       (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+    var reduced = prefersReducedMotion();
 
     var opts = options || {};
     var userOnShow = typeof opts.onShow === 'function' ? opts.onShow : null;
+    var userOnHidden = typeof opts.onHidden === 'function' ? opts.onHidden : null;
+    var trapNs = 'keydown.qModalTrap';
+
     var config = Object.assign(
       {
         autofocus: !isTouchViewport,
         restoreFocus: true,
-        transition: 'scale',
-        duration: 180
+        transition: reduced ? 'fade' : 'scale',
+        duration: reduced ? 0 : 180
       },
       opts,
       {
+        onHidden: function () {
+          $(document).off(trapNs);
+          if (userOnHidden) userOnHidden.apply(this, arguments);
+        },
         onShow: function () {
+          $(document).off(trapNs).on(trapNs, function (e) {
+            if (e.key !== 'Tab' || !$modal.hasClass('active')) return;
+            var focusables = $modal[0].querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+            var visible = [];
+            for (var fi = 0; fi < focusables.length; fi++) {
+              if (focusables[fi].offsetParent !== null) visible.push(focusables[fi]);
+            }
+            if (!visible.length) return;
+            var first = visible[0];
+            var last = visible[visible.length - 1];
+            if (e.shiftKey && (document.activeElement === first || !$modal[0].contains(document.activeElement))) {
+              e.preventDefault();
+              last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+              e.preventDefault();
+              first.focus();
+            }
+          });
           if (Hive.icons) {
             Hive.icons.render($modal[0]);
           }
@@ -994,6 +1024,7 @@
     init: init,
     notify: notify,
     openModal: openModal,
+    prefersReducedMotion: prefersReducedMotion,
     confirm: confirm,
     copyText: copyText,
     downloadBlob: downloadBlob,
