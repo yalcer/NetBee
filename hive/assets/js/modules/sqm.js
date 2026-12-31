@@ -480,9 +480,12 @@
         '        <span class="q-field-error" id="q-sqm-rtt-err" hidden>' + esc(tr('sqm.err_rtt', 'Enter 1 – 1000 ms.')) + '</span>' +
         '      </div>' +
         '    </div>' +
-        '    <div style="display:flex;gap:24px;flex-wrap:wrap;margin-top:4px;">' +
-        '      <div class="ui toggle checkbox" id="q-sqm-ack-chk"><input type="checkbox" id="q-sqm-ack"><label for="q-sqm-ack">' + esc(tr('sqm.ack_filter_label', 'Egress TCP ACK-Filter')) + ' (<code>ack-filter</code>) <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('sqm.ack_filter_help', 'Drops redundant duplicate TCP ACK packets on asymmetric upload links (e.g. cable/VDSL) to keep downloads fast. Usually unnecessary on symmetric fiber.')) + '" aria-label="' + esc(tr('sqm.ack_filter_help_aria', 'Help: ACK-Filter')) + '">?</button></label></div>' +
-        '      <div class="ui toggle checkbox" id="q-sqm-wash-chk"><input type="checkbox" id="q-sqm-wash" checked><label for="q-sqm-wash">' + esc(tr('sqm.wash_dscp_label', 'Wash Inbound ISP DSCP')) + ' (<code>wash</code>) <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('sqm.wash_dscp_help', 'Resets untrusted ISP QoS markings on incoming internet packets to Best Effort before queueing so external markings cannot starve LAN traffic.')) + '" aria-label="' + esc(tr('sqm.wash_dscp_help_aria', 'Help: Wash DSCP')) + '">?</button></label></div>' +
+        '    <div style="display:flex;gap:24px;flex-wrap:wrap;margin-top:4px;align-items:center;">' +
+        '      <div style="display:inline-flex;align-items:center;gap:6px;"><div class="ui toggle checkbox" id="q-sqm-ack-chk"><input type="checkbox" id="q-sqm-ack"><label for="q-sqm-ack">' + esc(tr('sqm.ack_filter_label', 'Egress TCP ACK-Filter')) + ' (<code>ack-filter</code>)</label></div><button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('sqm.ack_filter_help', 'Drops redundant duplicate TCP ACK packets on asymmetric upload links (e.g. cable/VDSL) to keep downloads fast. Usually unnecessary on symmetric fiber.')) + '" aria-label="' + esc(tr('sqm.ack_filter_help_aria', 'Help: ACK-Filter')) + '">?</button></div>' +
+        '      <div style="display:inline-flex;align-items:center;gap:6px;"><div class="ui toggle checkbox" id="q-sqm-wash-chk"><input type="checkbox" id="q-sqm-wash" checked><label for="q-sqm-wash">' + esc(tr('sqm.wash_dscp_label', 'Wash Inbound ISP DSCP')) + ' (<code>wash</code>)</label></div><button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('sqm.wash_dscp_help', 'Resets untrusted ISP QoS markings on incoming internet packets to Best Effort before queueing so external markings cannot starve LAN traffic.')) + '" aria-label="' + esc(tr('sqm.wash_dscp_help_aria', 'Help: Wash DSCP')) + '">?</button></div>' +
+        '    </div>' +
+        '    <div style="display:flex;justify-content:flex-end;margin-top:var(--q-space-4);padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
+        '      <button type="submit" class="ui primary small button" id="q-sqm-adv-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>' + esc(tr('sqm.stage_btn', 'Stage Queue Settings')) + '</span></button>' +
         '    </div>' +
         '    </div>' +
         '  </div>' +
@@ -576,7 +579,9 @@
     });
 
     $container.on('change.qSqm', '#q-sqm-auto-dscp', function () {
+      var $chk = $(this);
       var enabled = Boolean(this.checked);
+      $chk.prop('disabled', true);
       Hive.services.sqm.saveSmart({ auto_dscp: enabled }).then(function () {
         Hive.ui.notify({
           title: tr('sqm.toast_classifier_title', 'Smart Classifier Updated'),
@@ -593,6 +598,8 @@
           type: 'error'
         });
         refreshSmartTelemetry(true);
+      }).finally(function () {
+        $chk.prop('disabled', false);
       });
     });
 

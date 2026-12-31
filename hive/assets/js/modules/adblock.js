@@ -2173,8 +2173,15 @@
         if (document.hidden) return;
         if (state.$root.find('.ui.tab[data-tab="queries"]').hasClass('active')) {
           // Pause live re-render while inspecting an expanded query row or browsing paginated history (>20 rows)
-          if (state.$root.find('#q-ab-qlog-tbody details[open]').length > 0) return;
-          if (state.adblock && Array.isArray(state.adblock.queryLog) && state.adblock.queryLog.length > 20) return;
+          var autoPaused =
+            state.$root.find('#q-ab-qlog-tbody details[open]').length > 0 ||
+            (state.adblock && Array.isArray(state.adblock.queryLog) && state.adblock.queryLog.length > 20);
+          var $liveBtn = state.$root.find('#q-ab-qlog-live-btn');
+          if (autoPaused) {
+            $liveBtn.removeClass('primary').addClass('basic').find('span').text(tr('common.paused', 'Paused'));
+            return;
+          }
+          $liveBtn.addClass('primary').removeClass('basic').find('span').text(tr('adblock.live_polling_on', 'Live 5s: On'));
           fetchQueryLog(true, { preserveLoaded: true });
         }
       }, 5000);

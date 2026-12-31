@@ -865,7 +865,10 @@
     state.pollTimer = window.setInterval(function () {
       if (document.hidden || !state.$root || mountTok !== state.mountToken) return;
       if ($('#q-svc-log-modal.active, #q-kern-log-modal.active').length) return;
-      if (state.activeTab === 'kernel') loadKernelLogs(false, false);
+      if (state.$root.find('#q-slog-tbody:hover, #q-klog-tbody:hover, #q-tlog-tbody:hover').length) return;
+      if (window.getSelection && String(window.getSelection() || '').trim()) return;
+      if (state.activeTab === 'telemetry') loadTelemetryEvents();
+      else if (state.activeTab === 'kernel') loadKernelLogs(false, false);
       else loadServiceLogs(false, false);
     }, 15000);
 

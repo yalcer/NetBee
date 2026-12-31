@@ -514,7 +514,7 @@
     var wanDev = (sys.gateways && sys.gateways[0] && sys.gateways[0].iface) || (wanEntry && wanEntry.device) || 'eth1';
     var lanDev = (stFull.lanConfig && stFull.lanConfig.interface) || 'eth0';
     state.$root.find('#q-ov-hostname').text(sys.hostname || 'netbee');
-    state.$root.find('#q-ov-ifaces-sub').text('LAN (' + lanDev + '), WAN (' + wanDev + '), and WireGuard (wg0)');
+    state.$root.find('#q-ov-ifaces-sub').text(tr('overview.ifaces_snapshot_sub', 'Live LAN, WAN, and WireGuard link snapshot') + ' · ' + lanDev + ' / ' + wanDev + ' / wg0');
     state.$root.find('#q-ov-wan-chart-title').text(tr('overview.wan_throughput', 'WAN Throughput') + ' (' + wanDev + ')');
     state.$root.find('#q-ov-fw-ver').text(sys.firmware || 'NetBee OS');
     state.$root.find('#q-ov-kern-ver').text(sys.kernel || 'Linux aarch64');

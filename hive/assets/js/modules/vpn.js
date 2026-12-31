@@ -147,14 +147,18 @@
           border: 4,
           ariaLabel: tr('vpn.qr_aria_label', { peer: state.exportPeerName }, 'WireGuard QR code for {peer}')
         });
+        if (missingEndpoint) {
+          state.exportQrSvg = '';
+          $qrBox.empty().prop('hidden', true);
+          $qrEmpty.prop('hidden', false);
+          $qrCaption.text(tr('vpn.qr_missing_endpoint', 'Enter your Public IP / DDNS on the right before scanning so your phone can reach the router.'));
+          $dlSvgBtn.addClass('disabled').prop('disabled', true);
+          return;
+        }
         state.exportQrSvg = svg;
         $qrEmpty.prop('hidden', true);
         $qrBox.html(svg).prop('hidden', false);
-        $qrCaption.text(
-          missingEndpoint
-            ? tr('vpn.qr_missing_endpoint', 'Enter your Public IP / DDNS on the right before scanning so your phone can reach the router.')
-            : tr('vpn.qr_scan_instructions', 'Open the WireGuard mobile app (iOS / Android) → + → Create from QR code.')
-        );
+        $qrCaption.text(tr('vpn.qr_scan_instructions', 'Open the WireGuard mobile app (iOS / Android) → + → Create from QR code.'));
         $dlSvgBtn.removeClass('disabled').prop('disabled', false);
       } catch (err) {
         state.exportQrSvg = '';
@@ -855,7 +859,7 @@
         '        <div class="three fields">' +
         '          <div class="field"><label for="q-wgc-psk">' + esc(tr('vpn.client_psk', 'Preshared Key (Optional)')) + '</label><input id="q-wgc-psk" type="password" class="q-mono" autocomplete="new-password" placeholder="' + esc(tr('vpn.client_psk_short_ph', 'Optional 44-char PSK')) + '"></div>' +
         '          <div class="field"><label for="q-wgc-mtu">' + esc(tr('vpn.client_mtu', 'Tunnel MTU (1280–1500)')) + '</label><input id="q-wgc-mtu" type="number" class="q-mono" min="1280" max="1500" value="1420"></div>' +
-        '          <div class="field"><label for="q-wgc-keepalive">' + esc(tr('vpn.client_keepalive', 'Persistent Keepalive (sec)')) + '</label><input id="q-wgc-keepalive" type="number" class="q-mono" min="0" max="65535" value="25"></div>' +
+        '          <div class="field"><label for="q-wgc-keepalive">' + esc(tr('vpn.client_keepalive', 'Persistent Keepalive (sec)')) + '</label><input id="q-wgc-keepalive" type="number" class="q-mono" min="0" max="600" value="25"></div>' +
         '        </div>' +
         '        <div class="field">' +
         '          <label for="q-wgc-dns">' + esc(tr('vpn.client_dns', 'VPN Tunnel DNS Server (Optional — Anti-DNS Leak)')) + '</label>' +
@@ -1226,6 +1230,7 @@
         kill_switch: $('#q-wgc-killswitch').is(':checked')
       };
 
+      function executeClientSave() {
       var $btn = $('#q-wgc-save-btn').addClass('loading disabled');
       Hive.services.vpn
         .saveClient(payload)
@@ -1255,6 +1260,19 @@
         .finally(function () {
           if (state.$root) $btn.removeClass('loading disabled');
         });
+      }
+
+      if (payload.enabled && payload.kill_switch && payload.route_mode === 'all_lan' && !curCfg.enabled) {
+        Hive.ui.confirm({
+          title: tr('vpn.split_ks_title', 'Split Tunneling & Kill Switch Policy'),
+          message: tr('vpn.client_applied_ks_msg', 'Outbound WireGuard tunnel (wg1) applied with Kill Switch armed.'),
+          confirmText: tr('common.confirm', 'Confirm'),
+          danger: true,
+          onConfirm: executeClientSave
+        });
+        return;
+      }
+      executeClientSave();
     });
 
     $(document).on('click.qVpnModal', '#q-wgs-save-btn', saveServerModal);
@@ -1274,21 +1292,39 @@
 
     $(document).on('click.qVpnModal', '#q-wg-exp-copy', function () {
       var text = state.exportActiveConfig || $('#q-wg-exp-code').text();
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () {
-          Hive.ui.notify({
-            title: tr('vpn.conf_copied_title', 'Config Copied'),
-            message: tr('vpn.conf_copied_msg', { name: state.exportPeerName }, '{name}.conf copied to clipboard.'),
-            type: 'success'
-          });
-        }).catch(function () {
-          Hive.ui.notify({
-            title: tr('vpn.copy_unavail_title', 'Copy Unavailable'),
-            message: tr('vpn.copy_denied_msg', 'Clipboard access denied in this browser context. Use Download .conf instead.'),
-            type: 'warning'
-          });
+      function onCopyOk() {
+        Hive.ui.notify({
+          title: tr('vpn.conf_copied_title', 'Config Copied'),
+          message: tr('vpn.conf_copied_msg', { name: state.exportPeerName }, '{name}.conf copied to clipboard.'),
+          type: 'success'
         });
-      } else {
+      }
+      function execFallback() {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          var ok = document.execCommand && document.execCommand('copy');
+          document.body.removeChild(ta);
+          if (ok) { onCopyOk(); return true; }
+        } catch (e) {}
+        return false;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(onCopyOk).catch(function () {
+          if (!execFallback()) {
+            Hive.ui.notify({
+              title: tr('vpn.copy_unavail_title', 'Copy Unavailable'),
+              message: tr('vpn.copy_denied_msg', 'Clipboard access denied in this browser context. Use Download .conf instead.'),
+              type: 'warning'
+            });
+          }
+        });
+      } else if (!execFallback()) {
         Hive.ui.notify({
           title: tr('vpn.copy_unavail_title', 'Copy Unavailable'),
           message: tr('vpn.copy_api_unavail_msg', 'Clipboard API unavailable. Use Download .conf instead.'),

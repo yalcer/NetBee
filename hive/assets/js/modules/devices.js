@@ -796,9 +796,11 @@
           ? tr('devices.qos_gaming', 'Gaming')
           : (policy === 'streaming'
             ? tr('devices.qos_streaming', 'Streaming')
-            : (policy === 'bulk'
-              ? tr('devices.qos_bulk', 'Bulk')
-              : tr('devices.qos_auto', 'Auto')));
+            : (policy === 'normal'
+              ? tr('devices.qos_normal', 'Normal')
+              : (policy === 'bulk'
+                ? tr('devices.qos_bulk', 'Bulk')
+                : tr('devices.qos_auto', 'Auto'))));
         Hive.ui.notify({
           title: tr('devices.qos_updated_title', 'QoS Profile Updated'),
           message: tr('devices.qos_updated_msg', { name: name, policy: policyLabel }, '{name} priority set to {policy}.'),

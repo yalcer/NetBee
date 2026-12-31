@@ -147,6 +147,11 @@ body.q-drawer-scroll-lock {
     order: 1;
   }
 
+  .q-topbar-right .q-pending-btn [data-i18n],
+  .q-topbar-right .q-pending-btn .q-pending-label {
+    display: none;
+  }
+
   .q-topbar-right .q-topbar-cmd-btn {
     order: 2;
     height: 36px;
@@ -160,6 +165,13 @@ body.q-drawer-scroll-lock {
     order: 3;
   }
 
+  .q-topbar-right #q-topbar-lang-dd {
+    order: 4;
+    height: 36px;
+    min-width: 36px;
+    padding: 0 7px;
+  }
+
   .q-topbar-right .q-notif-btn,
   .q-topbar-right .q-theme-toggle {
     height: 36px;
@@ -168,11 +180,11 @@ body.q-drawer-scroll-lock {
   }
 
   .q-topbar-right .q-theme-toggle {
-    order: 4;
+    order: 5;
   }
 
   .q-topbar-right .q-profile-trigger {
-    order: 5;
+    order: 6;
   }
 
   /* Suppress Fomantic [data-tooltip] popup box on theme toggle button on mobile */
@@ -198,12 +210,13 @@ body.q-drawer-scroll-lock {
 
   /* Prevent topbar dropdown menus from clipping past viewport edges & hide misaligned pointing caret */
   .q-notif-dropdown.ui.dropdown .menu,
-  .q-profile-trigger.ui.dropdown .menu {
+  .q-profile-trigger.ui.dropdown .menu,
+  #q-topbar-lang-dd.ui.dropdown .menu {
     position: fixed !important;
     top: calc(var(--q-header-height) + var(--q-safe-top) + 2px) !important;
     right: 12px !important;
     left: auto !important;
-    min-width: 240px !important;
+    min-width: 220px !important;
     width: min(320px, calc(100vw - 24px)) !important;
     max-width: calc(100vw - 24px) !important;
     max-height: calc(100dvh - 84px - var(--q-safe-top) - var(--q-safe-bottom));
@@ -212,7 +225,8 @@ body.q-drawer-scroll-lock {
   }
 
   .q-notif-dropdown.ui.pointing.dropdown > .menu::after,
-  .q-profile-trigger.ui.pointing.dropdown > .menu::after {
+  .q-profile-trigger.ui.pointing.dropdown > .menu::after,
+  #q-topbar-lang-dd.ui.pointing.dropdown > .menu::after {
     display: none !important;
   }
 
@@ -535,13 +549,28 @@ body.q-drawer-scroll-lock {
     background-color: var(--q-primary);
   }
 
-  /* ---- iOS Safari Auto-Zoom Prevention (>= 16px on text inputs) ---- */
+  /* ---- iOS Safari Auto-Zoom Prevention (>= 16px on text inputs & standalone controls) ---- */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not([readonly]),
+  textarea,
+  select,
+  .q-dev-qos-select,
+  .q-smart-qos-threshold input,
   .ui.form input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   .ui.form textarea,
   .ui.form select,
   .ui.input > input,
   .ui.search.dropdown > input.search {
     font-size: 16px !important;
+  }
+
+  /* Keep tab ink fully visible inside overflow-y:hidden scrollable mobile tab bars */
+  .ui.secondary.pointing.menu > .q-tab-ink {
+    bottom: 0 !important;
+  }
+
+  /* Prevent mobile Fomantic popups from overflowing narrow screens */
+  .ui.popup {
+    max-width: calc(100vw - 24px) !important;
   }
 
   /* ---- Touch Ergonomics: Comfortable Tap Targets ---- */
@@ -912,7 +941,7 @@ body.q-drawer-scroll-lock {
     width: calc(100vw - 16px) !important;
     max-width: calc(100vw - 16px) !important;
     margin: auto !important;
-    overflow: hidden !important;
+    overflow: visible !important;
   }
 
   .ui.modal > .header {
@@ -1421,8 +1450,8 @@ body.q-drawer-scroll-lock {
     margin-top: 2px;
   }
 
-  /* Prevent unstackable log tables from forcing empty states off-screen on 390px viewports */
-  .q-table-wrap .ui.table.q-table-scroll {
+  /* Only collapse empty scroll tables to 100% width; populated Tier-B log/pcap tables preserve horizontal scroll */
+  .q-table-wrap .ui.table.q-table-scroll.is-empty-scroll {
     min-width: 0 !important;
     width: 100% !important;
   }

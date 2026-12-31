@@ -2008,21 +2008,7 @@
       submitSysctl();
     });
 
-    $container.on('click.qSettings', '#q-pwr-reboot-btn', function () {
-      state.pendingPowerAction = 'reboot';
-      $('#q-power-heading').text(tr('settings.power_reboot_title', 'Reboot NetBee OS Router'));
-      $('#q-power-desc').text(tr('settings.power_reboot_desc', 'Active LAN/WAN sessions will pause briefly (~25 seconds) while the Raspberry Pi 5 restarts.'));
-      $('#q-power-confirm-btn').text(tr('settings.power_reboot_btn', 'Reboot Now'));
-      Hive.ui.openModal('#q-power-modal');
-    });
 
-    $container.on('click.qSettings', '#q-pwr-halt-btn', function () {
-      state.pendingPowerAction = 'poweroff';
-      $('#q-power-heading').text(tr('settings.power_halt_title', 'Power Off NetBee OS Router'));
-      $('#q-power-desc').text(tr('settings.power_halt_desc', 'Warning: Halting the appliance shuts down all network routing and SSH/Web access until physical power is cycled.'));
-      $('#q-power-confirm-btn').text(tr('settings.power_halt_btn', 'Power Off'));
-      Hive.ui.openModal('#q-power-modal');
-    });
 
     $(document).on('click.qSettingsModal', '.q-cron-preset', function () {
       applyCronToBuilder($(this).attr('data-expr'));

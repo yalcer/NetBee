@@ -685,8 +685,8 @@
         (bItem.empty && total === 0
           ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">' + escHtml(tr('charts.no_traffic_period', 'No traffic recorded in this period')) + '</span></div>'
           : (
-            '<div class="q-chart-tooltip-row"><span style="color:' + st.colorA + ';">' + escHtml(st.labelA) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(bItem.a || 0)) + '</strong></div>' +
-            '<div class="q-chart-tooltip-row"><span style="color:' + st.colorB + ';">' + escHtml(st.labelB) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(bItem.b || 0)) + '</strong></div>' +
+            '<div class="q-chart-tooltip-row"><span><span class="q-legend-dot" style="background:' + st.colorA + ';"></span> ' + escHtml(st.labelA) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(bItem.a || 0)) + '</strong></div>' +
+            '<div class="q-chart-tooltip-row"><span><span class="q-legend-dot" style="background:' + st.colorB + ';"></span> ' + escHtml(st.labelB) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(bItem.b || 0)) + '</strong></div>' +
             '<div class="q-chart-tooltip-row" style="border-top:1px solid var(--q-border-subtle);padding-top:4px;margin-top:4px;"><span>' + escHtml(tr('common.total', 'Total')) + '</span><strong class="q-mono">' + escHtml(st.fmtValue(total)) + '</strong></div>' +
             (bItem.meta ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">' + escHtml(tr('charts.avg_rate', 'Avg Rate')) + '</span><span class="q-mono q-text-secondary">' + escHtml(bItem.meta) + '</span></div>' : '')
           ));
@@ -753,7 +753,7 @@
     if ($existing.length && $existing.find('svg.q-gauge-svg').length) {
       $existing.find('[data-q-gauge-peak-arc]')
         .attr('stroke-dashoffset', peakOffset.toFixed(2))
-        .css('opacity', peak > 0 ? '0.26' : '0');
+        .css('opacity', peak > 0 ? '0.30' : '0');
       $existing.find('[data-q-gauge-live-arc]')
         .attr('stroke-dashoffset', liveOffset.toFixed(2))
         .css('opacity', live > 0 ? '1' : '0');
@@ -783,7 +783,7 @@
       '<div class="q-gauge-card-inner">' +
       '  <svg class="q-gauge-svg" viewBox="0 0 220 176" role="img" aria-label="' + escHtml(tr('charts.gauge_aria', { label: label }, '{label} gauge')) + '">' +
       '    <path d="' + fullArc + '" fill="none" stroke="var(--q-border)" stroke-width="12" stroke-linecap="round" opacity="0.55"></path>' +
-      '    <path class="q-gauge-arc-peak" data-q-gauge-peak-arc d="' + fullArc + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + arcLen.toFixed(2) + '" stroke-dashoffset="' + peakOffset.toFixed(2) + '" style="opacity:' + (peak > 0 ? '0.38' : '0') + ';"></path>' +
+      '    <path class="q-gauge-arc-peak" data-q-gauge-peak-arc d="' + fullArc + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + arcLen.toFixed(2) + '" stroke-dashoffset="' + peakOffset.toFixed(2) + '" style="opacity:' + (peak > 0 ? '0.30' : '0') + ';"></path>' +
       '    <path class="q-gauge-arc-live" data-q-gauge-live-arc d="' + fullArc + '" fill="none" stroke="' + color + '" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + arcLen.toFixed(2) + '" stroke-dashoffset="' + liveOffset.toFixed(2) + '" style="opacity:' + (live > 0 ? '1' : '0') + ';"></path>' +
       '    ' + ticksHtml +
       '    <g class="q-gauge-peak-needle" data-q-gauge-peak-needle style="transform-origin:' + cx + 'px ' + cy + 'px;transform:rotate(' + peakRotateDeg.toFixed(1) + 'deg);opacity:' + (peak > 0 ? '1' : '0') + ';">' +
@@ -910,7 +910,7 @@
     var labelA = o.labelA || tr('charts.series_a', 'Series A');
     var labelB = o.labelB || tr('charts.series_b', 'Series B');
     var colorA = o.colorA || 'var(--q-lan)';
-    var colorB = o.colorB || 'var(--q-danger)';
+    var colorB = o.colorB || 'var(--q-danger-text)';
     var fmtVal = typeof o.formatValue === 'function' ? o.formatValue : formatCompactCount;
 
     var containerPxW = ($container[0] && $container[0].clientWidth) || 680;
@@ -1087,8 +1087,8 @@
       var pct = Number(p.a || 0) > 0 ? ((Number(p.b || 0) / Number(p.a || 0)) * 100).toFixed(1) + '%' : '0%';
       $tip.html(
         '<div class="q-chart-tooltip-time">' + escHtml(p.label) + '</div>' +
-        '<div class="q-chart-tooltip-row"><span style="color:' + st.colorA + ';">' + escHtml(st.labelA) + '</span><strong class="q-mono">' + escHtml(st.fmtVal(p.a || 0)) + '</strong></div>' +
-        '<div class="q-chart-tooltip-row"><span style="color:' + st.colorB + ';">' + escHtml(st.labelB) + '</span><strong class="q-mono">' + escHtml(st.fmtVal(p.b || 0)) + '</strong></div>' +
+        '<div class="q-chart-tooltip-row"><span><span class="q-legend-dot" style="background:' + st.colorA + ';"></span> ' + escHtml(st.labelA) + '</span><strong class="q-mono">' + escHtml(st.fmtVal(p.a || 0)) + '</strong></div>' +
+        '<div class="q-chart-tooltip-row"><span><span class="q-legend-dot" style="background:' + st.colorB + ';"></span> ' + escHtml(st.labelB) + '</span><strong class="q-mono">' + escHtml(st.fmtVal(p.b || 0)) + '</strong></div>' +
         (st.showRatio ? '<div class="q-chart-tooltip-row"><span class="q-text-muted">' + escHtml(tr('charts.block_ratio', 'Block Ratio')) + '</span><span class="q-mono">' + pct + '</span></div>' : '')
       ).removeAttr('hidden');
       var tipW = $tip.outerWidth() || 170;
@@ -1181,7 +1181,7 @@
         window.cancelAnimationFrame(dst.rafId);
         dst.rafId = 0;
       }
-      var bst = $(this).data('qGroupedBarsState');
+      var bst = $(this).data('qBarState');
       if (bst && bst.rafId) {
         window.cancelAnimationFrame(bst.rafId);
         bst.rafId = 0;

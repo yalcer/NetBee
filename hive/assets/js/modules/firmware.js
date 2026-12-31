@@ -586,9 +586,10 @@
         '</div>' +
 
         // Restore Confirmation Modal
-        '<div class="ui mini modal" id="q-restore-confirm-modal" role="dialog" aria-labelledby="q-rest-title">' +
+        '<div class="ui mini modal" id="q-restore-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="q-rest-title">' +
         '  <div class="header">' +
         '    <span class="q-modal-header-title" id="q-rest-title"><i data-lucide="alert-triangle" class="q-icon q-text-warning"></i><span>' + esc(tr('firmware.restore_modal_title', 'Restore Backup Archive?')) + '</span></span>' +
+        '    <i class="close icon" aria-label="' + esc(tr('common.close', 'Close')) + '"></i>' +
         '  </div>' +
         '  <div class="content">' +
         '    <p>' + esc(tr('firmware.restore_modal_prefix', 'Overwrite active router configuration with')) + ' <strong class="q-mono" id="q-rest-filename"></strong>? ' + esc(tr('firmware.restore_modal_suffix', 'After restoring, sign back in and reboot the router so all restored network, firewall, and DNS/DHCP settings take effect.')) + '</p>' +
@@ -767,6 +768,14 @@
         onConfirm: function () {
           state.otaUploading = true;
           state.otaUploadPct = 0;
+          var onUnloadOta = function (ev) {
+            if (!state.otaUploading) return;
+            ev.preventDefault();
+            ev.returnValue = '';
+            return '';
+          };
+          window.addEventListener('beforeunload', onUnloadOta);
+          var clearUnloadOta = function () { window.removeEventListener('beforeunload', onUnloadOta); };
           state.otaJob = null;
           renderOtaSection();
           var lastUploadRenderAt = 0;
@@ -780,6 +789,7 @@
               renderOtaSection();
             })
             .then(function (res) {
+              clearUnloadOta();
               if (!state.$root) return;
               state.otaUploading = false;
               state.otaJob = (res && res.job) || { state: 'installing', percent: 5, logs: [] };
@@ -787,6 +797,7 @@
               startOtaPolling();
             })
             .catch(function (err) {
+              clearUnloadOta();
               if (!state.$root) return;
               state.otaUploading = false;
               renderOtaSection();
@@ -1015,9 +1026,17 @@
             });
             Hive.api.request('/system/reboot', { method: 'POST' }).catch(function () { });
             if (Hive.store && Hive.store.discardStaged) Hive.store.discardStaged();
-            window.setTimeout(function () {
-              if (Hive.auth && typeof Hive.auth.handleUnauthorized === 'function') Hive.auth.handleUnauthorized(true);
-            }, 1200);
+            if (Hive.ui && typeof Hive.ui.showReconnectOverlay === 'function') {
+              Hive.ui.showReconnectOverlay({
+                title: tr('firmware.restored_rebooting_title', 'Backup Restored — Rebooting'),
+                subtitle: tr('firmware.restored_rebooting_msg', 'Configuration archive restored. Rebooting router now so all restored network, firewall, and DNS settings take effect...'),
+                initialDelayMs: 6000
+              });
+            } else {
+              window.setTimeout(function () {
+                if (Hive.auth && typeof Hive.auth.handleUnauthorized === 'function') Hive.auth.handleUnauthorized(true);
+              }, 1200);
+            }
             return;
           }
           Hive.ui.notify({

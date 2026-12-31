@@ -169,7 +169,7 @@
       '        </div>' +
       '      </div>' +
       '      <div class="field">' +
-      '        <div class="ui toggle checkbox" id="q-pf-loopback-chk"><input type="checkbox" id="q-pf-loopback" checked><label for="q-pf-loopback">' + esc(tr('nat.field_loopback', 'Enable NAT Loopback (Hairpin NAT)')) + ' <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('nat.loopback_tip', 'Allows devices inside your home LAN to connect to this forwarded service using your public WAN IP or DDNS domain name.')) + '" aria-label="' + esc(tr('nat.help_loopback_aria', 'Help: NAT Loopback')) + '">?</button></label></div>' +
+      '        <div style="display:inline-flex;align-items:center;gap:6px;"><div class="ui toggle checkbox" id="q-pf-loopback-chk"><input type="checkbox" id="q-pf-loopback" checked><label for="q-pf-loopback">' + esc(tr('nat.field_loopback', 'Enable NAT Loopback (Hairpin NAT)')) + '</label></div><button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('nat.loopback_tip', 'Allows devices inside your home LAN to connect to this forwarded service using your public WAN IP or DDNS domain name.')) + '" aria-label="' + esc(tr('nat.help_loopback_aria', 'Help: NAT Loopback')) + '">?</button></div>' +
       '      </div>' +
       '      <div class="field" style="margin-bottom:0;">' +
       '        <div class="ui toggle checkbox" id="q-pf-enabled-chk"><input type="checkbox" id="q-pf-enabled" checked><label for="q-pf-enabled">' + esc(tr('nat.field_enabled', 'Rule enabled (automatically allows inbound traffic to this port)')) + '</label></div>' +

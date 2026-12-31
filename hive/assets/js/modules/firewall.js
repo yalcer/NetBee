@@ -1011,16 +1011,20 @@
   }
 
   function openRawModal() {
-    $('#q-fw-raw-editor').val(tr('firewall.loading_raw', 'Loading advanced policy statements...'));
+    var $ed = $('#q-fw-raw-editor');
+    $ed.val('').attr('placeholder', tr('firewall.loading_raw', 'Loading advanced policy statements...')).prop('disabled', true);
+    $('#q-fw-raw-save-btn').addClass('disabled').prop('disabled', true);
     $('#q-fw-ruleset-pre').text(tr('firewall.select_ruleset_tab', 'Select tab to inspect active kernel ruleset...'));
     Hive.ui.openModal('#q-fw-raw-modal');
     Hive.services.firewall
       .getRaw()
       .then(function (res) {
-        $('#q-fw-raw-editor').val((res && res.content) || '');
+        $ed.prop('disabled', false).val((res && res.content) || '');
+        $('#q-fw-raw-save-btn').removeClass('disabled').prop('disabled', false);
       })
       .catch(function (err) {
-        $('#q-fw-raw-editor').val(tr('firewall.raw_read_err', { error: (err.message || err) }, '# Error reading custom drop-in: {error}'));
+        $ed.prop('disabled', false).val(tr('firewall.raw_read_err', { error: (err.message || err) }, '# Error reading custom drop-in: {error}'));
+        $('#q-fw-raw-save-btn').removeClass('disabled').prop('disabled', false);
       });
   }
 

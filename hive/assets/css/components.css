@@ -123,7 +123,7 @@ a.q-kpi-card:hover {
 
 @keyframes qRuleFlash {
   0% {
-    background-color: var(--q-primary-soft);
+    background-color: rgba(234, 175, 36, 0.30);
     box-shadow: inset 4px 0 0 var(--q-primary);
   }
   100% {
@@ -763,7 +763,7 @@ a.q-kpi-card:hover {
 
 .q-sim-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--q-space-3);
   align-items: end;
 }

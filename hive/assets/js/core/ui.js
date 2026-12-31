@@ -182,6 +182,13 @@
 
   var tabInkResizeTimer = 0;
   $(document)
+    .off('click.qHelpTipGuard')
+    .on('click.qHelpTipGuard', '.q-help-tip', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+  $(document)
     .off('click.qTabInk')
     .on('click.qTabInk', '.ui.secondary.pointing.menu > .item', function () {
       var menuEl = this.parentNode;
@@ -258,20 +265,28 @@
 
       if (isPrimaryTabs && Hive.router && typeof Hive.router.getQueryParam === 'function') {
         var savedTab = Hive.router.getQueryParam('tab');
-        if (savedTab && $items.filter(function () { return $(this).attr('data-tab') === savedTab; }).length) {
+        var $savedItem = savedTab ? $items.filter(function () { return $(this).attr('data-tab') === savedTab; }) : $();
+        if ($savedItem.length) {
           $items.tab('change tab', savedTab);
+          window.requestAnimationFrame(function () {
+            if ($savedItem[0] && typeof $savedItem[0].scrollIntoView === 'function') {
+              $savedItem[0].scrollIntoView({ block: 'nearest', inline: 'center' });
+            }
+          });
         }
       }
+    });
 
-      if ($menu.closest('.q-zone-tabs-bar').length) {
-        var menuEl = $menu[0];
-        $menu.off('scroll.qTabFade').on('scroll.qTabFade', function () {
-          updateTabScrollAffordance(menuEl);
-        });
-        window.requestAnimationFrame(function () {
-          updateTabScrollAffordance(menuEl);
-        });
-      }
+    // Bind horizontal scroll fade affordances on ALL .q-zone-tabs-bar menus (including Firewall data-chain & Logs manual-init)
+    $root.find('.q-zone-tabs-bar .ui.secondary.pointing.menu').each(function () {
+      var menuEl = this;
+      var $m = $(menuEl);
+      $m.off('scroll.qTabFade').on('scroll.qTabFade', function () {
+        updateTabScrollAffordance(menuEl);
+      });
+      window.requestAnimationFrame(function () {
+        updateTabScrollAffordance(menuEl);
+      });
     });
 
     // Progress bars outside inactive tabs
@@ -319,6 +334,14 @@
     if (forceScroll) {
       tableEl.classList.add('q-table-scroll', 'unstackable');
       tableEl.classList.remove('q-table-cards');
+      var scrollBody = tableEl.tBodies && tableEl.tBodies[0];
+      var isEmptyScroll = Boolean(
+        scrollBody &&
+        scrollBody.rows.length === 1 &&
+        scrollBody.rows[0].cells.length === 1 &&
+        scrollBody.rows[0].cells[0].colSpan > 1
+      );
+      tableEl.classList.toggle('is-empty-scroll', isEmptyScroll);
       if (wrap) {
         wrap.classList.add('is-scroll-table');
         wrap.classList.remove('is-card-table');
@@ -359,9 +382,13 @@
           if (cell.getAttribute('data-label') !== lbl) {
             cell.setAttribute('data-label', lbl);
           }
+          var thEl = ths[c];
           var isActionCol =
+            (thEl && thEl.getAttribute('data-q-col') === 'actions') ||
+            cell.getAttribute('data-q-col') === 'actions' ||
+            Boolean(cell.querySelector('.q-row-actions')) ||
             ACTION_HEADER_RE.test(lbl) ||
-            (c === cells.length - 1 && Boolean(cell.querySelector('.q-row-actions, .ui.button')));
+            (c === cells.length - 1 && Boolean(cell.querySelector('.ui.button, a.ui.button')));
           cell.classList.toggle('q-td-actions', isActionCol);
 
           // Wrap cell children in .q-td-val once so flex card rows always align label left / value right

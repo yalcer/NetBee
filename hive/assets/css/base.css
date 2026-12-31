@@ -79,6 +79,25 @@ samp,
   font-variant-numeric: tabular-nums;
 }
 
+/* JetBrains Mono WOFF2 axis is 400..600; clamp strong weight to 600 to prevent synthetic faux-bold on 1x DPR 1080p */
+strong.q-mono,
+.q-mono strong {
+  font-weight: var(--q-weight-semibold);
+}
+
+/* Enforce tabular numerals across all live-updating telemetry counters */
+.q-gauge-val-primary,
+.q-gauge-val-live,
+.q-donut-center-val,
+.q-chart-axis-text,
+.q-gateway-metric-val,
+.q-staged-dock-count,
+.q-order-badge,
+.q-diff-time,
+.q-ab-stat-val {
+  font-variant-numeric: tabular-nums;
+}
+
 code:not(pre code) {
   font-size: 0.9em;
   padding: 2px 6px;

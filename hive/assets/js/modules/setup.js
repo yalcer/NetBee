@@ -1004,6 +1004,45 @@
         $('#q-wiz-wanping-chk').checkbox(bwp ? 'set checked' : 'set unchecked');
       }
 
+      try {
+        var rawDraft = window.sessionStorage.getItem('hive.setup.draft');
+        if (rawDraft) {
+          window.sessionStorage.removeItem('hive.setup.draft');
+          var dr = JSON.parse(rawDraft);
+          if (dr && typeof dr === 'object') {
+            if (dr.hostname) {
+              state.form.hostname = dr.hostname;
+              $('#q-wiz-hostname').val(dr.hostname);
+              $('#q-wiz-fqdn-preview').text(dr.hostname + '.lan');
+            }
+            if (dr.timezone) {
+              state.form.timezone = dr.timezone;
+              $('#q-wiz-tz-dd').dropdown('set selected', dr.timezone);
+            }
+            if (dr.wanChoice) {
+              state.form.wanChoice = dr.wanChoice;
+              syncWanChoiceUI();
+            }
+            if (typeof dr.vlanEnabled === 'boolean') {
+              state.form.vlanEnabled = dr.vlanEnabled;
+              $('#q-wiz-vlan-en-chk').checkbox(dr.vlanEnabled ? 'set checked' : 'set unchecked');
+            }
+            if (dr.vlanId) {
+              state.form.vlanId = dr.vlanId;
+              $('#q-wiz-vlan-id').val(dr.vlanId);
+            }
+            if (typeof dr.blockWanPing === 'boolean') {
+              state.form.blockWanPing = dr.blockWanPing;
+              $('#q-wiz-wanping-chk').checkbox(dr.blockWanPing ? 'set checked' : 'set unchecked');
+            }
+            if (typeof dr.step === 'number' && dr.step >= 0 && dr.step <= 3) {
+              state.maxVisited = Math.max(state.maxVisited, dr.step);
+              goToStep(dr.step);
+            }
+          }
+        }
+      } catch (e) {}
+
       renderWanHardwareBanner();
       if (state.step === 3) renderReviewSummary();
     });
@@ -1047,7 +1086,7 @@
     $('#q-wiz-sync-root-chk').checkbox('set checked');
     $('#q-wiz-tz-dd').dropdown({ fullTextSearch: true });
     renderSetupLangMenu(null);
-    $('#q-wiz-lang-dd').dropdown({ action: 'hide', transition: 'fade down', duration: 140 });
+    $('#q-wiz-lang-dd').dropdown({ action: 'nothing', transition: 'fade down', duration: 140 });
     updatePasswordMeter();
     goToStep(0);
     hydrateWizardData(token);
@@ -1072,9 +1111,25 @@
       });
     });
 
+    function saveWizardDraftBeforeReload() {
+      try {
+        window.sessionStorage.setItem('hive.setup.draft', JSON.stringify({
+          step: state.step || 0,
+          hostname: $.trim($('#q-wiz-hostname').val() || ''),
+          timezone: $('#q-wiz-tz-dd').dropdown('get value') || '',
+          wanChoice: state.form && state.form.wanChoice ? state.form.wanChoice : '',
+          vlanEnabled: $('#q-wiz-vlan-en-chk input').is(':checked'),
+          vlanId: $.trim($('#q-wiz-vlan-id').val() || ''),
+          blockWanPing: $('#q-wiz-wanping-chk input').is(':checked')
+        }));
+      } catch (e) {}
+    }
+
     $container.on('click.qSetup', '[data-wiz-lang-use]', function () {
       var code = $(this).attr('data-wiz-lang-use');
       if (!code || (Hive.i18n && Hive.i18n.getLang() === code)) return;
+      $('#q-wiz-lang-dd').dropdown('hide');
+      saveWizardDraftBeforeReload();
       Hive.services.i18n.setActive(code).then(function () {
         Hive.i18n.reloadWithLanguage();
       }).catch(function (err) {
@@ -1085,6 +1140,8 @@
     $container.on('click.qSetup', '[data-wiz-lang-install]', function () {
       var code = $(this).attr('data-wiz-lang-install');
       if (!code) return;
+      $('#q-wiz-lang-dd').dropdown('hide');
+      saveWizardDraftBeforeReload();
       Hive.ui.notify({ title: tr('i18n.downloading_title', 'Downloading Language Pack'), message: tr('i18n.reloading_msg', 'Applying selected language and reloading Hive…'), type: 'info', displayTime: 4000 });
       Hive.services.i18n.install(code, true).then(function () {
         Hive.i18n.reloadWithLanguage();
