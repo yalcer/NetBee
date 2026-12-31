@@ -1538,6 +1538,70 @@
     return Hive.store.getState();
   }
 
+  var coreRefreshInFlight = null;
+
+  /**
+   * Lightweight live refresh of core router slices (interfaces, WAN, routes,
+   * IPv6, gateways, system overview) without clobbering staged edits.
+   */
+  function refreshCore() {
+    if (coreRefreshInFlight) {
+      return coreRefreshInFlight;
+    }
+    coreRefreshInFlight = Hive.api
+      .request('/bootstrap', { method: 'GET', timeoutMs: 8000 })
+      .then(function (bundle) {
+        if (bundle && (bundle.overview || bundle.interfaces || bundle.lan || bundle.wan)) {
+          return [
+            bundle.overview || null,
+            bundle.interfaces || null,
+            bundle.lan || null,
+            bundle.wan || null,
+            bundle.routes || null,
+            bundle.firewall || null,
+            bundle.ipv6 || null
+          ];
+        }
+        return null;
+      })
+      .catch(function (err) {
+        // Fallback to individual endpoints only if /bootstrap is missing on an older netbeed
+        if (err && (err.status === 404 || err.status === 501)) {
+          return Promise.all([
+            safeGet('/system/overview'),
+            safeGet('/network/interfaces'),
+            safeGet('/network/lan'),
+            safeGet('/network/wan'),
+            safeGet('/network/routes'),
+            safeGet('/firewall/config'),
+            safeGet('/services/ipv6')
+          ]);
+        }
+        throw err;
+      })
+      .then(function (res) {
+        if (!res) return Hive.store.getState();
+        var st = hydrateSlices(
+          {
+            sysOv: res[0],
+            netIfs: res[1],
+            lanRes: res[2],
+            wanRes: res[3],
+            routesRes: res[4],
+            fwRes: res[5],
+            ipv6Res: res[6]
+          },
+          'core-refresh'
+        );
+        domainHydrated.core = domainHydrated.core || res.some(Boolean);
+        return st;
+      })
+      .finally(function () {
+        coreRefreshInFlight = null;
+      });
+    return coreRefreshInFlight;
+  }
+
   /**
    * Fast initial login bootstrap: fetches ONLY 6 lightweight local endpoints
    * so post-login renders immediately, warming vnStat asynchronously.
@@ -2533,6 +2597,7 @@
   Hive.services = {
     bootstrapAll: bootstrapAll,
     bootstrapCore: bootstrapCore,
+    refreshCore: refreshCore,
     ensureDomain: ensureDomain,
 
     system: {

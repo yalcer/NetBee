@@ -542,6 +542,15 @@
 
     state.stateListener = function (e) {
       var reason = e && e.detail ? e.detail.reason : '';
+      if (reason === 'core-refresh') {
+        var modalOpen = $('.ui.modal.active, .ui.modal.visible').length > 0;
+        var activeEl = document.activeElement;
+        var editingInput = activeEl && /^(INPUT|TEXTAREA|SELECT)$/i.test(activeEl.tagName || '');
+        if (!modalOpen && !editingInput) {
+          loadAndRender();
+        }
+        return;
+      }
       if (Hive.store.isRuntimeOnlyReason(reason)) return;
       if (reason === 'inline-toggle') {
         state.staticRoutes = JSON.parse(JSON.stringify(Hive.store.getState().staticRoutes || []));

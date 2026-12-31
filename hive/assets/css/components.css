@@ -1519,5 +1519,108 @@ details[open] > :not(summary),
   pointer-events: none;
 }
 
+/* Global Router / LAN Disconnect Sticky Banner */
+@keyframes qOfflinePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.85); }
+}
+
+.q-offline-banner {
+  position: sticky;
+  top: var(--q-topbar-h);
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 20px;
+  background-color: var(--q-danger-soft);
+  border-bottom: 1px solid var(--q-danger-border);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--q-danger-text);
+  animation: qDetailsOpen 180ms var(--q-ease-out);
+}
+
+.q-offline-banner[hidden] {
+  display: none !important;
+}
+
+.q-offline-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.q-offline-banner-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--q-radius-sm);
+  background-color: var(--q-surface);
+  border: 1px solid var(--q-danger-border);
+  color: var(--q-danger-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.q-offline-banner-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.q-offline-banner-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: var(--q-weight-semibold);
+  color: var(--q-danger-text);
+}
+
+.q-offline-pulse {
+  animation: qOfflinePulse 1.4s ease-in-out infinite;
+}
+
+.q-offline-banner-msg {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--q-text);
+}
+
+.q-offline-banner-meta {
+  font-size: 11.5px;
+  color: var(--q-text-secondary);
+}
+
+.q-offline-retry-btn {
+  flex: 0 0 auto;
+}
+
+.q-router-offline [data-q-wan-chip],
+.q-router-offline [data-q-wan-chip-mobile] {
+  opacity: 0.45;
+}
+
+@media (max-width: 768px) {
+  .q-offline-banner {
+    padding: 10px 14px;
+    flex-wrap: wrap;
+  }
+  .q-offline-retry-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
 
 

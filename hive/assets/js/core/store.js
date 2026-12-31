@@ -1294,7 +1294,8 @@
     'domain-sqm': true,
     'domain-vpn': true,
     'domain-settings': true,
-    'domain-access': true
+    'domain-access': true,
+    'core-refresh': true
   };
 
   function isRuntimeOnlyReason(reason) {

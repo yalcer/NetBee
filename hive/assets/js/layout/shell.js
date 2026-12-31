@@ -14,6 +14,17 @@
 
   var sseSource = null;
   var sseReconnectTimer = null;
+  var sseWatchdogTimer = null;
+  var lastSseActivityAt = 0;
+  var lastNetSig = '';
+  var lastSseIfaceKeys = '';
+  var wanSyncTimer = null;
+  var lastCoreRefreshAt = 0;
+  var routerOffline = false;
+  var routerOfflineSince = 0;
+  var offlineProbeTimer = null;
+  var offlineTickTimer = null;
+  var healthProbeInFlight = false;
   var rollbackInterval = null;
   var rollbackExpiresMs = 0;
   var activeRollbackExpiresAt = '';
@@ -544,12 +555,186 @@
     Hive.ui.openModal('#q-staged-modal');
   }
 
-  /* ---- Live SSE Telemetry Stream (/api/v1/system/stream) ---- */
+  /* ---- Live SSE Telemetry Stream (/api/v1/system/stream), WAN Sync & LAN Disconnect Watchdog ---- */
+
+  function isReconnectOverlayOpen() {
+    return $('#q-reconnect-overlay').length > 0;
+  }
+
+  function clearWanSyncTimer() {
+    if (wanSyncTimer) {
+      window.clearTimeout(wanSyncTimer);
+      wanSyncTimer = null;
+    }
+  }
+
+  function clearOfflineTimers() {
+    if (offlineProbeTimer) {
+      window.clearTimeout(offlineProbeTimer);
+      offlineProbeTimer = null;
+    }
+    if (offlineTickTimer) {
+      window.clearInterval(offlineTickTimer);
+      offlineTickTimer = null;
+    }
+  }
+
+  function updateOfflineStatusLine() {
+    if (!routerOffline) return;
+    var elapsedSec = Math.max(0, Math.floor((Date.now() - routerOfflineSince) / 1000));
+    $('#q-offline-status').text(tr('ui.recon_checking_sec', { sec: elapsedSec }, 'Checking router availability… ({sec}s elapsed)'));
+  }
+
+  function setRouterOffline(offline) {
+    var next = Boolean(offline);
+    if (next && isReconnectOverlayOpen()) {
+      return;
+    }
+    if (next === routerOffline) {
+      if (next) updateOfflineStatusLine();
+      return;
+    }
+    routerOffline = next;
+    var $banner = $('#q-offline-banner');
+    if (next) {
+      routerOfflineSince = Date.now();
+      clearWanSyncTimer();
+      stopTelemetryStream();
+      $('#q-app-shell').addClass('q-router-offline');
+      $('[data-q-stream-dot]').removeClass('is-success is-warning').addClass('is-danger');
+      $('#q-ov-sim-badge').html('<span class="q-status-dot is-danger"></span>' + safeEscape(tr('common.offline', 'Offline')));
+      updateOfflineStatusLine();
+      $banner.removeAttr('hidden');
+      if (Hive.icons && $banner[0]) Hive.icons.render($banner[0]);
+      if (!offlineTickTimer) {
+        offlineTickTimer = window.setInterval(updateOfflineStatusLine, 1000);
+      }
+    } else {
+      routerOfflineSince = 0;
+      clearOfflineTimers();
+      $('#q-app-shell').removeClass('q-router-offline');
+      $banner.attr('hidden', true);
+      $('#q-offline-status').text('');
+      $('#q-offline-retry-btn').removeClass('loading disabled');
+    }
+  }
+
+  function scheduleWanSync() {
+    clearWanSyncTimer();
+    if (document.hidden || routerOffline || !Hive.auth || !Hive.auth.isAuthenticated()) return;
+    var st = Hive.store ? Hive.store.getState() : null;
+    var wanEntry = st ? pickActiveWanEntry(st) : null;
+    var wanUp = st ? isWanOnline(st, wanEntry) : false;
+    // Fast 5s cadence while WAN is offline/recovering; gentle 20s cadence while WAN is online
+    var delayMs = wanUp ? 20000 : 5000;
+    wanSyncTimer = window.setTimeout(function () {
+      wanSyncTimer = null;
+      triggerCoreRefresh(false);
+    }, delayMs);
+  }
+
+  function triggerCoreRefresh(force) {
+    if (document.hidden || routerOffline || isReconnectOverlayOpen() || !Hive.auth || !Hive.auth.isAuthenticated()) return;
+    if (!Hive.services || typeof Hive.services.refreshCore !== 'function') return;
+    var now = Date.now();
+    if (!force && now - lastCoreRefreshAt < 1500) {
+      scheduleWanSync();
+      return;
+    }
+    lastCoreRefreshAt = now;
+    Hive.services
+      .refreshCore()
+      .catch(function () {})
+      .finally(function () {
+        scheduleWanSync();
+      });
+  }
+
+  function scheduleOfflineProbe(delayMs) {
+    if (offlineProbeTimer) {
+      window.clearTimeout(offlineProbeTimer);
+      offlineProbeTimer = null;
+    }
+    if (!routerOffline || document.hidden || !Hive.auth || !Hive.auth.isAuthenticated()) return;
+    offlineProbeTimer = window.setTimeout(function () {
+      offlineProbeTimer = null;
+      probeRouterHealth({ auto: true });
+    }, Math.max(1000, Number(delayMs || 3000)));
+  }
+
+  function probeRouterHealth(opts) {
+    opts = opts || {};
+    if (!Hive.auth || !Hive.auth.isAuthenticated() || isReconnectOverlayOpen()) return;
+    if (healthProbeInFlight) return;
+    healthProbeInFlight = true;
+
+    var $retryBtn = opts.manual ? $('#q-offline-retry-btn').addClass('loading disabled') : $();
+    var controller = typeof window.AbortController === 'function' ? new window.AbortController() : null;
+    var timeoutId = null;
+    var fetchOpts = { method: 'GET', cache: 'no-store', credentials: 'same-origin' };
+    if (controller) {
+      fetchOpts.signal = controller.signal;
+      timeoutId = window.setTimeout(function () {
+        try { controller.abort(); } catch (e) {}
+      }, 2500);
+    }
+
+    window.fetch('/api/v1/health?_=' + Date.now(), fetchOpts)
+      .then(function (resp) {
+        if (timeoutId) { window.clearTimeout(timeoutId); timeoutId = null; }
+        if (!resp || !resp.ok) {
+          throw new Error('HTTP ' + (resp ? resp.status : 0));
+        }
+        return true;
+      })
+      .then(function () {
+        if (!Hive.auth || !Hive.auth.isAuthenticated()) return;
+        var wasOffline = routerOffline;
+        return Hive.auth.checkSession({ timeoutMs: 4000, suppressOfflineSignal: true }).then(function (sess) {
+          if (sess && sess.authenticated) {
+            if (wasOffline) {
+              setRouterOffline(false);
+              if (Hive.ui && Hive.ui.notify) {
+                Hive.ui.notify({
+                  title: tr('common.online', 'Online'),
+                  message: tr('ui.recon_back_online', 'Router is back online! Reconnecting…'),
+                  type: 'success',
+                  displayTime: 3500
+                });
+              }
+            }
+            if (!sseSource && !document.hidden) {
+              startTelemetryStream();
+            }
+            triggerCoreRefresh(true);
+          } else {
+            setRouterOffline(false);
+            if (typeof Hive.auth.handleUnauthorized === 'function') {
+              Hive.auth.handleUnauthorized(true);
+            }
+          }
+        });
+      })
+      .catch(function () {
+        if (timeoutId) { window.clearTimeout(timeoutId); timeoutId = null; }
+        if (!Hive.auth || !Hive.auth.isAuthenticated() || isReconnectOverlayOpen()) return;
+        setRouterOffline(true);
+        scheduleOfflineProbe(3000);
+      })
+      .finally(function () {
+        healthProbeInFlight = false;
+        if ($retryBtn.length) $retryBtn.removeClass('loading disabled');
+      });
+  }
 
   function stopTelemetryStream() {
     if (sseReconnectTimer) {
       window.clearTimeout(sseReconnectTimer);
       sseReconnectTimer = null;
+    }
+    if (sseWatchdogTimer) {
+      window.clearInterval(sseWatchdogTimer);
+      sseWatchdogTimer = null;
     }
     if (sseSource) {
       try {
@@ -561,7 +746,7 @@
 
   function startTelemetryStream() {
     stopTelemetryStream();
-    if (document.hidden || !window.EventSource || !Hive.auth || !Hive.auth.isAuthenticated()) return;
+    if (document.hidden || routerOffline || !window.EventSource || !Hive.auth || !Hive.auth.isAuthenticated()) return;
 
     try {
       sseSource = new window.EventSource('/api/v1/system/stream');
@@ -569,12 +754,27 @@
       return;
     }
 
+    lastSseActivityAt = Date.now();
+    sseWatchdogTimer = window.setInterval(function () {
+      if (document.hidden || routerOffline || !Hive.auth || !Hive.auth.isAuthenticated()) return;
+      if (lastSseActivityAt && (Date.now() - lastSseActivityAt) >= 6500) {
+        // Missed 3 consecutive 2-second SSE frames (e.g. half-open TCP after router power-off or LAN cable pull)
+        stopTelemetryStream();
+        probeRouterHealth({ reason: 'watchdog' });
+      }
+    }, 2000);
+
     sseSource.onopen = function () {
+      lastSseActivityAt = Date.now();
+      if (routerOffline) setRouterOffline(false);
       $('[data-q-stream-dot]').removeClass('is-warning is-danger').addClass('is-success');
       $('#q-ov-sim-badge').html('<span class="q-status-dot is-success"></span>' + safeEscape(tr('shell.live_telemetry', 'Live Telemetry')));
+      scheduleWanSync();
     };
 
     sseSource.onmessage = function (ev) {
+      lastSseActivityAt = Date.now();
+      if (routerOffline) setRouterOffline(false);
       if (!ev || !ev.data || !Hive.store) return;
       var frame = null;
       try {
@@ -582,6 +782,25 @@
       } catch (e) {
         return;
       }
+
+      var shouldRefreshCore = false;
+      if (typeof frame.net_sig === 'string' && frame.net_sig) {
+        if (lastNetSig && frame.net_sig !== lastNetSig) {
+          shouldRefreshCore = true;
+        }
+        lastNetSig = frame.net_sig;
+      }
+
+      var rates = frame.interfaces || {};
+      var ifaceKeys = Object.keys(rates).sort().join(',');
+      if (ifaceKeys) {
+        if (lastSseIfaceKeys && ifaceKeys !== lastSseIfaceKeys) {
+          shouldRefreshCore = true;
+        }
+        lastSseIfaceKeys = ifaceKeys;
+      }
+
+      var wanTrafficActive = false;
       Hive.store.updateTelemetry(function (sys, st) {
         sys.cpuPercent = Number(Number(frame.cpu_pct || 0).toFixed(1));
         sys.cpuSampled = true;
@@ -599,7 +818,6 @@
         if (frame.ext_5v !== undefined) sys.ext5v = frame.ext_5v;
         if (frame.conntrack_count !== undefined) sys.statesActive = Number(frame.conntrack_count);
 
-        var rates = frame.interfaces || {};
         var wanDev = (sys.gateways && sys.gateways[0] && sys.gateways[0].iface) || (st.wanConfig && st.wanConfig.interface) || 'eth1';
         if (rates.ppp0 && (st.wanConfig.mode === 'pppoe' || st.wanConfig.mode === 'ont_vlan')) {
           wanDev = 'ppp0';
@@ -607,6 +825,9 @@
         var wanRate = rates[wanDev] || rates[st.wanConfig.interface] || { rx_bps: 0, tx_bps: 0 };
         var wanRxMbps = Number((((Number(wanRate.rx_bps) || 0) * 8) / 1e6).toFixed(4));
         var wanTxMbps = Number((((Number(wanRate.tx_bps) || 0) * 8) / 1e6).toFixed(4));
+        if (wanRxMbps > 0.005 || wanTxMbps > 0.005) {
+          wanTrafficActive = true;
+        }
 
         var nowLabel = Hive.format ? Hive.format.clockNow() : '';
         if (!Array.isArray(sys.throughput['15m'])) sys.throughput['15m'] = [];
@@ -632,6 +853,16 @@
           }
         });
       });
+
+      if (!shouldRefreshCore && wanTrafficActive && Hive.store) {
+        var curSt = Hive.store.getState();
+        if (!isWanOnline(curSt, pickActiveWanEntry(curSt))) {
+          shouldRefreshCore = true;
+        }
+      }
+      if (shouldRefreshCore) {
+        triggerCoreRefresh(false);
+      }
     };
 
     sseSource.onerror = function () {
@@ -639,22 +870,7 @@
       $('#q-ov-sim-badge').html('<span class="q-status-dot is-warning"></span>' + safeEscape(tr('shell.reconnecting', 'Reconnecting...')));
       stopTelemetryStream();
       if (Hive.auth && Hive.auth.isAuthenticated()) {
-        sseReconnectTimer = window.setTimeout(function () {
-          if (!Hive.auth || !Hive.auth.isAuthenticated()) return;
-          if (typeof Hive.auth.checkSession === 'function') {
-            Hive.auth.checkSession().then(function (ok) {
-              if (ok) {
-                startTelemetryStream();
-              } else if (typeof Hive.auth.handleUnauthorized === 'function') {
-                Hive.auth.handleUnauthorized(true);
-              }
-            }).catch(function () {
-              sseReconnectTimer = window.setTimeout(startTelemetryStream, 6000);
-            });
-          } else {
-            startTelemetryStream();
-          }
-        }, 4000);
+        probeRouterHealth({ reason: 'sse-error' });
       }
     };
   }
@@ -668,6 +884,8 @@
 
   function showLoginScreen(errMessage) {
     stopTelemetryStream();
+    clearWanSyncTimer();
+    setRouterOffline(false);
     clearRollbackTimer();
     resetLoginPasswordInput();
     $('#q-app-shell').attr('hidden', true);
@@ -730,6 +948,7 @@
       .then(function () {
         syncHostnameDisplay();
         syncStagedIndicator();
+        scheduleWanSync();
 
         // Prefetch high-frequency module bundles during browser idle time
         var scheduleIdle = window.requestIdleCallback || function (cb) { return window.setTimeout(cb, 1200); };
@@ -1536,9 +1755,39 @@
       if (!Hive.auth || !Hive.auth.isAuthenticated()) return;
       if (document.hidden) {
         stopTelemetryStream();
-      } else if (!sseSource) {
-        startTelemetryStream();
+        clearWanSyncTimer();
+        clearOfflineTimers();
+      } else if (routerOffline) {
+        probeRouterHealth({ reason: 'visibility' });
+      } else {
+        if (!sseSource) startTelemetryStream();
+        triggerCoreRefresh(true);
       }
+    });
+
+    // Immediate LAN / Router disconnect & recovery detection
+    $(document).on('click', '#q-offline-retry-btn', function () {
+      probeRouterHealth({ manual: true });
+    });
+
+    window.addEventListener('offline', function () {
+      if (!Hive.auth || !Hive.auth.isAuthenticated()) return;
+      setRouterOffline(true);
+      scheduleOfflineProbe(3000);
+    });
+
+    window.addEventListener('online', function () {
+      if (!Hive.auth || !Hive.auth.isAuthenticated()) return;
+      if (routerOffline) {
+        probeRouterHealth({ reason: 'browser-online' });
+      } else {
+        triggerCoreRefresh(true);
+      }
+    });
+
+    window.addEventListener('hive:networkerror', function () {
+      if (!Hive.auth || !Hive.auth.isAuthenticated() || routerOffline || document.hidden) return;
+      probeRouterHealth({ reason: 'api-error' });
     });
 
     window.addEventListener('beforeunload', function (e) {

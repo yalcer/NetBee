@@ -264,6 +264,29 @@
         </div>
       </header>
 
+      <!-- Live Router / LAN Connection Lost Banner -->
+      <div class="q-offline-banner" id="q-offline-banner" role="alert" aria-live="assertive" hidden>
+        <div class="q-offline-banner-main">
+          <span class="q-offline-banner-icon" aria-hidden="true">
+            <i data-lucide="wifi-off" class="q-icon q-icon-sm"></i>
+          </span>
+          <div class="q-offline-banner-copy">
+            <div class="q-offline-banner-title">
+              <span class="q-status-dot is-danger q-offline-pulse" aria-hidden="true"></span>
+              <span id="q-offline-title" data-i18n="ui.reconnecting_title">Reconnecting to Router</span>
+            </div>
+            <div class="q-offline-banner-msg">
+              <span id="q-offline-desc" data-i18n="login.api_unreachable">Unable to reach router API. Please check your connection and try again.</span>
+              <span class="q-offline-banner-meta q-mono" id="q-offline-status"></span>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="ui mini secondary button q-offline-retry-btn" id="q-offline-retry-btn">
+          <i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i>
+          <span data-i18n="ui.check_now">Check Now</span>
+        </button>
+      </div>
+
       <!-- Main Workspace -->
       <main id="main-content" class="q-main-content" tabindex="-1">
         <!-- Active Module Mount Target (All 17 Routes + Setup Wizard) -->

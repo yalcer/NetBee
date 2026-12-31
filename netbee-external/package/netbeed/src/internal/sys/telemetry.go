@@ -6,6 +6,9 @@ package sys
 
 import (
 	"bytes"
+	"fmt"
+	"hash/fnv"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -814,6 +817,69 @@ func ReadAllNetCounters() map[string]NetCounters {
 		}
 	}
 	return res
+}
+
+// ReadNetworkStateFingerprint computes a fast, zero-subprocess fingerprint of
+// interface operational state, IPv4/global-IPv6 addresses, and default IPv4
+// routes so SSE subscribers immediately detect WAN link/IP/PPPoE transitions.
+func ReadNetworkStateFingerprint() string {
+	h := fnv.New64a()
+	ifaces, err := net.Interfaces()
+	if err == nil {
+		sort.Slice(ifaces, func(i, j int) bool { return ifaces[i].Name < ifaces[j].Name })
+		for _, ifc := range ifaces {
+			if ifc.Flags&net.FlagLoopback != 0 || strings.HasPrefix(ifc.Name, "ifb") {
+				continue
+			}
+			up := 0
+			if ifc.Flags&net.FlagUp != 0 {
+				up = 1
+			}
+			running := 0
+			if ifc.Flags&net.FlagRunning != 0 {
+				running = 1
+			}
+			_, _ = fmt.Fprintf(h, "if:%s:%d:%d", ifc.Name, up, running)
+			if addrs, aErr := ifc.Addrs(); aErr == nil && len(addrs) > 0 {
+				strs := make([]string, 0, len(addrs))
+				for _, a := range addrs {
+					var ip net.IP
+					switch v := a.(type) {
+					case *net.IPNet:
+						ip = v.IP
+					case *net.IPAddr:
+						ip = v.IP
+					}
+					if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+						continue
+					}
+					strs = append(strs, a.String())
+				}
+				sort.Strings(strs)
+				for _, s := range strs {
+					_, _ = fmt.Fprintf(h, ",%s", s)
+				}
+			}
+			_, _ = h.Write([]byte{'\n'})
+		}
+	}
+	if data, rErr := os.ReadFile("/proc/net/route"); rErr == nil {
+		var defRoutes []string
+		for idx, line := range strings.Split(string(data), "\n") {
+			if idx == 0 {
+				continue
+			}
+			fields := strings.Fields(line)
+			if len(fields) >= 4 && fields[1] == "00000000" {
+				defRoutes = append(defRoutes, fields[0]+":"+fields[2]+":"+fields[3])
+			}
+		}
+		sort.Strings(defRoutes)
+		for _, dr := range defRoutes {
+			_, _ = fmt.Fprintf(h, "gw:%s\n", dr)
+		}
+	}
+	return fmt.Sprintf("%016x", h.Sum64())
 }
 
 type CPUTimes struct {

@@ -294,9 +294,10 @@
     setRootPasswordDefault: function (val) {
       sessionState.rootPasswordDefault = Boolean(val);
     },
-    checkSession: function () {
+    checkSession: function (opts) {
+      var reqOpts = Object.assign({ method: 'GET', skipAuthRedirect: true }, opts || {});
       return Hive.api
-        .request('/auth/me', { method: 'GET', skipAuthRedirect: true })
+        .request('/auth/me', reqOpts)
         .then(function (data) {
           return applySessionPayload(data);
         })
@@ -390,9 +391,24 @@
 
       return window.fetch(url, fetchOpts)
         .catch(function (err) {
-          if (err && err.name === 'AbortError') {
+          if (timeoutId) { window.clearTimeout(timeoutId); timeoutId = null; }
+          var isTimeout = Boolean(err && err.name === 'AbortError');
+          if (!opts.suppressOfflineSignal && typeof window.dispatchEvent === 'function') {
+            try {
+              window.dispatchEvent(new CustomEvent('hive:networkerror', {
+                detail: { endpoint: endpoint, timeout: isTimeout }
+              }));
+            } catch (e) {}
+          }
+          if (isTimeout) {
             var _t = Hive.i18n ? Hive.i18n.t : function (_k, _p, fb) { return fb || _k; };
-          throw new Error(_t('api.timeout', { sec: Math.round(timeoutMs / 1000) }, 'Request timed out after {sec}s — router may be reloading.'));
+            var timeoutErr = new Error(_t('api.timeout', { sec: Math.round(timeoutMs / 1000) }, 'Request timed out after {sec}s — router may be reloading.'));
+            timeoutErr.isNetworkError = true;
+            timeoutErr.isTimeout = true;
+            throw timeoutErr;
+          }
+          if (err && typeof err === 'object') {
+            err.isNetworkError = true;
           }
           throw err;
         })

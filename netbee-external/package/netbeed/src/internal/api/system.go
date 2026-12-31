@@ -475,6 +475,7 @@ func (h *telemetryHub) loop() {
 				"power_watts":     lt.PowerWatts,
 				"ext_5v":          lt.Ext5V,
 				"conntrack_count": lt.ConntrackCount,
+				"net_sig":         sys.ReadNetworkStateFingerprint(),
 				"interfaces":      rates,
 			}
 			if b, err := json.Marshal(frame); err == nil {
