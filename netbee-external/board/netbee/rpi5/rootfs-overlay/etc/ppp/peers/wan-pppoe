@@ -1,4 +1,4 @@
-# NetBee OS - PPPoE WAN Peer Configuration (rewritten by netbeed when PPPoE is configured)
+# NetBeeRF - PPPoE WAN Peer Configuration (rewritten by netbeed when PPPoE is configured)
 plugin pppoe.so eth1
 #user "isp-username@isp.com"
 noauth

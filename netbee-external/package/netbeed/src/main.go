@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 //
-// netbeed — NetBee OS Control Plane Daemon
+// netbeed — NetBeeRF Control Plane Daemon
 
 package main
 
@@ -51,7 +51,7 @@ func certCoversAutoLANIP(certPath string, targetIP net.IP) bool {
 		return false
 	}
 	// Never overwrite a custom user-supplied TLS certificate
-	isAutoCert := len(cert.Issuer.Organization) == 1 && cert.Issuer.Organization[0] == "NetBee OS" && cert.Subject.CommonName == "netbee.lan"
+	isAutoCert := len(cert.Issuer.Organization) == 1 && cert.Issuer.Organization[0] == "NetBeeRF" && cert.Subject.CommonName == "netbee.lan"
 	if !isAutoCert {
 		return true
 	}

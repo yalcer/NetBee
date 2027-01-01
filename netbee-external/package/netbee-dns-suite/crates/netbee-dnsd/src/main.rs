@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! `netbee-dnsd` — Headless zero-crate Rust DNS resolver, AdBlock filtering
-//! engine, and DoT/DoH server for NetBee OS.
+//! engine, and DoT/DoH server for NetBeeRF.
 
 mod cache;
 mod config;

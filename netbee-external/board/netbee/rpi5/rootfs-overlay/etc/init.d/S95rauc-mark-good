@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - RAUC Post-Boot Health Verification & Automatic Tryboot Rollback
+# NetBeeRF - RAUC Post-Boot Health Verification & Automatic Tryboot Rollback
 # Runs asynchronously after netbeed starts:
 #   - Confirms the active A/B slot as "good" (committing tryboot -> permanent [all])
 #     only after netbeed answers /api/v1/health AND LAN networking has an IPv4 address.

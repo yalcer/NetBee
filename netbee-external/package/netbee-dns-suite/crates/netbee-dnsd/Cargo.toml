@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 [package]
 name = "netbee-dnsd"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Headless zero-crate Rust DNS resolver, AdBlock filtering engine, and DoT/DoH server for NetBee OS"
+description = "Headless zero-crate Rust DNS resolver, AdBlock filtering engine, and DoT/DoH server for NetBeeRF"
 
 [dependencies]
 netbee-ipc = { path = "../netbee-ipc" }

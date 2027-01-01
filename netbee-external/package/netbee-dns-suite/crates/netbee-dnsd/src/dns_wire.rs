@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! RFC 1035 / 6891 (EDNS0) / 4035 (DNSSEC DO/AD/CD) / 7871 (ECS) DNS wire
 //! packet parser, mutator, and response synthesizer.

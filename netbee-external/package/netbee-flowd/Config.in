@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 config BR2_PACKAGE_NETBEE_FLOWD
 	bool "netbee-flowd"
@@ -12,7 +12,7 @@ config BR2_PACKAGE_NETBEE_FLOWD
 	depends on BR2_TOOLCHAIN_HEADERS_AT_LEAST_4_13 # libbpf
 	select BR2_PACKAGE_LIBBPF
 	help
-	  NetBee OS Smart QoS & Per-Device Live Flow Telemetry Daemon.
+	  NetBeeRF Smart QoS & Per-Device Live Flow Telemetry Daemon.
 	  Loads zero-copy TC eBPF classifiers on LAN (eth0) for real-time
 	  per-device throughput/tin accounting and heuristic DSCP/CAKE
 	  traffic classification, exposed over /run/netbee-flowd.sock.

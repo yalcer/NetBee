@@ -1,4 +1,4 @@
-# NetBee OS - BusyBox Configuration Fragment
+# NetBeeRF - BusyBox Configuration Fragment
 # Enable chpasswd (SHA-512), stat (-c format), tar gzip (-z), and HTTPS wget
 CONFIG_CHPASSWD=y
 CONFIG_STAT=y

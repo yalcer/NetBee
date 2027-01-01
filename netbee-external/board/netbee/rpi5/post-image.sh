@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - Raspberry Pi 5 A/B GPT SD Card & RAUC Boot-Tar Post-Image Builder
+# NetBeeRF - Raspberry Pi 5 A/B GPT SD Card & RAUC Boot-Tar Post-Image Builder
 set -euo pipefail
 
 BOARD_DIR="$(cd "$(dirname "$0")" && pwd)"

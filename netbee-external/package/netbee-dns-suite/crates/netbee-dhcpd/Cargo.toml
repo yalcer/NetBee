@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 [package]
 name = "netbee-dhcpd"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Standalone headless RFC 2131/2132 LAN DHCP server with live DNS IPC for NetBee OS"
+description = "Standalone headless RFC 2131/2132 LAN DHCP server with live DNS IPC for NetBeeRF"
 
 [dependencies]
 netbee-ipc = { path = "../netbee-ipc" }

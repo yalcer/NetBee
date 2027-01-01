@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 set -u
 set -e
@@ -9,13 +9,13 @@ set -e
 BOARD_DIR="$(cd "$(dirname "$0")" && pwd)"
 NETBEE_VER="${NETBEE_VERSION:-0.5.0}"
 
-# Stamp NetBee OS identity into /usr/lib/os-release and /etc/netbee-release
+# Stamp NetBeeRF identity into /usr/lib/os-release and /etc/netbee-release
 cat > "${TARGET_DIR}/usr/lib/os-release" <<EOF
-NAME="NetBee OS"
+NAME="NetBeeRF"
 ID=netbee
 VERSION="${NETBEE_VER}"
 VERSION_ID="${NETBEE_VER}"
-PRETTY_NAME="NetBee OS ${NETBEE_VER} (Raspberry Pi 5)"
+PRETTY_NAME="NetBeeRF ${NETBEE_VER} (Raspberry Pi 5)"
 HOME_URL="https://github.com/yalcer/NetBee"
 BOARD="rpi5"
 ARCH="aarch64"
@@ -23,7 +23,7 @@ BUILDROOT_VERSION="2026.11"
 EOF
 
 cat > "${TARGET_DIR}/etc/netbee-release" <<EOF
-NetBee OS ${NETBEE_VER} (ARM64 / Raspberry Pi 5 Hardened Firewall & Router)
+NetBeeRF ${NETBEE_VER} (ARM64 / Raspberry Pi 5 Hardened Firewall & Router)
 EOF
 
 # Record UTC build epoch so RTC-less first boot never starts at 1970 (protects DoH TLS, Local CA & WireGuard)

@@ -1,7 +1,7 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — System Overview (#/overview/system)
    Live SSE telemetry, RPi 5 hardware health, vnStat + live WAN throughput.
@@ -516,7 +516,7 @@
     state.$root.find('#q-ov-hostname').text(sys.hostname || 'netbee');
     state.$root.find('#q-ov-ifaces-sub').text(tr('overview.ifaces_snapshot_sub', 'Live LAN, WAN, and WireGuard link snapshot') + ' · ' + lanDev + ' / ' + wanDev + ' / wg0');
     state.$root.find('#q-ov-wan-chart-title').text(tr('overview.wan_throughput', 'WAN Throughput') + ' (' + wanDev + ')');
-    state.$root.find('#q-ov-fw-ver').text(sys.firmware || 'NetBee OS');
+    state.$root.find('#q-ov-fw-ver').text(sys.firmware || 'NetBeeRF');
     state.$root.find('#q-ov-kern-ver').text(sys.kernel || 'Linux aarch64');
     state.$root.find('#q-ov-offload-badge').html(
       fwCfg.offloadActive

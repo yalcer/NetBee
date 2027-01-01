@@ -1,14 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - Unified Router Operator CLI
+# NetBeeRF - Unified Router Operator CLI
 set -eu
 
 usage() {
 	cat <<EOF
-NetBee OS Router CLI (netbee-cli)
+NetBeeRF Router CLI (netbee-cli)
 
 Read / Diagnostics Commands:
   status                        Show hardware, interface, route & service summary
@@ -20,7 +20,7 @@ Read / Diagnostics Commands:
   services                      List status of all router daemons
   logs [lines]                  Show recent system syslog lines (default: 50)
   users                         List interactive OS accounts & SSH key counts
-  version                       Show NetBee OS release metadata
+  version                       Show NetBeeRF release metadata
 
 Administration Commands (require root):
   passwd [args...]              Update Web UI & OS ('root') passwords
@@ -211,7 +211,7 @@ case "$sub" in
 		exec /usr/sbin/netbee-factory-reset "$@"
 		;;
 	version)
-		cat /etc/os-release 2>/dev/null || echo "NetBee OS"
+		cat /etc/os-release 2>/dev/null || echo "NetBeeRF"
 		;;
 	-h|--help|help)
 		usage

@@ -1,10 +1,10 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — System Module: Backup & System Image (#/system/firmware)
-   NetBee OS Running Image / Storage Summary, Backup Inspector & Factory Reset
+   NetBeeRF Running Image / Storage Summary, Backup Inspector & Factory Reset
    ========================================================================== */
 (function (window, $) {
   'use strict';
@@ -384,7 +384,7 @@
       : (ota.ab_mode ? tr('firmware.ab_rollback_armed', 'A/B rollback armed') : tr('firmware.standard_layout', 'Standard layout'));
 
     state.$root.find('#q-fw-kpis').html(
-      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('firmware.kpi_os_version', 'OS Version')) + '</span><span class="ui mini label q-status-success">' + esc(tr('common.active', 'Active')) + '</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(sys.firmware || 'NetBee OS') + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.model || 'Raspberry Pi 5') + '</span></div></div>' +
+      '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('firmware.kpi_os_version', 'OS Version')) + '</span><span class="ui mini label q-status-success">' + esc(tr('common.active', 'Active')) + '</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(sys.firmware || 'NetBeeRF') + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.model || 'Raspberry Pi 5') + '</span></div></div>' +
       '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('firmware.kpi_boot_slot', 'Boot Slot')) + '</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(slotVal) + '</div><div class="q-kpi-sub"><span>' + esc(slotSub) + '</span></div></div>' +
       '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('firmware.kpi_kernel', 'Kernel')) + '</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(sys.kernel || 'Linux aarch64') + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.arch || 'aarch64') + '</span></div></div>' +
       '<div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('firmware.kpi_uptime', 'Uptime')) + '</span></div><div class="q-kpi-value" style="font-size:18px;">' + esc(fmt.uptime(sys.uptimeSeconds || 0)) + '</div><div class="q-kpi-sub"><span class="q-mono">' + esc(sys.fqdn || 'netbee.lan') + '</span></div></div>'
@@ -556,7 +556,7 @@
         '  <div class="q-card q-fw-license-card">' +
         '    <div class="q-card-header">' +
         '      <div>' +
-        '        <h2 class="q-card-title"><i data-lucide="scale" class="q-icon q-text-accent"></i><span>NetBee OS &amp; Hive</span></h2>' +
+        '        <h2 class="q-card-title"><i data-lucide="scale" class="q-icon q-text-accent"></i><span>NetBeeRF &amp; Hive</span></h2>' +
         '        <p class="q-card-subtitle">' + esc(tr('firmware.license_subtitle', 'Open-source license & third-party software notices.')) + '</p>' +
         '      </div>' +
         '      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
@@ -846,7 +846,7 @@
     $container.on('click.qFirmware', '#q-ota-reboot-btn', function () {
       Hive.ui.confirm({
         title: tr('firmware.ota_reboot_confirm_title', 'Reboot Into Updated Slot?'),
-        message: tr('firmware.ota_reboot_confirm_msg', 'Reboot NetBee OS into the newly installed system slot? If the new version fails to start cleanly, the router automatically rolls back to the previous slot.'),
+        message: tr('firmware.ota_reboot_confirm_msg', 'Reboot NetBeeRF into the newly installed system slot? If the new version fails to start cleanly, the router automatically rolls back to the previous slot.'),
         confirmText: tr('firmware.btn_reboot_now', 'Reboot Now'),
         danger: false,
         onConfirm: function () {
@@ -857,7 +857,7 @@
             .then(function (res) {
               Hive.ui.showReconnectOverlay({
                 title: tr('firmware.ota_rebooting_title', { mode: (res && res.mode) || 'tryboot' }, 'Rebooting Into Updated Slot ({mode})'),
-                message: (res && res.message) || tr('firmware.ota_rebooting_msg', 'NetBee OS is booting into the updated A/B firmware slot. If startup fails, it automatically rolls back to the previous slot.'),
+                message: (res && res.message) || tr('firmware.ota_rebooting_msg', 'NetBeeRF is booting into the updated A/B firmware slot. If startup fails, it automatically rolls back to the previous slot.'),
                 targetUrl: window.location.origin + '/',
                 waitBeforePollMs: 10000,
                 maxWaitMs: 240000

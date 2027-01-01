@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! Minimal, safe-wrapped OpenSSL 3 FFI layer (`libssl.so.3` / `libcrypto.so.3`)
 //! for DoT/DoH upstream clients, HTTPS filter list fetches, DoT/DoH TLS server
 //! listeners, and X.509 certificate validation (`tls/validate`).
 //!
-//! Uses NetBee OS's already-hardened system OpenSSL 3 library (SSLv3 and weak
+//! Uses NetBeeRF's already-hardened system OpenSSL 3 library (SSLv3 and weak
 //! ciphers disabled at Buildroot compile time) with zero Rust TLS crate bloat.
 
 use std::ffi::{c_char, c_int, c_long, c_uchar, c_uint, c_ulong, c_void, CStr, CString};

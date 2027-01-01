@@ -1,4 +1,4 @@
-# NetBee OS Network Interfaces
+# NetBeeRF Network Interfaces
 # eth0 : Built-in Raspberry Pi 5 Gigabit Ethernet (LAN)
 # eth1 : USB-Ethernet or PCIe Ethernet Adapter (WAN)
 

@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - Persistent /data Partition Binder (A/B OTA Config Preservation)
+# NetBeeRF - Persistent /data Partition Binder (A/B OTA Config Preservation)
 # Runs before network, firewall, netbee-dhcpd, netbee-dnsd, SSH, and netbeed so all router
 # state lives on /data (LABEL=netbee-data / /dev/mmcblk0p6) and survives A <-> B RAUC upgrades.
 # Also safely expands /dev/mmcblk0p6 offline BEFORE mounting on first boot.
@@ -86,7 +86,7 @@ expand_data_offline_if_needed() {
 }
 
 # Headless emergency recovery: placing an empty FACTORY_RESET (or FACTORY_RESET.txt) file
-# on the SD card's FAT32 autoboot/boot partition resets NetBee OS cleanly to factory defaults
+# on the SD card's FAT32 autoboot/boot partition resets NetBeeRF cleanly to factory defaults
 # on next boot without needing SSH, keyboard, or monitor.
 check_headless_factory_reset() {
 	triggered=0

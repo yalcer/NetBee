@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! Fixed-memory hourly/daily DNS statistics engine with debounced atomic
 //! persistence (`/var/lib/netbee-dns/stats.json`).

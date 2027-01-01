@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - Lightweight Local Diagnostic Telemetry Store & Reader
+# NetBeeRF - Lightweight Local Diagnostic Telemetry Store & Reader
 # Collects boot/OTA slot failures, rollback triggers, service crashes, and
 # critical warnings into a single size-capped ring-buffered JSONL log so issues
 # can be diagnosed from one place with negligible microSD and CPU overhead.

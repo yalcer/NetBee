@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 package api
 
@@ -983,7 +983,7 @@ func RenderPacketSteeringConf(mode string) string {
 	if mode != "enabled" && mode != "all_cpus" && mode != "disabled" {
 		mode = "enabled"
 	}
-	return fmt.Sprintf("# Managed by NetBee OS (netbeed)\nMODE=%q\nFLOW_ENTRIES=32768\n", mode)
+	return fmt.Sprintf("# Managed by NetBeeRF (netbeed)\nMODE=%q\nFLOW_ENTRIES=32768\n", mode)
 }
 
 func readProcInt(path string, def int) int {
@@ -1017,7 +1017,7 @@ func RenderRouterSysctlConf(c RouterSysctlConfig) string {
 		return 0
 	}
 	return fmt.Sprintf(
-		"# Managed by NetBee OS (netbeed) - Router & Firewall Kernel Parameters\n"+
+		"# Managed by NetBeeRF (netbeed) - Router & Firewall Kernel Parameters\n"+
 			"kernel.panic = 3\n"+
 			"kernel.printk = 7 4 1 7\n"+
 			"kernel.kptr_restrict = 2\n"+
@@ -1130,7 +1130,7 @@ func (s *Server) handleSetSysctl(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "config": req})
 }
 
-const defaultRCLocalContent = "#!/bin/sh\n# NetBee OS - Local Startup Script (/etc/rc.local)\n# Commands placed here run at the end of system boot via /etc/init.d/S99local.\n\nexit 0\n"
+const defaultRCLocalContent = "#!/bin/sh\n# NetBeeRF - Local Startup Script (/etc/rc.local)\n# Commands placed here run at the end of system boot via /etc/init.d/S99local.\n\nexit 0\n"
 
 func (s *Server) handleGetRCLocal(w http.ResponseWriter, r *http.Request) {
 	p := s.rcLocalPath()
@@ -1263,7 +1263,7 @@ func (s *Server) handleGetTLS(w http.ResponseWriter, r *http.Request) {
 	if dnsNames == nil {
 		dnsNames = []string{}
 	}
-	isAuto := len(cert.Issuer.Organization) == 1 && cert.Issuer.Organization[0] == "NetBee OS" && cert.Subject.CommonName == "netbee.lan"
+	isAuto := len(cert.Issuer.Organization) == 1 && cert.Issuer.Organization[0] == "NetBeeRF" && cert.Subject.CommonName == "netbee.lan"
 	caPresent, caSubject, caFp, caNotAfter := readLocalCAMetadata(s.Cfg.TLSDIR)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"present":               true,
@@ -1374,7 +1374,7 @@ func (s *Server) refreshAutoTLSForLANIP(lanIP string) {
 	if err != nil {
 		return
 	}
-	isNetBeeManaged := len(cert.Subject.Organization) > 0 && cert.Subject.Organization[0] == "NetBee OS"
+	isNetBeeManaged := len(cert.Subject.Organization) > 0 && cert.Subject.Organization[0] == "NetBeeRF"
 	if !isNetBeeManaged {
 		return
 	}
@@ -1430,8 +1430,8 @@ func ensureLocalRootCA(tlsDir string) (*x509.Certificate, *ecdsa.PrivateKey, []b
 	caTpl := x509.Certificate{
 		SerialNumber: serial,
 		Subject: pkix.Name{
-			CommonName:   "NetBee OS Local Root CA (" + shortID + ")",
-			Organization: []string{"NetBee OS"},
+			CommonName:   "NetBeeRF Local Root CA (" + shortID + ")",
+			Organization: []string{"NetBeeRF"},
 		},
 		NotBefore:             notBefore,
 		NotAfter:              notAfter,
@@ -1483,7 +1483,7 @@ func IsAutoManagedTLSCert(certPath string) bool {
 	if err != nil {
 		return false
 	}
-	return len(cert.Issuer.Organization) == 1 && cert.Issuer.Organization[0] == "NetBee OS" && cert.Subject.CommonName == "netbee.lan"
+	return len(cert.Issuer.Organization) == 1 && cert.Issuer.Organization[0] == "NetBeeRF" && cert.Subject.CommonName == "netbee.lan"
 }
 
 func GenerateSelfSignedTLS(tlsDir, lanIP string) (string, string, error) {
@@ -1553,7 +1553,7 @@ func GenerateSelfSignedTLSForHost(tlsDir, lanIP, extraHost string) (string, stri
 		SerialNumber: serial,
 		Subject: pkix.Name{
 			CommonName:   "netbee.lan",
-			Organization: []string{"NetBee OS"},
+			Organization: []string{"NetBeeRF"},
 		},
 		NotBefore:             notBefore,
 		NotAfter:              notAfter,
@@ -1605,7 +1605,7 @@ func (s *Server) handleDeleteTLS(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,
 		"auto_self_signed": true,
-		"message":          "reverted to NetBee OS automatic self-signed ECDSA certificate",
+		"message":          "reverted to NetBeeRF automatic self-signed ECDSA certificate",
 	})
 }
 

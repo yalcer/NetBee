@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="hive/assets/img/favicon.svg" alt="NetBee OS Logo" width="88" height="88" />
+<img src="hive/assets/img/favicon.svg" alt="NetBeeRF Logo" width="88" height="88" />
 
-# NetBee OS
+# NetBeeRF
 
 **Hardened Gigabit & 2.5GbE Firewall / Router OS for Raspberry Pi 5**  
 *Linux `nftables` + eBPF + CAKE · Pure-Rust DNS/DHCP · Go `netbeed` Control Plane · 100% Offline **Hive** UI*
@@ -18,7 +18,7 @@
 </div>
 
 <p align="center">
-  <img src="assets/screenshots/hive-overview-split.png" alt="NetBee OS 0.5.0 — Hive Web UI (Dark Honey & Light Honey Themes, 1920x1080)" width="100%" />
+  <img src="assets/screenshots/hive-overview-split.png" alt="NetBeeRF 0.5.0 — Hive Web UI (Dark Honey & Light Honey Themes, 1920x1080)" width="100%" />
   <sub><strong>Hive</strong> — 100% offline responsive web console with <strong>Dark Honey</strong> &amp; <strong>Light Honey</strong> themes, 2-second SSE live telemetry, instant disconnect detection, and on-demand multi-language packs.</sub>
 </p>
 
@@ -26,7 +26,7 @@
 
 ## Highlights
 
-**NetBee OS** turns a Raspberry Pi 5 into a dedicated, zero-cloud home router and stateful firewall built cleanly on an untouched upstream **Buildroot 2026.11** tree (`BR2_EXTERNAL`).
+**NetBeeRF** turns a Raspberry Pi 5 into a dedicated, zero-cloud home router and stateful firewall built cleanly on an untouched upstream **Buildroot 2026.11** tree (`BR2_EXTERNAL`).
 
 | Area | What's Built In |
 | :--- | :--- |
@@ -43,10 +43,10 @@
 
 Flash a prebuilt image to get a running router in minutes — no Linux compilation required.
 
-1. Download `netbee-os-<version>-rpi5.img.xz` and `SHA256SUMS` from [**GitHub Releases**](https://github.com/yalcer/NetBee/releases) and verify with `sha256sum -c SHA256SUMS`.
+1. Download `netbeerf-<version>-rpi5.img.xz` and `SHA256SUMS` from [**GitHub Releases**](https://github.com/yalcer/NetBee/releases) and verify with `sha256sum -c SHA256SUMS`.
 2. Flash to a **16 GB+** high-endurance microSD card using **Raspberry Pi Imager** (*Choose OS → Use custom*, skip OS customisation) or:
    ```bash
-   xzcat netbee-os-*.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
+   xzcat netbeerf-*.img.xz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync
    ```
 3. Wire your **ISP modem / Fiber ONT** to the USB 3.0 or PCIe WAN adapter (`eth1`) and your **switch / Wi-Fi Access Point** to the built-in Raspberry Pi 5 port (`eth0`).
 4. Power on, open **`https://192.168.10.1`**, sign in with **`admin` / `netbee`**, and complete the 4-step **First-Boot Setup Wizard**.
@@ -70,7 +70,7 @@ Flash a prebuilt image to get a running router in minutes — no Linux compilati
 flowchart LR
     ONT["ISP Modem / Fiber ONT"] <-->|"DHCP · Static · VLAN · PPPoE"| WAN["WAN (eth1 / ppp0)"]
 
-    subgraph RPI5["Raspberry Pi 5 — NetBee OS"]
+    subgraph RPI5["Raspberry Pi 5 — NetBeeRF"]
         direction TB
         subgraph KERNEL["Linux Kernel Data Plane (Cortex-A76 x4 · RPS/XPS)"]
             WAN <--> FLOW["eBPF Flow Classifier + CAKE SQM"]
@@ -128,7 +128,7 @@ make bundle            # Optional: signed output/images/netbee-*.raucb OTA updat
 
 ### Virtual Router Lab (QEMU ARM64)
 
-Test the entire NetBee OS stack — **Hive**, `netbeed`, `netbee-dnsd`, `netbee-dhcpd`, `nftables`, and SSH — on any PC with `qemu-system-aarch64` (`output/images/rootfs.ext4` stays untouched via a temporary copy-on-write overlay):
+Test the entire NetBeeRF stack — **Hive**, `netbeed`, `netbee-dnsd`, `netbee-dhcpd`, `nftables`, and SSH — on any PC with `qemu-system-aarch64` (`output/images/rootfs.ext4` stays untouched via a temporary copy-on-write overlay):
 
 ```bash
 make qemu
@@ -224,6 +224,6 @@ NetBee/
 
 ## License & Trademarks
 
-- **License**: **NetBee OS**, **`netbeed`**, **`netbee-dns-suite`**, **`netbee-flowd`**, and **Hive** are licensed under **`AGPL-3.0-only`** — see [`LICENSE`](LICENSE). Under AGPL-3.0 Section 13, modified versions exposed over a network (including pre-flashed devices) must provide Corresponding Source.
+- **License**: **NetBeeRF**, **`netbeed`**, **`netbee-dns-suite`**, **`netbee-flowd`**, and **Hive** are licensed under **`AGPL-3.0-only`** — see [`LICENSE`](LICENSE). Under AGPL-3.0 Section 13, modified versions exposed over a network (including pre-flashed devices) must provide Corresponding Source.
 - **Third-Party Software**: Upstream OS and vendored components remain under their respective licenses — see [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). Run `make legal-info` when distributing prebuilt binaries.
-- **Trademarks**: Pursuant to AGPL-3.0 Section 7(e), the license does not grant trademark rights to **"NetBee"**, **"NetBee OS"**, or **"Hive"** — see [`NOTICE`](NOTICE).
+- **Trademarks**: Pursuant to AGPL-3.0 Section 7(e), the license does not grant trademark rights to **"NetBee"**, **"NetBeeRF"**, or **"Hive"** — see [`NOTICE`](NOTICE).

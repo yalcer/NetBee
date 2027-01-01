@@ -1,4 +1,4 @@
-# NetBee OS - Linux Kernel Fragment for Raspberry Pi 5 Router / Firewall / PPPoE
+# NetBeeRF - Linux Kernel Fragment for Raspberry Pi 5 Router / Firewall / PPPoE
 
 # --- Core Netfilter, IPv6 & nftables ---
 CONFIG_IPV6=y

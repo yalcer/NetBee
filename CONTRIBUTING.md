@@ -1,6 +1,6 @@
-# Contributing to NetBee OS
+# Contributing to NetBeeRF
 
-Thank you for your interest in improving **NetBee OS** and **Hive**!
+Thank you for your interest in improving **NetBeeRF** and **Hive**!
 
 ## Architecture Guardrails
 
@@ -32,4 +32,4 @@ done
 
 ## Licensing
 
-All contributions to NetBee OS, `netbeed`, Hive, and `netbee-external/` are licensed under **`AGPL-3.0-only`**. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) for details.
+All contributions to NetBeeRF, `netbeed`, Hive, and `netbee-external/` are licensed under **`AGPL-3.0-only`**. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) for details.

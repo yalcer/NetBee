@@ -5,7 +5,7 @@
  | |\  |  __/ |_| |_) |  __/  __/ |_| |___) |
  |_| \_|\___|\__|____/ \___|\___|\___/|____/
 
- NetBee OS - Hardened Raspberry Pi 5 Firewall & Router
+ NetBeeRF - Hardened Raspberry Pi 5 Firewall & Router
  Kernel: \s \r (\m) on \l
  Hive Web UI : https://192.168.10.1  (or https://netbee.lan)
  Ports       : eth0 = LAN (192.168.10.1/24)  |  eth1 = WAN

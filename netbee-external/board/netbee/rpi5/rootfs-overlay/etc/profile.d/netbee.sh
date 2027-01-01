@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - Interactive Shell Profile, Router Aliases & Login Summary
+# NetBeeRF - Interactive Shell Profile, Router Aliases & Login Summary
 export PATH="/bin:/sbin:/usr/bin:/usr/sbin"
 
 case "$-" in
@@ -56,7 +56,7 @@ case "$-" in
 			_nb_wan_ip="$(ip -4 -o addr show dev ppp0 2>/dev/null | awk '{print $4; exit}')"
 			[ -z "$_nb_wan_ip" ] && [ -n "$_nb_wan_logical" ] && _nb_wan_ip="$(ip -4 -o addr show dev "$_nb_wan_logical" 2>/dev/null | awk '{print $4; exit}')"
 			[ -z "$_nb_wan_ip" ] && _nb_wan_ip="$(ip -4 -o addr show dev "$_nb_wan_if" 2>/dev/null | awk '{print $4; exit}')"
-			_nb_ver="NetBee OS"
+			_nb_ver="NetBeeRF"
 			if [ -r /etc/os-release ]; then
 				_nb_ver="$(awk -F= '$1=="PRETTY_NAME"{gsub(/"/,"",$2); print $2}' /etc/os-release)"
 			fi

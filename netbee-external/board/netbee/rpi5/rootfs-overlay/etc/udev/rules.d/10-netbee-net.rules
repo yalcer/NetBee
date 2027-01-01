@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - WAN Hotplug Hook
+# NetBeeRF - WAN Hotplug Hook
 # Built-in RPi 5 RP1 Ethernet (macb=y) always probes first as eth0 (LAN),
 # while external USB/PCIe NICs load as modules (=m) for WAN.
 # Trigger vnstat & offload/SQM automatically when the configured WAN NIC is hotplugged.

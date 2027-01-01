@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 package api
 
@@ -900,7 +900,7 @@ func resolveRoutedDeviceMACs(ips []string) []string {
 // RenderWireGuardClientNFT generates /etc/nftables.d/15-wg-client.nft for wg1 NAT (IPv4/IPv6), DNS leak prevention, forwarding, MSS clamping, and Kill Switch.
 func RenderWireGuardClientNFT(wgc config.WireGuardClientState, selectedMACs ...[]string) string {
 	var b strings.Builder
-	b.WriteString("# Managed by NetBee OS (netbeed) - WireGuard Client (wg1) NAT, DNS & Kill Switch\n")
+	b.WriteString("# Managed by NetBeeRF (netbeed) - WireGuard Client (wg1) NAT, DNS & Kill Switch\n")
 	if !wgc.Enabled {
 		return b.String()
 	}

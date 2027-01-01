@@ -1,7 +1,7 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — Core Internationalization (LTR i18n) Engine
    Built-in English ("en") is always available offline with zero disk overhead.

@@ -3,7 +3,7 @@ name = "netbee-flowd"
 version = "0.5.0"
 edition = "2021"
 license = "AGPL-3.0-only"
-description = "NetBee OS zero-copy eBPF Smart QoS and per-device live flow telemetry daemon"
+description = "NetBeeRF zero-copy eBPF Smart QoS and per-device live flow telemetry daemon"
 
 [profile.release]
 opt-level = "s"

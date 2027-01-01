@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! Zero-crate HTTPS/HTTP filter subscription fetcher using hardened OpenSSL 3
 //! and bootstrap DNS resolution (avoiding circular `/etc/resolv.conf` loops).

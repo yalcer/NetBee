@@ -1,7 +1,7 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — Centralized Fomantic-UI Initializer & Component Helpers
    ========================================================================== */
@@ -801,7 +801,7 @@
     var sameOrigin = targetOrigin === window.location.origin;
 
     var title = String(opts.title || tr('ui.reconnecting_title', 'Reconnecting to Router'));
-    var message = String(opts.message || tr('ui.reconnecting_msg', 'NetBee OS is restarting. This page will automatically reconnect once the router is back online.'));
+    var message = String(opts.message || tr('ui.reconnecting_msg', 'NetBeeRF is restarting. This page will automatically reconnect once the router is back online.'));
     var waitBeforePollMs = Math.max(0, Number(opts.waitBeforePollMs !== undefined ? opts.waitBeforePollMs : 8000));
     var pollIntervalMs = Math.max(1500, Number(opts.pollIntervalMs || 2500));
     var maxWaitMs = Math.max(30000, Number(opts.maxWaitMs || 180000));

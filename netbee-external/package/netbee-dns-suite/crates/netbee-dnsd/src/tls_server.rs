@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! Inbound DNS-over-TLS (`:853`) and DNS-over-HTTPS (`https://*/dns-query`)
 //! server listeners powered by OpenSSL 3, plus PEM/base64 helpers and Apple
 //! `.mobileconfig` XML plist generation.
 //!
-//! DoQ (DNS-over-QUIC) is intentionally excluded per NetBee OS architecture.
+//! DoQ (DNS-over-QUIC) is intentionally excluded per NetBeeRF architecture.
 
 use std::fs;
 use std::io::{self, Read};
@@ -87,7 +87,7 @@ pub fn tls_status_json(tls: &TlsConfig, info: &CertValidationInfo) -> JsonValue 
     o.insert("force_https", tls.force_https.into());
     o.insert("port_https", (tls.port_https as u32).into());
     o.insert("port_dns_over_tls", (tls.port_dns_over_tls as u32).into());
-    // DoQ is permanently disabled in NetBee OS.
+    // DoQ is permanently disabled in NetBeeRF.
     o.insert("port_dns_over_quic", 0i64.into());
     o.insert("serve_plain_dns", true.into());
     o.insert("certificate_path", tls.certificate_path.clone().into());
@@ -173,7 +173,7 @@ pub fn build_apple_mobileconfig(
       <dict>
 {settings_xml}      </dict>
       <key>PayloadDescription</key>
-      <string>Configures NetBee OS {proto_label} encrypted DNS</string>
+      <string>Configures NetBeeRF {proto_label} encrypted DNS</string>
       <key>PayloadDisplayName</key>
       <string>NetBee {proto_label} ({clean_host})</string>
       <key>PayloadIdentifier</key>
@@ -187,9 +187,9 @@ pub fn build_apple_mobileconfig(
     </dict>
   </array>
   <key>PayloadDescription</key>
-  <string>Adds NetBee OS {proto_label} encrypted DNS to this device</string>
+  <string>Adds NetBeeRF {proto_label} encrypted DNS to this device</string>
   <key>PayloadDisplayName</key>
-  <string>NetBee OS {proto_label}</string>
+  <string>NetBeeRF {proto_label}</string>
   <key>PayloadIdentifier</key>
   <string>org.netbee.dns.{protocol}.profile</string>
   <key>PayloadRemovalDisallowed</key>

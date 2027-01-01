@@ -1,6 +1,6 @@
 # `netbeed` REST & SSE API Reference
 
-`netbeed` is the lightweight, single-binary Go management daemon for **NetBee OS**.
+`netbeed` is the lightweight, single-binary Go management daemon for **NetBeeRF**.
 It listens on `:443` (HTTPS, with `:80` → HTTPS redirect) and serves any static frontend placed in `/usr/share/netbee/web/` (with SPA fallback to `index.html`).
 
 In QEMU (`make qemu`), the API is forwarded to `https://127.0.0.1:8443`.

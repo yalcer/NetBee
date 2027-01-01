@@ -1,6 +1,6 @@
-SIL Open Font License 1.1 — Vendored Fonts in NetBee OS / Hive
+SIL Open Font License 1.1 — Vendored Fonts in NetBeeRF / Hive
 
-This license applies to the following font files bundled in NetBee OS:
+This license applies to the following font files bundled in NetBeeRF:
   - Inter (hive/assets/vendor/fonts/inter-*.woff2)
     Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
     Reserved Font Name: "Inter"

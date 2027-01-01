@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - Safe Appliance Factory Reset Utility
+# NetBeeRF - Safe Appliance Factory Reset Utility
 # Restores persistent router, firewall, VPN, SSH & Web API state to hardened defaults.
 
 set -eu
@@ -46,7 +46,7 @@ fi
 
 if [ "$CONFIRMED" -ne 1 ]; then
 	echo "WARNING: This will erase all custom network, firewall, WireGuard, SSH & Web UI settings"
-	echo "         and restore NetBee OS factory defaults (LAN 192.168.10.1/24, password 'netbee')."
+	echo "         and restore NetBeeRF factory defaults (LAN 192.168.10.1/24, password 'netbee')."
 	printf "Type 'RESET' to continue: "
 	IFS= read -r ans || ans=""
 	if [ "$ans" != "RESET" ]; then
@@ -98,7 +98,7 @@ rm -f \
 rm -rf /etc/wireguard/* /etc/netbee/scripts /etc/netbee/.rollback /var/lib/netbee-dns/* /var/lib/netbee-dhcp/* /var/lib/vnstat/* /var/lib/vnstat/.[!.]* /data/telemetry /var/lib/netbee/telemetry /data/i18n /var/lib/netbee/i18n 2>/dev/null || true
 rm -f /data/ota/*.raucb 2>/dev/null || true
 
-echo "Restoring hardened NetBee OS factory defaults..."
+echo "Restoring hardened NetBeeRF factory defaults..."
 printf "netbee\n" > /etc/hostname
 hostname netbee 2>/dev/null || true
 
@@ -118,7 +118,7 @@ EOF
 
 cat > /etc/rc.local <<'EOF'
 #!/bin/sh
-# NetBee OS - Local Startup Script (/etc/rc.local)
+# NetBeeRF - Local Startup Script (/etc/rc.local)
 # Commands placed here run at the end of system boot via /etc/init.d/S99local.
 
 exit 0
@@ -143,7 +143,7 @@ iface eth1 inet manual
 EOF
 
 cat > /etc/dhcpcd.conf <<'EOF'
-# NetBee OS - WAN DHCPv4 Client Configuration (IPv6-PD disabled by default)
+# NetBeeRF - WAN DHCPv4 Client Configuration (IPv6-PD disabled by default)
 denyinterfaces eth0 lo wg* ifb* ppp*
 nohook resolv.conf
 noipv4ll
@@ -162,7 +162,7 @@ slaac private
 EOF
 
 cat > /etc/chrony.conf <<'EOF'
-# NetBee OS - Chrony NTP Client & Local LAN Time Server
+# NetBeeRF - Chrony NTP Client & Local LAN Time Server
 server 162.159.200.1 iburst
 server 162.159.200.123 iburst
 pool time.cloudflare.com iburst
@@ -179,7 +179,7 @@ if [ -f /usr/share/netbee/defaults/99-netbee-router.conf ]; then
 	cp -f /usr/share/netbee/defaults/99-netbee-router.conf /etc/sysctl.d/99-netbee-router.conf
 else
 cat > /etc/sysctl.d/99-netbee-router.conf <<'EOF'
-# NetBee OS - Router & Firewall Kernel Parameters
+# NetBeeRF - Router & Firewall Kernel Parameters
 kernel.panic = 3
 kernel.printk = 7 4 1 7
 kernel.kptr_restrict = 2
@@ -252,7 +252,7 @@ cat > /etc/nftables.d/00-custom.nft <<'EOF'
 EOF
 
 cat > /etc/nftables.d/05-ipv6-gate.nft <<'EOF'
-# Managed by NetBee OS (netbeed) - Opt-in IPv6 Security Gate (disabled by default)
+# Managed by NetBeeRF (netbeed) - Opt-in IPv6 Security Gate (disabled by default)
 add rule inet netbee_fw custom_input iifname $WAN_IFS meta nfproto ipv6 counter drop comment "nb-ipv6-disabled"
 add rule inet netbee_fw custom_forward meta nfproto ipv6 counter drop comment "nb-ipv6-disabled"
 add rule inet netbee_fw custom_output oifname $WAN_IFS meta nfproto ipv6 counter drop comment "nb-ipv6-disabled"
@@ -267,13 +267,13 @@ WG_IF="wg0"
 EOF
 
 cat > /etc/netbee/packet-steering.conf <<'EOF'
-# Managed by NetBee OS (netbeed)
+# Managed by NetBeeRF (netbeed)
 MODE="enabled"
 FLOW_ENTRIES=32768
 EOF
 
 cat > /etc/netbee/sqm.conf <<'EOF'
-# Managed by NetBee OS (netbeed)
+# Managed by NetBeeRF (netbeed)
 ENABLED=0
 WAN_IF="eth1"
 DOWNLOAD_KBIT=100000
@@ -317,7 +317,7 @@ printf '# Secrets for authentication using PAP\n' > /etc/ppp/pap-secrets
 printf '# Secrets for authentication using CHAP\n' > /etc/ppp/chap-secrets
 chmod 0600 /etc/ppp/pap-secrets /etc/ppp/chap-secrets
 cat > /etc/ppp/peers/wan-pppoe <<'EOF'
-# NetBee OS - Kernel-Mode PPPoE WAN Configuration
+# NetBeeRF - Kernel-Mode PPPoE WAN Configuration
 plugin pppoe.so eth1
 noipdefault
 defaultroute

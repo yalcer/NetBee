@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! 16-shard bounded LRU DNS cache with Optimistic
 //! Caching (`cache_optimistic`, `cache_ttl_min`, `cache_ttl_max`, `cache_size`).

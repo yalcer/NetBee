@@ -1,8 +1,8 @@
 # Third-Party Licenses & Open-Source Attributions
 
-**NetBee OS** (including `netbeed`, `netbee-dnsd`, `netbee-dhcpd`, `netbee-flowd`, **Hive**, `netbee-external/`, and `scripts/`) is licensed under the **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+**NetBeeRF** (including `netbeed`, `netbee-dnsd`, `netbee-dhcpd`, `netbee-flowd`, **Hive**, `netbee-external/`, and `scripts/`) is licensed under the **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
 
-NetBee OS also bundles vendored frontend assets and builds a complete embedded Linux OS image via Buildroot containing independent third-party open-source software and hardware firmware. Each component remains under its own upstream license listed below.
+NetBeeRF also bundles vendored frontend assets and builds a complete embedded Linux OS image via Buildroot containing independent third-party open-source software and hardware firmware. Each component remains under its own upstream license listed below.
 
 ---
 
@@ -18,13 +18,13 @@ NetBee OS also bundles vendored frontend assets and builds a complete embedded L
 
 Full verbatim license texts for all vendored assets above are bundled in [`LICENSES/`](LICENSES/) and installed on target devices under `/usr/share/licenses/netbee/LICENSES/`.
 
-> **Original Daemons (`netbeed`, `netbee-dnsd`, `netbee-dhcpd`, `netbee-flowd`)**: Compiled strictly with zero third-party Go modules or Rust crates (`go.mod` / `Cargo.toml` have zero external dependencies; `netbee-dnsd` links directly against the target system OpenSSL 3 library). All four daemons are original NetBee OS code under `AGPL-3.0-only`.
+> **Original Daemons (`netbeed`, `netbee-dnsd`, `netbee-dhcpd`, `netbee-flowd`)**: Compiled strictly with zero third-party Go modules or Rust crates (`go.mod` / `Cargo.toml` have zero external dependencies; `netbee-dnsd` links directly against the target system OpenSSL 3 library). All four daemons are original NetBeeRF code under `AGPL-3.0-only`.
 
 ---
 
 ## 2. Core OS, Buildroot & Target Packages
 
-When compiled into a Raspberry Pi 5 OS image (`sdcard.img`) or RAUC OTA bundle (`.raucb`), NetBee OS aggregates the following major upstream packages (full machine-generated manifest available via `make legal-info`):
+When compiled into a Raspberry Pi 5 OS image (`sdcard.img`) or RAUC OTA bundle (`.raucb`), NetBeeRF aggregates the following major upstream packages (full machine-generated manifest available via `make legal-info`):
 
 | Component | License | Upstream Project / Corresponding Source |
 | :--- | :--- | :--- |

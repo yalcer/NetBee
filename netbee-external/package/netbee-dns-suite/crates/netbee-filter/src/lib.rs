@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
-//! Zero-dependency DNS content filtering engine for NetBee OS (`netbee-dnsd`).
+//! Zero-dependency DNS content filtering engine for NetBeeRF (`netbee-dnsd`).
 //!
 //! Implements Adblock-style domain/exception/wildcard/regex rules with
 //! modifiers (`$important`, `$dnstype`, `$client`, `$denyallow`, `$dnsrewrite`,

@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - Router Performance Tuning (Tuned schedutil CPU + Disable NIC/PCIe/USB PM)
+# NetBeeRF - Router Performance Tuning (Tuned schedutil CPU + Disable NIC/PCIe/USB PM)
 
 apply_perf() {
 	# 1. Use scheduler-driven dynamic CPU scaling (schedutil: 1500 MHz idle -> 2400 MHz

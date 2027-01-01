@@ -1,4 +1,4 @@
-# NetBee OS Filesystem Table (microSD wear protection via noatime,commit=30 + RAM /var/log)
+# NetBeeRF Filesystem Table (microSD wear protection via noatime,commit=30 + RAM /var/log)
 # <file system>	<mount pt>	<type>	<options>				<dump>	<pass>
 /dev/root	/		ext4	rw,noatime,commit=30,errors=remount-ro	0	1
 LABEL=netbee-data /data		ext4	noauto,rw,noatime,commit=30,errors=remount-ro,nofail	0	2

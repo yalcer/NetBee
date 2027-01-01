@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 [package]
 name = "netbee-ipc"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Shared zero-dependency IPC, JSON, atomic persistence, and Linux networking primitives for NetBee OS DNS and DHCP daemons"
+description = "Shared zero-dependency IPC, JSON, atomic persistence, and Linux networking primitives for NetBeeRF DNS and DHCP daemons"

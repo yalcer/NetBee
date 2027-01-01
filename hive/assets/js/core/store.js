@@ -1,7 +1,7 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — Live Router State Store & Structural Staged-Diff Engine
    Tracks committedState (live netbeed state) vs workingState (staged UI edits)
@@ -563,7 +563,7 @@
         hostname: 'netbee',
         fqdn: 'netbee.lan',
         model: 'Raspberry Pi 5',
-        firmware: 'NetBee OS',
+        firmware: 'NetBeeRF',
         kernel: 'Linux aarch64',
         arch: 'aarch64',
         board: 'rpi5',
@@ -893,8 +893,8 @@
         },
         tls: {
           present: true,
-          subject: 'CN=netbee.lan,O=NetBee OS',
-          issuer: 'CN=netbee.lan,O=NetBee OS',
+          subject: 'CN=netbee.lan,O=NetBeeRF',
+          issuer: 'CN=netbee.lan,O=NetBeeRF',
           notBefore: '',
           notAfter: '',
           dnsNames: ['netbee', 'netbee.lan', 'localhost'],

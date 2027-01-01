@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 //
-// NetBee OS — Zero-Copy TC eBPF Classifier & Per-Device Flow Telemetry
+// NetBeeRF — Zero-Copy TC eBPF Classifier & Per-Device Flow Telemetry
 // Attached to LAN interface (eth0) clsact ingress (LAN -> WAN upload) and
 // egress (WAN -> LAN download). Never drops packets (always returns TC_ACT_OK).
 

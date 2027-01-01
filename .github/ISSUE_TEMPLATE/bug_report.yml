@@ -1,11 +1,11 @@
 name: Bug Report
-description: Report a bug in NetBee OS, netbeed, or the Hive Web UI
+description: Report a bug in NetBeeRF, netbeed, or the Hive Web UI
 labels: ["bug"]
 body:
   - type: input
     id: version
     attributes:
-      label: NetBee OS Version
+      label: NetBeeRF Version
       placeholder: "e.g. 0.3.2"
     validations:
       required: true

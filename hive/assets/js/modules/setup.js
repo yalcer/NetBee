@@ -1,7 +1,7 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — Dedicated First-Boot Setup Wizard (#/setup)
    4-Step Guided Onboarding: Security, Identity & Clock, WAN & Protection, Review
@@ -635,7 +635,7 @@
       state.completed = true;
       goToStep(3);
       Hive.ui.notify({
-        title: tr('setup.complete_toast_title', 'NetBee OS Setup Complete'),
+        title: tr('setup.complete_toast_title', 'NetBeeRF Setup Complete'),
         message: tr('setup.complete_toast_msg', 'Your router is secured and ready. Opening Hive Dashboard...'),
         type: 'success',
         displayTime: 3500
@@ -715,7 +715,7 @@
       '        <circle cx="18" cy="19.6" r="1.7" fill="var(--q-accent)"/>' +
       '      </svg>' +
       '      <div>' +
-      '        <div class="q-setup-brand-title">' + esc(tr('setup.brand_title', 'NetBee OS Setup')) + '</div>' +
+      '        <div class="q-setup-brand-title">' + esc(tr('setup.brand_title', 'NetBeeRF Setup')) + '</div>' +
       '        <div class="q-setup-brand-sub">' + esc(tr('setup.brand_sub', 'Raspberry Pi 5 Home Firewall & Router')) + '</div>' +
       '      </div>' +
       '    </div>' +
@@ -819,7 +819,7 @@
       '      <div class="q-setup-pane" data-pane="2" hidden>' +
       '        <div class="q-setup-pane-head">' +
       '          <h1 class="q-setup-pane-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>' + esc(tr('setup.pane3_title', 'WAN Uplink & Home Protection')) + '</span></h1>' +
-      '          <p class="q-setup-pane-desc">' + esc(tr('setup.pane3_desc', 'Verify your physical WAN adapter and choose how NetBee OS connects to your ISP modem or Fiber ONT.')) + '</p>' +
+      '          <p class="q-setup-pane-desc">' + esc(tr('setup.pane3_desc', 'Verify your physical WAN adapter and choose how NetBeeRF connects to your ISP modem or Fiber ONT.')) + '</p>' +
       '        </div>' +
       '        <div class="q-setup-info-box" id="q-wiz-wan-status">' + esc(tr('setup.checking_wan', 'Checking physical WAN link...')) + '</div>' +
       '        <div class="q-setup-mode-grid">' +

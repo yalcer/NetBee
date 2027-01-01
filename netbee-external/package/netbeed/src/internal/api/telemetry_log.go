@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 package api
 
@@ -430,7 +430,7 @@ func (s *Server) handleDownloadSupportBundle(w http.ResponseWriter, r *http.Requ
 	hn, _ := os.Hostname()
 	raucOut, _ := sys.Run(4*time.Second, "rauc", "status")
 	unameOut, _ := sys.Run(3*time.Second, "uname", "-a")
-	summary := fmt.Sprintf("NetBee OS Support Bundle (Sanitized)\nGenerated UTC: %s\nVersion: %s\nSlot: %s\nHostname: %s\nKernel: %s\n\n=== RAUC Status ===\n%s\n",
+	summary := fmt.Sprintf("NetBeeRF Support Bundle (Sanitized)\nGenerated UTC: %s\nVersion: %s\nSlot: %s\nHostname: %s\nKernel: %s\n\n=== RAUC Status ===\n%s\n",
 		now.Format(time.RFC3339), s.Version, s.telemetry.slot, hn, strings.TrimSpace(unameOut.Stdout), strings.TrimSpace(raucOut.Stdout))
 	addFile("summary.txt", []byte(summary))
 

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
-menu "NetBee OS Packages"
+menu "NetBeeRF Packages"
 source "$BR2_EXTERNAL_NETBEE_PATH/package/netbee-dhcpd/Config.in"
 source "$BR2_EXTERNAL_NETBEE_PATH/package/netbee-dnsd/Config.in"
 source "$BR2_EXTERNAL_NETBEE_PATH/package/netbeed/Config.in"

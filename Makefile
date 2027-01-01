@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS Top-Level Build Wrapper
+# NetBeeRF Top-Level Build Wrapper
 BUILDROOT_DIR := $(CURDIR)/buildroot-2026.11
 EXTERNAL_DIR  := $(CURDIR)/netbee-external
 OUTPUT_DIR    := $(CURDIR)/output
@@ -13,13 +13,13 @@ BR_MAKE := $(MAKE) -C $(BUILDROOT_DIR) O=$(OUTPUT_DIR) BR2_EXTERNAL=$(EXTERNAL_D
 .PHONY: help defconfig build bundle ota-keys legal-info menuconfig linux-menuconfig savedefconfig qemu clean distclean
 
 help:
-	@echo "NetBee OS (Raspberry Pi 5 Router/Firewall) Build Targets:"
+	@echo "NetBeeRF (Raspberry Pi 5 Router/Firewall) Build Targets:"
 	@echo "  make defconfig        - Load $(DEFCONFIG) into output/"
 	@echo "  make build            - Build full A/B SD card image (output/images/sdcard.img)"
 	@echo "  make ota-keys         - Generate local RAUC signing keypair + public keyring"
 	@echo "  make bundle           - Build signed RAUC OTA update bundle (output/images/*.raucb)"
 	@echo "  make legal-info       - Export Buildroot license manifest & source compliance archive"
-	@echo "  make qemu             - Boot NetBee OS in QEMU ARM64 (SSH:2222, Hive HTTPS:8443)"
+	@echo "  make qemu             - Boot NetBeeRF in QEMU ARM64 (SSH:2222, Hive HTTPS:8443)"
 	@echo "  make menuconfig       - Customize Buildroot packages & settings"
 	@echo "  make linux-menuconfig - Customize Linux kernel configuration"
 	@echo "  make savedefconfig    - Save current config back to $(DEFCONFIG)"

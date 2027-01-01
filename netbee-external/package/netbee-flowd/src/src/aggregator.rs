@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 //
 // 1-second rate aggregator, top-flow ranker, and zero-dependency JSON formatter
 // for /run/netbee-flowd.sock snapshots.

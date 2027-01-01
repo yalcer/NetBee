@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - Generate RAUC OTA Signing Keypair & Public Verification Keyring
+# NetBeeRF - Generate RAUC OTA Signing Keypair & Public Verification Keyring
 # Private key is stored in gitignored rauc-keys/ca.key.pem (chmod 600).
 # Public CA certificate is written to netbee-external/board/netbee/rpi5/rauc/keyring.pem
 # so Buildroot embeds it into /etc/rauc/keyring.pem on the target appliance.
@@ -32,7 +32,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp384r1 \
 	-keyout "$PRIV_KEY" \
 	-out "$PUB_CERT" \
 	-days 3650 \
-	-subj "/O=NetBee OS/OU=OTA Release Engineering/CN=NetBee OS RAUC Release CA"
+	-subj "/O=NetBeeRF/OU=OTA Release Engineering/CN=NetBeeRF RAUC Release CA"
 
 chmod 0600 "$PRIV_KEY"
 chmod 0644 "$PUB_CERT"

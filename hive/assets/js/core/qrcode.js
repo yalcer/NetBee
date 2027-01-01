@@ -1,7 +1,7 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — Offline ISO/IEC 18004 QR Code Generator (Byte Mode, Versions 1–20)
    Zero external dependencies / 100% offline-ready SVG QR encoder for

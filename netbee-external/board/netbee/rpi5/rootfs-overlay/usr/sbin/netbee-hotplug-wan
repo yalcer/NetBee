@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - udev hotplug handler when configured WAN interface appears dynamically
+# NetBeeRF - udev hotplug handler when configured WAN interface appears dynamically
 
 # Avoid racing early boot init scripts (S10udevd coldplug vs S35nftables/S40network/S45sqm)
 [ -f /run/netbee-boot-done ] || exit 0

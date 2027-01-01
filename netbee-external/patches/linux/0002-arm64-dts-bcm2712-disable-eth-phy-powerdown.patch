@@ -1,7 +1,7 @@
 From: Y.A.C. (yalcer) <https://github.com/yalcer/NetBee>
 Subject: [PATCH] arm64: dts: bcm2712: disable Ethernet PHY Auto Power-Down
 
-NetBee OS is a dedicated always-on router/firewall targeting maximum link
+NetBeeRF is a dedicated always-on router/firewall targeting maximum link
 stability and zero power-saving latency. Remove brcm,powerdown-enable from
 the Raspberry Pi 5 / CM5 BCM54213PE PHY nodes so broadcom.c keeps both Auto
 Power-Down (SHD 0x1c[0x0a]) and DLL Auto Power-Down (SHD 0x1c[0x05]) disabled.

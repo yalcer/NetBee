@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 package sys
 
@@ -143,7 +143,7 @@ func RunInitScript(timeout time.Duration, canonicalPath string, args ...string) 
 }
 
 func ReadOSInfo() OSInfo {
-	info := OSInfo{Name: "NetBee OS", Arch: "aarch64", Board: "rpi5"}
+	info := OSInfo{Name: "NetBeeRF", Arch: "aarch64", Board: "rpi5"}
 	if data, err := os.ReadFile("/etc/os-release"); err == nil {
 		for _, line := range strings.Split(string(data), "\n") {
 			k, v, ok := strings.Cut(line, "=")

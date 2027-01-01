@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 NetBee OS Contributors
-// Clean-room NetBee OS blocked-service metadata & Lucide category icon mapping.
+// Copyright (c) 2026 NetBeeRF Contributors
+// Clean-room NetBeeRF blocked-service metadata & Lucide category icon mapping.
 (function (window) {
   'use strict';
   var Hive = (window.Hive = window.Hive || {});

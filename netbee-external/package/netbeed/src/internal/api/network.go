@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 package api
 
@@ -88,7 +88,7 @@ func RenderNftablesVars(st config.State) string {
 	}
 	wanList = append(wanList, `"ppp0"`)
 	return fmt.Sprintf(
-		"# Managed by NetBee OS (netbeed) - Dynamic interface definitions\n"+
+		"# Managed by NetBeeRF (netbeed) - Dynamic interface definitions\n"+
 			"define LAN_IF = %q\n"+
 			"define WAN_IFS = { %s }\n"+
 			"define WG_IF = %q\n",
@@ -115,7 +115,7 @@ func RenderNetifEnv(st config.State) string {
 		mode = "dhcp"
 	}
 	return fmt.Sprintf(
-		"# Managed by NetBee OS (netbeed)\n"+
+		"# Managed by NetBeeRF (netbeed)\n"+
 			"LAN_IF=%q\n"+
 			"WAN_IF=%q\n"+
 			"WAN_LOGICAL_IF=%q\n"+
@@ -139,7 +139,7 @@ func RenderNetUdevRules(lan config.LANState, wan config.WANState) string {
 	if b.Len() == 0 {
 		return ""
 	}
-	return "# Managed by NetBee OS (netbeed) - Persistent MAC Interface Pinning\n" + b.String()
+	return "# Managed by NetBeeRF (netbeed) - Persistent MAC Interface Pinning\n" + b.String()
 }
 
 func syncNetIfConfigs(st config.State) error {
@@ -171,7 +171,7 @@ func syncCustomWANDNS(wan config.WANState) {
 	}
 	if !wanPeerDNS(wan) && len(wan.DNSServers) > 0 {
 		var b strings.Builder
-		b.WriteString("# Managed by NetBee OS (netbeed) - Custom WAN DNS\n")
+		b.WriteString("# Managed by NetBeeRF (netbeed) - Custom WAN DNS\n")
 		for _, srv := range wan.DNSServers {
 			srv = strings.TrimSpace(srv)
 			if net.ParseIP(srv) != nil {
@@ -766,7 +766,7 @@ func (s *Server) handleGetWAN(w http.ResponseWriter, r *http.Request) {
 
 func RenderInterfacesFile(lan config.LANState, wan config.WANState) string {
 	var b strings.Builder
-	b.WriteString("# Managed by NetBee OS (netbeed)\n\nauto lo\niface lo inet loopback\n\n")
+	b.WriteString("# Managed by NetBeeRF (netbeed)\n\nauto lo\niface lo inet loopback\n\n")
 	fmt.Fprintf(&b, "auto %s\niface %s inet static\n    address %s\n    netmask %s\n",
 		lan.Interface, lan.Interface, lan.IP, lan.Netmask)
 	if lan.MTU > 0 && lan.MTU != 1500 {
@@ -853,7 +853,7 @@ func RenderInterfacesFile(lan config.LANState, wan config.WANState) string {
 
 func RenderDHCPCDConf(lan config.LANState, wan config.WANState) string {
 	var b strings.Builder
-	b.WriteString("# Managed by NetBee OS (netbeed)\n")
+	b.WriteString("# Managed by NetBeeRF (netbeed)\n")
 	deny := []string{lan.Interface}
 	switch {
 	case wanUsesPPPoE(wan):
@@ -932,7 +932,7 @@ func RenderPPPoEPeer(wan config.WANState) string {
 		ipv6Lines = "+ipv6\nipv6cp-use-ipaddr\n"
 	}
 	return fmt.Sprintf(
-		"# Managed by NetBee OS (netbeed)\n"+
+		"# Managed by NetBeeRF (netbeed)\n"+
 			"plugin pppoe.so %s\n"+
 			"user %q\n"+
 			"noauth\nnoaccomp\nnopcomp\ndefaultroute\ndefaultroute-metric 10\n%spersist\n"+

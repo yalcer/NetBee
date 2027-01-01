@@ -1,7 +1,7 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — System Module: Users & Access (#/system/access)
    Web Admin & OS Passwords, Dropbear SSH Policy, Authorized Keys & TLS Certs
@@ -197,7 +197,7 @@
 
     state.$root.find('#q-tls-meta').html(
       '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('access.tls_subject', 'Subject')) + '</span><span class="q-kv-value q-mono">' + esc(tls.subject || 'CN=netbee.lan') + '</span></div>' +
-      '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('access.tls_issuer', 'Issuer')) + '</span><span class="q-kv-value q-mono">' + esc(tls.issuer || 'NetBee OS Local Root CA') + '</span></div>' +
+      '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('access.tls_issuer', 'Issuer')) + '</span><span class="q-kv-value q-mono">' + esc(tls.issuer || 'NetBeeRF Local Root CA') + '</span></div>' +
       '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('access.tls_validity', 'Valid From → Until')) + '</span><span class="q-kv-value q-mono">' + esc(tls.notBefore || '—') + ' → ' + esc(tls.notAfter || '—') + '</span></div>' +
       '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('access.tls_san', 'SAN (DNS & IPs)')) + '</span><span class="q-kv-value q-mono">' + esc(sanList.join(', ') || 'netbee.lan, 192.168.10.1') + '</span></div>'
     );
@@ -205,7 +205,7 @@
 
     var $caCard = state.$root.find('#q-tls-ca-card');
     if (tls.caPresent) {
-      state.$root.find('#q-tls-ca-subj').text(tls.caSubject || 'NetBee OS Local Root CA');
+      state.$root.find('#q-tls-ca-subj').text(tls.caSubject || 'NetBeeRF Local Root CA');
       state.$root.find('#q-tls-ca-fp').text(tls.caFingerprint || '—');
       state.$root.find('#q-tls-ca-fp-copy').attr('data-q-copy', tls.caFingerprint || '');
       state.$root.find('#q-tls-ca-exp').text(tls.caNotAfter || '—');
@@ -284,7 +284,7 @@
         '    </div>' +
 
         '    <div class="q-card">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="users" class="q-icon q-text-accent"></i><span>' + esc(tr('access.os_account_title', 'Administrator OS Account')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('access.os_account_subtitle', 'Interactive shell & SSH administrator account on NetBee OS.')) + '</p></div></div>' +
+        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="users" class="q-icon q-text-accent"></i><span>' + esc(tr('access.os_account_title', 'Administrator OS Account')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('access.os_account_subtitle', 'Interactive shell & SSH administrator account on NetBeeRF.')) + '</p></div></div>' +
         '      <div class="q-table-wrap">' +
         '        <table class="ui selectable striped table">' +
         '          <thead><tr><th>' + esc(tr('access.col_account_home', 'Account & Home')) + '</th><th>' + esc(tr('access.col_role', 'Role')) + '</th><th>' + esc(tr('access.col_shell_groups', 'Shell & Groups')) + '</th><th>' + esc(tr('access.col_ssh_keys', 'SSH Keys')) + '</th><th>' + esc(tr('access.col_login_posture', 'Login Posture')) + '</th><th style="width:136px;">' + esc(tr('access.col_password', 'Password')) + '</th></tr></thead>' +
@@ -627,7 +627,7 @@
     $container.on('click.qAccess', '#q-tls-reset-btn', function () {
       Hive.ui.confirm({
         title: tr('access.tls_revert_confirm_title', 'Revert Custom TLS Certificate?'),
-        message: tr('access.tls_revert_confirm_msg', 'Delete the custom X.509 certificate and regenerate NetBee OS automatic self-signed ECDSA certificate?'),
+        message: tr('access.tls_revert_confirm_msg', 'Delete the custom X.509 certificate and regenerate NetBeeRF automatic self-signed ECDSA certificate?'),
         confirmText: tr('access.tls_revert_confirm_btn', 'Revert Certificate'),
         danger: true,
         onConfirm: function () {
@@ -638,7 +638,7 @@
               if (Hive.ui && Hive.ui.showReconnectOverlay) {
                 Hive.ui.showReconnectOverlay({
                   title: tr('access.tls_reconnect_self_title', 'Reconnecting With Self-Signed TLS'),
-                  message: tr('access.tls_reconnect_self_msg', 'HTTPS listener reverted to the automatic NetBee OS certificate.'),
+                  message: tr('access.tls_reconnect_self_msg', 'HTTPS listener reverted to the automatic NetBeeRF certificate.'),
                   targetUrl: window.location.origin + '/#/system/access?tab=tls',
                   waitBeforePollMs: 2500,
                   maxWaitMs: 30000

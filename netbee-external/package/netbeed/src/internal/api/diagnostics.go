@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 package api
 
@@ -215,7 +215,7 @@ func (m *iperfServerManager) Start(bindIP string, port, durationSec int, lanIf, 
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, "iperf3", "-s", "-p", strconv.Itoa(port), "-B", bindIP)
-	// Drop root privileges to the pre-created 'iperf' system user (UID 110) when running on NetBee OS
+	// Drop root privileges to the pre-created 'iperf' system user (UID 110) when running on NetBeeRF
 	if os.Geteuid() == 0 {
 		if u, ok := lookupPasswdUser("iperf"); ok && u.UID > 0 && u.GID > 0 {
 			cmd.SysProcAttr = &syscall.SysProcAttr{

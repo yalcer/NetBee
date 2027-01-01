@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
-//! `netbee-dhcpd` — Independent, headless LAN DHCPv4 server daemon for NetBee OS.
+//! `netbee-dhcpd` — Independent, headless LAN DHCPv4 server daemon for NetBeeRF.
 //!
 //! Architecture:
 //! - Serves RFC 2131/2132 DHCPv4 on UDP `:67` isolated to the configured LAN

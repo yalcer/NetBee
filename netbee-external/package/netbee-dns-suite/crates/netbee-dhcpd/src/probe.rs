@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! Active rogue DHCPv4/v6 server scanner (`find_active_dhcp`) and Linux
 //! network interface enumeration (`/control/dhcp/interfaces`).
@@ -169,7 +169,7 @@ fn check_static_ipv4(
         return ("no", String::new(), None);
     };
 
-    // Check `/etc/network/interfaces` for `iface <name> inet static` on NetBee OS.
+    // Check `/etc/network/interfaces` for `iface <name> inet static` on NetBeeRF.
     if let Ok(text) = fs::read_to_string("/etc/network/interfaces") {
         for line in text.lines() {
             let mut toks = line.split_whitespace();

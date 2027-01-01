@@ -1,4 +1,4 @@
-MIT License — Vendored Libraries in NetBee OS / Hive
+MIT License — Vendored Libraries in NetBeeRF / Hive
 
 This license applies to the following third-party libraries bundled in Hive:
 

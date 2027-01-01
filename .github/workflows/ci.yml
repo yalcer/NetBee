@@ -1,4 +1,4 @@
-name: NetBee OS CI
+name: NetBeeRF CI
 
 on:
   push:

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 package api
 
@@ -67,7 +67,7 @@ func RenderChronyConf(servers []string, serveLAN bool, lan config.LANState, wgSu
 		return "", fmt.Errorf("provide between 1 and 16 NTP servers")
 	}
 	var b strings.Builder
-	b.WriteString("# Managed by NetBee OS (netbeed)\n")
+	b.WriteString("# Managed by NetBeeRF (netbeed)\n")
 	for _, srv := range servers {
 		srv = strings.TrimSpace(srv)
 		if !sys.ValidHost(srv) {
@@ -134,9 +134,9 @@ func radvdConfExists() bool {
 // When IPv6 is disabled (default), all WAN and forwarded IPv6 traffic is dropped by nftables.
 func RenderIPv6GateNFT(ipv6Enabled bool) string {
 	if ipv6Enabled {
-		return "# Managed by NetBee OS (netbeed) - Opt-in IPv6 enabled (RFC 4890/6092/5095 rules active)\n"
+		return "# Managed by NetBeeRF (netbeed) - Opt-in IPv6 enabled (RFC 4890/6092/5095 rules active)\n"
 	}
-	return "# Managed by NetBee OS (netbeed) - Opt-in IPv6 Security Gate (disabled by default)\n" +
+	return "# Managed by NetBeeRF (netbeed) - Opt-in IPv6 Security Gate (disabled by default)\n" +
 		"add rule inet netbee_fw custom_input iifname $WAN_IFS meta nfproto ipv6 counter drop comment \"nb-ipv6-disabled\"\n" +
 		"add rule inet netbee_fw custom_forward meta nfproto ipv6 counter drop comment \"nb-ipv6-disabled\"\n" +
 		"add rule inet netbee_fw custom_output oifname $WAN_IFS meta nfproto ipv6 counter drop comment \"nb-ipv6-disabled\"\n"
@@ -235,7 +235,7 @@ func RenderRadvdConfWithDNS(lanIface string, rdnss []string) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b,
-		"# Managed by NetBee OS (netbeed)\n"+
+		"# Managed by NetBeeRF (netbeed)\n"+
 			"interface %s\n{\n"+
 			"    AdvSendAdvert on;\n"+
 			"    IgnoreIfMissing on;\n"+
@@ -525,7 +525,7 @@ func RenderDropbearConfEx(lanIP string, passwordAuth bool, allowRootLogin bool, 
 		args += " -w"
 	}
 	args += " -k -b /etc/issue.net"
-	return fmt.Sprintf("# Managed by NetBee OS (netbeed)\nDROPBEAR_ARGS=%q\n", args)
+	return fmt.Sprintf("# Managed by NetBeeRF (netbeed)\nDROPBEAR_ARGS=%q\n", args)
 }
 
 func readAuthorizedKeysFromPath(p string) []string {
@@ -994,7 +994,7 @@ func validateCronJob(job *config.CronJob) error {
 // RenderRootCrontabWithScriptsDir renders crontab entries pointing custom_script jobs to scriptsDir.
 func RenderRootCrontabWithScriptsDir(jobs []config.CronJob, scriptsDir string) (string, error) {
 	var b strings.Builder
-	b.WriteString("# Managed by NetBee OS (netbeed) - Periodic maintenance & user schedules\n")
+	b.WriteString("# Managed by NetBeeRF (netbeed) - Periodic maintenance & user schedules\n")
 	b.WriteString(systemLogrotateJob + "\n")
 	b.WriteString(systemSupervisorJob + "\n")
 	for _, j := range jobs {

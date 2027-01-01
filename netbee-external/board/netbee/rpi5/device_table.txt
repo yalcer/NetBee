@@ -1,4 +1,4 @@
-# NetBee OS - Custom Ownership & Hardened File Permissions Table
+# NetBeeRF - Custom Ownership & Hardened File Permissions Table
 # Applied by host-makedevs inside fakeroot after mkusers runs.
 #
 # <name>				<type>	<mode>	<uid>	<gid>	<major>	<minor>	<start>	<inc>	<count>

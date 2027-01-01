@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - PPPoE ip-down hook ($1 = ppp interface name, e.g. ppp0)
+# NetBeeRF - PPPoE ip-down hook ($1 = ppp interface name, e.g. ppp0)
 
 IFACE="$1"
 [ -n "$IFACE" ] || exit 0

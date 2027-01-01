@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - Build Signed RAUC A/B OTA Bundle (.raucb)
+# NetBeeRF - Build Signed RAUC A/B OTA Bundle (.raucb)
 # Packs rootfs.ext4 + boot-files.tar + netbee-slot-hook into a verity-protected
 # RAUC bundle signed with ECDSA/RSA credentials.
 
@@ -52,7 +52,7 @@ fi
 
 NETBEE_VER="${NETBEE_VERSION:-0.5.0}"
 BUILD_STAMP="$(date -u +%Y%m%d%H%M%S)"
-OUT_BUNDLE="${RAUC_OUT_BUNDLE:-${BINARIES_DIR}/netbee-os-${NETBEE_VER}-rpi5.raucb}"
+OUT_BUNDLE="${RAUC_OUT_BUNDLE:-${BINARIES_DIR}/netbeerf-${NETBEE_VER}-rpi5.raucb}"
 
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "${STAGE_DIR}"' EXIT
@@ -65,7 +65,7 @@ cat > "${STAGE_DIR}/manifest.raucm" <<EOF
 [update]
 compatible=netbee-rpi5
 version=${NETBEE_VER}
-description=NetBee OS ${NETBEE_VER} (Raspberry Pi 5 A/B OTA Update)
+description=NetBeeRF ${NETBEE_VER} (Raspberry Pi 5 A/B OTA Update)
 build=${BUILD_STAMP}
 
 [bundle]

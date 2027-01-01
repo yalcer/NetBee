@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 config BR2_PACKAGE_NETBEED
 	bool "netbeed"
 	depends on BR2_PACKAGE_HOST_GO_TARGET_ARCH_SUPPORTS
 	help
-	  NetBee OS lightweight router & firewall management API daemon.
+	  NetBeeRF lightweight router & firewall management API daemon.
 	  Exposes a secure HTTPS REST/SSE API for all router subsystems
 	  (network, WAN/PPPoE/ONT, nftables, netbee-dnsd/netbee-dhcpd, WireGuard, SQM,
 	  vnStat, NTP, IPv6, SSH, diagnostics, logs, and backup/restore)

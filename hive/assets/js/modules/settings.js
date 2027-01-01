@@ -1,7 +1,7 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — System Module: General & Services (#/system/settings)
    Hostname/Timezone/Chrony NTP, 18 System Daemons (Boot Autostart + rc.local),
@@ -2054,7 +2054,7 @@
         Hive.services.settings.reboot().then(function () {
           Hive.ui.showReconnectOverlay({
             title: tr('settings.power_rebooting_title', 'Router Is Rebooting'),
-            message: tr('settings.power_rebooting_msg', 'NetBee OS is restarting (~25 seconds). This page will automatically reconnect once the router is back online.'),
+            message: tr('settings.power_rebooting_msg', 'NetBeeRF is restarting (~25 seconds). This page will automatically reconnect once the router is back online.'),
             targetUrl: window.location.origin + '/',
             waitBeforePollMs: 8000,
             maxWaitMs: 180000

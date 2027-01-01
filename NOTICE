@@ -1,5 +1,5 @@
-NetBee OS & Hive
-Copyright (C) 2026 Y.A.C. (yalcer) and NetBee OS contributors
+NetBeeRF & Hive
+Copyright (C) 2026 Y.A.C. (yalcer) and NetBeeRF contributors
 https://github.com/yalcer/NetBee
 
 ================================================================================
@@ -7,7 +7,7 @@ https://github.com/yalcer/NetBee
 ================================================================================
 
 All original source code, build recipes, scripts, configuration overlays,
-documentation, and artwork authored for NetBee OS — including:
+documentation, and artwork authored for NetBeeRF — including:
 
   - netbeed (netbee-external/package/netbeed/src/)
   - netbee-dnsd & netbee-dhcpd (netbee-external/package/netbee-dns-suite/)
@@ -28,7 +28,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 2. NETWORK INTERACTION & CORRESPONDING SOURCE (AGPL-3.0 SECTION 13)
 ================================================================================
 
-If you modify NetBee OS, netbeed, or the Hive web interface and make it
+If you modify NetBeeRF, netbeed, or the Hive web interface and make it
 available to users interacting remotely over a computer network (including
 devices or appliances running a modified firmware image), GNU AGPL-3.0
 Section 13 requires you to prominently offer all such users access to the
@@ -44,7 +44,7 @@ Buildroot license manifest and source compliance archive.
 3. THIRD-PARTY COMPONENTS & AGGREGATION NOTICE
 ================================================================================
 
-NetBee OS is a Linux-based router/firewall distribution assembled via
+NetBeeRF is a Linux-based router/firewall distribution assembled via
 Buildroot. Third-party open-source packages and vendored libraries (such as
 the Linux kernel, Buildroot, BusyBox, RAUC, nftables, WireGuard,
 Dropbear, OpenSSL, Fomantic-UI, jQuery, and Lucide) remain licensed under
@@ -62,7 +62,7 @@ Pursuant to Section 7(e) of the GNU Affero General Public License v3.0, the
 license does NOT grant any rights under trademark law to use the trade names,
 trademarks, service marks, or logos of the project, including:
 
-  - "NetBee" and "NetBee OS"
+  - "NetBee" and "NetBeeRF"
   - "Hive" (in the context of router/firewall management software)
   - The NetBee / Hive honeycomb brand marks and favicon
 

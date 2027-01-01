@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! Persistent configuration model for `netbee-dnsd` (`/etc/netbee/dns.json`).
 //!
@@ -635,7 +635,7 @@ impl DnsConfig {
                 let t = u.trim().to_ascii_lowercase();
                 if t.starts_with("quic://") || t.starts_with("h3://") {
                     return Err(
-                        "DoQ/QUIC upstreams are not supported in NetBee OS; use https:// (DoH), tls:// (DoT), or plain DNS"
+                        "DoQ/QUIC upstreams are not supported in NetBeeRF; use https:// (DoH), tls:// (DoT), or plain DNS"
                             .to_string(),
                     );
                 }

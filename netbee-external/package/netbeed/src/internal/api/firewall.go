@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 package api
 
@@ -182,7 +182,7 @@ func RenderCustomNFTForLAN(fw config.FirewallState, lan config.LANState) string 
 	lanSubnet := lanCIDR(config.LANState{IP: lanIP, Netmask: lanMask})
 
 	var b strings.Builder
-	b.WriteString("# Managed by NetBee OS (netbeed) - Custom Rules, DNAT & Toggles\n")
+	b.WriteString("# Managed by NetBeeRF (netbeed) - Custom Rules, DNAT & Toggles\n")
 
 	if fw.ExposeWireGuard && sys.ValidPort(fw.WireGuardPort) {
 		fmt.Fprintf(&b, "add rule inet netbee_fw custom_input iifname $WAN_IFS udp dport %d accept comment \"Allow-WireGuard-WAN\"\n", fw.WireGuardPort)

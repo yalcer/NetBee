@@ -1,7 +1,7 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — Application Shell Controller (Auth, Live SSE Stream & 60s Rollback)
    ========================================================================== */
@@ -1875,7 +1875,7 @@
 
   function confirmReboot() {
     Hive.ui.confirm({
-      title: tr('shell.reboot_confirm_title', 'Reboot NetBee OS Router'),
+      title: tr('shell.reboot_confirm_title', 'Reboot NetBeeRF Router'),
       message: tr('shell.reboot_confirm_msg', 'Active LAN/WAN sessions will pause briefly (~25 seconds) while the Raspberry Pi 5 restarts.'),
       confirmText: tr('shell.reboot_now', 'Reboot Now'),
       danger: true,
@@ -1885,7 +1885,7 @@
           .then(function () {
             Hive.ui.showReconnectOverlay({
               title: tr('shell.rebooting_title', 'Router Is Rebooting'),
-              message: tr('shell.rebooting_msg', 'NetBee OS is restarting (~25 seconds). This page will automatically reconnect once the router is back online.'),
+              message: tr('shell.rebooting_msg', 'NetBeeRF is restarting (~25 seconds). This page will automatically reconnect once the router is back online.'),
               targetUrl: window.location.origin + '/',
               waitBeforePollMs: 8000,
               maxWaitMs: 180000
@@ -1900,7 +1900,7 @@
 
   function confirmPoweroff() {
     Hive.ui.confirm({
-      title: tr('shell.poweroff_confirm_title', 'Power Off NetBee OS Router'),
+      title: tr('shell.poweroff_confirm_title', 'Power Off NetBeeRF Router'),
       message: tr('shell.poweroff_confirm_msg', 'Warning: Shutting down the router halts all internet routing and web/SSH access until you cycle physical power.'),
       confirmText: tr('shell.poweroff_btn', 'Power Off'),
       danger: true,
@@ -1910,7 +1910,7 @@
           .then(function () {
             Hive.ui.notify({
               title: tr('shell.shutting_down_title', 'Shutting Down Router'),
-              message: tr('shell.shutting_down_msg', 'NetBee OS is powering off cleanly.'),
+              message: tr('shell.shutting_down_msg', 'NetBeeRF is powering off cleanly.'),
               type: 'warning',
               displayTime: 8000
             });

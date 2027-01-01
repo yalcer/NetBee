@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 package api
 
@@ -143,7 +143,7 @@ func RenderSQMConf(cfg SQMConfig) string {
 		mpu = 0
 	}
 	return fmt.Sprintf(
-		"# Managed by NetBee OS (netbeed)\n"+
+		"# Managed by NetBeeRF (netbeed)\n"+
 			"ENABLED=%d\nWAN_IF=%q\nDOWNLOAD_KBIT=%d\nUPLOAD_KBIT=%d\nOVERHEAD=%d\n"+
 			"DIFFSERV=%q\nISOLATION=%q\nACK_FILTER=%d\nINGRESS_ECN=%d\nWASH_DSCP=%d\nMPU=%d\nRTT_MS=%d\n",
 		b2i(cfg.Enabled), cfg.WANInterface, cfg.DownloadKbit, cfg.UploadKbit, cfg.Overhead,

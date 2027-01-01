@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 [package]
 name = "netbee-filter"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Zero-dependency Adblock/Hosts/Wildcard/Regex DNS filtering, SafeSearch, Blocked Services, and local SafeBrowsing/Parental engine for NetBee OS"
+description = "Zero-dependency Adblock/Hosts/Wildcard/Regex DNS filtering, SafeSearch, Blocked Services, and local SafeBrowsing/Parental engine for NetBeeRF"
 
 [dependencies]
 netbee-ipc = { path = "../netbee-ipc" }

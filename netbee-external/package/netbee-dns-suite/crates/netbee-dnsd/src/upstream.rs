@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! Multi-protocol DNS upstream forwarder supporting Plain UDP, TCP, DoT
 //! (`tls://`), and DoH (`https://`) via hardened system OpenSSL 3.
 //!
-//! Deliberately excludes DoQ (`quic://`/`h3://`) per NetBee OS architecture.
+//! Deliberately excludes DoQ (`quic://`/`h3://`) per NetBeeRF architecture.
 //! Supports `parallel`, `fastest_addr`, and `load_balance` selection modes,
 //! domain-specific routing (`[/domain/]upstream`), bootstrap DNS resolution,
 //! and `/control/test_upstream_dns`.
@@ -66,7 +66,7 @@ impl UpstreamSpec {
         let lower = addr_part.to_ascii_lowercase();
         if lower.starts_with("quic://") || lower.starts_with("h3://") {
             return Err(
-                "DoQ/QUIC upstreams are disabled in NetBee OS; use https://, tls://, or plain DNS"
+                "DoQ/QUIC upstreams are disabled in NetBeeRF; use https://, tls://, or plain DNS"
                     .to_string(),
             );
         }

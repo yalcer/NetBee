@@ -1,10 +1,10 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — Security Module: WireGuard VPN (#/security/vpn)
-   NetBee OS WireGuard (wg0) Server Configuration, Live Keygen & Peer Profiles
+   NetBeeRF WireGuard (wg0) Server Configuration, Live Keygen & Peer Profiles
    ========================================================================== */
 (function (window, $) {
   'use strict';
@@ -513,8 +513,8 @@
     $('#q-wg-exp-endpoint').val((state.vpn && state.vpn.wireguard && state.vpn.wireguard.endpointHost) || '');
     $('#q-wg-exp-notice').html(
       isOneTimeKey
-        ? '<strong class="q-text-warning">' + esc(tr('vpn.exp_onetime_lead', 'Scan this QR code or save the profile now:')) + '</strong> ' + esc(tr('vpn.exp_onetime_body', 'NetBee OS generated the client PrivateKey in memory and never stores it on disk.'))
-        : esc(tr('vpn.exp_template_notice', 'Client profile template. NetBee OS never stores client private keys on disk—paste the client PrivateKey locally or create a new peer to generate a mobile QR code.'))
+        ? '<strong class="q-text-warning">' + esc(tr('vpn.exp_onetime_lead', 'Scan this QR code or save the profile now:')) + '</strong> ' + esc(tr('vpn.exp_onetime_body', 'NetBeeRF generated the client PrivateKey in memory and never stores it on disk.'))
+        : esc(tr('vpn.exp_template_notice', 'Client profile template. NetBeeRF never stores client private keys on disk—paste the client PrivateKey locally or create a new peer to generate a mobile QR code.'))
     );
     refreshExportModalPreview();
     Hive.ui.openModal('#q-wg-export-modal');

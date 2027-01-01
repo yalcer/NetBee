@@ -1,10 +1,10 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — Security Module: NAT & Port Forward (#/security/nat)
-   NetBee OS WAN Masquerade Status & Inbound DNAT Port Forwarding
+   NetBeeRF WAN Masquerade Status & Inbound DNAT Port Forwarding
    ========================================================================== */
 (function (window, $) {
   'use strict';

@@ -13,6 +13,6 @@ body:
     id: proposal
     attributes:
       label: Proposed Solution
-      description: How should this work in NetBee OS / Hive while keeping the appliance lean and offline-first?
+      description: How should this work in NetBeeRF / Hive while keeping the appliance lean and offline-first?
     validations:
       required: true

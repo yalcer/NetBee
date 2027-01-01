@@ -1,7 +1,7 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — Live Domain Services Layer (netbeed HTTPS API Integration)
    Bridges all 17 UI modules and Hive.store staged-diff commits to netbeed.
@@ -811,7 +811,7 @@
         st.system.hostname = s.hostname || 'netbee';
         st.system.fqdn = (s.hostname || 'netbee') + '.lan';
         st.system.model = s.board_model || 'Raspberry Pi 5';
-        st.system.firmware = os.pretty_name || ((os.name || 'NetBee OS') + ' ' + (os.version || '')).trim();
+        st.system.firmware = os.pretty_name || ((os.name || 'NetBeeRF') + ' ' + (os.version || '')).trim();
         st.system.kernel = os.kernel ? 'Linux ' + os.kernel : 'Linux aarch64';
         st.system.arch = os.arch || 'aarch64';
         st.system.board = os.board || 'rpi5';
@@ -3969,7 +3969,7 @@
           : '<YOUR_PUBLIC_IP_OR_DDNS>';
         var ep = epHost + ':' + wg.listenPort;
         return [
-          '# NetBee OS WireGuard Client Profile — ' + peer.name,
+          '# NetBeeRF WireGuard Client Profile — ' + peer.name,
           '[Interface]',
           'PrivateKey = <CLIENT_PRIVATE_KEY>',
           'Address = ' + peer.allowedIps,

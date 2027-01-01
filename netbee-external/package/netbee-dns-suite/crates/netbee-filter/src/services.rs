@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! Clean-room Blocked Services catalog loader (`/usr/share/netbee/blocked-services.json`)
 //! and per-day pause-schedule evaluator.
 //!
 //! Matches all 142 Hive service icon IDs so the Services Grid in Hive renders
 //! every tile seamlessly while keeping service rule definitions 100% clean-room
-//! AGPL-3.0-only NetBee OS data.
+//! AGPL-3.0-only NetBeeRF data.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;

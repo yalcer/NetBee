@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 set -euo pipefail
 
@@ -28,7 +28,7 @@ OVERLAY="$(mktemp /tmp/netbee-rootfs-XXXXXX.qcow2)"
 trap 'rm -f "$OVERLAY"' EXIT
 qemu-img create -q -f qcow2 -F raw -b "$ROOTFS" "$OVERLAY"
 
-echo "Starting NetBee OS in QEMU (ARM64 virt)..."
+echo "Starting NetBeeRF in QEMU (ARM64 virt)..."
 echo "  - Serial console : stdio (Ctrl-A then X to exit QEMU)"
 echo "  - SSH            : ssh -p 2222 root@127.0.0.1  (password: netbee)"
 echo "  - Hive Web UI    : https://127.0.0.1:8443        (admin / netbee)"

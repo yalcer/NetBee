@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Y.A.C. (yalcer)
-# Project: NetBee OS (https://github.com/yalcer/NetBee)
+# Project: NetBeeRF (https://github.com/yalcer/NetBee)
 #
-# NetBee OS - Wired NIC Ring Buffer, Coalescing, EEE & Threaded NAPI RT Tuner
+# NetBeeRF - Wired NIC Ring Buffer, Coalescing, EEE & Threaded NAPI RT Tuner
 # Shared by boot init (S41eth-eee-off) and dynamic USB/PCIe WAN hotplug
 # (netbee-hotplug-wan) so hotplugged NICs receive identical low-latency tuning.
 

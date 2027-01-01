@@ -1,10 +1,10 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — Application Configuration, Navigation Manifest, Auth & Live API Client
-   Connected to NetBee OS backend daemon (netbeed) over HTTPS + CSRF + SSE.
+   Connected to NetBeeRF backend daemon (netbeed) over HTTPS + CSRF + SSE.
    ========================================================================== */
 (function (window) {
   'use strict';
@@ -14,7 +14,7 @@
 
   Hive.config = {
     appName: 'Hive',
-    slogan: 'NetBee OS Firewall',
+    slogan: 'NetBeeRF Firewall',
     version: '0.5.0',
     storageKeys: {
       theme: 'hive.theme',

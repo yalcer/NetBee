@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Y.A.C. (yalcer)
-// Project: NetBee OS (https://github.com/yalcer/NetBee)
+// Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! Shared zero-dependency runtime primitives for `netbee-dhcpd` and `netbee-dnsd`.
 //!
@@ -14,5 +14,5 @@ pub mod lease_ipc;
 pub mod netutil;
 pub mod unix_http;
 
-/// Canonical NetBee OS suite version compiled into both daemons.
+/// Canonical NetBeeRF suite version compiled into both daemons.
 pub const SUITE_VERSION: &str = env!("CARGO_PKG_VERSION");

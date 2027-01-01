@@ -1,10 +1,10 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
    Copyright (C) 2026 Y.A.C. (yalcer)
-   Project: NetBee OS (https://github.com/yalcer/NetBee)
+   Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — SQM CAKE QoS (#/network/sqm)
-   NetBee OS Anti-Bufferbloat CAKE Shaping (/etc/netbee/sqm.conf + ifb0).
+   NetBeeRF Anti-Bufferbloat CAKE Shaping (/etc/netbee/sqm.conf + ifb0).
    ========================================================================== */
 (function (window, $) {
   'use strict';
