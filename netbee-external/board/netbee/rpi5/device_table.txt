@@ -14,5 +14,3 @@
 /etc/wireguard				d	700	0	0	-	-	-	-	-
 /etc/ppp/pap-secrets			F	600	0	0	-	-	-	-	-
 /etc/ppp/chap-secrets			F	600	0	0	-	-	-	-	-
-/etc/cron/crontabs			d	700	0	0	-	-	-	-	-
-/etc/cron/crontabs/root			F	600	0	0	-	-	-	-	-

@@ -17,7 +17,6 @@ PERSIST_DIRS="
 /etc/nftables.d
 /etc/dropbear
 /etc/ppp
-/etc/cron/crontabs
 /root/.ssh
 /var/lib/netbee-dhcp
 /var/lib/netbee-dns
@@ -223,11 +222,7 @@ start() {
 		fi
 	done
 
-	chmod 0700 /etc/dropbear /etc/wireguard /root/.ssh /etc/netbee/tls /etc/cron/crontabs 2>/dev/null || true
-	# Ensure existing upgraded appliances receive the crash-supervisor cron entry without clobbering user schedules
-	if [ -f /etc/cron/crontabs/root ] && ! grep -q "netbee-supervisor" /etc/cron/crontabs/root 2>/dev/null; then
-		printf '\n# Recover crashed critical router daemons (respects deliberate operator stops)\n* * * * * /usr/sbin/netbee-supervisor >/dev/null 2>&1\n' >> /etc/cron/crontabs/root 2>/dev/null || true
-	fi
+	chmod 0700 /etc/dropbear /etc/wireguard /root/.ssh /etc/netbee/tls 2>/dev/null || true
 	# Remove retired legacy AdGuard Home migration marker if present on upgraded /data
 	rm -f /etc/netbee/.aghome-migrated 2>/dev/null || true
 	# Ensure upgraded appliances bind chronyd strictly to LAN IP instead of wildcard 0.0.0.0:123
@@ -251,7 +246,6 @@ start() {
 		/etc/ppp/peers/wan-pppoe \
 		/etc/ppp/pap-secrets \
 		/etc/ppp/chap-secrets \
-		/etc/cron/crontabs/root \
 		/etc/wireguard/*.conf \
 		/etc/dropbear/*_host_key \
 		/root/.ssh/authorized_keys 2>/dev/null || true

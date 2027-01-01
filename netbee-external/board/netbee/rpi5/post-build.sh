@@ -50,12 +50,19 @@ if [ -f "${TARGET_DIR}/etc/init.d/S50dropbear" ]; then
 	mv -f "${TARGET_DIR}/etc/init.d/S50dropbear" "${TARGET_DIR}/etc/init.d/K50dropbear"
 fi
 
-# Ensure /etc/inittab remounts / with microSD wear-leveling flags (noatime,commit=30)
-# and keep micro-HDMI (tty1) strictly as a live read-only dmesg display (no login getty).
+# Ensure /etc/inittab remounts / with microSD wear-leveling flags (noatime,commit=30),
+# keep micro-HDMI (tty1) strictly as a live read-only dmesg display (no login getty),
+# and run netbee-supervisor under PID 1 init respawn (replaces BusyBox crond).
 if [ -f "${TARGET_DIR}/etc/inittab" ]; then
 	sed -i 's|mount -o remount,rw /|mount -o remount,rw,noatime,commit=30 /|' "${TARGET_DIR}/etc/inittab"
 	sed -i '/^tty1::/d' "${TARGET_DIR}/etc/inittab"
+	if ! grep -q "netbee-supervisor --daemon" "${TARGET_DIR}/etc/inittab" 2>/dev/null; then
+		printf '\n# Critical daemon crash supervisor & OOM guard (managed by PID 1 init)\n::respawn:/usr/sbin/netbee-supervisor --daemon\n' >> "${TARGET_DIR}/etc/inittab"
+	fi
 fi
+
+# Retire BusyBox crond (fully replaced by native netbeed Waggle Actions + PID 1 netbee-supervisor)
+rm -rf "${TARGET_DIR}/etc/init.d/S50crond" "${TARGET_DIR}/etc/init.d/K50crond" "${TARGET_DIR}/etc/cron"
 
 # Mask eudev predictable interface renaming (enx<MAC>) so built-in RPi 5 RP1 Ethernet
 # always stays eth0 (LAN) and external USB/PCIe NICs stay eth1+ (WAN).
@@ -171,17 +178,15 @@ for script in \
 	[ -f "$script" ] && chmod 0755 "$script"
 done
 
-# Secure PPP secrets and root crontab permissions
+# Secure PPP secrets permissions
 chmod 0600 "${TARGET_DIR}/etc/ppp/pap-secrets" 2>/dev/null || true
 chmod 0600 "${TARGET_DIR}/etc/ppp/chap-secrets" 2>/dev/null || true
-chmod 0600 "${TARGET_DIR}/etc/cron/crontabs/root" 2>/dev/null || true
 
 # Snapshot canonical factory defaults into /usr/share/netbee/defaults so
-# netbee-factory-reset never drifts behind hardened sysctl/crontab/network configs.
+# netbee-factory-reset never drifts behind hardened sysctl/network configs.
 mkdir -p "${TARGET_DIR}/usr/share/netbee/defaults"
 for rel in \
 	etc/sysctl.d/99-netbee-router.conf \
-	etc/cron/crontabs/root \
 	etc/dhcpcd.conf \
 	etc/network/interfaces \
 	etc/nftables.vars \

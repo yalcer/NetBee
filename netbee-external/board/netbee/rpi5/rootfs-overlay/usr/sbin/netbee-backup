@@ -183,7 +183,7 @@ EOF
 			esac
 		fi
 		[ -f /etc/rc.local ] && [ ! -L /etc/rc.local ] && chmod 0755 /etc/rc.local 2>/dev/null || true
-		chmod 0700 /etc/netbee/tls /etc/wireguard /etc/dropbear /etc/cron/crontabs /root/.ssh 2>/dev/null || true
+		chmod 0700 /etc/netbee/tls /etc/wireguard /etc/dropbear /root/.ssh 2>/dev/null || true
 		chmod 0600 \
 			/etc/ppp/pap-secrets \
 			/etc/ppp/chap-secrets \
@@ -196,7 +196,6 @@ EOF
 			/etc/netbee/tls/server.key \
 			/etc/wireguard/*.conf \
 			/etc/dropbear/*_host_key \
-			/etc/cron/crontabs/root \
 			/root/.ssh/authorized_keys 2>/dev/null || true
 		echo "Backup restored from: $IN"
 		echo "Reboot ('reboot') or restart affected services to apply all changes."

@@ -90,7 +90,6 @@ rm -f \
 	/etc/netbee/tls/ca.crt \
 	/etc/netbee/tls/ca.key \
 	/etc/dropbear/dropbear_*_host_key \
-	/etc/cron/crontabs/root \
 	/etc/udev/rules.d/11-netbee-custom-net.rules \
 	/etc/nftables.d/*.nft \
 	/etc/radvd.conf \
@@ -340,19 +339,6 @@ lcp-echo-adaptive
 EOF
 chmod 0644 /etc/ppp/peers/wan-pppoe
 
-if [ -f /usr/share/netbee/defaults/root ]; then
-	cp -f /usr/share/netbee/defaults/root /etc/cron/crontabs/root
-else
-cat > /etc/cron/crontabs/root <<'EOF'
-# Rotate RAM-backed logs hourly so /var/log tmpfs never fills (state in /run to protect microSD)
-0 * * * * /usr/sbin/logrotate -s /run/logrotate.status /etc/logrotate.conf >/dev/null 2>&1
-# Crash supervisor & OOM guard for critical daemons
-* * * * * /usr/sbin/netbee-supervisor >/dev/null 2>&1
-EOF
-fi
-chmod 0700 /etc/cron/crontabs 2>/dev/null || true
-chmod 0600 /etc/cron/crontabs/root
-
 # Restore default factory root password ('netbee'); /etc/netbee/auth.json was removed above
 # so netbeed re-bootstraps default web credentials (admin / netbee, must_change_password=true).
 if command -v chpasswd >/dev/null 2>&1; then
@@ -370,7 +356,6 @@ if [ "$NO_REBOOT" -eq 1 ]; then
 		/etc/init.d/S35nftables reload >/dev/null 2>&1 || true
 		/etc/init.d/S42nft-offload start >/dev/null 2>&1 || true
 		/etc/init.d/S49chronyd restart >/dev/null 2>&1 || true
-		/etc/init.d/S50crond restart >/dev/null 2>&1 || true
 		/etc/init.d/S50dropbear restart >/dev/null 2>&1 || true
 		/etc/init.d/S84netbee-dhcpd start >/dev/null 2>&1 || true
 		/etc/init.d/S85netbee-dnsd start >/dev/null 2>&1 || true
