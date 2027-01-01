@@ -10,6 +10,7 @@
 
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -140,6 +141,7 @@ where
     F: Fn(&HttpRequest) -> HttpResponse + Send + Sync + 'static,
 {
     let active_conns = Arc::new(AtomicUsize::new(0));
+    let listener_fd = listener.as_raw_fd();
     while running.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((mut stream, _)) => {
@@ -161,7 +163,7 @@ where
                 });
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(20));
+                let _ = crate::netutil::poll_readable(listener_fd, 500);
             }
             Err(_) => {
                 std::thread::sleep(Duration::from_millis(50));

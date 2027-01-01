@@ -604,6 +604,43 @@ fn read_default_gateways() -> Vec<(String, Ipv4Addr)> {
     out
 }
 
+#[repr(C)]
+struct PollFd {
+    fd: i32,
+    events: i16,
+    revents: i16,
+}
+
+const POLLIN: i16 = 0x0001;
+
+extern "C" {
+    fn poll(fds: *mut PollFd, nfds: usize, timeout: i32) -> i32;
+    #[cfg(target_env = "gnu")]
+    fn malloc_trim(pad: usize) -> i32;
+}
+
+/// Blocks inside the kernel until `fd` becomes readable or `timeout_ms` elapses.
+/// Eliminates high-frequency `WouldBlock` sleep-polling loops while waking in
+/// microseconds on incoming connections.
+pub fn poll_readable(fd: i32, timeout_ms: i32) -> bool {
+    let mut pfd = PollFd {
+        fd,
+        events: POLLIN,
+        revents: 0,
+    };
+    let rc = unsafe { poll(&mut pfd as *mut PollFd, 1, timeout_ms) };
+    rc > 0 && (pfd.revents & POLLIN) != 0
+}
+
+/// Hints the C allocator (glibc) to release unused top-of-heap pages back to the
+/// Linux kernel after large temporary allocations such as filter-list parsing.
+pub fn trim_process_heap() {
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        let _ = malloc_trim(0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

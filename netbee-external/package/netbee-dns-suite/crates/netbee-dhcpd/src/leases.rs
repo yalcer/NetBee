@@ -124,6 +124,8 @@ pub fn spawn_events_listener(
     hub: Arc<EventHub>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
+        use std::os::fd::AsRawFd;
+        let listener_fd = listener.as_raw_fd();
         while running.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((stream, _)) => {
@@ -133,7 +135,7 @@ pub fn spawn_events_listener(
                     drop(guard);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(25));
+                    let _ = netbee_ipc::netutil::poll_readable(listener_fd, 500);
                 }
                 Err(_) => {
                     std::thread::sleep(Duration::from_millis(50));

@@ -11,6 +11,9 @@ start() {
 	printf "Starting %s: " "$DAEMON"
 	mkdir -p /etc/netbee/tls /var/lib/netbee /usr/share/netbee/web
 	chmod 0700 /etc/netbee/tls 2>/dev/null || true
+	# Keep Go control-plane RSS lean without impacting API/SSE responsiveness
+	export GOGC=50
+	export GOMEMLIMIT=32MiB
 	start-stop-daemon -S -q -b -m -p "$PIDFILE" \
 		-x /usr/bin/netbeed -- -config "$CONF"
 	status=$?

@@ -313,10 +313,15 @@ impl DnsRuntime {
         }
 
         let new_snap = Arc::new(builder.build());
-        *self
-            .filter_snapshot
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = new_snap;
+        let old_snap = {
+            let mut guard = self
+                .filter_snapshot
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            std::mem::replace(&mut *guard, new_snap)
+        };
+        drop(old_snap);
+        netbee_ipc::netutil::trim_process_heap();
 
         if !updated_counts.is_empty() {
             let mut wcfg = self.write_cfg();
@@ -1469,7 +1474,12 @@ pub fn spawn_filter_refresh_thread(
 
         let mut last_refresh = Instant::now();
         while running.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_secs(30));
+            for _ in 0..30 {
+                if !running.load(Ordering::Relaxed) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
             let interval_hours = runtime.read_cfg().filters_update_interval;
             if interval_hours == 0 {
                 continue;
@@ -1636,7 +1646,7 @@ pub fn run_dns_listeners(runtime: Arc<DnsRuntime>, running: Arc<AtomicBool>) {
                 let addr = SocketAddr::new(ip, port);
 
                 if let Ok(udp) = UdpSocket::bind(addr) {
-                    let _ = udp.set_read_timeout(Some(Duration::from_millis(250)));
+                    let _ = udp.set_read_timeout(Some(Duration::from_secs(1)));
                     let rt_c = Arc::clone(&runtime);
                     let run_c = Arc::clone(&gen_running);
                     let global_c = Arc::clone(&running);
@@ -1663,7 +1673,7 @@ pub fn run_dns_listeners(runtime: Arc<DnsRuntime>, running: Arc<AtomicBool>) {
             stop_child = Some(gen_running);
             current_gen = target_gen;
         }
-        std::thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(500));
     }
 
     if let Some(flag) = stop_child.take() {
@@ -1835,7 +1845,9 @@ fn serve_tcp_listener(
     gen_running: Arc<AtomicBool>,
     global_running: Arc<AtomicBool>,
 ) {
+    use std::os::fd::AsRawFd;
     let limiter = ConnLimiter::new(MAX_TCP_CONNS, MAX_CONNS_PER_IP);
+    let listener_fd = listener.as_raw_fd();
     while gen_running.load(Ordering::Relaxed) && global_running.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((stream, peer)) => {
@@ -1851,7 +1863,7 @@ fn serve_tcp_listener(
                 });
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(25));
+                let _ = netbee_ipc::netutil::poll_readable(listener_fd, 500);
             }
             Err(_) => {
                 std::thread::sleep(Duration::from_millis(50));

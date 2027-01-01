@@ -395,7 +395,7 @@ fn bind_dhcp_socket(iface: &str, ports: &ServerPorts) -> io::Result<(UdpSocket, 
     let bind_ip = ports.bind_addr.unwrap_or(Ipv4Addr::UNSPECIFIED);
     let sock = UdpSocket::bind(SocketAddrV4::new(bind_ip, ports.server_port))?;
     sock.set_broadcast(true)?;
-    sock.set_read_timeout(Some(Duration::from_millis(250)))?;
+    sock.set_read_timeout(Some(Duration::from_secs(1)))?;
 
     let fd = sock.as_raw_fd();
     let one: c_int = 1;

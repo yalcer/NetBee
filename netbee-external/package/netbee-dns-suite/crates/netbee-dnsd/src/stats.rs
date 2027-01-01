@@ -20,10 +20,13 @@ use netbee_ipc::netutil::now_unix_secs;
 
 use crate::querylog::domain_is_ignored;
 
-/// Retain up to 30 days (720 hours) of hourly statistics in RAM (~1.5 MB max).
+/// Retain up to 30 days (720 hours) of hourly statistics in RAM.
 const MAX_HOURS: usize = 720;
 const TOP_LIMIT: usize = 100;
 const MAX_MAP_KEYS_PER_HOUR: usize = 512;
+/// Finalized past hourly buckets keep only their top-N queried/blocked domains
+/// (preserving exact total counters), shrinking RAM and `stats.json` by ~80-85%.
+const PAST_HOUR_DOMAIN_LIMIT: usize = 64;
 /// Separates 1970 cold-boot hours from NTP-synced wall-clock hours (`2023-11-14`).
 const MIN_SANE_HOUR_ID: u64 = 1_700_000_000 / 3600;
 
@@ -67,6 +70,13 @@ impl HourBucket {
         } else if map.len() < MAX_MAP_KEYS_PER_HOUR {
             map.insert(key.to_string(), delta);
         }
+    }
+
+    /// Trims per-domain maps in finalized historical buckets to the top `limit`
+    /// entries without altering any aggregate query/blocked/client counters.
+    fn compact_domains(&mut self, limit: usize) {
+        trim_map_top_n(&mut self.queried_domains, limit);
+        trim_map_top_n(&mut self.blocked_domains, limit);
     }
 
     fn to_json(&self) -> JsonValue {
@@ -133,6 +143,12 @@ impl DnsStats {
             let drop_n = buckets.len() - MAX_HOURS;
             buckets.drain(0..drop_n);
         }
+        let cur_hour = now_unix_secs() / 3600;
+        for b in &mut buckets {
+            if b.hour_id < cur_hour {
+                b.compact_domains(PAST_HOUR_DOMAIN_LIMIT);
+            }
+        }
         Self {
             inner: Mutex::new(StatsInner {
                 buckets,
@@ -193,6 +209,12 @@ impl DnsStats {
         let pos = match guard.buckets.iter().position(|b| b.hour_id == cur_hour) {
             Some(idx) => idx,
             None => {
+                // Compact newly finalized past hours before opening the new hour bucket
+                for b in &mut guard.buckets {
+                    if b.hour_id < cur_hour {
+                        b.compact_domains(PAST_HOUR_DOMAIN_LIMIT);
+                    }
+                }
                 guard.buckets.push(HourBucket::new(cur_hour));
                 if cur_hour >= MIN_SANE_HOUR_ID {
                     let min_hour = cur_hour.saturating_sub(MAX_HOURS as u64 - 1);
@@ -259,6 +281,7 @@ impl DnsStats {
     }
 
     pub fn flush_if_dirty(&self) {
+        let cur_hour = now_unix_secs() / 3600;
         let snapshot = {
             let mut guard = self
                 .inner
@@ -266,6 +289,11 @@ impl DnsStats {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if !guard.dirty {
                 return;
+            }
+            for b in &mut guard.buckets {
+                if b.hour_id < cur_hour {
+                    b.compact_domains(PAST_HOUR_DOMAIN_LIMIT);
+                }
             }
             guard.dirty = false;
             guard.buckets.clone()
@@ -399,6 +427,17 @@ impl DnsStats {
     }
 }
 
+fn trim_map_top_n(map: &mut HashMap<String, u64>, limit: usize) {
+    if map.len() <= limit {
+        return;
+    }
+    let mut pairs: Vec<(String, u64)> = map.drain().collect();
+    pairs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    pairs.truncate(limit);
+    map.extend(pairs);
+    map.shrink_to_fit();
+}
+
 fn merge_counts(dst: &mut HashMap<String, u64>, src: &HashMap<String, u64>) {
     for (k, &v) in src {
         *dst.entry(k.clone()).or_insert(0) += v;
@@ -479,5 +518,26 @@ mod tests {
         assert_eq!(api.get_u64("num_blocked_filtering"), Some(1));
         assert_eq!(api.get_str("time_units"), Some("hours"));
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn compacts_past_hour_domains_while_preserving_totals() {
+        let mut bucket = HourBucket::new(100);
+        for i in 0..200u64 {
+            bucket.dns_queries += i + 1;
+            bucket
+                .queried_domains
+                .insert(format!("d{i}.example.com"), i + 1);
+            bucket
+                .blocked_domains
+                .insert(format!("ad{i}.example.com"), i + 1);
+        }
+        let orig_total = bucket.dns_queries;
+        bucket.compact_domains(PAST_HOUR_DOMAIN_LIMIT);
+        assert_eq!(bucket.dns_queries, orig_total);
+        assert_eq!(bucket.queried_domains.len(), PAST_HOUR_DOMAIN_LIMIT);
+        assert_eq!(bucket.blocked_domains.len(), PAST_HOUR_DOMAIN_LIMIT);
+        assert_eq!(bucket.queried_domains.get("d199.example.com"), Some(&200));
+        assert!(bucket.queried_domains.get("d0.example.com").is_none());
     }
 }

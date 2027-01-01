@@ -272,7 +272,7 @@ pub fn run_tls_listeners(runtime: Arc<DnsRuntime>, running: Arc<AtomicBool>) {
             }
             current_gen = target_gen;
         }
-        std::thread::sleep(Duration::from_millis(150));
+        std::thread::sleep(Duration::from_millis(500));
     }
 
     if let Some(flag) = stop_child.take() {
@@ -310,7 +310,9 @@ fn serve_tls_accept(
     global_running: Arc<AtomicBool>,
     is_doh: bool,
 ) {
+    use std::os::fd::AsRawFd;
     let limiter = ConnLimiter::new(MAX_TLS_CONNS, MAX_TLS_CONNS_PER_IP);
+    let listener_fd = listener.as_raw_fd();
     while gen_running.load(Ordering::Relaxed) && global_running.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((tcp, peer)) => {
@@ -334,7 +336,7 @@ fn serve_tls_accept(
                 });
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(30));
+                let _ = netbee_ipc::netutil::poll_readable(listener_fd, 500);
             }
             Err(_) => {
                 std::thread::sleep(Duration::from_millis(50));
