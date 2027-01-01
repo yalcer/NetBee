@@ -7,7 +7,7 @@
 **Hardened Gigabit & 2.5GbE Firewall / Router OS for Raspberry Pi 5**  
 *Linux `nftables` + eBPF + CAKE · Pure-Rust DNS/DHCP · Go `netbeed` Control Plane · 100% Offline **Hive** UI*
 
-[![Release](https://img.shields.io/badge/Version-0.5.0-EAAF24?style=flat-square)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/Version-0.5.0-EAAF24?style=flat-square)](https://github.com/yalcer/NetBee/releases)
 [![Hardware](https://img.shields.io/badge/Target-Raspberry%20Pi%205-C51A4A?style=flat-square&logo=raspberrypi&logoColor=white)](#hardware--isp-compatibility)
 [![Stack](https://img.shields.io/badge/Stack-Go%20%C2%B7%20Rust%20%C2%B7%20eBPF%20%C2%B7%20Buildroot-22262A?style=flat-square&logo=linux&logoColor=F5D36B)](#system-architecture)
 [![Languages](https://img.shields.io/badge/Hive%20UI-8%20Languages%20(LTR)-3B82F6?style=flat-square)](i18n/manifest.json)
@@ -226,4 +226,4 @@ NetBee/
 
 - **License**: **NetBee OS**, **`netbeed`**, **`netbee-dns-suite`**, **`netbee-flowd`**, and **Hive** are licensed under **`AGPL-3.0-only`** — see [`LICENSE`](LICENSE). Under AGPL-3.0 Section 13, modified versions exposed over a network (including pre-flashed devices) must provide Corresponding Source.
 - **Third-Party Software**: Upstream OS and vendored components remain under their respective licenses — see [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). Run `make legal-info` when distributing prebuilt binaries.
-- **Trademarks**: Pursuant to AGPL-3.0 Section 7(e), the license does not grant trademark rights to **"NetBee"**, **"NetBee OS"**, or **"Hive"** — see [`NOTICE`](NOTICE). For security disclosures, see [`SECURITY.md`](SECURITY.md).
+- **Trademarks**: Pursuant to AGPL-3.0 Section 7(e), the license does not grant trademark rights to **"NetBee"**, **"NetBee OS"**, or **"Hive"** — see [`NOTICE`](NOTICE).
