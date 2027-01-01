@@ -13,6 +13,7 @@ NetBeeRF also bundles vendored frontend assets and builds a complete embedded Li
 | **jQuery** | 3.7.1 | `hive/assets/vendor/jquery.min.js` | **[MIT](LICENSES/MIT-Fomantic-jQuery.txt)** | OpenJS Foundation and other contributors — [jquery.org](https://jquery.org/license/) |
 | **Fomantic-UI** | 2.9.4 | `hive/assets/vendor/fomantic/` | **[MIT](LICENSES/MIT-Fomantic-jQuery.txt)** *(bundled [FontAwesome Free](LICENSES/FontAwesome-Free.txt) icon font: **[SIL OFL 1.1](LICENSES/OFL-1.1.txt)** / CC BY 4.0 / MIT)* | Fomantic-UI Contributors — [fomantic-ui.com](https://fomantic-ui.com/) |
 | **Lucide Icons** | 0.460.0 | `hive/assets/vendor/lucide.min.js` | **[ISC](LICENSES/ISC-Lucide.txt)** *(portions from Feather Icons under MIT)* | Lucide Contributors — [lucide.dev](https://lucide.dev/) |
+| **Simple Icons** *(selected Blocked Apps SVG paths)* | Upstream `develop` | `hive/assets/js/data/service-catalog.js` | **[CC0 1.0 Universal](LICENSES/CC0-1.0-SimpleIcons.txt)** *(brand trademarks remain property of their respective owners)* | Simple Icons Contributors — [simpleicons.org](https://simpleicons.org/) |
 | **Inter Font** | WOFF2 | `hive/assets/vendor/fonts/inter-*.woff2` | **[SIL OFL 1.1](LICENSES/OFL-1.1.txt)** | Rasmus Andersson — [rsms.me/inter](https://rsms.me/inter/) |
 | **JetBrains Mono Font** | WOFF2 | `hive/assets/vendor/fonts/jetbrains-mono-*.woff2` | **[SIL OFL 1.1](LICENSES/OFL-1.1.txt)** | JetBrains s.r.o. — [jetbrains.com/lp/mono](https://www.jetbrains.com/lp/mono/) |
 

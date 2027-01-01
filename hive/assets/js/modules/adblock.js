@@ -204,6 +204,9 @@
     }
     var map = getIconCatalogMap();
     var entry = svc && map[svc.id];
+    if (entry && entry.path) {
+      return '<svg class="q-service-brand-svg" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="' + Hive.format.escapeHtml(entry.path) + '"/></svg>';
+    }
     var grp = (svc && svc.group) || (entry && entry.group) || '';
     var groupIcons = Hive.serviceGroupIcons || {};
     var iconName = groupIcons[grp] || 'app-window';
