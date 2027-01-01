@@ -813,8 +813,8 @@
       '<div id="q-reconnect-overlay" role="dialog" aria-modal="true" aria-labelledby="q-recon-title" ' +
       'style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--q-overlay,rgba(12,13,16,0.78));backdrop-filter:blur(6px);">' +
       '  <div style="width:100%;max-width:460px;background:var(--q-surface,#181a1f);border:1px solid var(--q-border,rgba(255,255,255,0.12));border-radius:14px;padding:28px 26px;box-shadow:0 24px 64px rgba(0,0,0,0.45);text-align:center;">' +
-      '    <div id="q-recon-spinner" style="margin:0 auto 16px;width:44px;height:44px;display:flex;align-items:center;justify-content:center;">' +
-      '      <div class="ui active inline loader"></div>' +
+      '    <div id="q-recon-spinner" style="margin:0 auto 16px;width:48px;height:48px;display:flex;align-items:center;justify-content:center;">' +
+      '      <div class="ui active inline loader" style="transform:scale(1.1);"></div>' +
       '    </div>' +
       '    <h2 id="q-recon-title" style="margin:0 0 8px;font-size:18px;font-weight:600;color:var(--q-text,#f4f5f7);">' + safeEscape(title) + '</h2>' +
       '    <p id="q-recon-msg" style="margin:0 0 14px;font-size:13.5px;line-height:1.5;color:var(--q-text-secondary,#b6bcc6);">' + safeEscape(message) + '</p>' +
@@ -852,7 +852,7 @@
     function handleOnline() {
       clearReconnectTimers();
       reconnectState.active = false;
-      $('#q-recon-spinner').html('<i data-lucide="check-circle-2" class="q-icon" style="width:40px;height:40px;color:var(--q-success,#22c55e);"></i>');
+      $('#q-recon-spinner').html('<i data-lucide="check-circle-2" class="q-icon" style="width:44px;height:44px;color:var(--q-success,#22c55e);"></i>');
       if (Hive.icons) Hive.icons.render($('#q-recon-spinner')[0]);
       updateStatusLine(tr('ui.recon_back_online', 'Router is back online! Reconnecting…'));
       window.setTimeout(function () {

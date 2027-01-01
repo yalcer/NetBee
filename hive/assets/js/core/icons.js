@@ -62,7 +62,11 @@
         }
         var extraClass = attrs['class'] || '';
         delete attrs['class'];
-        var svg = window.lucide.createElement(def, attrs);
+        var svg = window.lucide.createElement(def);
+        var attrKeys = Object.keys(attrs);
+        for (var k = 0; k < attrKeys.length; k++) {
+          svg.setAttribute(attrKeys[k], String(attrs[attrKeys[k]]));
+        }
         if (extraClass) {
           var existingCls = svg.getAttribute('class') || '';
           svg.setAttribute('class', existingCls ? (existingCls + ' ' + extraClass) : extraClass);
