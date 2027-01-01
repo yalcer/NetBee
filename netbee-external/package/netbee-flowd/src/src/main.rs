@@ -22,10 +22,11 @@ use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -33,6 +34,10 @@ use types::{parse_mac, profile_from_str, DeviceKey, DevicePolicy, EngineConfig, 
 
 const MAX_IPC_LINE_BYTES: u64 = 4096;
 const FLOW_STATE_MAX_SCAN: usize = 16384;
+/// Keep 1-second background eBPF map sampling warm while Hive is actively polling;
+/// pause map scans when idle so netbee-flowd burns ~0% CPU with zero QoS impact.
+const ACTIVE_VIEWER_WINDOW_NS: u64 = 15_000_000_000;
+const STALE_SNAPSHOT_NS: u64 = 2_000_000_000;
 
 static RUNNING: AtomicBool = AtomicBool::new(true);
 
@@ -41,8 +46,31 @@ extern "C" fn handle_signal(_sig: i32) {
 }
 
 #[cfg(not(test))]
+#[repr(C)]
+struct PollFd {
+    fd: i32,
+    events: i16,
+    revents: i16,
+}
+
+#[cfg(not(test))]
+const POLLIN: i16 = 0x0001;
+
+#[cfg(not(test))]
 extern "C" {
     fn signal(signum: i32, handler: extern "C" fn(i32)) -> usize;
+    fn poll(fds: *mut PollFd, nfds: usize, timeout: i32) -> i32;
+}
+
+#[cfg(not(test))]
+fn poll_readable(fd: i32, timeout_ms: i32) -> bool {
+    let mut pfd = PollFd {
+        fd,
+        events: POLLIN,
+        revents: 0,
+    };
+    let rc = unsafe { poll(&mut pfd as *mut PollFd, 1, timeout_ms) };
+    rc > 0 && (pfd.revents & POLLIN) != 0
 }
 
 const SIGINT: i32 = 2;
@@ -113,7 +141,54 @@ fn extract_json_u64(line: &str, key: &str) -> Option<u64> {
 }
 
 #[cfg(not(test))]
-fn handle_client(stream: UnixStream, engine: &Arc<BpfEngine>, state: &Arc<Mutex<SharedState>>) {
+struct SamplerCtx {
+    iface: String,
+    engine: Arc<BpfEngine>,
+    state: Arc<Mutex<SharedState>>,
+    agg: Mutex<RateAggregator>,
+    last_viewer_ns: AtomicU64,
+    last_sample_ns: AtomicU64,
+}
+
+#[cfg(not(test))]
+impl SamplerCtx {
+    fn sample_now(&self) {
+        let Ok(mut agg) = self.agg.lock() else {
+            return;
+        };
+        let raw_devs = self.engine.read_device_stats();
+        let raw_flows = self.engine.read_flows(FLOW_STATE_MAX_SCAN);
+        let (cfg_snap, pol_snap) = match self.state.lock() {
+            Ok(st) => (st.config, st.policies.clone()),
+            Err(_) => return,
+        };
+        let mono_ns = monotonic_now_ns();
+        let snap = agg.build_snapshot(
+            &self.iface,
+            self.engine.is_attached(),
+            &cfg_snap,
+            &pol_snap,
+            &raw_devs,
+            &raw_flows,
+            Instant::now(),
+            mono_ns,
+        );
+        if let Ok(mut st) = self.state.lock() {
+            st.latest = snap;
+        }
+        self.last_sample_ns.store(mono_ns, Ordering::Release);
+    }
+
+    fn viewer_active(&self, now_ns: u64) -> bool {
+        let last = self.last_viewer_ns.load(Ordering::Acquire);
+        last != 0 && now_ns.saturating_sub(last) <= ACTIVE_VIEWER_WINDOW_NS
+    }
+}
+
+#[cfg(not(test))]
+fn handle_client(stream: UnixStream, ctx: &Arc<SamplerCtx>) {
+    let engine = &ctx.engine;
+    let state = &ctx.state;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
 
@@ -130,10 +205,18 @@ fn handle_client(stream: UnixStream, engine: &Arc<BpfEngine>, state: &Arc<Mutex<
     let op = extract_json_string(trimmed, "op").unwrap_or_default();
 
     let resp = match op.as_str() {
-        "snapshot" | "status" => match state.lock() {
-            Ok(st) => serialize_snapshot(&st.latest),
-            Err(_) => "{\"ok\":false,\"error\":\"state lock poisoned\"}".to_string(),
-        },
+        "snapshot" | "status" => {
+            let now_ns = monotonic_now_ns();
+            ctx.last_viewer_ns.store(now_ns, Ordering::Release);
+            let last_s = ctx.last_sample_ns.load(Ordering::Acquire);
+            if last_s == 0 || now_ns.saturating_sub(last_s) > STALE_SNAPSHOT_NS {
+                ctx.sample_now();
+            }
+            match state.lock() {
+                Ok(st) => serialize_snapshot(&st.latest),
+                Err(_) => "{\"ok\":false,\"error\":\"state lock poisoned\"}".to_string(),
+            }
+        }
         "set_config" => match state.lock() {
             Ok(mut st) => {
                 if let Some(en) = extract_json_bool(trimmed, "dscp_enabled") {
@@ -283,46 +366,39 @@ fn main() -> ExitCode {
         latest: init_snap,
     }));
 
-    // Background 1-second eBPF map sampler: performs all kernel map scans and snapshot
-    // construction OUTSIDE SharedState lock so IPC snapshot queries stay sub-millisecond.
-    let poll_state = Arc::clone(&shared);
-    let poll_engine = Arc::clone(&engine);
-    let poll_iface = iface.clone();
+    let sampler_ctx = Arc::new(SamplerCtx {
+        iface: iface.clone(),
+        engine: Arc::clone(&engine),
+        state: Arc::clone(&shared),
+        agg: Mutex::new(agg),
+        last_viewer_ns: AtomicU64::new(0),
+        last_sample_ns: AtomicU64::new(0),
+    });
+
+    // On-demand 1-second eBPF map sampler: stays completely idle (0 BPF syscalls)
+    // when no UI client has requested a snapshot in the last 15 seconds, while
+    // keeping sub-millisecond cached reads whenever Hive is actively viewing flows.
+    let poll_ctx = Arc::clone(&sampler_ctx);
     let sampler = thread::spawn(move || {
         while RUNNING.load(Ordering::SeqCst) {
             thread::sleep(Duration::from_secs(1));
             if !RUNNING.load(Ordering::SeqCst) {
                 break;
             }
-            let raw_devs = poll_engine.read_device_stats();
-            let raw_flows = poll_engine.read_flows(FLOW_STATE_MAX_SCAN);
-            let (cfg_snap, pol_snap) = match poll_state.lock() {
-                Ok(st) => (st.config, st.policies.clone()),
-                Err(_) => continue,
-            };
-            let snap = agg.build_snapshot(
-                &poll_iface,
-                poll_engine.is_attached(),
-                &cfg_snap,
-                &pol_snap,
-                &raw_devs,
-                &raw_flows,
-                Instant::now(),
-                monotonic_now_ns(),
-            );
-            if let Ok(mut st) = poll_state.lock() {
-                st.latest = snap;
+            if poll_ctx.viewer_active(monotonic_now_ns()) {
+                poll_ctx.sample_now();
             }
         }
     });
 
+    let listener_fd = listener.as_raw_fd();
     while RUNNING.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, _)) => {
-                handle_client(stream, &engine, &shared);
+                handle_client(stream, &sampler_ctx);
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(25));
+                let _ = poll_readable(listener_fd, 500);
             }
             Err(_) => {
                 thread::sleep(Duration::from_millis(50));
