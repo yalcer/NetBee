@@ -14,17 +14,19 @@
 DAEMON_MODE=0
 if [ "${1:-}" = "--daemon" ]; then
 	DAEMON_MODE=1
-	trap 'exit 0' TERM INT HUP
 fi
 
-LOCK_FILE="/run/netbee-supervisor.lock"
-if command -v flock >/dev/null 2>&1; then
-	exec 9>"$LOCK_FILE"
-	flock -n 9 || exit 0
-else
-	LOCK_DIR="/run/netbee-supervisor.lock.d"
-	mkdir "$LOCK_DIR" 2>/dev/null || exit 0
-	trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
+DAEMON_LOCK_FILE="/run/netbee-supervisor.daemon.lock"
+RUN_LOCK_FILE="/run/netbee-supervisor.lock"
+if [ "$DAEMON_MODE" -eq 1 ]; then
+	if command -v flock >/dev/null 2>&1; then
+		exec 9>"$DAEMON_LOCK_FILE"
+		flock -n 9 || exit 0
+	else
+		DAEMON_LOCK_DIR="/run/netbee-supervisor.daemon.lock.d"
+		mkdir "$DAEMON_LOCK_DIR" 2>/dev/null || exit 0
+		trap 'rmdir "$DAEMON_LOCK_DIR" 2>/dev/null || true' EXIT
+	fi
 fi
 
 is_pid_alive() {
@@ -95,11 +97,11 @@ check_and_revive() {
 	if [ "$strikes" -le 3 ] || [ $((strikes % 5)) -eq 0 ]; then
 		[ -x /usr/sbin/netbee-telemetry ] && \
 			/usr/sbin/netbee-telemetry record warn service daemon_crash_recovered \
-				"Auto-restarted crashed ${name} daemon" "service=${name}" "stale_pid=${pid:-none}" "strike=${strikes}" || true
+				"Auto-restarted crashed ${name} daemon" "service=${name}" "stale_pid=${pid:-none}" "strike=${strikes}" 8>&- 9>&- || true
 	fi
 
 	rm -f "$pidfile"
-	"$init_script" start >/dev/null 2>&1 || true
+	"$init_script" start >/dev/null 2>&1 8>&- 9>&- || true
 }
 
 protect_oom_by_name() {
@@ -113,22 +115,40 @@ protect_oom_by_name() {
 run_once() {
 	[ -f /run/netbee-boot-done ] || return 0
 
-	# 1. Revive critical daemons that crashed unexpectedly
-	check_and_revive "netbee-dhcpd" "/etc/init.d/S84netbee-dhcpd" "/var/run/netbee-dhcpd.pid" "netbee-dhcpd"
-	check_and_revive "netbee-dnsd" "/etc/init.d/S85netbee-dnsd" "/var/run/netbee-dnsd.pid" "netbee-dnsd"
-	check_and_revive "netbeed" "/etc/init.d/S90netbeed" "/var/run/netbeed.pid" "netbeed"
-	check_and_revive "netbee-flowd" "/etc/init.d/S44netbee-flowd" "/var/run/netbee-flowd.pid" "netbee-flowd"
+	# Serialize check passes only during execution (never across daemon sleep)
+	# so manual one-shot `/usr/sbin/netbee-supervisor` still runs immediately.
+	(
+		if command -v flock >/dev/null 2>&1; then
+			exec 8>"$RUN_LOCK_FILE"
+			flock -n 8 || exit 0
+		else
+			RUN_LOCK_DIR="/run/netbee-supervisor.lock.d"
+			mkdir "$RUN_LOCK_DIR" 2>/dev/null || exit 0
+			trap 'rmdir "$RUN_LOCK_DIR" 2>/dev/null || true' EXIT
+		fi
 
-	# 2. Keep WAN uplink daemons (dhcpcd, pppd) shielded from OOM kills even after reconnects
-	protect_oom_by_name "dhcpcd" "-900"
-	protect_oom_by_name "pppd" "-900"
+		# 1. Revive critical daemons that crashed unexpectedly
+		check_and_revive "netbee-dhcpd" "/etc/init.d/S84netbee-dhcpd" "/var/run/netbee-dhcpd.pid" "netbee-dhcpd"
+		check_and_revive "netbee-dnsd" "/etc/init.d/S85netbee-dnsd" "/var/run/netbee-dnsd.pid" "netbee-dnsd"
+		check_and_revive "netbeed" "/etc/init.d/S90netbeed" "/var/run/netbeed.pid" "netbeed"
+		check_and_revive "netbee-flowd" "/etc/init.d/S44netbee-flowd" "/var/run/netbee-flowd.pid" "netbee-flowd"
+
+		# 2. Keep WAN uplink daemons (dhcpcd, pppd) shielded from OOM kills even after reconnects
+		protect_oom_by_name "dhcpcd" "-900"
+		protect_oom_by_name "pppd" "-900"
+	)
 }
 
 if [ "$DAEMON_MODE" -eq 1 ]; then
+	sleep_pid=""
+	trap 'kill "$sleep_pid" 2>/dev/null || true; exit 0' TERM INT HUP
+	trap 'kill "$sleep_pid" 2>/dev/null || true' USR1
 	while true; do
 		run_once
-		sleep 60 &
-		wait $! 2>/dev/null || true
+		sleep 60 8>&- 9>&- &
+		sleep_pid=$!
+		wait "$sleep_pid" 2>/dev/null || true
+		sleep_pid=""
 	done
 else
 	run_once
