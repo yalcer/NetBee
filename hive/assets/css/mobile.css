@@ -1402,6 +1402,66 @@ body.q-drawer-scroll-lock {
     word-break: break-all;
   }
 
+  /* ---- Interface Language Card (Mobile Compact Horizontal Layout) ---- */
+  .q-lang-card {
+    padding: 12px 14px !important;
+  }
+
+  .q-lang-head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .q-lang-head .q-lang-browse-btn {
+    min-height: 30px !important;
+    padding: 5px 9px !important;
+    font-size: 11.5px !important;
+  }
+
+  .q-lang-strip {
+    margin-top: 8px;
+    gap: 6px;
+  }
+
+  .q-lang-chip {
+    height: 32px;
+  }
+
+  .q-lang-chip-del {
+    width: 28px;
+  }
+
+  .q-lang-search-wrap {
+    max-width: none;
+  }
+
+  .q-lang-catalog-bar .ui.mini.icon.button {
+    min-width: 32px !important;
+    min-height: 32px !important;
+  }
+
+  .q-lang-catalog-list {
+    grid-template-columns: 1fr;
+    max-height: 220px;
+  }
+
+  .q-lang-row {
+    padding: 6px 9px;
+    min-height: 38px;
+  }
+
+  .q-lang-row-en {
+    display: none;
+  }
+
+  .q-lang-row-act .ui.mini.button {
+    min-height: 28px !important;
+    padding: 4px 8px !important;
+    font-size: 11px !important;
+  }
+
   /* ---- Network Services & DNS ---- */
   .q-dns-stage-bar {
     flex-direction: column;

@@ -1074,7 +1074,6 @@
       { label: tr('cmd.jump_settings_daemons', 'General & Services → System Daemons'), sub: '/system/settings?tab=daemons', icon: 'server', kw: 'general services system daemons start stop restart autostart' },
       { label: tr('cmd.jump_settings_cron', 'General & Services → Scheduled Tasks (Cron)'), sub: '/system/settings?tab=cron', icon: 'calendar-clock', kw: 'general services cron scheduled tasks automation script' },
       { label: tr('cmd.jump_settings_ddns', 'General & Services → Dynamic DNS (DDNS)'), sub: '/system/settings?tab=ddns', icon: 'globe', kw: 'general services ddns dynamic dns duckdns cloudflare noip remote vpn hostname' },
-      { label: tr('cmd.jump_settings_sysctl', 'General & Services → Kernel Tuning'), sub: '/system/settings?tab=sysctl', icon: 'sliders-horizontal', kw: 'general services kernel tuning sysctl rps rfs packet steering conntrack fan' },
       { label: tr('cmd.jump_logs_service', 'System Logs → Service Logs (Syslog)'), sub: '/system/service-logs', icon: 'scroll-text', kw: 'system service logs syslog messages daemon audit' },
       { label: tr('cmd.jump_logs_kernel', 'System Logs → Kernel Logs (dmesg)'), sub: '/system/kernel-logs', icon: 'cpu', kw: 'system kernel logs dmesg ring buffer driver nftables' },
       { label: tr('cmd.jump_setup_wizard', 'First-Boot Setup Wizard'), sub: '/setup', icon: 'sparkles', kw: 'first-boot setup wizard onboarding first boot password timezone wan' }

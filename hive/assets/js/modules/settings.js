@@ -395,12 +395,6 @@
       ? rawInstalled
       : [{ code: 'en', name: 'English', native_name: 'English', built_in: true, active: activeCode === 'en' }];
 
-    var activeObj = installed.find(function (l) { return l.code === activeCode; }) || installed[0];
-    var activeIsBuiltIn = Boolean(activeObj && (activeObj.built_in || activeObj.builtin || activeObj.code === 'en'));
-    var activeLabel = (activeObj ? (activeObj.native_name || activeObj.name || activeCode) : activeCode) +
-      (activeIsBuiltIn ? (' · ' + tr('i18n.builtin', 'Built-in')) : (activeObj && activeObj.version ? (' · v' + activeObj.version) : ''));
-    state.$root.find('#q-lang-active-badge').text(activeLabel);
-
     // Missing pack recovery banner (e.g. after restoring .nbak backup)
     var $missing = state.$root.find('#q-lang-missing-banner');
     if (meta.missingPack && meta.requestedCode) {
@@ -415,24 +409,34 @@
       $missing.attr('hidden', true).empty();
     }
 
-    // Installed languages compact horizontal pill strip
+    // Installed languages — ultra-compact clickable chips
     var instHtml = installed.map(function (lang) {
       var isAct = lang.code === activeCode;
       var isBuiltin = Boolean(lang.built_in || lang.builtin || lang.code === 'en');
+      var label = lang.native_name || lang.name || lang.code;
       var tipMeta = isBuiltin
         ? tr('i18n.default_offline_sub', 'Default · Built-in · Always available offline')
         : ((lang.name || lang.code) + (lang.version ? (' · v' + lang.version) : '') + (lang.bytes ? (' · ' + formatPackSize(lang.bytes)) : ''));
-      var actionsHtml = isAct
-        ? '<span class="ui mini label q-status-success q-lang-pill-state"><span class="q-status-dot is-success"></span>' + esc(tr('common.active', 'Active')) + '</span>'
-        : '<button type="button" class="ui mini secondary button q-lang-activate-btn" data-code="' + esc(lang.code) + '">' + esc(tr('i18n.activate', 'Use')) + '</button>';
-      if (!isBuiltin) {
-        actionsHtml += '<button type="button" class="ui mini icon button q-btn-ghost q-lang-del-btn" data-code="' + esc(lang.code) + '" data-name="' + esc(lang.native_name || lang.name || lang.code) + '" title="' + esc(tr('i18n.delete_pack', 'Delete language pack')) + '" aria-label="' + esc(tr('i18n.delete_pack', 'Delete language pack')) + '"><i data-lucide="trash-2" class="q-icon q-icon-xs q-text-danger"></i></button>';
+      var delBtn = !isBuiltin
+        ? '<button type="button" class="q-lang-chip-del q-lang-del-btn" data-code="' + esc(lang.code) + '" data-name="' + esc(label) + '" title="' + esc(tr('i18n.delete_pack', 'Delete language pack')) + '" aria-label="' + esc(tr('i18n.delete_pack', 'Delete language pack')) + '"><i data-lucide="x" class="q-icon q-icon-xs"></i></button>'
+        : '';
+      if (isAct) {
+        return (
+          '<div class="q-lang-chip is-active" title="' + esc(tipMeta) + '">' +
+          '  <span class="q-lang-chip-active">' +
+          '    <span class="q-status-dot is-success"></span>' +
+          '    <span class="q-lang-chip-name">' + esc(label) + '</span>' +
+          '  </span>' +
+          delBtn +
+          '</div>'
+        );
       }
       return (
-        '<div class="q-lang-pill' + (isAct ? ' is-active' : '') + '" title="' + esc(tipMeta) + '">' +
-        '  <span class="q-lang-pill-name">' + esc(lang.native_name || lang.name || lang.code) + '</span>' +
-        '  <span class="ui mini label q-badge-square q-mono">' + esc(lang.code.toUpperCase()) + '</span>' +
-        '  <span class="q-lang-pill-actions">' + actionsHtml + '</span>' +
+        '<div class="q-lang-chip" title="' + esc(tipMeta) + '">' +
+        '  <button type="button" class="q-lang-chip-btn q-lang-activate-btn" data-code="' + esc(lang.code) + '" title="' + esc(tr('i18n.activate', 'Use') + ': ' + label) + '">' +
+        '    <span class="q-lang-chip-name">' + esc(label) + '</span>' +
+        '  </button>' +
+        delBtn +
         '</div>'
       );
     }).join('');
@@ -467,7 +471,9 @@
         } else {
           var catHtml = langs.map(function (l) {
             var cov = Math.max(0, Math.min(100, Number(l.coverage || 0)));
-            var covCls = cov >= 100 ? 'q-status-success' : (cov >= 80 ? 'q-status-warning' : 'q-status-info');
+            var covHtml = cov < 100
+              ? '<span class="q-lang-row-cov q-mono">' + cov + '%</span>'
+              : '';
             var btnHtml = '';
             if (l.installed && !l.update_available) {
               btnHtml = l.active
@@ -478,24 +484,21 @@
             } else {
               btnHtml = '<button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(l.code) + '"><i data-lucide="download" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.download_apply', 'Download & Apply')) + '</span></button>';
             }
-            var partialTip = cov < 100
-              ? (' · ' + tr('i18n.partial_fallback_note', 'Untranslated labels fall back to English'))
-              : '';
+            var nativeLbl = l.native_name || l.name || l.code;
+            var enLbl = (l.name && l.name !== nativeLbl) ? l.name : '';
+            var tipText = (l.name || l.code) + ' · v' + (l.version || '1') + ' · ' + formatPackSize(l.bytes) + (cov < 100 ? (' · ' + cov + '%') : '');
             return (
-              '<div class="q-lang-cat-item" title="' + esc((l.name || l.code) + partialTip) + '">' +
-              '  <div class="q-lang-cat-info">' +
-              '    <div class="q-lang-cat-top">' +
-              '      <strong class="q-lang-cat-native">' + esc(l.native_name || l.name) + '</strong>' +
-              '      <span class="ui mini label q-badge-square q-mono">' + esc(l.code.toUpperCase()) + '</span>' +
-              '      <span class="ui mini label ' + covCls + ' q-mono">' + cov + '%</span>' +
-              '    </div>' +
-              '    <div class="q-text-muted q-lang-cat-meta">' + esc(l.name) + ' · v' + esc(l.version || '1') + ' · ' + formatPackSize(l.bytes) + '</div>' +
+              '<div class="q-lang-row" title="' + esc(tipText) + '">' +
+              '  <div class="q-lang-row-main">' +
+              '    <span class="q-lang-row-native">' + esc(nativeLbl) + '</span>' +
+              (enLbl ? ('<span class="q-lang-row-en">' + esc(enLbl) + '</span>') : '') +
+              covHtml +
               '  </div>' +
-              '  <div class="q-lang-cat-act">' + btnHtml + '</div>' +
+              '  <div class="q-lang-row-act">' + btnHtml + '</div>' +
               '</div>'
             );
           }).join('');
-          $catWrap.html('<div class="q-lang-catalog-grid">' + catHtml + '</div>');
+          $catWrap.html('<div class="q-lang-catalog-list">' + catHtml + '</div>');
         }
       }
     }
@@ -757,25 +760,6 @@
 
     // Tab 5: Dynamic DNS (DDNS)
     renderDdnsSection();
-
-    // Tab 6: Event Notifications
-
-    // Tab 7: Kernel Sysctl & Packet Steering
-    var sc = d.sysctl || {};
-    state.$root.find('#q-sc-ctcur').text(
-      tr('settings.sysctl_active_sessions', { count: fmt.number(sc.conntrackCount || 0) }, 'Active sessions: {count}')
-    );
-    var $scForm = state.$root.find('#q-sysctl-form');
-    var scEditing = $scForm.length && $scForm[0].contains(document.activeElement);
-    if (!scEditing) {
-      $('#q-sc-ctmax').val(sc.conntrackMax || 131072);
-      $('#q-sc-rpf-dd').dropdown('set selected', String(sc.rpFilter !== undefined ? sc.rpFilter : 2));
-      $('#q-sc-psteer-dd').dropdown('set selected', sc.packetSteering || 'enabled');
-      $('#q-sc-syncookies-chk').checkbox(sc.tcpSyncookies !== false ? 'set checked' : 'set unchecked');
-      $('#q-sc-bcast-chk').checkbox(sc.icmpEchoIgnoreBroadcasts !== false ? 'set checked' : 'set unchecked');
-      $('#q-sc-v4fwd-chk').checkbox('set checked');
-      $('#q-sc-v6fwd-chk').checkbox(sc.ipv6Forwarding !== false ? 'set checked' : 'set unchecked');
-    }
 
     if (Hive.icons) Hive.icons.render();
   }
@@ -1102,7 +1086,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">' + esc(tr('settings.page_title', 'General & Services')) + '</h1>' +
-        '    <p class="q-page-subtitle">' + esc(tr('settings.page_subtitle', 'Manage router identity, language, NTP time, system services, schedules, watchdog, and kernel tuning.')) + '</p>' +
+        '    <p class="q-page-subtitle">' + esc(tr('settings.page_subtitle', 'Manage router identity, language, NTP time, system services, schedules, watchdog, and DDNS.')) + '</p>' +
         '  </div>' +
         '</div>' +
 
@@ -1114,7 +1098,6 @@
         '      <a class="item" data-tab="cron">' + esc(tr('settings.tab_cron', 'Scheduled Tasks')) + ' <span class="ui label q-mono" data-set-count="cron">0</span></a>' +
         '      <a class="item" data-tab="watchdog">' + esc(tr('settings.tab_watchdog', 'Connectivity Watchdog')) + '</a>' +
         '      <a class="item" data-tab="ddns">' + esc(tr('settings.tab_ddns', 'Dynamic DNS (DDNS)')) + '</a>' +
-        '      <a class="item" data-tab="sysctl">' + esc(tr('settings.tab_sysctl', 'Kernel Tuning')) + '</a>' +
         '    </div>' +
         '  </div>' +
 
@@ -1139,24 +1122,19 @@
         '      </form>' +
         '    </div>' +
 
-        // Interface Language & Region Card (Compact, On-Demand GitHub LTR Packs)
+        // Interface Language Card (Compact, Self-Explanatory, Mobile-Ready)
         '    <div class="q-card q-lang-card" id="q-lang-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header q-lang-card-header">' +
-        '        <div style="min-width:0;">' +
-        '          <h2 class="q-card-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>' + esc(tr('i18n.card_title', 'Interface Language')) + '</span><span class="ui mini label q-status-info q-mono" id="q-lang-active-badge">English</span></h2>' +
-        '          <p class="q-card-subtitle">' + esc(tr('i18n.card_subtitle', 'English is built in for offline use. Download additional LTR language packs on demand from GitHub — saved persistently on /data across firmware updates.')) + '</p>' +
-        '        </div>' +
-        '        <button type="button" class="ui mini secondary button" id="q-lang-check-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.check_catalog', 'Check for Languages / Updates')) + '</span></button>' +
+        '      <div class="q-lang-head">' +
+        '        <h2 class="q-card-title q-lang-title"><i data-lucide="globe" class="q-icon q-text-accent"></i><span>' + esc(tr('i18n.card_title', 'Interface Language')) + '</span></h2>' +
+        '        <button type="button" class="ui mini secondary button q-lang-browse-btn" id="q-lang-check-btn"><i data-lucide="download-cloud" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.check_catalog', 'Check for Languages / Updates')) + '</span></button>' +
         '      </div>' +
-        '      <div class="ui warning message" id="q-lang-missing-banner" hidden style="margin-top:0;margin-bottom:var(--q-space-3);font-size:12.5px;"></div>' +
-        '      <div id="q-lang-installed-list" class="q-lang-installed-strip"></div>' +
+        '      <div class="ui warning message" id="q-lang-missing-banner" hidden style="margin-top:8px;margin-bottom:0;font-size:12.5px;"></div>' +
+        '      <div id="q-lang-installed-list" class="q-lang-strip"></div>' +
         '      <div id="q-lang-catalog-section" class="q-lang-catalog-section" hidden>' +
         '        <div class="q-lang-catalog-bar">' +
-        '          <span class="q-text-muted q-lang-catalog-heading">' + esc(tr('i18n.catalog_heading', 'Available on GitHub (LTR)')) + '</span>' +
-        '          <div class="q-lang-catalog-tools">' +
-        '            <div class="ui mini icon input" style="width:175px;"><input type="search" id="q-lang-search" placeholder="' + esc(tr('i18n.filter_placeholder', 'Filter languages…')) + '" data-q-no-dirty><i class="search icon"></i></div>' +
-        '            <button type="button" class="ui mini icon button q-btn-ghost" id="q-lang-catalog-close" title="' + esc(tr('common.close', 'Close')) + '" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon q-icon-xs"></i></button>' +
-        '          </div>' +
+        '          <div class="ui mini icon input q-lang-search-wrap"><input type="search" id="q-lang-search" placeholder="' + esc(tr('i18n.filter_placeholder', 'Filter languages…')) + '" data-q-no-dirty><i class="search icon"></i></div>' +
+        '          <button type="button" class="ui mini icon button q-btn-ghost" id="q-lang-catalog-refresh" title="' + esc(tr('common.refresh_status', 'Refresh Status')) + '" aria-label="' + esc(tr('common.refresh_status', 'Refresh Status')) + '"><i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i></button>' +
+        '          <button type="button" class="ui mini icon button q-btn-ghost" id="q-lang-catalog-close" title="' + esc(tr('common.close', 'Close')) + '" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon q-icon-xs"></i></button>' +
         '        </div>' +
         '        <div id="q-lang-catalog-wrap"></div>' +
         '      </div>' +
@@ -1314,56 +1292,6 @@
         '      </form>' +
         '    </div>' +
         '  </div>' +
-
-
-        // Tab 7: Kernel Tuning & Power
-        '  <div class="ui tab q-tab-plain" data-tab="sysctl">' +
-        '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header"><div><h2 class="q-card-title"><i data-lucide="terminal" class="q-icon q-text-accent"></i><span>' + esc(tr('settings.sysctl_title', 'Router Kernel Parameters & Multi-Core Packet Steering')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('settings.sysctl_sub', 'Connection tracking table capacity, anti-spoofing reverse-path validation, and multi-core RPS/XPS packet steering applied immediately and persisted across reboots.')) + '</p></div></div>' +
-        '      <form class="ui form" id="q-sysctl-form" novalidate>' +
-        '        <div class="three fields">' +
-        '          <div class="field">' +
-        '            <label for="q-sc-ctmax">' + esc(tr('settings.sysctl_ctmax_label', 'Max Conntrack Entries (4096 – 1048576)')) + ' <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('settings.sysctl_ctmax_help', 'Maximum simultaneous stateful NAT/firewall connections tracked in RAM. 131072 is ideal for busy home gigabit networks.')) + '" aria-label="' + esc(tr('settings.sysctl_ctmax_help_aria', 'Help: Max Conntrack Entries')) + '">?</button></label>' +
-        '            <input id="q-sc-ctmax" type="number" class="q-mono" min="4096" max="1048576" value="131072">' +
-        '            <small class="q-text-muted q-mono" id="q-sc-ctcur"></small>' +
-        '          </div>' +
-        '          <div class="field">' +
-        '            <label>' + esc(tr('settings.sysctl_rpf_label', 'Reverse Path Filtering (rp_filter)')) + '</label>' +
-        '            <div class="ui fluid selection dropdown" id="q-sc-rpf-dd">' +
-        '              <input type="hidden" id="q-sc-rpf" value="1"><i class="dropdown icon"></i><div class="text">' + esc(tr('settings.sysctl_rpf_strict_short', 'Strict (1)')) + '</div>' +
-        '              <div class="menu">' +
-        '                <div class="item" data-value="1">' + esc(tr('settings.sysctl_rpf_strict', '1 — Strict (Recommended anti-spoofing)')) + '</div>' +
-        '                <div class="item" data-value="2">' + esc(tr('settings.sysctl_rpf_loose', '2 — Loose (Multi-WAN / asymmetric routes)')) + '</div>' +
-        '                <div class="item" data-value="0">' + esc(tr('settings.sysctl_rpf_disabled', '0 — Disabled')) + '</div>' +
-        '              </div>' +
-        '            </div>' +
-        '          </div>' +
-        '          <div class="field">' +
-        '            <label>' + esc(tr('settings.sysctl_psteer_label', 'Packet Steering (RPS / RFS / XPS)')) + ' <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('settings.sysctl_psteer_help', 'Spreads network packet processing across Raspberry Pi 5 CPU worker cores to keep throughput high and reduce latency spikes.')) + '" aria-label="' + esc(tr('settings.sysctl_psteer_help_aria', 'Help: Packet Steering')) + '">?</button></label>' +
-        '            <div class="ui fluid selection dropdown" id="q-sc-psteer-dd">' +
-        '              <input type="hidden" id="q-sc-psteer" value="enabled"><i class="dropdown icon"></i><div class="text">' + esc(tr('settings.sysctl_psteer_workers_short', 'Worker Cores (CPU1..3)')) + '</div>' +
-        '              <div class="menu">' +
-        '                <div class="item" data-value="enabled">' + esc(tr('settings.sysctl_psteer_enabled', 'Worker Cores CPU1..N-1 (Recommended RPi 5)')) + '</div>' +
-        '                <div class="item" data-value="all_cpus">' + esc(tr('settings.sysctl_psteer_all', 'All CPU Cores CPU0..N-1 (Symmetric)')) + '</div>' +
-        '                <div class="item" data-value="disabled">' + esc(tr('settings.sysctl_psteer_disabled', 'Disabled (Hardware IRQ Queue Only)')) + '</div>' +
-        '              </div>' +
-        '            </div>' +
-        '          </div>' +
-        '        </div>' +
-        '        <div class="two fields">' +
-        '          <div class="field"><div class="ui toggle checkbox" id="q-sc-syncookies-chk"><input type="checkbox" id="q-sc-syncookies"><label for="q-sc-syncookies">' + esc(tr('settings.sysctl_syncookies_label', 'TCP SYN Cookies (SYN flood protection)')) + '</label></div></div>' +
-        '          <div class="field"><div class="ui toggle checkbox" id="q-sc-bcast-chk"><input type="checkbox" id="q-sc-bcast"><label for="q-sc-bcast">' + esc(tr('settings.sysctl_bcast_label', 'Ignore ICMP Broadcast Echoes (Smurf protection)')) + '</label></div></div>' +
-        '        </div>' +
-        '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
-        '          <div style="display:flex;gap:24px;flex-wrap:wrap;">' +
-        '            <div class="ui toggle disabled checkbox" id="q-sc-v4fwd-chk" title="' + esc(tr('settings.sysctl_v4fwd_tip', 'Required for router LAN-to-WAN forwarding')) + '"><input type="checkbox" id="q-sc-v4fwd" checked disabled><label for="q-sc-v4fwd">' + esc(tr('settings.sysctl_v4fwd_label', 'IPv4 Packet Forwarding')) + ' <span class="q-text-muted">(' + esc(tr('settings.sysctl_required', 'Required')) + ')</span></label></div>' +
-        '            <div class="ui toggle checkbox" id="q-sc-v6fwd-chk"><input type="checkbox" id="q-sc-v6fwd"><label for="q-sc-v6fwd">' + esc(tr('settings.sysctl_v6fwd_label', 'IPv6 Packet Forwarding')) + ' <span class="q-text-muted">(' + esc(tr('settings.sysctl_v6fwd_hint_prefix', 'requires IPv6 enabled in')) + ' <a href="#/network/interfaces" style="text-decoration:underline;">' + esc(tr('settings.sysctl_v6fwd_interfaces_link', 'Interfaces')) + '</a>)</span></label></div>' +
-        '          </div>' +
-        '          <button type="submit" class="ui primary small button" id="q-sc-save-btn">' + esc(tr('settings.sysctl_save', 'Apply Kernel Parameters')) + '</button>' +
-        '        </div>' +
-        '      </form>' +
-        '    </div>' +
-        '  </div>' +
         '</div>' +
         renderModalsHtml();
 
@@ -1385,6 +1313,16 @@
 
     // Language & Region Manager events
     $container.on('click.qSettings', '#q-lang-check-btn', function () {
+      if (state.i18nCatalog && !state.i18nLoadingCatalog) {
+        state.i18nCatalog = null;
+        state.i18nFilter = '';
+        if (state.$root) state.$root.find('#q-lang-search').val('');
+        renderLanguageSection();
+        return;
+      }
+      fetchLanguageCatalog(false);
+    });
+    $container.on('click.qSettings', '#q-lang-catalog-refresh', function () {
       fetchLanguageCatalog(true);
     });
     $container.on('click.qSettings', '#q-lang-catalog-close', function () {
@@ -1951,68 +1889,6 @@
           if (state.$root) $btn.removeClass('loading disabled');
         });
     });
-
-
-    // Tab 7 Sysctl, Packet Steering & Power
-    $container.on('submit.qSettings', '#q-sysctl-form', function (e) {
-      e.preventDefault();
-      var ctMax = Number($('#q-sc-ctmax').val() || 131072);
-      if (!Number.isInteger(ctMax) || ctMax < 4096 || ctMax > 1048576) {
-        Hive.ui.notify({
-          title: tr('settings.sysctl_invalid_ct_title', 'Invalid Conntrack Max'),
-          message: tr('settings.sysctl_invalid_ct_msg', 'Enter an integer between 4096 and 1048576.'),
-          type: 'error'
-        });
-        return;
-      }
-      var payload = {
-        conntrack_max: ctMax,
-        rp_filter: Number($('#q-sc-rpf').val() || 1),
-        packet_steering: $('#q-sc-psteer').val() || 'enabled',
-        tcp_syncookies: $('#q-sc-syncookies').is(':checked'),
-        icmp_echo_ignore_broadcasts: $('#q-sc-bcast').is(':checked'),
-        ipv4_forwarding: $('#q-sc-v4fwd').is(':checked'),
-        ipv6_forwarding: $('#q-sc-v6fwd').is(':checked')
-      };
-
-      function submitSysctl() {
-        var $btn = $('#q-sc-save-btn');
-        $btn.addClass('loading disabled');
-        Hive.services.settings
-          .saveSysctl(payload)
-          .then(function () {
-            Hive.ui.notify({
-              title: tr('settings.sysctl_applied_title', 'Kernel & Steering Applied'),
-              message: tr('settings.sysctl_applied_msg', 'Kernel networking and multi-core packet steering parameters updated.'),
-              type: 'success'
-            });
-            loadAndRender();
-          })
-          .catch(function (err) {
-            Hive.ui.notify({
-              title: tr('settings.sysctl_err_title', 'Sysctl Error'),
-              message: err.message || tr('settings.sysctl_err_msg', 'Failed to apply sysctl parameters.'),
-              type: 'error'
-            });
-          })
-          .finally(function () {
-            if (state.$root) $btn.removeClass('loading disabled');
-          });
-      }
-
-      if (!payload.ipv4_forwarding) {
-        Hive.ui.confirm({
-          title: tr('settings.sysctl_v4_confirm_title', 'Disable IPv4 Routing?'),
-          message: tr('settings.sysctl_v4_confirm_msg', 'Turning off IPv4 Packet Forwarding immediately stops all home LAN devices from reaching the internet and persists across reboots. Are you sure?'),
-          confirmText: tr('settings.sysctl_v4_confirm_btn', 'Disable IPv4 Forwarding'),
-          danger: true,
-          onConfirm: submitSysctl
-        });
-        return;
-      }
-      submitSysctl();
-    });
-
 
 
     $(document).on('click.qSettingsModal', '.q-cron-preset', function () {

@@ -176,7 +176,7 @@
             route: '/system/settings',
             group: 'System',
             status: 'active',
-            description: 'Hostname, timezone, Chrony NTP, system daemons, scheduled cron jobs, sysctl tuning, and power.'
+            description: 'Hostname, timezone, Chrony NTP, system daemons, scheduled cron jobs, watchdog, and DDNS.'
           },
           {
             id: 'system-access',
