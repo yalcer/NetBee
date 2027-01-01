@@ -521,7 +521,7 @@
     var $badge = state.$root.find('#q-fw-offload-badge');
     var stFull = Hive.store ? Hive.store.getState() : {};
     var sqmOn = Boolean(stFull.sqm && stFull.sqm.enabled);
-    var wgClientOn = Boolean((stFull.interfaces || []).some(function (i) { return i && i.device === 'wg1' && i.status === 'up'; }));
+    var wgClientOn = Boolean((stFull.interfaces || []).some(function (i) { return i && /^wg[1-6]$/.test(String(i.device || '')) && i.status === 'up'; }));
     var wanMode = String((stFull.wanConfig && stFull.wanConfig.mode) || 'dhcp').toLowerCase();
     var isPpp = wanMode === 'pppoe' || wanMode === 'ont_vlan';
     if (cfg.offloadActive) {

@@ -1065,7 +1065,7 @@
       { label: tr('cmd.jump_adblock_queries', 'Ad/Tracker Block → Live Query Log'), sub: '/security/adblock?tab=queries', icon: 'activity', kw: 'ad/tracker block adblock live dns query log history audit' },
       { label: tr('cmd.jump_dhcp_reservations', 'DHCP & DNS → Static Leases'), sub: '/network/services?tab=reservations', icon: 'pin', kw: 'dhcp dns static leases reservation mac ip pin' },
       { label: tr('cmd.jump_dns_upstreams', 'DHCP & DNS → Upstream DNS & Rewrites'), sub: '/network/services?tab=dns', icon: 'globe', kw: 'dhcp dns upstream doh dot quad9 cloudflare rewrites local domain' },
-      { label: tr('cmd.jump_vpn_client', 'WireGuard VPN → Outbound VPN Client (wg1)'), sub: '/security/vpn?tab=client', icon: 'globe-lock', kw: 'wireguard vpn client wg1 outbound tunnel kill switch split tunneling' },
+      { label: tr('cmd.jump_vpn_client', 'WireGuard VPN → Outbound VPN Clients (wg1–wg6)'), sub: '/security/vpn?tab=client', icon: 'globe-lock', kw: 'wireguard vpn client wg1 wg2 wg3 wg4 wg5 wg6 outbound tunnel multi kill switch split tunneling' },
       { label: tr('cmd.jump_diag_capture', 'Diagnostics → Packet Capture (tcpdump)'), sub: '/network/diagnostics?tab=capture', icon: 'radar', kw: 'diagnostics packet capture tcpdump pcap sniff' },
       { label: tr('cmd.jump_diag_iperf', 'Diagnostics → Bandwidth Benchmark (iperf3)'), sub: '/network/diagnostics?tab=iperf', icon: 'gauge', kw: 'diagnostics iperf3 speedtest bandwidth benchmark throughput' },
       { label: tr('cmd.jump_diag_wol', 'Diagnostics → Wake-on-LAN (WoL)'), sub: '/network/diagnostics?tab=wol', icon: 'power', kw: 'diagnostics wol wake-on-lan wake on lan magic packet' },

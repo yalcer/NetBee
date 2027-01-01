@@ -3783,6 +3783,32 @@
         return Hive.api.request('/vpn/wireguard-client', { method: 'GET' });
       },
 
+      getClients: function () {
+        return Hive.api.request('/vpn/wireguard-clients', { method: 'GET' });
+      },
+
+      createClient: function (cfg) {
+        return Hive.api.request('/vpn/wireguard-clients', { method: 'POST', body: cfg }).then(function (res) {
+          if (res && res.pending_commit && (res.pending_commit.active || res.pending_commit.pending)) {
+            window.dispatchEvent(new CustomEvent('hive:pendingcommit', { detail: res.pending_commit }));
+          }
+          return res;
+        });
+      },
+
+      updateClient: function (iface, cfg) {
+        return Hive.api.request('/vpn/wireguard-clients/' + encodeURIComponent(iface), { method: 'PUT', body: cfg }).then(function (res) {
+          if (res && res.pending_commit && (res.pending_commit.active || res.pending_commit.pending)) {
+            window.dispatchEvent(new CustomEvent('hive:pendingcommit', { detail: res.pending_commit }));
+          }
+          return res;
+        });
+      },
+
+      deleteClient: function (iface) {
+        return Hive.api.request('/vpn/wireguard-clients/' + encodeURIComponent(iface), { method: 'DELETE' });
+      },
+
       saveClient: function (cfg) {
         return Hive.api.request('/vpn/wireguard-client', { method: 'PUT', body: cfg }).then(function (res) {
           if (res && res.pending_commit && (res.pending_commit.active || res.pending_commit.pending)) {
