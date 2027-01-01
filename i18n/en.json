@@ -1296,7 +1296,7 @@
     "firmware.label_signature": "Signature",
     "firmware.label_updated": "Updated",
     "firmware.label_version": "Version",
-    "firmware.license_body": "Copyright © 2026 Y.A.C. (yalcer) — Licensed under GNU AGPL-3.0-only (provided WITHOUT WARRANTY; Section 13 source available via GitHub above). Includes NetBee DNS/DHCP & Flow daemons (AGPL-3.0-only), Blocked Service Icons (GPL-3.0-only), Linux Kernel & BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), and Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0). Full texts: /usr/share/licenses/netbee/.",
+    "firmware.license_body": "Copyright © 2027 Y.A.C. (yalcer) — Licensed under GNU AGPL-3.0-only (provided WITHOUT WARRANTY; Section 13 source available via GitHub above). Includes NetBee DNS/DHCP & Flow daemons (AGPL-3.0-only), Blocked Service Icons (GPL-3.0-only), Linux Kernel & BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), and Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0). Full texts: /usr/share/licenses/netbee/.",
     "firmware.license_subtitle": "Open-source license & third-party software notices.",
     "firmware.load_err_msg": "Could not load system firmware and backup telemetry.",
     "firmware.load_err_title": "Failed to Load Firmware & Backup",

@@ -1,6 +1,6 @@
 /* ==========================================================================
    SPDX-License-Identifier: AGPL-3.0-only
-   Copyright (C) 2026 Y.A.C. (yalcer)
+   Copyright (C) 2027 Y.A.C. (yalcer)
    Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
    Hive — System Module: Backup & System Image (#/system/firmware)
@@ -676,7 +676,7 @@
         '    </div>' +
         '    <div class="q-fw-license-body">' +
         '      <div class="q-fw-license-heading">' + esc(tr('firmware.third_party_notices', 'Third-Party Open-Source Notices')) + '</div>' +
-        '      <p class="q-text-secondary">' + esc(tr('firmware.license_body', 'Copyright © 2026 Y.A.C. (yalcer) — Licensed under GNU AGPL-3.0-only (provided WITHOUT WARRANTY; Section 13 source available via GitHub above). Includes NetBee DNS/DHCP & Flow daemons (AGPL-3.0-only), Blocked Service Icons (GPL-3.0-only), Linux Kernel & BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), and Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0). Full texts: /usr/share/licenses/netbee/.')) + '</p>' +
+        '      <p class="q-text-secondary">' + esc(tr('firmware.license_body', 'Copyright © 2027 Y.A.C. (yalcer) — Licensed under GNU AGPL-3.0-only (provided WITHOUT WARRANTY; Section 13 source available via GitHub above). Includes NetBee DNS/DHCP & Flow daemons (AGPL-3.0-only), Blocked Service Icons (GPL-3.0-only), Linux Kernel & BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), and Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0). Full texts: /usr/share/licenses/netbee/.')) + '</p>' +
         '    </div>' +
         '  </div>' +
         '</div>' +

@@ -10,7 +10,7 @@
     "authors": [
       "NetBee contributors"
     ],
-    "updated_at": "2026-12-31T00:00:00Z"
+    "updated_at": "2027-01-01T00:00:00Z"
   },
   "strings": {
     "access.allow_ssh_pw_login": "Разрешить вход по паролю SSH (отключите после добавления SSH-ключа)",
@@ -1310,7 +1310,7 @@
     "firmware.label_signature": "Подпись",
     "firmware.label_updated": "Обновлено",
     "firmware.label_version": "Версия",
-    "firmware.license_body": "Авторское право © 2026 Y.A.C. (yalcer) — лицензия GNU AGPL-3.0-only (БЕЗ ГАРАНТИЙ; исходный код согласно разделу 13 доступен на GitHub выше). В состав входят службы DNS/DHCP и Flow NetBee (AGPL-3.0-only), значки заблокированных служб (GPL-3.0-only), ядро Linux и BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), а также Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0). Полные тексты лицензий: /usr/share/licenses/netbee/.",
+    "firmware.license_body": "Авторское право © 2027 Y.A.C. (yalcer) — лицензия GNU AGPL-3.0-only (БЕЗ ГАРАНТИЙ; исходный код согласно разделу 13 доступен на GitHub выше). В состав входят службы DNS/DHCP и Flow NetBee (AGPL-3.0-only), значки заблокированных служб (GPL-3.0-only), ядро Linux и BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), а также Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0). Полные тексты лицензий: /usr/share/licenses/netbee/.",
     "firmware.license_subtitle": "Лицензии открытого ПО и уведомления о стороннем программном обеспечении.",
     "firmware.load_err_msg": "Не удалось загрузить данные о прошивке системы и резервных копиях.",
     "firmware.load_err_title": "Не удалось загрузить сведения о прошивке и резервных копиях",

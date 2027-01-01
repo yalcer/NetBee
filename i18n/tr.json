@@ -10,7 +10,7 @@
     "authors": [
       "yalcer"
     ],
-    "updated_at": "2026-12-30T18:48:10Z"
+    "updated_at": "2027-01-01T00:00:00Z"
   },
   "strings": {
     "access.allow_ssh_pw_login": "SSH Parola ile Girişe İzin Ver (SSH anahtarı eklendikten sonra devre dışı bırakın)",
@@ -1301,7 +1301,7 @@
     "firmware.label_signature": "İmza",
     "firmware.label_updated": "Güncellenme",
     "firmware.label_version": "Sürüm",
-    "firmware.license_body": "Telif Hakkı © 2026 Y.A.C. (yalcer) — GNU AGPL-3.0-only kapsamında lisanslanmıştır (GARANTİ VERİLMEKSİZİN sunulur; Bölüm 13 kaynak koduna yukarıdaki GitHub bağlantısından ulaşılabilir). NetBee DNS/DHCP ve Flow arka plan servisleri (AGPL-3.0-only), Engellenen Servis Simgeleri (GPL-3.0-only), Linux Kernel ve BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC) ile Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0) bileşenlerini içerir. Tam metinler: /usr/share/licenses/netbee/.",
+    "firmware.license_body": "Telif Hakkı © 2027 Y.A.C. (yalcer) — GNU AGPL-3.0-only kapsamında lisanslanmıştır (GARANTİ VERİLMEKSİZİN sunulur; Bölüm 13 kaynak koduna yukarıdaki GitHub bağlantısından ulaşılabilir). NetBee DNS/DHCP ve Flow arka plan servisleri (AGPL-3.0-only), Engellenen Servis Simgeleri (GPL-3.0-only), Linux Kernel ve BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC) ile Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0) bileşenlerini içerir. Tam metinler: /usr/share/licenses/netbee/.",
     "firmware.license_subtitle": "Açık kaynak lisansı ve üçüncü taraf yazılım bildirimleri.",
     "firmware.load_err_msg": "Sistem yazılımı ve yedekleme telemetrisi yüklenemedi.",
     "firmware.load_err_title": "Yazılım ve Yedekleme Yüklenemedi",

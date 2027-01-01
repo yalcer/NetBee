@@ -10,7 +10,7 @@
     "authors": [
       "NetBee contributors"
     ],
-    "updated_at": "2026-12-31T00:00:00Z"
+    "updated_at": "2027-01-01T00:00:00Z"
   },
   "strings": {
     "access.allow_ssh_pw_login": "允许 SSH 密码登录（添加 SSH 密钥后请禁用）",
@@ -1310,7 +1310,7 @@
     "firmware.label_signature": "签名",
     "firmware.label_updated": "更新时间",
     "firmware.label_version": "版本",
-    "firmware.license_body": "版权所有 © 2026 Y.A.C. (yalcer) — 依据 GNU AGPL-3.0-only 许可（不提供任何保证；第 13 节所述源代码可通过上方 GitHub 获取）。包含 NetBee DNS/DHCP 和 Flow 守护进程（AGPL-3.0-only）、已拦截服务图标（GPL-3.0-only）、Linux 内核和 BusyBox（GPL-2.0-only）、RAUC（LGPL-2.1-only）、nftables / WireGuard（GPL-2.0）、Dropbear / Fomantic-UI / jQuery（MIT）、Lucide（ISC）以及 Inter / JetBrains Mono / Font Awesome Free（SIL OFL 1.1 / CC BY 4.0）。完整许可证文本：/usr/share/licenses/netbee/。",
+    "firmware.license_body": "版权所有 © 2027 Y.A.C. (yalcer) — 依据 GNU AGPL-3.0-only 许可（不提供任何保证；第 13 节所述源代码可通过上方 GitHub 获取）。包含 NetBee DNS/DHCP 和 Flow 守护进程（AGPL-3.0-only）、已拦截服务图标（GPL-3.0-only）、Linux 内核和 BusyBox（GPL-2.0-only）、RAUC（LGPL-2.1-only）、nftables / WireGuard（GPL-2.0）、Dropbear / Fomantic-UI / jQuery（MIT）、Lucide（ISC）以及 Inter / JetBrains Mono / Font Awesome Free（SIL OFL 1.1 / CC BY 4.0）。完整许可证文本：/usr/share/licenses/netbee/。",
     "firmware.license_subtitle": "开源许可证和第三方软件声明。",
     "firmware.load_err_msg": "无法加载系统固件和备份遥测信息。",
     "firmware.load_err_title": "加载固件和备份失败",

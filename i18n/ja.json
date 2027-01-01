@@ -10,7 +10,7 @@
     "authors": [
       "NetBee contributors"
     ],
-    "updated_at": "2026-12-31T00:00:00Z"
+    "updated_at": "2027-01-01T00:00:00Z"
   },
   "strings": {
     "access.allow_ssh_pw_login": "SSHパスワード認証を許可（SSH鍵の追加後は無効にしてください）",
@@ -1310,7 +1310,7 @@
     "firmware.label_signature": "署名",
     "firmware.label_updated": "更新日時",
     "firmware.label_version": "バージョン",
-    "firmware.license_body": "Copyright © 2026 Y.A.C. (yalcer) — GNU AGPL-3.0-onlyでライセンス（無保証で提供。第13条に基づくソースコードは上記GitHubで公開）。NetBee DNS/DHCPおよびFlowデーモン（AGPL-3.0-only）、ブロック対象サービスのアイコン（GPL-3.0-only）、Linux KernelおよびBusyBox（GPL-2.0-only）、RAUC（LGPL-2.1-only）、nftables / WireGuard（GPL-2.0）、Dropbear / Fomantic-UI / jQuery（MIT）、Lucide（ISC）、Inter / JetBrains Mono / Font Awesome Free（SIL OFL 1.1 / CC BY 4.0）を含みます。ライセンス全文：/usr/share/licenses/netbee/。",
+    "firmware.license_body": "Copyright © 2027 Y.A.C. (yalcer) — GNU AGPL-3.0-onlyでライセンス（無保証で提供。第13条に基づくソースコードは上記GitHubで公開）。NetBee DNS/DHCPおよびFlowデーモン（AGPL-3.0-only）、ブロック対象サービスのアイコン（GPL-3.0-only）、Linux KernelおよびBusyBox（GPL-2.0-only）、RAUC（LGPL-2.1-only）、nftables / WireGuard（GPL-2.0）、Dropbear / Fomantic-UI / jQuery（MIT）、Lucide（ISC）、Inter / JetBrains Mono / Font Awesome Free（SIL OFL 1.1 / CC BY 4.0）を含みます。ライセンス全文：/usr/share/licenses/netbee/。",
     "firmware.license_subtitle": "オープンソースライセンスとサードパーティソフトウェアの告知。",
     "firmware.load_err_msg": "システムファームウェアとバックアップのテレメトリーを読み込めませんでした。",
     "firmware.load_err_title": "ファームウェアとバックアップの読み込みに失敗",

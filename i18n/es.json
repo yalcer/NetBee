@@ -10,7 +10,7 @@
     "authors": [
       "NetBee contributors"
     ],
-    "updated_at": "2026-12-31T00:00:00Z"
+    "updated_at": "2027-01-01T00:00:00Z"
   },
   "strings": {
     "access.allow_ssh_pw_login": "Permitir el acceso SSH con contraseña (desactívelo después de agregar una clave SSH)",
@@ -1310,7 +1310,7 @@
     "firmware.label_signature": "Firma",
     "firmware.label_updated": "Actualizado",
     "firmware.label_version": "Versión",
-    "firmware.license_body": "Copyright © 2026 Y.A.C. (yalcer) — Licenciado bajo GNU AGPL-3.0-only (se proporciona SIN GARANTÍA; el código fuente según la Sección 13 está disponible en GitHub arriba). Incluye los servicios DNS/DHCP y Flow de NetBee (AGPL-3.0-only), iconos de servicios bloqueados (GPL-3.0-only), Linux Kernel y BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC) e Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0). Textos completos: /usr/share/licenses/netbee/.",
+    "firmware.license_body": "Copyright © 2027 Y.A.C. (yalcer) — Licenciado bajo GNU AGPL-3.0-only (se proporciona SIN GARANTÍA; el código fuente según la Sección 13 está disponible en GitHub arriba). Incluye los servicios DNS/DHCP y Flow de NetBee (AGPL-3.0-only), iconos de servicios bloqueados (GPL-3.0-only), Linux Kernel y BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC) e Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0). Textos completos: /usr/share/licenses/netbee/.",
     "firmware.license_subtitle": "Licencias de código abierto y avisos de software de terceros.",
     "firmware.load_err_msg": "No se pudieron cargar los datos del firmware del sistema ni de las copias de seguridad.",
     "firmware.load_err_title": "No se pudieron cargar el firmware y la copia de seguridad",

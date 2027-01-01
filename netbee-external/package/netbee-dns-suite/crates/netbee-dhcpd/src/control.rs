@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (C) 2026 Y.A.C. (yalcer)
+// Copyright (C) 2027 Y.A.C. (yalcer)
 // Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! Root-only (`0600`) Unix Domain Socket HTTP/1.1 control API for `netbee-dhcpd`.

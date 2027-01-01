@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (c) 2026 NetBeeRF Contributors
+// Copyright (c) 2027 NetBeeRF Contributors
 // Blocked-service metadata with bundled Simple Icons SVG paths (CC0-1.0; brand
 // trademarks remain property of their respective owners) & Lucide fallbacks.
 (function (window) {

@@ -10,7 +10,7 @@
     "authors": [
       "NetBee contributors"
     ],
-    "updated_at": "2026-12-31T00:00:00Z"
+    "updated_at": "2027-01-01T00:00:00Z"
   },
   "strings": {
     "access.allow_ssh_pw_login": "SSH 비밀번호 로그인 허용 (SSH 키 추가 후 비활성화)",
@@ -1310,7 +1310,7 @@
     "firmware.label_signature": "서명",
     "firmware.label_updated": "업데이트 날짜",
     "firmware.label_version": "버전",
-    "firmware.license_body": "저작권 © 2026 Y.A.C. (yalcer) — GNU AGPL-3.0-only 라이선스 (보증 없이 제공; 제13조에 따른 소스는 위 GitHub에서 확인 가능). NetBee DNS/DHCP 및 Flow 데몬 (AGPL-3.0-only), 차단된 서비스 아이콘 (GPL-3.0-only), Linux Kernel 및 BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0)를 포함합니다. 전체 라이선스 전문: /usr/share/licenses/netbee/.",
+    "firmware.license_body": "저작권 © 2027 Y.A.C. (yalcer) — GNU AGPL-3.0-only 라이선스 (보증 없이 제공; 제13조에 따른 소스는 위 GitHub에서 확인 가능). NetBee DNS/DHCP 및 Flow 데몬 (AGPL-3.0-only), 차단된 서비스 아이콘 (GPL-3.0-only), Linux Kernel 및 BusyBox (GPL-2.0-only), RAUC (LGPL-2.1-only), nftables / WireGuard (GPL-2.0), Dropbear / Fomantic-UI / jQuery (MIT), Lucide (ISC), Inter / JetBrains Mono / Font Awesome Free (SIL OFL 1.1 / CC BY 4.0)를 포함합니다. 전체 라이선스 전문: /usr/share/licenses/netbee/.",
     "firmware.license_subtitle": "오픈 소스 라이선스 및 타사 소프트웨어 고지.",
     "firmware.load_err_msg": "시스템 펌웨어 및 백업 텔레메트리를 불러오지 못했습니다.",
     "firmware.load_err_title": "펌웨어 및 백업을 불러오지 못함",

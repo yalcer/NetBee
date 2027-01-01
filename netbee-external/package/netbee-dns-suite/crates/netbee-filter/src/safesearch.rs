@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Copyright (C) 2026 Y.A.C. (yalcer)
+// Copyright (C) 2027 Y.A.C. (yalcer)
 // Project: NetBeeRF (https://github.com/yalcer/NetBee)
 
 //! 100% local SafeSearch CNAME enforcement covering all 7 engines exposed in
