@@ -1387,10 +1387,8 @@ func (s *Server) commitWireGuardClients(nextClients []config.WireGuardClientStat
 		)
 	}
 
-	var fullSnap config.State
 	if err := s.Store.Update(func(st *config.State) error {
-		st.WireGuardClients = nextClients
-		fullSnap = *st
+		st.SetWireGuardClients(nextClients)
 		return nil
 	}); err != nil {
 		if armRollback && !wasRollbackActive {
@@ -1398,14 +1396,14 @@ func (s *Server) commitWireGuardClients(nextClients []config.WireGuardClientStat
 		}
 		return config.State{}, err
 	}
+	fullSnap := s.Store.Get()
 
 	if err := applyWireGuardClients(fullSnap.EffectiveWireGuardClients(), fullSnap.LAN, fullSnap); err != nil {
-		var revSnap config.State
 		_ = s.Store.Update(func(st *config.State) error {
-			st.WireGuardClients = prevClients
-			revSnap = *st
+			st.SetWireGuardClients(prevClients)
 			return nil
 		})
+		revSnap := s.Store.Get()
 		_ = applyWireGuardClients(revSnap.EffectiveWireGuardClients(), revSnap.LAN, revSnap)
 		if armRollback && !wasRollbackActive {
 			s.Rollback.Confirm()

@@ -1985,6 +1985,35 @@ func TestMultiWireGuardClientTunnels(t *testing.T) {
 	if len(srv.Store.Get().EffectiveWireGuardClients()) != 1 {
 		t.Fatalf("expected 1 remaining client after delete")
 	}
+	// Delete last remaining tunnel (wg1) and verify it does NOT resurrect from legacy mirror across reload
+	recDelLast := doReq(http.MethodDelete, "/api/v1/vpn/wireguard-clients/wg1", "")
+	if recDelLast.Code != http.StatusOK || !strings.Contains(recDelLast.Body.String(), `"deleted":"wg1"`) {
+		t.Fatalf("DELETE wg1 failed: %d %s", recDelLast.Code, recDelLast.Body.String())
+	}
+	if err := srv.Store.Reload(); err != nil {
+		t.Fatalf("Store.Reload after deleting last tunnel failed: %v", err)
+	}
+	if got := srv.Store.Get().EffectiveWireGuardClients(); len(got) != 0 {
+		t.Fatalf("expected 0 clients after deleting last tunnel & reload, got %d (%+v)", len(got), got)
+	}
+	if srv.Store.Get().AnyWireGuardClientEnabled() {
+		t.Fatalf("expected AnyWireGuardClientEnabled=false after deleting last tunnel")
+	}
+
+	// 5. Verify legacy single-wg1 state.json (without wireguard_clients key) auto-migrates cleanly
+	legacyPath := filepath.Join(tmpDir, "legacy_state.json")
+	legacyJSON := `{"wireguard_client":{"enabled":false,"interface":"wg1","name":"LegacyMullvad","address":"10.64.0.9/32","endpoint":"198.51.100.9:51820","private_key":"` + priv1 + `","peer_public_key":"` + pub1 + `","route_mode":"all_lan"}}`
+	if err := os.WriteFile(legacyPath, []byte(legacyJSON), 0600); err != nil {
+		t.Fatalf("write legacy_state.json: %v", err)
+	}
+	legacyStore, err := config.NewStore(legacyPath)
+	if err != nil {
+		t.Fatalf("NewStore(legacy): %v", err)
+	}
+	migrated := legacyStore.Get().EffectiveWireGuardClients()
+	if len(migrated) != 1 || migrated[0].Interface != "wg1" || migrated[0].Name != "LegacyMullvad" {
+		t.Fatalf("expected legacy wg1 auto-migration, got %+v", migrated)
+	}
 }
 
 func TestDHCPOptionValidationAndNullSafety(t *testing.T) {

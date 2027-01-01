@@ -325,7 +325,7 @@ type State struct {
 	Firewall         FirewallState            `json:"firewall"`
 	WireGuard        WireGuardState           `json:"wireguard"`
 	WireGuardClient  WireGuardClientState     `json:"wireguard_client"`
-	WireGuardClients []WireGuardClientState   `json:"wireguard_clients,omitempty"`
+	WireGuardClients []WireGuardClientState   `json:"wireguard_clients"`
 	SmartQoS         SmartQoSState            `json:"smart_qos"`
 	UI               UIState                  `json:"ui,omitempty"`
 }
@@ -514,9 +514,7 @@ func normalizeState(st *State) {
 	for i := range st.WireGuardClients {
 		normalizeWGClientEntry(&st.WireGuardClients[i], "wg1")
 	}
-	if len(st.WireGuardClients) > 0 {
-		syncLegacyWGClient(st)
-	}
+	syncLegacyWGClient(st)
 	if st.WireGuard.Address == "" {
 		st.WireGuard.Address = "10.66.66.1/24"
 	}
@@ -564,7 +562,7 @@ func wgClientHasConfig(wgc WireGuardClientState) bool {
 }
 
 // EffectiveWireGuardClients returns all configured outbound WireGuard client tunnels,
-// automatically migrating a legacy single wg1 entry when wireguard_clients is empty.
+// automatically migrating a legacy single wg1 entry when wireguard_clients is nil (absent in legacy state).
 func (st State) EffectiveWireGuardClients() []WireGuardClientState {
 	if len(st.WireGuardClients) > 0 {
 		out := make([]WireGuardClientState, len(st.WireGuardClients))
@@ -584,6 +582,24 @@ func (st State) EffectiveWireGuardClients() []WireGuardClientState {
 		return []WireGuardClientState{cp}
 	}
 	return []WireGuardClientState{}
+}
+
+// SetWireGuardClients replaces the multi-tunnel slice (always non-nil) and keeps the
+// legacy WireGuardClient mirror in sync (clearing it when the last tunnel is removed).
+func (st *State) SetWireGuardClients(clients []WireGuardClientState) {
+	if len(clients) == 0 {
+		st.WireGuardClients = []WireGuardClientState{}
+		st.WireGuardClient = DefaultState().WireGuardClient
+		return
+	}
+	cp := make([]WireGuardClientState, len(clients))
+	for i, c := range clients {
+		c.RoutedDevices = append([]string{}, c.RoutedDevices...)
+		normalizeWGClientEntry(&c, "wg1")
+		cp[i] = c
+	}
+	st.WireGuardClients = cp
+	syncLegacyWGClient(st)
 }
 
 // AnyWireGuardClientEnabled reports whether at least one outbound WireGuard client tunnel is enabled.
