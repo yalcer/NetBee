@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -549,20 +550,79 @@ func (s *Server) handleDelWireGuardPeer(w http.ResponseWriter, r *http.Request) 
 }
 
 // =============================================================================
-// WireGuard VPN Client Mode (wg1) — Outbound VPN, Split Tunneling & Kill Switch
+// WireGuard VPN Client Mode (wg1..wg6) — Multi-Tunnel Outbound VPN,
+// Per-Device Split Tunneling & Isolated Kill Switch
 // =============================================================================
+
+const (
+	maxWGClients        = 6
+	wgClientTableBase   = 51820 // wg1 -> 51821, wg2 -> 51822, ..., wg6 -> 51826
+	wgClientConfDir     = "/etc/wireguard"
+)
 
 var (
 	wgClientConfPath = "/etc/wireguard/wg1.conf"
 	wgClientNftPath  = "/etc/nftables.d/15-wg-client.nft"
-	// Dedicated policy routing table and fwmark isolate outbound wg1 client traffic
-	// from the main routing table so WireGuard's own encrypted UDP packets and local
-	// LAN/wg0 management traffic never route back into the tunnel.
-	// Use 0x00010000 (low 8 bits zero) so wg1's FwMark never collides with Smart QoS
-	// DSCP conntrack/skb marks (0x00..0x7f).
+	// Legacy single-tunnel defaults retained for unit tests & backward compatibility.
 	wgClientTableID   = "51821"
 	wgClientFwMarkHex = "0x00010000"
 )
+
+// wgClientSlot validates a WireGuard outbound client interface name ("wg1".."wg6")
+// and returns its 1-based slot index.
+func wgClientSlot(iface string) (int, error) {
+	iface = strings.TrimSpace(iface)
+	if !strings.HasPrefix(iface, "wg") || len(iface) != 3 {
+		return 0, fmt.Errorf("invalid client interface name %q (expected wg1..wg%d)", iface, maxWGClients)
+	}
+	slot, err := strconv.Atoi(iface[2:])
+	if err != nil || slot < 1 || slot > maxWGClients {
+		return 0, fmt.Errorf("invalid client interface name %q (expected wg1..wg%d)", iface, maxWGClients)
+	}
+	return slot, nil
+}
+
+func wgClientTableForSlot(slot int) string {
+	return strconv.Itoa(wgClientTableBase + slot)
+}
+
+// wgClientFwMarkForSlot places the slot index in bits 16..19 so low 8 bits remain 0
+// and never collide with Smart QoS DSCP marks (0x00..0x7f).
+func wgClientFwMarkForSlot(slot int) string {
+	return fmt.Sprintf("0x%04x0000", slot)
+}
+
+func wgClientConfPathFor(iface string) string {
+	if iface == "wg1" && wgClientConfPath != "/etc/wireguard/wg1.conf" {
+		return wgClientConfPath
+	}
+	return filepath.Join(wgClientConfDir, iface+".conf")
+}
+
+func nextFreeWGClientInterface(clients []config.WireGuardClientState) (string, error) {
+	used := make(map[string]bool, len(clients))
+	for _, c := range clients {
+		used[strings.TrimSpace(c.Interface)] = true
+	}
+	for slot := 1; slot <= maxWGClients; slot++ {
+		cand := fmt.Sprintf("wg%d", slot)
+		if !used[cand] {
+			return cand, nil
+		}
+	}
+	return "", fmt.Errorf("maximum of %d outbound WireGuard client tunnels reached", maxWGClients)
+}
+
+func sortWGClientsBySlot(clients []config.WireGuardClientState) {
+	sort.Slice(clients, func(i, j int) bool {
+		si, _ := wgClientSlot(clients[i].Interface)
+		sj, _ := wgClientSlot(clients[j].Interface)
+		if si != sj {
+			return si < sj
+		}
+		return clients[i].Interface < clients[j].Interface
+	})
+}
 
 func redactWGClientState(wgc config.WireGuardClientState) config.WireGuardClientState {
 	out := wgc
@@ -648,8 +708,8 @@ func validateWireGuardClient(wgc *config.WireGuardClientState) error {
 	if wgc.Interface == "" {
 		wgc.Interface = "wg1"
 	}
-	if !sys.ValidIface(wgc.Interface) || wgc.Interface == "wg0" {
-		return fmt.Errorf("invalid client interface name (expected wg1)")
+	if _, err := wgClientSlot(wgc.Interface); err != nil {
+		return err
 	}
 	wgc.Name = strings.TrimSpace(wgc.Name)
 	if wgc.Name != "" && !sys.ValidSafeString(wgc.Name) {
@@ -769,16 +829,64 @@ func validateWireGuardClient(wgc *config.WireGuardClientState) error {
 		if wgc.Endpoint == "" {
 			return fmt.Errorf("endpoint host:port is required when WireGuard Client is enabled")
 		}
+		if wgc.RouteMode == "selected_devices" && len(wgc.RoutedDevices) == 0 {
+			return fmt.Errorf("selected_devices route mode requires at least one LAN IPv4/CIDR")
+		}
 	}
 	return nil
 }
 
-// RenderWireGuardClientConf renders /etc/wireguard/wg1.conf with FwMark to prevent WAN routing loops.
+// validateWireGuardClientSet ensures tunnel interface uniqueness, at most one active
+// all_lan tunnel, and zero overlapping device IP assignments across active split-tunnel profiles.
+func validateWireGuardClientSet(clients []config.WireGuardClientState) error {
+	if len(clients) > maxWGClients {
+		return fmt.Errorf("at most %d outbound WireGuard client tunnels are supported", maxWGClients)
+	}
+	seenIface := make(map[string]bool, len(clients))
+	allLanIface := ""
+	devOwner := make(map[string]string)
+
+	for i := range clients {
+		c := &clients[i]
+		if err := validateWireGuardClient(c); err != nil {
+			return err
+		}
+		if seenIface[c.Interface] {
+			return fmt.Errorf("duplicate WireGuard client interface %s", c.Interface)
+		}
+		seenIface[c.Interface] = true
+
+		if !c.Enabled {
+			continue
+		}
+		if c.RouteMode != "selected_devices" {
+			if allLanIface != "" {
+				return fmt.Errorf("only one active tunnel may use 'all_lan' routing at a time (%s is already active; use 'selected_devices' for %s)", allLanIface, c.Interface)
+			}
+			allLanIface = c.Interface
+		} else {
+			for _, dev := range c.RoutedDevices {
+				if owner, dup := devOwner[dev]; dup {
+					return fmt.Errorf("device %s is already assigned to active tunnel %s (cannot also assign to %s)", dev, owner, c.Interface)
+				}
+				devOwner[dev] = c.Interface
+			}
+		}
+	}
+	return nil
+}
+
+// RenderWireGuardClientConf renders /etc/wireguard/wgN.conf with per-slot FwMark to prevent WAN routing loops.
 func RenderWireGuardClientConf(wgc config.WireGuardClientState) string {
+	slot, err := wgClientSlot(wgc.Interface)
+	fwMark := wgClientFwMarkHex
+	if err == nil {
+		fwMark = wgClientFwMarkForSlot(slot)
+	}
 	var b strings.Builder
 	b.WriteString("[Interface]\n")
 	fmt.Fprintf(&b, "PrivateKey = %s\n", wgc.PrivateKey)
-	fmt.Fprintf(&b, "FwMark = %s\n", wgClientFwMarkHex)
+	fmt.Fprintf(&b, "FwMark = %s\n", fwMark)
 	b.WriteString("\n[Peer]\n")
 	fmt.Fprintf(&b, "PublicKey = %s\n", wgc.PeerPublicKey)
 	if wgc.PresharedKey != "" {
@@ -897,166 +1005,206 @@ func resolveRoutedDeviceMACs(ips []string) []string {
 	return out
 }
 
-// RenderWireGuardClientNFT generates /etc/nftables.d/15-wg-client.nft for wg1 NAT (IPv4/IPv6), DNS leak prevention, forwarding, MSS clamping, and Kill Switch.
+// RenderWireGuardClientNFT renders nftables rules for a single WireGuard client tunnel (legacy wrapper).
 func RenderWireGuardClientNFT(wgc config.WireGuardClientState, selectedMACs ...[]string) string {
+	macsByIface := map[string][]string{}
+	if len(selectedMACs) > 0 && len(selectedMACs[0]) > 0 {
+		iface := wgc.Interface
+		if iface == "" {
+			iface = "wg1"
+		}
+		macsByIface[iface] = selectedMACs[0]
+	}
+	return RenderWireGuardClientsNFT([]config.WireGuardClientState{wgc}, macsByIface)
+}
+
+// RenderWireGuardClientsNFT generates consolidated /etc/nftables.d/15-wg-client.nft for all
+// enabled outbound WireGuard client tunnels (wg1..wg6): per-tunnel NAT, isolated DNS DNAT,
+// bidirectional MSS clamping, forwarding, and per-tunnel IPv4/IPv6 Kill Switch rules.
+func RenderWireGuardClientsNFT(clients []config.WireGuardClientState, macsByIface map[string][]string) string {
 	var b strings.Builder
-	b.WriteString("# Managed by NetBeeRF (netbeed) - WireGuard Client (wg1) NAT, DNS & Kill Switch\n")
-	if !wgc.Enabled {
+	b.WriteString("# Managed by NetBeeRF (netbeed) - WireGuard Client Tunnels (wg1..wg6) NAT, DNS & Kill Switch\n")
+
+	enabled := make([]config.WireGuardClientState, 0, len(clients))
+	for _, c := range clients {
+		if c.Enabled {
+			if c.Interface == "" {
+				c.Interface = "wg1"
+			}
+			enabled = append(enabled, c)
+		}
+	}
+	if len(enabled) == 0 {
 		return b.String()
 	}
-	iface := wgc.Interface
-	if iface == "" {
-		iface = "wg1"
-	}
-	_, hasV6 := wgClientAddressFamilies(wgc.Address)
-	dnsV4, _ := wgClientDNSAddresses(wgc.DNS)
+	sortWGClientsBySlot(enabled)
 
-	fmt.Fprintf(&b, "add rule ip netbee_nat postrouting oifname %q masquerade comment \"nb-wg-client-nat\"\n", iface)
-	if hasV6 {
-		fmt.Fprintf(&b, "table ip6 netbee_wg_nat {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\toifname %q masquerade comment \"nb-wg-client-nat6\"\n\t}\n}\n", iface)
+	// 1. Per-tunnel IPv4 masquerade + collect IPv6-capable tunnels for a single ip6 nat table.
+	var v6Ifaces []string
+	for _, wgc := range enabled {
+		fmt.Fprintf(&b, "add rule ip netbee_nat postrouting oifname %q masquerade comment \"nb-wg-client-nat\"\n", wgc.Interface)
+		if _, hasV6 := wgClientAddressFamilies(wgc.Address); hasV6 {
+			v6Ifaces = append(v6Ifaces, wgc.Interface)
+		}
 	}
-	if len(dnsV4) > 0 {
+	if len(v6Ifaces) > 0 {
+		b.WriteString("table ip6 netbee_wg_nat {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n")
+		for _, iface := range v6Ifaces {
+			fmt.Fprintf(&b, "\t\toifname %q masquerade comment \"nb-wg-client-nat6\"\n", iface)
+		}
+		b.WriteString("\t}\n}\n")
+	}
+
+	// 2. DNS DNAT: insert all_lan FIRST, then selected_devices AFTER so `insert rule`
+	// places per-device overrides at the very top of netbee_nat prerouting ahead of all_lan.
+	for _, wgc := range enabled {
 		if wgc.RouteMode == "selected_devices" {
-			if len(wgc.RoutedDevices) > 0 {
-				fmt.Fprintf(&b, "insert rule ip netbee_nat prerouting iifname $LAN_IF ip saddr %s meta l4proto { tcp, udp } th dport 53 dnat to %s:53 comment \"nb-wg-client-dns\"\n",
-					formatNftSetOrSingle(wgc.RoutedDevices), dnsV4[0])
-			}
-		} else {
+			continue
+		}
+		dnsV4, _ := wgClientDNSAddresses(wgc.DNS)
+		if len(dnsV4) > 0 {
 			fmt.Fprintf(&b, "insert rule ip netbee_nat prerouting iifname $LAN_IF meta l4proto { tcp, udp } th dport 53 dnat to %s:53 comment \"nb-wg-client-dns\"\n", dnsV4[0])
 			b.WriteString("add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 meta l4proto { tcp, udp } th dport 53 drop comment \"nb-wg-client-dns6\"\n")
 		}
 	}
-	// Bidirectional TCP MSS clamping MUST precede the terminating wg1 accept rule so
-	// SYN/SYN-ACK packets entering or leaving the tunnel are clamped to tunnel MTU.
-	fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward oifname %q tcp flags & (fin | syn | rst) == syn tcp option maxseg size set rt mtu comment \"nb-wg-client-mss\"\n", iface)
-	fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname %q tcp flags & (fin | syn | rst) == syn tcp option maxseg size set rt mtu comment \"nb-wg-client-mss-in\"\n", iface)
-	fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname %q accept comment \"nb-wg-client-fwd\"\n", iface)
-
-	var devMACs []string
-	if len(selectedMACs) > 0 {
-		devMACs = selectedMACs[0]
-	}
-
-	if wgc.RouteMode != "selected_devices" && !hasV6 {
-		b.WriteString("add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 counter drop comment \"nb-wg-client-v6leak\"\n")
-	}
-
-	if wgc.KillSwitch {
-		if wgc.RouteMode == "selected_devices" {
-			if len(wgc.RoutedDevices) > 0 {
-				fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS ip saddr %s counter drop comment \"nb-wg-killswitch\"\n",
-					formatNftSetOrSingle(wgc.RoutedDevices))
-				if len(devMACs) > 0 {
-					fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 ether saddr %s counter drop comment \"nb-wg-killswitch-v6\"\n",
-						formatNftSetOrSingle(devMACs))
-				}
-			}
-		} else {
-			b.WriteString("add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS counter drop comment \"nb-wg-killswitch\"\n")
+	for _, wgc := range enabled {
+		if wgc.RouteMode != "selected_devices" || len(wgc.RoutedDevices) == 0 {
+			continue
 		}
-	} else if wgc.RouteMode == "selected_devices" && !hasV6 && len(devMACs) > 0 {
-		fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 ether saddr %s counter drop comment \"nb-wg-client-v6leak\"\n",
-			formatNftSetOrSingle(devMACs))
+		dnsV4, _ := wgClientDNSAddresses(wgc.DNS)
+		if len(dnsV4) > 0 {
+			fmt.Fprintf(&b, "insert rule ip netbee_nat prerouting iifname $LAN_IF ip saddr %s meta l4proto { tcp, udp } th dport 53 dnat to %s:53 comment \"nb-wg-client-dns\"\n",
+				formatNftSetOrSingle(wgc.RoutedDevices), dnsV4[0])
+		}
+	}
+
+	// 3. Per-tunnel bidirectional TCP MSS clamping & LAN->tunnel forwarding accept.
+	for _, wgc := range enabled {
+		iface := wgc.Interface
+		fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward oifname %q tcp flags & (fin | syn | rst) == syn tcp option maxseg size set rt mtu comment \"nb-wg-client-mss\"\n", iface)
+		fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname %q tcp flags & (fin | syn | rst) == syn tcp option maxseg size set rt mtu comment \"nb-wg-client-mss-in\"\n", iface)
+		fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname %q accept comment \"nb-wg-client-fwd\"\n", iface)
+	}
+
+	// 4. Per-tunnel Kill Switch & IPv6 leak prevention (evaluated after all tunnel accepts).
+	for _, wgc := range enabled {
+		_, hasV6 := wgClientAddressFamilies(wgc.Address)
+		var devMACs []string
+		if macsByIface != nil {
+			devMACs = macsByIface[wgc.Interface]
+		}
+		if wgc.RouteMode != "selected_devices" && !hasV6 {
+			b.WriteString("add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 counter drop comment \"nb-wg-client-v6leak\"\n")
+		}
+		if wgc.KillSwitch {
+			if wgc.RouteMode == "selected_devices" {
+				if len(wgc.RoutedDevices) > 0 {
+					fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS ip saddr %s counter drop comment \"nb-wg-killswitch\"\n",
+						formatNftSetOrSingle(wgc.RoutedDevices))
+					if len(devMACs) > 0 {
+						fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 ether saddr %s counter drop comment \"nb-wg-killswitch-v6\"\n",
+							formatNftSetOrSingle(devMACs))
+					}
+				}
+			} else {
+				b.WriteString("add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS counter drop comment \"nb-wg-killswitch\"\n")
+			}
+		} else if wgc.RouteMode == "selected_devices" && !hasV6 && len(devMACs) > 0 {
+			fmt.Fprintf(&b, "add rule inet netbee_fw custom_forward iifname $LAN_IF oifname $WAN_IFS meta nfproto ipv6 ether saddr %s counter drop comment \"nb-wg-client-v6leak\"\n",
+				formatNftSetOrSingle(devMACs))
+		}
 	}
 	return b.String()
 }
 
-func clearWireGuardClientRoutingRules(iface string) {
-	if iface == "" {
-		iface = "wg1"
-	}
-	// Remove previous NetBee WireGuard Client IPv4 & IPv6 ip rules cleanly (bounded iterations)
-	for i := 0; i < 64; i++ {
-		if _, err := sys.Run(2*time.Second, "ip", "-4", "rule", "del", "lookup", wgClientTableID); err != nil {
-			break
-		}
-	}
-	for i := 0; i < 64; i++ {
-		if _, err := sys.Run(2*time.Second, "ip", "-6", "rule", "del", "lookup", wgClientTableID); err != nil {
-			break
-		}
-	}
+func clearAllWireGuardClientRoutingRules() {
 	for i := 0; i < 64; i++ {
 		if _, err := sys.Run(2*time.Second, "ip", "-4", "rule", "del", "priority", "5000"); err != nil {
 			break
 		}
 	}
-	_, _ = sys.Run(2*time.Second, "ip", "-4", "route", "flush", "table", wgClientTableID)
-	_, _ = sys.Run(2*time.Second, "ip", "-6", "route", "flush", "table", wgClientTableID)
-	// Clean previously tagged provider DNS /32 and /128 host routes in main table (rtproto 151)
-	_, _ = sys.Run(2*time.Second, "ip", "-4", "route", "flush", "dev", iface, "proto", "151")
-	_, _ = sys.Run(2*time.Second, "ip", "-6", "route", "flush", "dev", iface, "proto", "151")
+	for slot := 1; slot <= maxWGClients; slot++ {
+		tbl := wgClientTableForSlot(slot)
+		iface := fmt.Sprintf("wg%d", slot)
+		for i := 0; i < 64; i++ {
+			if _, err := sys.Run(2*time.Second, "ip", "-4", "rule", "del", "lookup", tbl); err != nil {
+				break
+			}
+		}
+		for i := 0; i < 64; i++ {
+			if _, err := sys.Run(2*time.Second, "ip", "-6", "rule", "del", "lookup", tbl); err != nil {
+				break
+			}
+		}
+		_, _ = sys.Run(2*time.Second, "ip", "-4", "route", "flush", "table", tbl)
+		_, _ = sys.Run(2*time.Second, "ip", "-6", "route", "flush", "table", tbl)
+		_, _ = sys.Run(2*time.Second, "ip", "-4", "route", "flush", "dev", iface, "proto", "151")
+		_, _ = sys.Run(2*time.Second, "ip", "-6", "route", "flush", "dev", iface, "proto", "151")
+	}
 }
 
 var wgClientApplyMu sync.Mutex
 
 func applyWireGuardClient(wgc config.WireGuardClientState, lan config.LANState, extra ...config.State) error {
+	return applyWireGuardClients([]config.WireGuardClientState{wgc}, lan, extra...)
+}
+
+func applyWireGuardClients(clients []config.WireGuardClientState, lan config.LANState, extra ...config.State) error {
 	wgClientApplyMu.Lock()
 	defer wgClientApplyMu.Unlock()
 
-	iface := wgc.Interface
-	if iface == "" {
-		iface = "wg1"
+	clearAllWireGuardClientRoutingRules()
+
+	enabledByIface := make(map[string]config.WireGuardClientState, len(clients))
+	macsByIface := make(map[string][]string)
+	for _, c := range clients {
+		if !c.Enabled {
+			continue
+		}
+		iface := c.Interface
+		if iface == "" {
+			iface = "wg1"
+		}
+		c.Interface = iface
+		enabledByIface[iface] = c
+		if c.RouteMode == "selected_devices" {
+			if macs := resolveRoutedDeviceMACs(c.RoutedDevices); len(macs) > 0 {
+				macsByIface[iface] = macs
+			}
+		}
 	}
 
-	clearWireGuardClientRoutingRules(iface)
-	var selectedMACs []string
-	if wgc.Enabled && wgc.RouteMode == "selected_devices" {
-		selectedMACs = resolveRoutedDeviceMACs(wgc.RoutedDevices)
-	}
-	if err := config.AtomicWriteFile(wgClientNftPath, []byte(RenderWireGuardClientNFT(wgc, selectedMACs)), 0644); err != nil {
+	if err := config.AtomicWriteFile(wgClientNftPath, []byte(RenderWireGuardClientsNFT(clients, macsByIface)), 0644); err != nil {
 		return err
 	}
 
+	// Tear down any inactive/removed wg1..wg6 interfaces cleanly.
+	for slot := 1; slot <= maxWGClients; slot++ {
+		iface := fmt.Sprintf("wg%d", slot)
+		if _, active := enabledByIface[iface]; !active {
+			if _, statErr := os.Stat("/sys/class/net/" + iface); statErr == nil {
+				_, _ = sys.Run(5*time.Second, "ip", "link", "del", iface)
+			}
+		}
+	}
+
 	nftInit, _, _ := sys.ResolveServiceInitScript("/etc/init.d/S35nftables")
-	if !wgc.Enabled {
-		_, _ = sys.Run(5*time.Second, "ip", "link", "del", iface)
+	if len(enabledByIface) == 0 {
 		_, _ = sys.Run(10*time.Second, nftInit, "reload")
 		return nil
 	}
 
-	if err := config.AtomicWriteFile(wgClientConfPath, []byte(RenderWireGuardClientConf(wgc)), 0600); err != nil {
-		return err
-	}
 	_, _ = sys.Run(3*time.Second, "modprobe", "wireguard")
-	_, _ = sys.Run(3*time.Second, "ip", "link", "add", iface, "type", "wireguard")
-	_, _ = sys.Run(3*time.Second, "ip", "address", "flush", "dev", iface)
 
-	hasV4 := false
-	hasV6 := false
-	for _, rawAddr := range strings.Split(wgc.Address, ",") {
-		addr, parsedIP, err := normalizePeerAllowedIPs(rawAddr)
-		if err != nil {
-			continue
-		}
-		if _, err := sys.Run(3*time.Second, "ip", "address", "add", addr, "dev", iface); err != nil {
-			return err
-		}
-		if parsedIP.To4() != nil {
-			hasV4 = true
-		} else {
-			hasV6 = true
-		}
-	}
-	if wgc.MTU >= 1280 && wgc.MTU <= 1500 {
-		_, _ = sys.Run(3*time.Second, "ip", "link", "set", "dev", iface, "mtu", strconv.Itoa(wgc.MTU))
-	}
-	if _, err := sys.Run(5*time.Second, "wg", "setconf", iface, wgClientConfPath); err != nil {
-		return err
-	}
-	if _, err := sys.Run(3*time.Second, "ip", "link", "set", "up", "dev", iface); err != nil {
-		return err
-	}
-
-	// Policy-based routing in dedicated table 51821 while preserving direct LAN, wg0, and static route reachability
+	// Shared priority-5000 local LAN / wg0 / static-route bypass rules (once for all active tunnels).
 	lanSub := lanCIDR(lan)
-	if hasV4 {
-		// Ensure loose RPF so return traffic on wg1 policy routing table 51821 is never dropped
-		_, _ = sys.Run(2*time.Second, "sysctl", "-w", "net.ipv4.conf.all.rp_filter=2")
-		_, _ = sys.Run(2*time.Second, "sysctl", "-w", "net.ipv4.conf."+iface+".rp_filter=2")
-		if _, err := sys.Run(3*time.Second, "ip", "-4", "route", "replace", "default", "dev", iface, "table", wgClientTableID); err != nil {
-			return err
+	addedMainBypass := false
+	ensureMainBypass := func() {
+		if addedMainBypass {
+			return
 		}
+		addedMainBypass = true
+		_, _ = sys.Run(2*time.Second, "sysctl", "-w", "net.ipv4.conf.all.rp_filter=2")
 		_, _ = sys.Run(2*time.Second, "ip", "-4", "rule", "add", "priority", "5000", "to", lanSub, "lookup", "main")
 		if len(extra) > 0 {
 			st := extra[0]
@@ -1080,37 +1228,88 @@ func applyWireGuardClient(wgc config.WireGuardClientState, lan config.LANState, 
 				}
 			}
 		}
-		if wgc.RouteMode == "selected_devices" {
-			for _, devIP := range wgc.RoutedDevices {
-				_, _ = sys.Run(2*time.Second, "ip", "-4", "rule", "add", "priority", "5100", "from", devIP, "lookup", wgClientTableID)
-			}
-		} else {
-			_, _ = sys.Run(2*time.Second, "ip", "-4", "rule", "add", "priority", "5100", "from", lanSub, "lookup", wgClientTableID)
-		}
-	}
-	if hasV6 {
-		_, _ = sys.Run(3*time.Second, "ip", "-6", "route", "replace", "default", "dev", iface, "table", wgClientTableID)
-		if wgc.RouteMode != "selected_devices" && lan.Interface != "" {
-			_, _ = sys.Run(2*time.Second, "ip", "-6", "rule", "add", "priority", "5100", "iif", lan.Interface, "lookup", wgClientTableID)
-		}
 	}
 
-	// Route provider tunnel-internal DNS servers directly through wg1 (tagged proto 151 for clean teardown)
-	dnsV4, dnsV6 := wgClientDNSAddresses(wgc.DNS)
-	for _, d4 := range dnsV4 {
-		_, _ = sys.Run(2*time.Second, "ip", "-4", "route", "replace", d4+"/32", "dev", iface, "proto", "151")
-	}
-	for _, d6 := range dnsV6 {
-		_, _ = sys.Run(2*time.Second, "ip", "-6", "route", "replace", d6+"/128", "dev", iface, "proto", "151")
+	for slot := 1; slot <= maxWGClients; slot++ {
+		iface := fmt.Sprintf("wg%d", slot)
+		wgc, ok := enabledByIface[iface]
+		if !ok {
+			continue
+		}
+		tbl := wgClientTableForSlot(slot)
+		confPath := wgClientConfPathFor(iface)
+
+		if err := config.AtomicWriteFile(confPath, []byte(RenderWireGuardClientConf(wgc)), 0600); err != nil {
+			return err
+		}
+		_, _ = sys.Run(3*time.Second, "ip", "link", "add", iface, "type", "wireguard")
+		_, _ = sys.Run(3*time.Second, "ip", "address", "flush", "dev", iface)
+
+		hasV4 := false
+		hasV6 := false
+		for _, rawAddr := range strings.Split(wgc.Address, ",") {
+			addr, parsedIP, err := normalizePeerAllowedIPs(rawAddr)
+			if err != nil {
+				continue
+			}
+			if _, err := sys.Run(3*time.Second, "ip", "address", "add", addr, "dev", iface); err != nil {
+				return err
+			}
+			if parsedIP.To4() != nil {
+				hasV4 = true
+			} else {
+				hasV6 = true
+			}
+		}
+		if wgc.MTU >= 1280 && wgc.MTU <= 1500 {
+			_, _ = sys.Run(3*time.Second, "ip", "link", "set", "dev", iface, "mtu", strconv.Itoa(wgc.MTU))
+		}
+		if _, err := sys.Run(5*time.Second, "wg", "setconf", iface, confPath); err != nil {
+			return err
+		}
+		if _, err := sys.Run(3*time.Second, "ip", "link", "set", "up", "dev", iface); err != nil {
+			return err
+		}
+
+		if hasV4 {
+			ensureMainBypass()
+			_, _ = sys.Run(2*time.Second, "sysctl", "-w", "net.ipv4.conf."+iface+".rp_filter=2")
+			if _, err := sys.Run(3*time.Second, "ip", "-4", "route", "replace", "default", "dev", iface, "table", tbl); err != nil {
+				return err
+			}
+			if wgc.RouteMode == "selected_devices" {
+				for _, devIP := range wgc.RoutedDevices {
+					_, _ = sys.Run(2*time.Second, "ip", "-4", "rule", "add", "priority", "5100", "from", devIP, "lookup", tbl)
+				}
+			} else {
+				// Priority 5200 lets any selected_devices tunnel (5100) cleanly override an all_lan default tunnel.
+				_, _ = sys.Run(2*time.Second, "ip", "-4", "rule", "add", "priority", "5200", "from", lanSub, "lookup", tbl)
+			}
+		}
+		if hasV6 {
+			_, _ = sys.Run(3*time.Second, "ip", "-6", "route", "replace", "default", "dev", iface, "table", tbl)
+			if wgc.RouteMode != "selected_devices" && lan.Interface != "" {
+				_, _ = sys.Run(2*time.Second, "ip", "-6", "rule", "add", "priority", "5200", "iif", lan.Interface, "lookup", tbl)
+			}
+		}
+
+		// Route provider tunnel-internal DNS servers directly through this tunnel (tagged proto 151).
+		dnsV4, dnsV6 := wgClientDNSAddresses(wgc.DNS)
+		for _, d4 := range dnsV4 {
+			_, _ = sys.Run(2*time.Second, "ip", "-4", "route", "replace", d4+"/32", "dev", iface, "proto", "151")
+		}
+		for _, d6 := range dnsV6 {
+			_, _ = sys.Run(2*time.Second, "ip", "-6", "route", "replace", d6+"/128", "dev", iface, "proto", "151")
+		}
 	}
 
 	_, _ = sys.Run(10*time.Second, nftInit, "reload")
 	return nil
 }
 
-func (s *Server) handleGetWireGuardClient(w http.ResponseWriter, r *http.Request) {
-	wgc := redactWGClientState(s.Store.Get().WireGuardClient)
-	iface := wgc.Interface
+func buildWGClientStatusPayload(wgc config.WireGuardClientState) map[string]any {
+	redacted := redactWGClientState(wgc)
+	iface := redacted.Interface
 	if iface == "" {
 		iface = "wg1"
 	}
@@ -1119,7 +1318,7 @@ func (s *Server) handleGetWireGuardClient(w http.ResponseWriter, r *http.Request
 	var live map[string]any
 	if active {
 		peers := readLiveWGPeers(iface)
-		if p, ok := peers[wgc.PeerPublicKey]; ok {
+		if p, ok := peers[redacted.PeerPublicKey]; ok {
 			live = p
 		} else {
 			for _, p := range peers {
@@ -1128,11 +1327,269 @@ func (s *Server) handleGetWireGuardClient(w http.ResponseWriter, r *http.Request
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"config": wgc,
+	return map[string]any{
+		"config": redacted,
 		"active": active,
 		"live":   live,
+	}
+}
+
+func (s *Server) handleListWireGuardClients(w http.ResponseWriter, r *http.Request) {
+	clients := s.Store.Get().EffectiveWireGuardClients()
+	sortWGClientsBySlot(clients)
+	items := make([]map[string]any, 0, len(clients))
+	activeCount := 0
+	for _, c := range clients {
+		item := buildWGClientStatusPayload(c)
+		if active, _ := item["active"].(bool); active {
+			activeCount++
+		}
+		items = append(items, item)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"clients":      items,
+		"active_count": activeCount,
+		"max_clients":  maxWGClients,
 	})
+}
+
+func (s *Server) commitWireGuardClients(nextClients []config.WireGuardClientState, reason string, armRollback bool) (config.State, error) {
+	sortWGClientsBySlot(nextClients)
+	if err := validateWireGuardClientSet(nextClients); err != nil {
+		return config.State{}, err
+	}
+
+	cur := s.Store.Get()
+	prevClients := cur.EffectiveWireGuardClients()
+	wasRollbackActive := s.Rollback.Status().Active
+
+	watchFiles := []string{s.Cfg.StatePath, wgClientNftPath}
+	for slot := 1; slot <= maxWGClients; slot++ {
+		watchFiles = append(watchFiles, wgClientConfPathFor(fmt.Sprintf("wg%d", slot)))
+	}
+
+	if armRollback {
+		s.Rollback.Begin(
+			reason,
+			time.Duration(s.Cfg.RollbackSeconds)*time.Second,
+			watchFiles,
+			func() {
+				_ = s.Store.Reload()
+				stRev := s.Store.Get()
+				_ = applyWireGuardClients(stRev.EffectiveWireGuardClients(), stRev.LAN, stRev)
+				if s.iperfSrv != nil {
+					s.iperfSrv.ReapplyFirewallRules()
+				}
+				if stRev.Firewall.FlowOffload && !stRev.AnyWireGuardClientEnabled() {
+					_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+				}
+			},
+		)
+	}
+
+	var fullSnap config.State
+	if err := s.Store.Update(func(st *config.State) error {
+		st.WireGuardClients = nextClients
+		fullSnap = *st
+		return nil
+	}); err != nil {
+		if armRollback && !wasRollbackActive {
+			s.Rollback.Confirm()
+		}
+		return config.State{}, err
+	}
+
+	if err := applyWireGuardClients(fullSnap.EffectiveWireGuardClients(), fullSnap.LAN, fullSnap); err != nil {
+		var revSnap config.State
+		_ = s.Store.Update(func(st *config.State) error {
+			st.WireGuardClients = prevClients
+			revSnap = *st
+			return nil
+		})
+		_ = applyWireGuardClients(revSnap.EffectiveWireGuardClients(), revSnap.LAN, revSnap)
+		if armRollback && !wasRollbackActive {
+			s.Rollback.Confirm()
+		}
+		if s.iperfSrv != nil {
+			s.iperfSrv.ReapplyFirewallRules()
+		}
+		return config.State{}, err
+	}
+
+	if s.iperfSrv != nil {
+		s.iperfSrv.ReapplyFirewallRules()
+	}
+	if cur.Firewall.FlowOffload && !fullSnap.AnyWireGuardClientEnabled() {
+		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
+	}
+	return fullSnap, nil
+}
+
+func (s *Server) handleCreateWireGuardClient(w http.ResponseWriter, r *http.Request) {
+	var req config.WireGuardClientState
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	curClients := s.Store.Get().EffectiveWireGuardClients()
+	if strings.TrimSpace(req.Interface) == "" {
+		iface, err := nextFreeWGClientInterface(curClients)
+		if err != nil {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
+		req.Interface = iface
+	} else {
+		if _, err := wgClientSlot(req.Interface); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		for _, c := range curClients {
+			if c.Interface == req.Interface {
+				writeErr(w, http.StatusConflict, fmt.Sprintf("tunnel %s already exists", req.Interface))
+				return
+			}
+		}
+	}
+
+	next := append(curClients, req)
+	if err := validateWireGuardClientSet(next); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	fullSnap, err := s.commitWireGuardClients(next, "WireGuard VPN Client ("+req.Interface+") created", req.Enabled)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	var saved config.WireGuardClientState
+	for _, c := range fullSnap.EffectiveWireGuardClients() {
+		if c.Interface == req.Interface {
+			saved = c
+			break
+		}
+	}
+	resp := map[string]any{
+		"ok":     true,
+		"client": buildWGClientStatusPayload(saved),
+		"config": redactWGClientState(saved),
+	}
+	if saved.Enabled {
+		resp["pending_commit"] = s.Rollback.Status()
+	}
+	writeJSON(w, http.StatusCreated, resp)
+}
+
+func (s *Server) handleUpdateWireGuardClient(w http.ResponseWriter, r *http.Request) {
+	iface := strings.TrimSpace(r.PathValue("iface"))
+	if _, err := wgClientSlot(iface); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req config.WireGuardClientState
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	req.Interface = iface
+
+	curClients := s.Store.Get().EffectiveWireGuardClients()
+	idx := -1
+	for i := range curClients {
+		if curClients[i].Interface == iface {
+			idx = i
+			break
+		}
+	}
+	if idx >= 0 {
+		if strings.TrimSpace(req.PrivateKey) == "" {
+			req.PrivateKey = curClients[idx].PrivateKey
+		}
+		if strings.TrimSpace(req.PresharedKey) == "" && req.HasPSK {
+			req.PresharedKey = curClients[idx].PresharedKey
+		}
+		curClients[idx] = req
+	} else {
+		curClients = append(curClients, req)
+	}
+
+	if err := validateWireGuardClientSet(curClients); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	fullSnap, err := s.commitWireGuardClients(curClients, "WireGuard VPN Client ("+iface+") updated", req.Enabled)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	var saved config.WireGuardClientState
+	for _, c := range fullSnap.EffectiveWireGuardClients() {
+		if c.Interface == iface {
+			saved = c
+			break
+		}
+	}
+	resp := map[string]any{
+		"ok":     true,
+		"client": buildWGClientStatusPayload(saved),
+		"config": redactWGClientState(saved),
+	}
+	if saved.Enabled {
+		resp["pending_commit"] = s.Rollback.Status()
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleDeleteWireGuardClient(w http.ResponseWriter, r *http.Request) {
+	iface := strings.TrimSpace(r.PathValue("iface"))
+	if _, err := wgClientSlot(iface); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	curClients := s.Store.Get().EffectiveWireGuardClients()
+	next := make([]config.WireGuardClientState, 0, len(curClients))
+	found := false
+	for _, c := range curClients {
+		if c.Interface == iface {
+			found = true
+			continue
+		}
+		next = append(next, c)
+	}
+	if !found {
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("tunnel %s not found", iface))
+		return
+	}
+
+	if _, err := s.commitWireGuardClients(next, "WireGuard VPN Client ("+iface+") deleted", false); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = os.Remove(wgClientConfPathFor(iface))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": iface})
+}
+
+func (s *Server) handleGetWireGuardClient(w http.ResponseWriter, r *http.Request) {
+	clients := s.Store.Get().EffectiveWireGuardClients()
+	var wgc config.WireGuardClientState
+	found := false
+	for _, c := range clients {
+		if c.Interface == "wg1" {
+			wgc = c
+			found = true
+			break
+		}
+	}
+	if !found && len(clients) > 0 {
+		wgc = clients[0]
+		found = true
+	}
+	if !found {
+		wgc = s.Store.Get().WireGuardClient
+	}
+	writeJSON(w, http.StatusOK, buildWGClientStatusPayload(wgc))
 }
 
 func (s *Server) handleImportWireGuardClientConf(w http.ResponseWriter, r *http.Request) {
@@ -1164,78 +1621,50 @@ func (s *Server) handleSetWireGuardClient(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
-	cur := s.Store.Get()
-	if strings.TrimSpace(req.PrivateKey) == "" {
-		req.PrivateKey = cur.WireGuardClient.PrivateKey
+	if strings.TrimSpace(req.Interface) == "" {
+		req.Interface = "wg1"
 	}
-	if strings.TrimSpace(req.PresharedKey) == "" && req.HasPSK {
-		req.PresharedKey = cur.WireGuardClient.PresharedKey
-	}
-	if err := validateWireGuardClient(&req); err != nil {
+	if _, err := wgClientSlot(req.Interface); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	prevWGC := cur.WireGuardClient
-	wasRollbackActive := s.Rollback.Status().Active
-	if req.Enabled {
-		s.Rollback.Begin(
-			"WireGuard VPN Client (wg1) update",
-			time.Duration(s.Cfg.RollbackSeconds)*time.Second,
-			[]string{s.Cfg.StatePath, wgClientConfPath, wgClientNftPath},
-			func() {
-				_ = s.Store.Reload()
-				stRev := s.Store.Get()
-				_ = applyWireGuardClient(stRev.WireGuardClient, stRev.LAN, stRev)
-				if s.iperfSrv != nil {
-					s.iperfSrv.ReapplyFirewallRules()
-				}
-				if stRev.Firewall.FlowOffload && !stRev.WireGuardClient.Enabled {
-					_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-				}
-			},
-		)
+	curClients := s.Store.Get().EffectiveWireGuardClients()
+	idx := -1
+	for i := range curClients {
+		if curClients[i].Interface == req.Interface {
+			idx = i
+			break
+		}
+	}
+	if idx >= 0 {
+		if strings.TrimSpace(req.PrivateKey) == "" {
+			req.PrivateKey = curClients[idx].PrivateKey
+		}
+		if strings.TrimSpace(req.PresharedKey) == "" && req.HasPSK {
+			req.PresharedKey = curClients[idx].PresharedKey
+		}
+		curClients[idx] = req
+	} else {
+		curClients = append(curClients, req)
+	}
+
+	if err := validateWireGuardClientSet(curClients); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	fullSnap, err := s.commitWireGuardClients(curClients, "WireGuard VPN Client ("+req.Interface+") update", req.Enabled)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 	var saved config.WireGuardClientState
-	var fullSnap config.State
-	if err := s.Store.Update(func(st *config.State) error {
-		st.WireGuardClient = req
-		saved = st.WireGuardClient
-		fullSnap = *st
-		return nil
-	}); err != nil {
-		if req.Enabled && !wasRollbackActive {
-			s.Rollback.Confirm()
+	for _, c := range fullSnap.EffectiveWireGuardClients() {
+		if c.Interface == req.Interface {
+			saved = c
+			break
 		}
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
 	}
-
-	if err := applyWireGuardClient(saved, fullSnap.LAN, fullSnap); err != nil {
-		// Roll back state, disarm rollback timer only if we started it, & tear down partial kill-switch so LAN is never blackholed on error
-		var revSnap config.State
-		_ = s.Store.Update(func(st *config.State) error {
-			st.WireGuardClient = prevWGC
-			revSnap = *st
-			return nil
-		})
-		_ = applyWireGuardClient(prevWGC, revSnap.LAN, revSnap)
-		if req.Enabled && !wasRollbackActive {
-			s.Rollback.Confirm()
-		}
-		if s.iperfSrv != nil {
-			s.iperfSrv.ReapplyFirewallRules()
-		}
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if s.iperfSrv != nil {
-		s.iperfSrv.ReapplyFirewallRules()
-	}
-	if cur.Firewall.FlowOffload && !saved.Enabled {
-		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
-	}
-
 	resp := map[string]any{
 		"ok":     true,
 		"config": redactWGClientState(saved),

@@ -325,6 +325,7 @@ type State struct {
 	Firewall         FirewallState            `json:"firewall"`
 	WireGuard        WireGuardState           `json:"wireguard"`
 	WireGuardClient  WireGuardClientState     `json:"wireguard_client"`
+	WireGuardClients []WireGuardClientState   `json:"wireguard_clients,omitempty"`
 	SmartQoS         SmartQoSState            `json:"smart_qos"`
 	UI               UIState                  `json:"ui,omitempty"`
 }
@@ -501,26 +502,21 @@ func normalizeState(st *State) {
 	if st.WireGuard.Interface == "" {
 		st.WireGuard.Interface = "wg0"
 	}
-	if st.WireGuardClient.Interface == "" {
-		st.WireGuardClient.Interface = "wg1"
+	normalizeWGClientEntry(&st.WireGuardClient, "wg1")
+	if len(st.WireGuardClients) == 0 && wgClientHasConfig(st.WireGuardClient) {
+		migrated := st.WireGuardClient
+		migrated.RoutedDevices = append([]string{}, st.WireGuardClient.RoutedDevices...)
+		st.WireGuardClients = []WireGuardClientState{migrated}
 	}
-	if st.WireGuardClient.MTU < 1280 || st.WireGuardClient.MTU > 1500 {
-		st.WireGuardClient.MTU = 1420
+	if st.WireGuardClients == nil {
+		st.WireGuardClients = []WireGuardClientState{}
 	}
-	if st.WireGuardClient.AllowedIPs == "" {
-		st.WireGuardClient.AllowedIPs = "0.0.0.0/0, ::/0"
+	for i := range st.WireGuardClients {
+		normalizeWGClientEntry(&st.WireGuardClients[i], "wg1")
 	}
-	if st.WireGuardClient.PersistentKeepalive < 0 || st.WireGuardClient.PersistentKeepalive > 65535 {
-		st.WireGuardClient.PersistentKeepalive = 25
+	if len(st.WireGuardClients) > 0 {
+		syncLegacyWGClient(st)
 	}
-	if st.WireGuardClient.RouteMode != "all_lan" && st.WireGuardClient.RouteMode != "selected_devices" {
-		st.WireGuardClient.RouteMode = "all_lan"
-	}
-	if st.WireGuardClient.RoutedDevices == nil {
-		st.WireGuardClient.RoutedDevices = []string{}
-	}
-	st.WireGuardClient.HasPrivateKey = false
-	st.WireGuardClient.HasPSK = false
 	if st.WireGuard.Address == "" {
 		st.WireGuard.Address = "10.66.66.1/24"
 	}
@@ -533,6 +529,88 @@ func normalizeState(st *State) {
 	if st.UI.Language == "" {
 		st.UI.Language = "en"
 	}
+}
+
+func normalizeWGClientEntry(wgc *WireGuardClientState, fallbackIface string) {
+	if wgc.Interface == "" {
+		wgc.Interface = fallbackIface
+	}
+	if wgc.MTU < 1280 || wgc.MTU > 1500 {
+		wgc.MTU = 1420
+	}
+	if wgc.AllowedIPs == "" {
+		wgc.AllowedIPs = "0.0.0.0/0, ::/0"
+	}
+	if wgc.PersistentKeepalive < 0 || wgc.PersistentKeepalive > 65535 {
+		wgc.PersistentKeepalive = 25
+	}
+	if wgc.RouteMode != "all_lan" && wgc.RouteMode != "selected_devices" {
+		wgc.RouteMode = "all_lan"
+	}
+	if wgc.RoutedDevices == nil {
+		wgc.RoutedDevices = []string{}
+	}
+	wgc.HasPrivateKey = false
+	wgc.HasPSK = false
+}
+
+func wgClientHasConfig(wgc WireGuardClientState) bool {
+	return wgc.Enabled ||
+		wgc.PrivateKey != "" ||
+		wgc.PeerPublicKey != "" ||
+		wgc.Endpoint != "" ||
+		wgc.Address != "" ||
+		wgc.Name != ""
+}
+
+// EffectiveWireGuardClients returns all configured outbound WireGuard client tunnels,
+// automatically migrating a legacy single wg1 entry when wireguard_clients is empty.
+func (st State) EffectiveWireGuardClients() []WireGuardClientState {
+	if len(st.WireGuardClients) > 0 {
+		out := make([]WireGuardClientState, len(st.WireGuardClients))
+		for i, c := range st.WireGuardClients {
+			cp := c
+			cp.RoutedDevices = append([]string{}, c.RoutedDevices...)
+			out[i] = cp
+		}
+		return out
+	}
+	if wgClientHasConfig(st.WireGuardClient) {
+		cp := st.WireGuardClient
+		cp.RoutedDevices = append([]string{}, st.WireGuardClient.RoutedDevices...)
+		if cp.Interface == "" {
+			cp.Interface = "wg1"
+		}
+		return []WireGuardClientState{cp}
+	}
+	return []WireGuardClientState{}
+}
+
+// AnyWireGuardClientEnabled reports whether at least one outbound WireGuard client tunnel is enabled.
+func (st State) AnyWireGuardClientEnabled() bool {
+	for _, c := range st.EffectiveWireGuardClients() {
+		if c.Enabled {
+			return true
+		}
+	}
+	return false
+}
+
+func syncLegacyWGClient(st *State) {
+	if len(st.WireGuardClients) == 0 {
+		st.WireGuardClient = DefaultState().WireGuardClient
+		return
+	}
+	// Prefer wg1 as the canonical legacy mirror; otherwise use the first configured tunnel.
+	chosen := st.WireGuardClients[0]
+	for _, c := range st.WireGuardClients {
+		if c.Interface == "wg1" {
+			chosen = c
+			break
+		}
+	}
+	chosen.RoutedDevices = append([]string{}, chosen.RoutedDevices...)
+	st.WireGuardClient = chosen
 }
 
 func cloneRules(src []FirewallRule) []FirewallRule {
@@ -666,6 +744,11 @@ func cloneState(src State) State {
 	}
 	cp.WireGuard.Peers = append([]WireGuardPeer{}, src.WireGuard.Peers...)
 	cp.WireGuardClient.RoutedDevices = append([]string{}, src.WireGuardClient.RoutedDevices...)
+	cp.WireGuardClients = make([]WireGuardClientState, len(src.WireGuardClients))
+	for i, c := range src.WireGuardClients {
+		c.RoutedDevices = append([]string{}, c.RoutedDevices...)
+		cp.WireGuardClients[i] = c
+	}
 	cp.SmartQoS.DevicePolicies = cloneStringMap(src.SmartQoS.DevicePolicies)
 	return cp
 }

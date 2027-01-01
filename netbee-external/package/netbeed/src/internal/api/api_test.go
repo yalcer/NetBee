@@ -1868,6 +1868,125 @@ func TestOTAGitHubReleaseCheckAndSemver(t *testing.T) {
 	}
 }
 
+func TestMultiWireGuardClientTunnels(t *testing.T) {
+	priv1 := "4G7g3h5J8k2L9m1N6p4Q7r8S2t5U9v1W3x6Y8z0A1bM="
+	pub1 := "8H9i0j1K2l3M4n5O6p7Q8r9S0t1U2v3W4x5Y6z7A8bE="
+	priv2 := "5H8h4i6K9l3M0n2O7q5R8s9T3u6V0w2X4y7Z9a1B2cQ="
+	pub2 := "9I0j1k2L3m4N5o6P7q8R9s0T1u2V3w4X5y6Z7a8B9cI="
+
+	// 1. Per-slot FwMark & routing table isolation
+	c1 := config.WireGuardClientState{
+		Enabled: true, Interface: "wg1", Name: "Germany",
+		PrivateKey: priv1, PeerPublicKey: pub1, Address: "10.64.0.2/32",
+		DNS: "10.64.0.1", Endpoint: "198.51.100.10:51820", AllowedIPs: "0.0.0.0/0, ::/0",
+		MTU: 1420, PersistentKeepalive: 25, RouteMode: "selected_devices",
+		RoutedDevices: []string{"192.168.10.101"}, KillSwitch: true,
+	}
+	c2 := config.WireGuardClientState{
+		Enabled: true, Interface: "wg2", Name: "USA",
+		PrivateKey: priv2, PeerPublicKey: pub2, Address: "10.65.0.2/32, fd00:65::2/128",
+		DNS: "10.65.0.1", Endpoint: "203.0.113.20:51820", AllowedIPs: "0.0.0.0/0, ::/0",
+		MTU: 1420, PersistentKeepalive: 25, RouteMode: "selected_devices",
+		RoutedDevices: []string{"192.168.10.105", "192.168.10.106"}, KillSwitch: true,
+	}
+
+	if conf1 := RenderWireGuardClientConf(c1); !strings.Contains(conf1, "FwMark = 0x00010000") {
+		t.Fatalf("expected wg1 FwMark 0x00010000, got:\n%s", conf1)
+	}
+	if conf2 := RenderWireGuardClientConf(c2); !strings.Contains(conf2, "FwMark = 0x00020000") {
+		t.Fatalf("expected wg2 FwMark 0x00020000, got:\n%s", conf2)
+	}
+
+	// 2. Consolidated multi-tunnel nftables rendering: distinct masquerade, DNS DNAT, MSS & MAC Kill Switch
+	nft := RenderWireGuardClientsNFT([]config.WireGuardClientState{c1, c2}, map[string][]string{
+		"wg1": {"02:00:5e:00:00:01"},
+		"wg2": {"02:00:5e:00:00:05"},
+	})
+	for _, want := range []string{
+		`oifname "wg1" masquerade`,
+		`oifname "wg2" masquerade`,
+		`table ip6 netbee_wg_nat`,
+		`ip saddr 192.168.10.101 meta l4proto { tcp, udp } th dport 53 dnat to 10.64.0.1:53`,
+		`ip saddr { 192.168.10.105, 192.168.10.106 } meta l4proto { tcp, udp } th dport 53 dnat to 10.65.0.1:53`,
+		`oifname "wg1" accept`,
+		`oifname "wg2" accept`,
+		`ip saddr 192.168.10.101 counter drop comment "nb-wg-killswitch"`,
+		`ip saddr { 192.168.10.105, 192.168.10.106 } counter drop comment "nb-wg-killswitch"`,
+		`ether saddr 02:00:5e:00:00:01 counter drop comment "nb-wg-killswitch-v6"`,
+	} {
+		if !strings.Contains(nft, want) {
+			t.Fatalf("multi-tunnel nft missing %q:\n%s", want, nft)
+		}
+	}
+
+	// 3. Conflict validation: reject duplicate device IP across two enabled tunnels & duplicate all_lan
+	dupDev := c2
+	dupDev.RoutedDevices = []string{"192.168.10.101"}
+	if err := validateWireGuardClientSet([]config.WireGuardClientState{c1, dupDev}); err == nil || !strings.Contains(err.Error(), "192.168.10.101") {
+		t.Fatalf("expected duplicate device conflict error, got %v", err)
+	}
+	allA := c1
+	allA.RouteMode = "all_lan"
+	allB := c2
+	allB.RouteMode = "all_lan"
+	if err := validateWireGuardClientSet([]config.WireGuardClientState{allA, allB}); err == nil || !strings.Contains(err.Error(), "all_lan") {
+		t.Fatalf("expected duplicate all_lan conflict error, got %v", err)
+	}
+	// Allowed: 1 all_lan + 1 selected_devices override!
+	if err := validateWireGuardClientSet([]config.WireGuardClientState{allA, c2}); err != nil {
+		t.Fatalf("expected all_lan + selected_devices override to be valid, got %v", err)
+	}
+
+	// 4. CRUD API: POST auto-assigns wg1 & wg2 (disabled so host ip/wg commands are skipped), GET lists both, DELETE removes wg2
+	srv, tmpDir := newTestServer(t, "")
+	defer srv.Close()
+	origNft := wgClientNftPath
+	wgClientNftPath = filepath.Join(tmpDir, "15-wg-client.nft")
+	defer func() { wgClientNftPath = origNft }()
+
+	h := srv.Handler()
+	loginRec := httptest.NewRecorder()
+	h.ServeHTTP(loginRec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"netbee"}`)))
+	var lb struct{ Token string `json:"token"` }
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &lb)
+
+	doReq := func(method, target, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+lb.Token)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec1 := doReq(http.MethodPost, "/api/v1/vpn/wireguard-clients", `{"enabled":false,"name":"Germany","private_key":"`+priv1+`","peer_public_key":"`+pub1+`","address":"10.64.0.2/32","endpoint":"198.51.100.10:51820","route_mode":"selected_devices","routed_devices":["192.168.10.101"]}`)
+	if rec1.Code != http.StatusCreated || !strings.Contains(rec1.Body.String(), `"interface":"wg1"`) {
+		t.Fatalf("POST wg1 failed: %d %s", rec1.Code, rec1.Body.String())
+	}
+	rec2 := doReq(http.MethodPost, "/api/v1/vpn/wireguard-clients", `{"enabled":false,"name":"USA","private_key":"`+priv2+`","peer_public_key":"`+pub2+`","address":"10.65.0.2/32","endpoint":"203.0.113.20:51820","route_mode":"selected_devices","routed_devices":["192.168.10.105"]}`)
+	if rec2.Code != http.StatusCreated || !strings.Contains(rec2.Body.String(), `"interface":"wg2"`) {
+		t.Fatalf("POST wg2 failed: %d %s", rec2.Code, rec2.Body.String())
+	}
+	// Verify private key is redacted in GET list
+	recList := doReq(http.MethodGet, "/api/v1/vpn/wireguard-clients", "")
+	if recList.Code != http.StatusOK || !strings.Contains(recList.Body.String(), `"wg1"`) || !strings.Contains(recList.Body.String(), `"wg2"`) || strings.Contains(recList.Body.String(), priv1) {
+		t.Fatalf("GET list failed or leaked key: %d %s", recList.Code, recList.Body.String())
+	}
+	// Update wg2 name while preserving private key
+	recUpd := doReq(http.MethodPut, "/api/v1/vpn/wireguard-clients/wg2", `{"enabled":false,"name":"USA-East","peer_public_key":"`+pub2+`","address":"10.65.0.2/32","endpoint":"203.0.113.20:51820","route_mode":"selected_devices","routed_devices":["192.168.10.105"]}`)
+	if recUpd.Code != http.StatusOK || !strings.Contains(recUpd.Body.String(), `"USA-East"`) || !strings.Contains(recUpd.Body.String(), `"has_private_key":true`) {
+		t.Fatalf("PUT wg2 failed: %d %s", recUpd.Code, recUpd.Body.String())
+	}
+	// Delete wg2
+	recDel := doReq(http.MethodDelete, "/api/v1/vpn/wireguard-clients/wg2", "")
+	if recDel.Code != http.StatusOK || !strings.Contains(recDel.Body.String(), `"deleted":"wg2"`) {
+		t.Fatalf("DELETE wg2 failed: %d %s", recDel.Code, recDel.Body.String())
+	}
+	if len(srv.Store.Get().EffectiveWireGuardClients()) != 1 {
+		t.Fatalf("expected 1 remaining client after delete")
+	}
+}
+
 func TestDHCPOptionValidationAndNullSafety(t *testing.T) {
 	// 1. ValidateDHCPOptionLine accepts all RFC 2132 typed formats (u16, del, bool, dur)
 	for _, good := range []string{"26 u16 1500", "6 del", "42   ip   192.168.10.1", "51 dur 12h"} {

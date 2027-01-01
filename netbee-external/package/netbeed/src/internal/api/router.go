@@ -291,6 +291,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/vpn/wireguard-client", s.requireAuth(s.handleGetWireGuardClient))
 	mux.HandleFunc("PUT /api/v1/vpn/wireguard-client", s.requireAuth(s.handleSetWireGuardClient))
 	mux.HandleFunc("POST /api/v1/vpn/wireguard-client/import", s.requireAuth(s.handleImportWireGuardClientConf))
+	mux.HandleFunc("GET /api/v1/vpn/wireguard-clients", s.requireAuth(s.handleListWireGuardClients))
+	mux.HandleFunc("POST /api/v1/vpn/wireguard-clients", s.requireAuth(s.handleCreateWireGuardClient))
+	mux.HandleFunc("PUT /api/v1/vpn/wireguard-clients/{iface}", s.requireAuth(s.handleUpdateWireGuardClient))
+	mux.HandleFunc("DELETE /api/v1/vpn/wireguard-clients/{iface}", s.requireAuth(s.handleDeleteWireGuardClient))
 
 	// SQM/CAKE QoS & vnStat Traffic
 	mux.HandleFunc("GET /api/v1/qos/sqm", s.requireAuth(s.handleGetSQM))
@@ -579,25 +583,25 @@ func (s *Server) RestoreRuntimeOnBoot() {
 			s.notifyBindTargetsChanged()
 		}
 	}
-	if st.WireGuardClient.Enabled && st.WireGuardClient.PrivateKey != "" {
-		if err := applyWireGuardClient(st.WireGuardClient, st.LAN, st); err != nil {
-			log.Printf("boot restore WireGuard Client failed (%v) — retrying asynchronously once WAN/DNS settles", err)
+	if st.AnyWireGuardClientEnabled() {
+		if err := applyWireGuardClients(st.EffectiveWireGuardClients(), st.LAN, st); err != nil {
+			log.Printf("boot restore WireGuard Clients failed (%v) — retrying asynchronously once WAN/DNS settles", err)
 			go func() {
 				for _, wait := range []time.Duration{3 * time.Second, 5 * time.Second, 8 * time.Second, 12 * time.Second, 20 * time.Second} {
 					time.Sleep(wait)
 					cur := s.Store.Get()
-					if !cur.WireGuardClient.Enabled || cur.WireGuardClient.PrivateKey == "" {
+					if !cur.AnyWireGuardClientEnabled() {
 						return
 					}
-					if err := applyWireGuardClient(cur.WireGuardClient, cur.LAN, cur); err == nil {
-						log.Printf("boot restore WireGuard Client (%s) active after retry", cur.WireGuardClient.Interface)
+					if err := applyWireGuardClients(cur.EffectiveWireGuardClients(), cur.LAN, cur); err == nil {
+						log.Printf("boot restore WireGuard Clients active after retry")
 						return
 					}
 				}
-				log.Printf("boot restore WireGuard Client retries exhausted")
+				log.Printf("boot restore WireGuard Clients retries exhausted")
 			}()
 		} else {
-			log.Printf("boot restore WireGuard Client (%s) active", st.WireGuardClient.Interface)
+			log.Printf("boot restore WireGuard Clients active")
 		}
 	}
 	if failed := restorePersistedRoutes(st.StaticRoutes); failed > 0 {

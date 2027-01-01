@@ -365,6 +365,14 @@ func redactStateForSupport(cp config.State) config.State {
 	if cp.WireGuardClient.PresharedKey != "" {
 		cp.WireGuardClient.PresharedKey = "[REDACTED]"
 	}
+	for i := range cp.WireGuardClients {
+		if cp.WireGuardClients[i].PrivateKey != "" {
+			cp.WireGuardClients[i].PrivateKey = "[REDACTED]"
+		}
+		if cp.WireGuardClients[i].PresharedKey != "" {
+			cp.WireGuardClients[i].PresharedKey = "[REDACTED]"
+		}
+	}
 	if cp.DDNS.Token != "" {
 		cp.DDNS.Token = "[REDACTED]"
 	}

@@ -301,7 +301,7 @@ func (s *Server) handleSetSQM(w http.ResponseWriter, r *http.Request) {
 		}
 		stdout = strings.TrimSpace(res.Stdout)
 		stCur := s.Store.Get()
-		if !req.Enabled && stCur.Firewall.FlowOffload && !stCur.WireGuardClient.Enabled {
+		if !req.Enabled && stCur.Firewall.FlowOffload && !stCur.AnyWireGuardClientEnabled() {
 			_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 		}
 		s.iperfSrv.ReapplyFirewallRules()

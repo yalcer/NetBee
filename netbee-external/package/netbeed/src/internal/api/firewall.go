@@ -587,8 +587,8 @@ func (s *Server) reapplyFirewallAux(st config.State) {
 	if sqmRaw, err := os.ReadFile(s.sqmConfPath()); err == nil && ParseSQMConf(string(sqmRaw)).Enabled {
 		sqmOn = true
 	}
-	if st.WireGuardClient.Enabled {
-		_ = applyWireGuardClient(st.WireGuardClient, st.LAN, st)
+	if st.AnyWireGuardClientEnabled() {
+		_ = applyWireGuardClients(st.EffectiveWireGuardClients(), st.LAN, st)
 	} else if !sqmOn && st.Firewall.FlowOffload {
 		_, _ = sys.RunInitScript(5*time.Second, "/etc/init.d/S42nft-offload", "start")
 	}
@@ -1202,7 +1202,7 @@ func (s *Server) handleSetFlowOffload(w http.ResponseWriter, r *http.Request) {
 		sqmOn = true
 	}
 	act := "stop"
-	if req.Enabled && !sqmOn && !st.WireGuardClient.Enabled {
+	if req.Enabled && !sqmOn && !st.AnyWireGuardClientEnabled() {
 		act = "start"
 	}
 	res, err := sys.RunInitScript(10*time.Second, "/etc/init.d/S42nft-offload", act)
