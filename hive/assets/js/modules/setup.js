@@ -405,6 +405,11 @@
     if (state.applying) return;
     captureCurrentStepInputs();
     showStepError('');
+    if (state.mustChangePassword && (!state.form.newPass || state.form.newPass.length < 8 || state.form.newPass === 'netbee' || state.form.newPass !== state.form.cfmPass)) {
+      goToStep(0);
+      validateStep(0);
+      return;
+    }
     state.applying = true;
     var runToken = state.mountToken;
 
@@ -628,7 +633,6 @@
         return;
       }
       state.completed = true;
-      state.mustChangePassword = false;
       goToStep(3);
       Hive.ui.notify({
         title: tr('setup.complete_toast_title', 'NetBee OS Setup Complete'),
@@ -915,7 +919,8 @@
     );
   }
 
-  function hydrateWizardData(token) {
+  function hydrateWizardData(token, restoredDraft) {
+    var hasDraft = Boolean(restoredDraft && typeof restoredDraft === 'object');
     var reqs = [
       Hive.api.request('/system/timezones', { method: 'GET' }).catch(function () { return null; }),
       Hive.api.request('/system/overview', { method: 'GET' }).catch(function () { return null; }),
@@ -934,9 +939,11 @@
 
       if (ovRes && ovRes.system && ovRes.system.hostname) {
         state.initial.hostname = ovRes.system.hostname;
-        state.form.hostname = ovRes.system.hostname;
-        $('#q-wiz-hostname').val(state.form.hostname);
-        $('#q-wiz-fqdn-preview').text(state.form.hostname + '.lan');
+        if (!hasDraft || !restoredDraft.hostname) {
+          state.form.hostname = ovRes.system.hostname;
+          $('#q-wiz-hostname').val(state.form.hostname);
+          $('#q-wiz-fqdn-preview').text(state.form.hostname + '.lan');
+        }
       }
 
       if (tzRes) {
@@ -950,14 +957,17 @@
           browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
         } catch (e) {}
         var preferred = (browserTz && list.indexOf(browserTz) !== -1) ? browserTz : current;
-        state.form.timezone = preferred;
-        state.form.browserTzDetected = Boolean(browserTz && preferred === browserTz && browserTz !== current);
+        var selectedTz = (hasDraft && restoredDraft.timezone && list.indexOf(restoredDraft.timezone) !== -1)
+          ? restoredDraft.timezone
+          : preferred;
+        state.form.timezone = selectedTz;
+        state.form.browserTzDetected = Boolean(!hasDraft && browserTz && preferred === browserTz && browserTz !== current);
 
         var menuHtml = list.map(function (z) {
           return '<div class="item" data-value="' + esc(z) + '">' + esc(z) + '</div>';
         }).join('');
         $('#q-wiz-tz-dd .menu').html(menuHtml);
-        $('#q-wiz-tz-dd').dropdown('refresh').dropdown('set selected', preferred);
+        $('#q-wiz-tz-dd').dropdown('refresh').dropdown('set selected', selectedTz);
         $('#q-wiz-tz-hint').text(
           state.form.browserTzDetected
             ? tr('setup.tz_browser_detected', { tz: browserTz }, 'Pre-selected from your browser ({tz}).')
@@ -971,26 +981,30 @@
       if (wanRes) {
         var wanCfg = (wanRes.config && typeof wanRes.config === 'object') ? wanRes.config : wanRes;
         state.initial.wan = wanCfg;
-        if (wanCfg.mode === 'pppoe' || wanCfg.mode === 'ont_vlan') {
-          state.form.wanChoice = 'pppoe';
-          $('#q-wiz-keep-wan-card').attr('hidden', true);
-        } else if (wanCfg.mode === 'static') {
-          state.form.wanChoice = 'keep';
+        if (wanCfg.mode === 'static') {
           $('#q-wiz-keep-wan-badge').text(tr('setup.wan_static_ip_badge', 'Static IP'));
           $('#q-wiz-keep-wan-card').removeAttr('hidden');
         } else {
-          state.form.wanChoice = 'dhcp';
           $('#q-wiz-keep-wan-card').attr('hidden', true);
         }
-        if (wanCfg.pppoe_user) {
+        if (!hasDraft || !restoredDraft.wanChoice) {
+          if (wanCfg.mode === 'pppoe' || wanCfg.mode === 'ont_vlan') {
+            state.form.wanChoice = 'pppoe';
+          } else if (wanCfg.mode === 'static') {
+            state.form.wanChoice = 'keep';
+          } else {
+            state.form.wanChoice = 'dhcp';
+          }
+        }
+        if ((!hasDraft || !restoredDraft.pppoeUser) && wanCfg.pppoe_user) {
           state.form.pppoeUser = wanCfg.pppoe_user;
           $('#q-wiz-pppoe-user').val(wanCfg.pppoe_user);
         }
-        if (wanCfg.vlan_id > 0) {
+        if ((!hasDraft || !restoredDraft.vlanId) && wanCfg.vlan_id > 0) {
           state.form.vlanId = wanCfg.vlan_id;
           $('#q-wiz-vlan-id').val(wanCfg.vlan_id);
         }
-        if (wanCfg.vlan_enabled || wanCfg.mode === 'ont_vlan') {
+        if ((!hasDraft || typeof restoredDraft.vlanEnabled !== 'boolean') && (wanCfg.vlan_enabled || wanCfg.mode === 'ont_vlan')) {
           state.form.vlanEnabled = true;
           $('#q-wiz-vlan-en-chk').checkbox('set checked');
         }
@@ -1000,52 +1014,33 @@
         var fwCfg = (fwRes.config && typeof fwRes.config === 'object') ? fwRes.config : fwRes;
         var bwp = Boolean(fwCfg.block_wan_ping);
         state.initial.blockWanPing = bwp;
-        state.form.blockWanPing = bwp;
-        $('#q-wiz-wanping-chk').checkbox(bwp ? 'set checked' : 'set unchecked');
-      }
-
-      try {
-        var rawDraft = window.sessionStorage.getItem('hive.setup.draft');
-        if (rawDraft) {
-          window.sessionStorage.removeItem('hive.setup.draft');
-          var dr = JSON.parse(rawDraft);
-          if (dr && typeof dr === 'object') {
-            if (dr.hostname) {
-              state.form.hostname = dr.hostname;
-              $('#q-wiz-hostname').val(dr.hostname);
-              $('#q-wiz-fqdn-preview').text(dr.hostname + '.lan');
-            }
-            if (dr.timezone) {
-              state.form.timezone = dr.timezone;
-              $('#q-wiz-tz-dd').dropdown('set selected', dr.timezone);
-            }
-            if (dr.wanChoice) {
-              state.form.wanChoice = dr.wanChoice;
-              syncWanChoiceUI();
-            }
-            if (typeof dr.vlanEnabled === 'boolean') {
-              state.form.vlanEnabled = dr.vlanEnabled;
-              $('#q-wiz-vlan-en-chk').checkbox(dr.vlanEnabled ? 'set checked' : 'set unchecked');
-            }
-            if (dr.vlanId) {
-              state.form.vlanId = dr.vlanId;
-              $('#q-wiz-vlan-id').val(dr.vlanId);
-            }
-            if (typeof dr.blockWanPing === 'boolean') {
-              state.form.blockWanPing = dr.blockWanPing;
-              $('#q-wiz-wanping-chk').checkbox(dr.blockWanPing ? 'set checked' : 'set unchecked');
-            }
-            if (typeof dr.step === 'number' && dr.step >= 0 && dr.step <= 3) {
-              state.maxVisited = Math.max(state.maxVisited, dr.step);
-              goToStep(dr.step);
-            }
-          }
+        if (!hasDraft || typeof restoredDraft.blockWanPing !== 'boolean') {
+          state.form.blockWanPing = bwp;
+          $('#q-wiz-wanping-chk').checkbox(bwp ? 'set checked' : 'set unchecked');
         }
-      } catch (e) {}
+      }
 
       renderWanHardwareBanner();
       if (state.step === 3) renderReviewSummary();
     });
+  }
+
+  function consumeWizardDraft() {
+    try {
+      var raw = window.sessionStorage.getItem('hive.setup.draft');
+      if (!raw) return null;
+      window.sessionStorage.removeItem('hive.setup.draft');
+      var parsed = JSON.parse(raw);
+      return (parsed && typeof parsed === 'object') ? parsed : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function clearWizardDraft() {
+    try {
+      window.sessionStorage.removeItem('hive.setup.draft');
+    } catch (e) {}
   }
 
   function mount($container) {
@@ -1078,24 +1073,69 @@
       blockWanPing: false
     };
 
+    var draft = consumeWizardDraft();
+    var initialStep = 0;
+    if (draft) {
+      if (typeof draft.curPass === 'string' && draft.curPass) state.form.curPass = draft.curPass;
+      if (typeof draft.newPass === 'string') state.form.newPass = draft.newPass;
+      if (typeof draft.cfmPass === 'string') state.form.cfmPass = draft.cfmPass;
+      if (typeof draft.syncRootSsh === 'boolean') state.form.syncRootSsh = draft.syncRootSsh;
+      if (typeof draft.hostname === 'string' && draft.hostname) state.form.hostname = draft.hostname;
+      if (typeof draft.timezone === 'string' && draft.timezone) state.form.timezone = draft.timezone;
+      if (typeof draft.wanChoice === 'string' && draft.wanChoice) state.form.wanChoice = draft.wanChoice;
+      if (typeof draft.pppoeUser === 'string') state.form.pppoeUser = draft.pppoeUser;
+      if (typeof draft.pppoePass === 'string') state.form.pppoePass = draft.pppoePass;
+      if (typeof draft.staticIp === 'string') state.form.staticIp = draft.staticIp;
+      if (typeof draft.staticNetmask === 'string' && draft.staticNetmask) state.form.staticNetmask = draft.staticNetmask;
+      if (typeof draft.staticGateway === 'string') state.form.staticGateway = draft.staticGateway;
+      if (typeof draft.vlanEnabled === 'boolean') state.form.vlanEnabled = draft.vlanEnabled;
+      if (Number(draft.vlanId) > 0) state.form.vlanId = Number(draft.vlanId);
+      if (typeof draft.blockWanPing === 'boolean') state.form.blockWanPing = draft.blockWanPing;
+
+      if (typeof draft.step === 'number' && draft.step >= 0 && draft.step <= 3) {
+        var canRestorePastSecurity = !state.mustChangePassword || Boolean(state.form.newPass && state.form.newPass.length >= 8 && state.form.newPass === state.form.cfmPass);
+        initialStep = canRestorePastSecurity ? draft.step : 0;
+        if (canRestorePastSecurity && typeof draft.maxVisited === 'number') {
+          state.maxVisited = Math.max(initialStep, Math.min(3, draft.maxVisited));
+        }
+      }
+    }
+
     document.documentElement.classList.add('q-setup-mode');
     $container.html(renderWizardHtml());
-    if (state.mustChangePassword) $('#q-wiz-cur-pass').val('netbee');
+    if (state.form.curPass) $('#q-wiz-cur-pass').val(state.form.curPass);
+    if (state.form.newPass) $('#q-wiz-new-pass').val(state.form.newPass);
+    if (state.form.cfmPass) $('#q-wiz-cfm-pass').val(state.form.cfmPass);
+    $('#q-wiz-hostname').val(state.form.hostname);
+    $('#q-wiz-fqdn-preview').text(state.form.hostname + '.lan');
+    if (state.form.pppoeUser) $('#q-wiz-pppoe-user').val(state.form.pppoeUser);
+    if (state.form.pppoePass) $('#q-wiz-pppoe-pass').val(state.form.pppoePass);
+    if (state.form.staticIp) $('#q-wiz-static-ip').val(state.form.staticIp);
+    if (state.form.staticNetmask) $('#q-wiz-static-mask').val(state.form.staticNetmask);
+    if (state.form.staticGateway) $('#q-wiz-static-gw').val(state.form.staticGateway);
+    if (state.form.vlanId) $('#q-wiz-vlan-id').val(state.form.vlanId);
+
     if (Hive.icons) Hive.icons.render($container[0]);
     if (Hive.ui) Hive.ui.init($container);
-    $('#q-wiz-sync-root-chk').checkbox('set checked');
+    $('#q-wiz-sync-root-chk').checkbox(state.form.syncRootSsh ? 'set checked' : 'set unchecked');
+    $('#q-wiz-root-warn').prop('hidden', state.form.syncRootSsh);
+    $('#q-wiz-vlan-en-chk').checkbox(state.form.vlanEnabled ? 'set checked' : 'set unchecked');
+    $('#q-wiz-wanping-chk').checkbox(state.form.blockWanPing ? 'set checked' : 'set unchecked');
     $('#q-wiz-tz-dd').dropdown({ fullTextSearch: true });
     renderSetupLangMenu(null);
     $('#q-wiz-lang-dd').dropdown({ action: 'nothing', transition: 'fade down', duration: 140 });
     updatePasswordMeter();
-    goToStep(0);
-    hydrateWizardData(token);
+    syncWanChoiceUI();
+    goToStep(initialStep);
+    hydrateWizardData(token, draft);
 
-    window.setTimeout(function () {
-      if (state.$root && token === state.mountToken) {
-        $('#q-wiz-new-pass').trigger('focus');
-      }
-    }, 60);
+    if (state.step === 0) {
+      window.setTimeout(function () {
+        if (state.$root && token === state.mountToken && state.step === 0) {
+          $('#q-wiz-new-pass').trigger('focus');
+        }
+      }, 60);
+    }
 
     // Event bindings
     $container.on('click.qSetup', '#q-wiz-lang-browse', function (e) {
@@ -1112,15 +1152,26 @@
     });
 
     function saveWizardDraftBeforeReload() {
+      captureCurrentStepInputs();
       try {
         window.sessionStorage.setItem('hive.setup.draft', JSON.stringify({
           step: state.step || 0,
-          hostname: $.trim($('#q-wiz-hostname').val() || ''),
-          timezone: $('#q-wiz-tz-dd').dropdown('get value') || '',
-          wanChoice: state.form && state.form.wanChoice ? state.form.wanChoice : '',
-          vlanEnabled: $('#q-wiz-vlan-en-chk input').is(':checked'),
-          vlanId: $.trim($('#q-wiz-vlan-id').val() || ''),
-          blockWanPing: $('#q-wiz-wanping-chk input').is(':checked')
+          maxVisited: state.maxVisited || 0,
+          curPass: state.form.curPass || '',
+          newPass: state.form.newPass || '',
+          cfmPass: state.form.cfmPass || '',
+          syncRootSsh: Boolean(state.form.syncRootSsh),
+          hostname: state.form.hostname || '',
+          timezone: $('#q-wiz-tz-dd').dropdown('get value') || state.form.timezone || '',
+          wanChoice: state.form.wanChoice || '',
+          pppoeUser: state.form.pppoeUser || '',
+          pppoePass: state.form.pppoePass || '',
+          staticIp: state.form.staticIp || '',
+          staticNetmask: state.form.staticNetmask || '255.255.255.0',
+          staticGateway: state.form.staticGateway || '',
+          vlanEnabled: Boolean(state.form.vlanEnabled),
+          vlanId: Number(state.form.vlanId || 35),
+          blockWanPing: Boolean(state.form.blockWanPing)
         }));
       } catch (e) {}
     }
@@ -1129,10 +1180,11 @@
       var code = $(this).attr('data-wiz-lang-use');
       if (!code || (Hive.i18n && Hive.i18n.getLang() === code)) return;
       $('#q-wiz-lang-dd').dropdown('hide');
-      saveWizardDraftBeforeReload();
       Hive.services.i18n.setActive(code).then(function () {
+        saveWizardDraftBeforeReload();
         Hive.i18n.reloadWithLanguage();
       }).catch(function (err) {
+        clearWizardDraft();
         Hive.ui.notify({ title: tr('i18n.switch_failed_title', 'Language Switch Failed'), message: (err && err.message) || '', type: 'error' });
       });
     });
@@ -1141,11 +1193,12 @@
       var code = $(this).attr('data-wiz-lang-install');
       if (!code) return;
       $('#q-wiz-lang-dd').dropdown('hide');
-      saveWizardDraftBeforeReload();
       Hive.ui.notify({ title: tr('i18n.downloading_title', 'Downloading Language Pack'), message: tr('i18n.reloading_msg', 'Applying selected language and reloading Hive…'), type: 'info', displayTime: 4000 });
       Hive.services.i18n.install(code, true).then(function () {
+        saveWizardDraftBeforeReload();
         Hive.i18n.reloadWithLanguage();
       }).catch(function (err) {
+        clearWizardDraft();
         Hive.ui.notify({ title: tr('i18n.install_failed_title', 'Language Download Failed'), message: (err && err.message) || '', type: 'error', displayTime: 5000 });
       });
     });
