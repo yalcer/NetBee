@@ -173,7 +173,7 @@
   }
 
   function cleanupDetachedModals() {
-    $('#q-wg-srv-modal, #q-wg-peer-modal, #q-wg-export-modal').modal('hide').remove();
+    $('#q-wg-srv-modal, #q-wg-peer-modal, #q-wg-export-modal, #q-wgc-modal').modal('hide').remove();
   }
 
   function renderModalsHtml() {
@@ -307,6 +307,91 @@
       '    <button type="button" class="ui secondary button" id="q-wg-exp-copy"><i data-lucide="copy" class="q-icon q-icon-sm"></i><span>' + esc(tr('vpn.copy_conf', 'Copy .conf')) + '</span></button>' +
       '    <button type="button" class="ui secondary button" id="q-wg-exp-download-qr"><i data-lucide="qr-code" class="q-icon q-icon-sm"></i><span>' + esc(tr('vpn.download_qr', 'Download QR (.svg)')) + '</span></button>' +
       '    <button type="button" class="ui primary button" id="q-wg-exp-download"><i data-lucide="download" class="q-icon q-icon-sm"></i><span>' + esc(tr('vpn.download_conf', 'Download .conf')) + '</span></button>' +
+      '  </div>' +
+      '</div>' +
+
+      // Add / Edit Outbound WireGuard VPN Client Tunnel Modal (wg1..wg6)
+      '<div class="ui large modal" id="q-wgc-modal" role="dialog" aria-labelledby="q-wgc-modal-title">' +
+      '  <div class="header">' +
+      '    <span class="q-modal-header-title" id="q-wgc-modal-title"><i data-lucide="globe-lock" class="q-icon q-text-accent"></i><span id="q-wgc-editor-title">' + esc(tr('vpn.editor_new_title', 'Add Outbound VPN Tunnel')) + '</span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
+      '  </div>' +
+      '  <div class="scrolling content">' +
+      '    <div class="q-wgc-modal-toolbar">' +
+      '      <p class="q-text-muted" style="margin:0;font-size:12.5px;flex:1 1 240px;">' + esc(tr('vpn.client_import_sub', 'Upload or paste a standard WireGuard configuration file from Mullvad, ProtonVPN, Surfshark, IVPN, or a remote router.')) + '</p>' +
+      '      <div class="q-wgc-modal-toolbar-btns">' +
+      '        <input type="file" id="q-wgc-file-input" accept=".conf,.txt" hidden>' +
+      '        <button type="button" class="ui small secondary button" id="q-wgc-upload-btn"><i data-lucide="file-up" class="q-icon q-icon-sm"></i><span>' + esc(tr('vpn.upload_conf', 'Upload .conf File')) + '</span></button>' +
+      '        <button type="button" class="ui small basic button" id="q-wgc-paste-toggle-btn"><i data-lucide="clipboard-paste" class="q-icon q-icon-sm"></i><span>' + esc(tr('vpn.paste_conf', 'Paste .conf Text')) + '</span></button>' +
+      '      </div>' +
+      '    </div>' +
+      '    <div class="q-setup-subpanel ui form" id="q-wgc-paste-wrap" hidden style="margin-bottom:var(--q-space-4);">' +
+      '      <div class="field" style="margin-bottom:8px;">' +
+      '        <label for="q-wgc-paste-text">' + esc(tr('vpn.paste_conf_label', 'Paste WireGuard .conf Contents')) + '</label>' +
+      '        <textarea id="q-wgc-paste-text" rows="5" class="q-mono" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.64.12.34/32&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = ...:51820"></textarea>' +
+      '      </div>' +
+      '      <div style="display:flex;justify-content:flex-end;gap:8px;">' +
+      '        <button type="button" class="ui mini basic button" id="q-wgc-paste-cancel-btn">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+      '        <button type="button" class="ui mini primary button" id="q-wgc-paste-parse-btn"><i data-lucide="check" class="q-icon q-icon-xs"></i><span>' + esc(tr('vpn.parse_fill', 'Parse & Fill Form')) + '</span></button>' +
+      '      </div>' +
+      '    </div>' +
+      '    <form class="ui form" id="q-wgc-form" novalidate>' +
+      '      <div class="three fields">' +
+      '        <div class="field"><label for="q-wgc-name">' + esc(tr('vpn.client_label', 'Profile Label')) + '</label><input id="q-wgc-name" type="text" placeholder="Mullvad DE-Frankfurt"></div>' +
+      '        <div class="field"><label for="q-wgc-endpoint">' + esc(tr('vpn.client_endpoint', 'VPN Server Endpoint (host:port)')) + '</label><input id="q-wgc-endpoint" type="text" class="q-mono" placeholder="198.51.100.10:51820"></div>' +
+      '        <div class="field"><label for="q-wgc-address">' + esc(tr('vpn.client_address', 'Client Tunnel IP / CIDR')) + '</label><input id="q-wgc-address" type="text" class="q-mono" placeholder="10.64.12.34/32"></div>' +
+      '      </div>' +
+      '      <div class="two fields">' +
+      '        <div class="field"><label for="q-wgc-privkey">' + esc(tr('vpn.client_privkey', 'Client Private Key')) + '</label><input id="q-wgc-privkey" type="password" class="q-mono" autocomplete="new-password" placeholder="' + esc(tr('vpn.client_privkey_ph', '44-character Base64 PrivateKey')) + '"></div>' +
+      '        <div class="field"><label for="q-wgc-pubkey">' + esc(tr('vpn.client_pubkey', 'VPN Server Public Key')) + '</label><input id="q-wgc-pubkey" type="text" class="q-mono" placeholder="' + esc(tr('vpn.client_pubkey_ph', '44-character Base64 PublicKey')) + '"></div>' +
+      '      </div>' +
+      '      <div class="three fields">' +
+      '        <div class="field"><label for="q-wgc-psk">' + esc(tr('vpn.client_psk', 'Preshared Key (Optional)')) + '</label><input id="q-wgc-psk" type="password" class="q-mono" autocomplete="new-password" placeholder="' + esc(tr('vpn.client_psk_short_ph', 'Optional 44-char PSK')) + '"></div>' +
+      '        <div class="field"><label for="q-wgc-mtu">' + esc(tr('vpn.client_mtu', 'Tunnel MTU (1280–1500)')) + '</label><input id="q-wgc-mtu" type="number" class="q-mono" min="1280" max="1500" value="1420"></div>' +
+      '        <div class="field"><label for="q-wgc-keepalive">' + esc(tr('vpn.client_keepalive', 'Persistent Keepalive (sec)')) + '</label><input id="q-wgc-keepalive" type="number" class="q-mono" min="0" max="600" value="25"></div>' +
+      '      </div>' +
+      '      <div class="field">' +
+      '        <label for="q-wgc-dns">' + esc(tr('vpn.client_dns', 'VPN Tunnel DNS Server (Optional — Anti-DNS Leak)')) + '</label>' +
+      '        <input id="q-wgc-dns" type="text" class="q-mono" placeholder="' + esc(tr('vpn.client_dns_ph', 'e.g. 10.64.0.1 (Mullvad) or leave blank to use local NetBee DNS DoH')) + '">' +
+      '        <div class="q-field-hint">' + esc(tr('vpn.client_dns_hint', 'When set, DNS queries (:53) from devices assigned to this tunnel are forced through it (zero ISP DNS leak; bypasses local AdBlock for routed devices). Leave blank to keep NetBee DNS encrypted DoH filtering.')) + '</div>' +
+      '      </div>' +
+      '      <div class="q-setup-subpanel" style="margin-top:4px;margin-bottom:0;">' +
+      '        <div style="font-weight:600;color:var(--q-text);margin-bottom:10px;display:flex;align-items:center;gap:8px;"><i data-lucide="git-fork" class="q-icon q-icon-sm q-text-accent"></i><span>' + esc(tr('vpn.split_ks_title', 'Split Tunneling & Kill Switch Policy')) + '</span></div>' +
+      '        <div class="two fields">' +
+      '          <div class="field">' +
+      '            <label>' + esc(tr('vpn.routing_scope', 'Traffic Routing Scope')) + '</label>' +
+      '            <div class="ui fluid selection dropdown" id="q-wgc-route-mode-dd" data-q-manual-init>' +
+      '              <input type="hidden" id="q-wgc-route-mode" value="selected_devices"><i class="dropdown icon"></i><div class="text">' + esc(tr('vpn.scope_selected', 'Selected Devices Only (Split Tunneling)')) + '</div>' +
+      '              <div class="menu">' +
+      '                <div class="item" data-value="selected_devices">' + esc(tr('vpn.scope_selected', 'Selected Devices Only (Split Tunneling)')) + '</div>' +
+      '                <div class="item" data-value="all_lan">' + esc(tr('vpn.scope_all_lan', 'All Home Devices (Entire LAN through VPN)')) + '</div>' +
+      '              </div>' +
+      '            </div>' +
+      '          </div>' +
+      '          <div class="field" style="display:flex;align-items:flex-end;padding-bottom:6px;">' +
+      '            <div class="ui toggle checkbox" id="q-wgc-killswitch-chk"><input type="checkbox" id="q-wgc-killswitch"><label for="q-wgc-killswitch"><strong>' + esc(tr('vpn.kill_switch', 'Kill Switch')) + '</strong> — ' + esc(tr('vpn.kill_switch_desc', 'Block WAN egress if VPN drops')) + '</label></div>' +
+      '          </div>' +
+      '        </div>' +
+      '        <div id="q-wgc-devices-wrap">' +
+      '          <div class="field" style="margin-bottom:8px;">' +
+      '            <label>' + esc(tr('vpn.quick_select_devices', 'Quick Select Connected LAN Devices')) + '</label>' +
+      '            <div class="q-dev-filter-pills" id="q-wgc-device-chips"></div>' +
+      '          </div>' +
+      '          <div class="field" style="margin-bottom:0;">' +
+      '            <label for="q-wgc-routed-ips">' + esc(tr('vpn.routed_ips_label', 'VPN-Routed Device IPv4s / CIDRs (Comma-Separated)')) + '</label>' +
+      '            <input id="q-wgc-routed-ips" type="text" class="q-mono" placeholder="192.168.10.120, 192.168.10.135">' +
+      '            <div class="q-field-hint">' + esc(tr('vpn.routed_ips_hint', 'Only these LAN devices will exit through this tunnel; unassigned devices use direct ISP WAN (or an All-LAN tunnel if enabled).')) + '</div>' +
+      '          </div>' +
+      '        </div>' +
+      '      </div>' +
+      '    </form>' +
+      '  </div>' +
+      '  <div class="actions q-wgc-modal-actions">' +
+      '    <div class="ui toggle checkbox" id="q-wgc-enabled-chk"><input type="checkbox" id="q-wgc-enabled"><label for="q-wgc-enabled"><strong>' + esc(tr('vpn.enable_tunnel_label', 'Enable This Outbound Tunnel')) + '</strong></label></div>' +
+      '    <div class="q-wgc-modal-actions-right">' +
+      '      <button type="button" class="ui secondary cancel button" id="q-wgc-cancel-btn">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+      '      <button type="button" class="ui primary button" id="q-wgc-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>' + esc(tr('vpn.save_apply_client', 'Save & Apply VPN Client')) + '</span></button>' +
+      '    </div>' +
       '  </div>' +
       '</div>'
     );
@@ -743,19 +828,20 @@
       populateClientEditorForm(null, true);
     }
     $('#q-wgc-paste-wrap').attr('hidden', true);
-    $('#q-wgc-editor-card').removeAttr('hidden');
+    $('#q-wgc-route-mode-dd').dropdown({ onChange: syncClientRouteModeUI });
     renderClientSection();
-    var el = document.getElementById('q-wgc-editor-card');
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
+    Hive.ui.openModal('#q-wgc-modal', {
+      onHidden: function () {
+        state.editingClientIface = null;
+        $('#q-wgc-paste-wrap').attr('hidden', true);
+        if (state.$root) renderClientSection();
+      }
+    });
   }
 
   function closeClientEditor() {
-    state.editingClientIface = null;
-    $('#q-wgc-editor-card').attr('hidden', true);
     $('#q-wgc-paste-wrap').attr('hidden', true);
-    renderClientSection();
+    $('#q-wgc-modal').modal('hide');
   }
 
   function renderClientSection() {
@@ -1029,90 +1115,6 @@
         '      </div>' +
         '      <div id="q-wgc-tunnels-list"></div>' +
         '    </div>' +
-
-        '    <div class="q-card" id="q-wgc-editor-card" hidden style="margin-bottom:var(--q-space-4);">' +
-        '      <div class="q-card-header">' +
-        '        <div style="min-width:0;flex:1 1 auto;">' +
-        '          <h2 class="q-card-title"><i data-lucide="upload" class="q-icon q-text-accent"></i><span id="q-wgc-editor-title">' + esc(tr('vpn.editor_new_title', 'Add Outbound VPN Tunnel')) + '</span></h2>' +
-        '          <p class="q-card-subtitle">' + esc(tr('vpn.client_import_sub', 'Upload or paste a standard WireGuard configuration file from Mullvad, ProtonVPN, Surfshark, IVPN, or a remote router.')) + '</p>' +
-        '        </div>' +
-        '        <div style="display:flex;gap:8px;flex-wrap:wrap;flex-shrink:0;align-items:center;">' +
-        '          <input type="file" id="q-wgc-file-input" accept=".conf,.txt" hidden>' +
-        '          <button type="button" class="ui small secondary button" id="q-wgc-upload-btn"><i data-lucide="file-up" class="q-icon q-icon-sm"></i><span>' + esc(tr('vpn.upload_conf', 'Upload .conf File')) + '</span></button>' +
-        '          <button type="button" class="ui small basic button" id="q-wgc-paste-toggle-btn"><i data-lucide="clipboard-paste" class="q-icon q-icon-sm"></i><span>' + esc(tr('vpn.paste_conf', 'Paste .conf Text')) + '</span></button>' +
-        '          <button type="button" class="ui small icon button q-btn-ghost" id="q-wgc-editor-close-btn" title="' + esc(tr('common.close', 'Close')) + '" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon q-icon-sm"></i></button>' +
-        '        </div>' +
-        '      </div>' +
-        '      <div class="q-setup-subpanel ui form" id="q-wgc-paste-wrap" hidden style="margin-bottom:var(--q-space-4);">' +
-        '        <div class="field" style="margin-bottom:8px;">' +
-        '          <label for="q-wgc-paste-text">' + esc(tr('vpn.paste_conf_label', 'Paste WireGuard .conf Contents')) + '</label>' +
-        '          <textarea id="q-wgc-paste-text" rows="5" class="q-mono" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.64.12.34/32&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = ...:51820"></textarea>' +
-        '        </div>' +
-        '        <div style="display:flex;justify-content:flex-end;gap:8px;">' +
-        '          <button type="button" class="ui mini basic button" id="q-wgc-paste-cancel-btn">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
-        '          <button type="button" class="ui mini primary button" id="q-wgc-paste-parse-btn"><i data-lucide="check" class="q-icon q-icon-xs"></i><span>' + esc(tr('vpn.parse_fill', 'Parse & Fill Form')) + '</span></button>' +
-        '        </div>' +
-        '      </div>' +
-        '      <form class="ui form" id="q-wgc-form" novalidate>' +
-        '        <div class="three fields">' +
-        '          <div class="field"><label for="q-wgc-name">' + esc(tr('vpn.client_label', 'Profile Label')) + '</label><input id="q-wgc-name" type="text" placeholder="Mullvad DE-Frankfurt"></div>' +
-        '          <div class="field"><label for="q-wgc-endpoint">' + esc(tr('vpn.client_endpoint', 'VPN Server Endpoint (host:port)')) + '</label><input id="q-wgc-endpoint" type="text" class="q-mono" placeholder="198.51.100.10:51820"></div>' +
-        '          <div class="field"><label for="q-wgc-address">' + esc(tr('vpn.client_address', 'Client Tunnel IP / CIDR')) + '</label><input id="q-wgc-address" type="text" class="q-mono" placeholder="10.64.12.34/32"></div>' +
-        '        </div>' +
-        '        <div class="two fields">' +
-        '          <div class="field"><label for="q-wgc-privkey">' + esc(tr('vpn.client_privkey', 'Client Private Key')) + '</label><input id="q-wgc-privkey" type="password" class="q-mono" autocomplete="new-password" placeholder="' + esc(tr('vpn.client_privkey_ph', '44-character Base64 PrivateKey')) + '"></div>' +
-        '          <div class="field"><label for="q-wgc-pubkey">' + esc(tr('vpn.client_pubkey', 'VPN Server Public Key')) + '</label><input id="q-wgc-pubkey" type="text" class="q-mono" placeholder="' + esc(tr('vpn.client_pubkey_ph', '44-character Base64 PublicKey')) + '"></div>' +
-        '        </div>' +
-        '        <div class="three fields">' +
-        '          <div class="field"><label for="q-wgc-psk">' + esc(tr('vpn.client_psk', 'Preshared Key (Optional)')) + '</label><input id="q-wgc-psk" type="password" class="q-mono" autocomplete="new-password" placeholder="' + esc(tr('vpn.client_psk_short_ph', 'Optional 44-char PSK')) + '"></div>' +
-        '          <div class="field"><label for="q-wgc-mtu">' + esc(tr('vpn.client_mtu', 'Tunnel MTU (1280–1500)')) + '</label><input id="q-wgc-mtu" type="number" class="q-mono" min="1280" max="1500" value="1420"></div>' +
-        '          <div class="field"><label for="q-wgc-keepalive">' + esc(tr('vpn.client_keepalive', 'Persistent Keepalive (sec)')) + '</label><input id="q-wgc-keepalive" type="number" class="q-mono" min="0" max="600" value="25"></div>' +
-        '        </div>' +
-        '        <div class="field">' +
-        '          <label for="q-wgc-dns">' + esc(tr('vpn.client_dns', 'VPN Tunnel DNS Server (Optional — Anti-DNS Leak)')) + '</label>' +
-        '          <input id="q-wgc-dns" type="text" class="q-mono" placeholder="' + esc(tr('vpn.client_dns_ph', 'e.g. 10.64.0.1 (Mullvad) or leave blank to use local NetBee DNS DoH')) + '">' +
-        '          <div class="q-field-hint">' + esc(tr('vpn.client_dns_hint', 'When set, DNS queries (:53) from devices assigned to this tunnel are forced through it (zero ISP DNS leak; bypasses local AdBlock for routed devices). Leave blank to keep NetBee DNS encrypted DoH filtering.')) + '</div>' +
-        '        </div>' +
-
-        '        <div class="q-setup-subpanel" style="margin-top:4px;margin-bottom:var(--q-space-4);">' +
-        '          <div style="font-weight:600;color:var(--q-text);margin-bottom:10px;display:flex;align-items:center;gap:8px;"><i data-lucide="git-fork" class="q-icon q-icon-sm q-text-accent"></i><span>' + esc(tr('vpn.split_ks_title', 'Split Tunneling & Kill Switch Policy')) + '</span></div>' +
-        '          <div class="two fields">' +
-        '            <div class="field">' +
-        '              <label>' + esc(tr('vpn.routing_scope', 'Traffic Routing Scope')) + '</label>' +
-        '              <div class="ui fluid selection dropdown" id="q-wgc-route-mode-dd" data-q-manual-init>' +
-        '                <input type="hidden" id="q-wgc-route-mode" value="selected_devices"><i class="dropdown icon"></i><div class="text">' + esc(tr('vpn.scope_selected', 'Selected Devices Only (Split Tunneling)')) + '</div>' +
-        '                <div class="menu">' +
-        '                  <div class="item" data-value="selected_devices">' + esc(tr('vpn.scope_selected', 'Selected Devices Only (Split Tunneling)')) + '</div>' +
-        '                  <div class="item" data-value="all_lan">' + esc(tr('vpn.scope_all_lan', 'All Home Devices (Entire LAN through VPN)')) + '</div>' +
-        '                </div>' +
-        '              </div>' +
-        '            </div>' +
-        '            <div class="field" style="display:flex;align-items:flex-end;padding-bottom:6px;">' +
-        '              <div class="ui toggle checkbox" id="q-wgc-killswitch-chk"><input type="checkbox" id="q-wgc-killswitch"><label for="q-wgc-killswitch"><strong>' + esc(tr('vpn.kill_switch', 'Kill Switch')) + '</strong> — ' + esc(tr('vpn.kill_switch_desc', 'Block WAN egress if VPN drops')) + '</label></div>' +
-        '            </div>' +
-        '          </div>' +
-        '          <div id="q-wgc-devices-wrap">' +
-        '            <div class="field" style="margin-bottom:8px;">' +
-        '              <label>' + esc(tr('vpn.quick_select_devices', 'Quick Select Connected LAN Devices')) + '</label>' +
-        '              <div class="q-dev-filter-pills" id="q-wgc-device-chips"></div>' +
-        '            </div>' +
-        '            <div class="field" style="margin-bottom:0;">' +
-        '              <label for="q-wgc-routed-ips">' + esc(tr('vpn.routed_ips_label', 'VPN-Routed Device IPv4s / CIDRs (Comma-Separated)')) + '</label>' +
-        '              <input id="q-wgc-routed-ips" type="text" class="q-mono" placeholder="192.168.10.120, 192.168.10.135">' +
-        '              <div class="q-field-hint">' + esc(tr('vpn.routed_ips_hint', 'Only these LAN devices will exit through this tunnel; unassigned devices use direct ISP WAN (or an All-LAN tunnel if enabled).')) + '</div>' +
-        '            </div>' +
-        '          </div>' +
-        '        </div>' +
-
-        '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">' +
-        '          <div class="ui toggle checkbox" id="q-wgc-enabled-chk"><input type="checkbox" id="q-wgc-enabled"><label for="q-wgc-enabled"><strong>' + esc(tr('vpn.enable_tunnel_label', 'Enable This Outbound Tunnel')) + '</strong></label></div>' +
-        '          <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-        '            <button type="button" class="ui secondary button" id="q-wgc-cancel-btn">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
-        '            <button type="submit" class="ui primary button" id="q-wgc-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>' + esc(tr('vpn.save_apply_client', 'Save & Apply VPN Client')) + '</span></button>' +
-        '          </div>' +
-        '        </div>' +
-        '      </form>' +
-        '    </div>' +
         '  </div>' +
         '</div>' +
         renderModalsHtml();
@@ -1286,10 +1288,6 @@
       if (iface) openClientEditor(iface);
     });
 
-    $container.on('click.qVpn', '#q-wgc-cancel-btn, #q-wgc-editor-close-btn', function () {
-      closeClientEditor();
-    });
-
     $container.on('change.qVpn', '.q-wgc-row-toggle input', function () {
       var $tog = $(this).closest('.q-wgc-row-toggle');
       var iface = $tog.attr('data-iface');
@@ -1355,38 +1353,6 @@
       });
     });
 
-    $container.on('click.qVpn', '#q-wgc-upload-btn', function () {
-      $('#q-wgc-file-input').val('').trigger('click');
-    });
-
-    $container.on('click.qVpn', '#q-wgc-paste-toggle-btn', function () {
-      var $wrap = $('#q-wgc-paste-wrap');
-      var wasHidden = $wrap.prop('hidden');
-      $wrap.prop('hidden', !wasHidden);
-      if (wasHidden) $('#q-wgc-paste-text').trigger('focus');
-    });
-
-    $container.on('click.qVpn', '#q-wgc-paste-cancel-btn', function () {
-      $('#q-wgc-paste-wrap').attr('hidden', true);
-    });
-
-    $container.on('click.qVpn', '#q-wgc-paste-parse-btn', function () {
-      var $btn = $(this).addClass('loading disabled');
-      parseAndPopulateClientConf($('#q-wgc-paste-text').val(), '').finally(function () {
-        if (state.$root) $btn.removeClass('loading disabled');
-      });
-    });
-
-    $container.on('change.qVpn', '#q-wgc-file-input', function () {
-      var file = this.files && this.files[0];
-      if (!file) return;
-      var reader = new window.FileReader();
-      reader.onload = function () {
-        parseAndPopulateClientConf(reader.result, file.name);
-      };
-      reader.readAsText(file);
-    });
-
     $container.on('click.qVpn', '#q-wgc-refresh-btn', function () {
       var $btn = $(this).addClass('loading disabled');
       Hive.services.vpn.getClients()
@@ -1401,25 +1367,7 @@
         });
     });
 
-    $container.on('click.qVpn', '.q-wgc-dev-chip', function () {
-      if ($(this).prop('disabled')) return;
-      var ip = $(this).attr('data-ip');
-      if (!ip) return;
-      var list = String($('#q-wgc-routed-ips').val() || '')
-        .split(',')
-        .map(function (s) { return s.trim(); })
-        .filter(Boolean);
-      var idx = list.indexOf(ip);
-      if (idx === -1) list.push(ip);
-      else list.splice(idx, 1);
-      $('#q-wgc-routed-ips').val(list.join(', '));
-      renderClientDeviceChips();
-    });
-
-    $container.on('input.qVpn', '#q-wgc-routed-ips', renderClientDeviceChips);
-
-    $container.on('submit.qVpn', '#q-wgc-form', function (e) {
-      e.preventDefault();
+    function submitClientModalForm() {
       var editingIface = state.editingClientIface || '';
       var existingItem = editingIface ? findClientItem(editingIface) : null;
       var curCfg = (existingItem && existingItem.config) || {};
@@ -1553,7 +1501,7 @@
             });
           })
           .finally(function () {
-            if (state.$root) $btn.removeClass('loading disabled');
+            $btn.removeClass('loading disabled');
           });
       }
 
@@ -1568,6 +1516,55 @@
         return;
       }
       executeClientSave();
+    }
+
+    // Outbound VPN Client Modal interactions (bound on document because Fomantic detaches modals to body)
+    $(document).on('click.qVpnModal', '#q-wgc-upload-btn', function () {
+      $('#q-wgc-file-input').val('').trigger('click');
+    });
+    $(document).on('click.qVpnModal', '#q-wgc-paste-toggle-btn', function () {
+      var $wrap = $('#q-wgc-paste-wrap');
+      var wasHidden = $wrap.prop('hidden');
+      $wrap.prop('hidden', !wasHidden);
+      if (wasHidden) $('#q-wgc-paste-text').trigger('focus');
+    });
+    $(document).on('click.qVpnModal', '#q-wgc-paste-cancel-btn', function () {
+      $('#q-wgc-paste-wrap').attr('hidden', true);
+    });
+    $(document).on('click.qVpnModal', '#q-wgc-paste-parse-btn', function () {
+      var $btn = $(this).addClass('loading disabled');
+      parseAndPopulateClientConf($('#q-wgc-paste-text').val(), '').finally(function () {
+        $btn.removeClass('loading disabled');
+      });
+    });
+    $(document).on('change.qVpnModal', '#q-wgc-file-input', function () {
+      var file = this.files && this.files[0];
+      if (!file) return;
+      var reader = new window.FileReader();
+      reader.onload = function () {
+        parseAndPopulateClientConf(reader.result, file.name);
+      };
+      reader.readAsText(file);
+    });
+    $(document).on('click.qVpnModal', '#q-wgc-modal .q-wgc-dev-chip', function () {
+      if ($(this).prop('disabled')) return;
+      var ip = $(this).attr('data-ip');
+      if (!ip) return;
+      var list = String($('#q-wgc-routed-ips').val() || '')
+        .split(',')
+        .map(function (s) { return s.trim(); })
+        .filter(Boolean);
+      var idx = list.indexOf(ip);
+      if (idx === -1) list.push(ip);
+      else list.splice(idx, 1);
+      $('#q-wgc-routed-ips').val(list.join(', '));
+      renderClientDeviceChips();
+    });
+    $(document).on('input.qVpnModal', '#q-wgc-routed-ips', renderClientDeviceChips);
+    $(document).on('click.qVpnModal', '#q-wgc-save-btn', submitClientModalForm);
+    $(document).on('submit.qVpnModal', '#q-wgc-form', function (e) {
+      e.preventDefault();
+      submitClientModalForm();
     });
 
     $(document).on('click.qVpnModal', '#q-wgs-save-btn', saveServerModal);
