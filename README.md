@@ -18,7 +18,7 @@
 </div>
 
 <p align="center">
-  <img src="assets/screenshots/hive-overview-split.png" alt="NetBeeRF 0.5.0 — Hive Web UI (Dark Honey & Light Honey Themes, 1920x1080)" width="100%" />
+  <img src="assets/screenshots/hive-overview-demo.gif" alt="NetBeeRF 0.5.0 — Hive Web UI Live Telemetry Demo (Dark Honey to Light Honey, 1920x1080, 15 FPS)" width="100%" />
   <sub><strong>Hive</strong> — 100% offline responsive web console with <strong>Dark Honey</strong> &amp; <strong>Light Honey</strong> themes, 2-second SSE live telemetry, instant disconnect detection, and on-demand multi-language packs.</sub>
 </p>
 
