@@ -658,7 +658,6 @@ func gracefulShutdownBeforeTryboot() {
 		"/etc/init.d/S85netbee-dnsd",
 		"/etc/init.d/S84netbee-dhcpd",
 		"/etc/init.d/S86vnstatd",
-		"/etc/init.d/S50crond",
 		"/etc/init.d/S50radvd",
 		"/etc/init.d/S50dropbear",
 		"/etc/init.d/S49chronyd",

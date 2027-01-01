@@ -919,9 +919,6 @@ func (s *Server) handleSetTimezone(w http.ResponseWriter, r *http.Request) {
 		time.Local = loc
 	}
 	if os.Geteuid() == 0 {
-		if initCron, _, ok := sys.ResolveServiceInitScript("/etc/init.d/S50crond"); ok {
-			_, _ = sys.Run(5*time.Second, initCron, "restart")
-		}
 		if initSyslog, _, ok := sys.ResolveServiceInitScript("/etc/init.d/S01syslogd"); ok {
 			_, _ = sys.Run(5*time.Second, initSyslog, "restart")
 		}
@@ -2123,7 +2120,7 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	st := s.Store.Get()
 	syncInitScriptAutostarts(st.DisabledServices)
-	_ = s.syncRootCrontab(st.CronJobs)
+	_ = s.syncWaggleScripts(st.WaggleRules)
 	// Regenerate derived OS configuration files from validated state.json instead
 	// of extracting raw root-executed files (interfaces, ppp peers, udev rules, netif.env).
 	if os.Geteuid() == 0 {

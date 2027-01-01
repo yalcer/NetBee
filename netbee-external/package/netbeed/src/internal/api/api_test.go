@@ -509,57 +509,62 @@ func TestSubsystemIntegrationsWireGuardTLSAndServices(t *testing.T) {
 		t.Fatal("expected error for unknown offload key")
 	}
 
-	// Scheduled Tasks (crond) full CRUD + 0600 crontab verification + injection rejection
-	req = httptest.NewRequest(http.MethodPost, "/api/v1/services/cron", bytes.NewBufferString(`{"id":"nightly_wan","name":"Nightly WAN Renew","schedule":"0 4 * * *","action":"wan_reconnect","enabled":true}`))
+	// Waggle Actions (replaces crond): full CRUD + catalog + validation + SSRF rejection
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/waggle/catalog", nil)
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "schedule.cron") || !strings.Contains(rec.Body.String(), "bedtime_kids") {
+		t.Fatalf("GET /api/v1/waggle/catalog failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/waggle/rules", bytes.NewBufferString(`{"id":"nightly_wan","name":"Nightly WAN Renew","enabled":true,"trigger":{"type":"schedule.cron","params":{"cron":"0 4 * * *"}},"actions":[{"type":"wan.reconnect","params":{}}]}`))
 	req.Header.Set("Authorization", authHdr)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusCreated {
-		t.Fatalf("POST /api/v1/services/cron failed: %d %s", rec.Code, rec.Body.String())
-	}
-	cronBytes, err := os.ReadFile(srv.Cfg.CrontabPath)
-	if err != nil || !strings.Contains(string(cronBytes), "logrotate") || !strings.Contains(string(cronBytes), "0 4 * * *") {
-		t.Fatalf("unexpected rendered root crontab: err=%v content=%q", err, string(cronBytes))
-	}
-	cronStat, _ := os.Stat(srv.Cfg.CrontabPath)
-	if cronStat.Mode().Perm() != 0600 {
-		t.Fatalf("expected 0600 crontab mode, got %o", cronStat.Mode().Perm())
+		t.Fatalf("POST /api/v1/waggle/rules failed: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Reject arbitrary command / invalid schedule / disallowed service target in cron
-	for _, badCron := range []string{
-		`{"name":"Bad1","schedule":"99 4 * * *","action":"reboot","enabled":true}`,
-		`{"name":"Bad2","schedule":"0 4 * * *","action":"rm -rf /","enabled":true}`,
-		`{"name":"Bad3","schedule":"0 4 * * *","action":"service_restart","target":"netbeed","enabled":true}`,
+	// Reject invalid cron, unknown action, loopback webhook SSRF & unapproved private LAN webhook
+	for _, badRule := range []string{
+		`{"name":"Bad1","enabled":true,"trigger":{"type":"schedule.cron","params":{"cron":"99 4 * * *"}},"actions":[{"type":"logs.rotate"}]}`,
+		`{"name":"Bad2","enabled":true,"trigger":{"type":"manual"},"actions":[{"type":"rm_rf"}]}`,
+		`{"name":"Bad3","enabled":true,"trigger":{"type":"manual"},"actions":[{"type":"webhook.http","params":{"url":"http://127.0.0.1:443/api/v1/system/reboot"}}]}`,
+		`{"name":"Bad4","enabled":true,"trigger":{"type":"manual"},"actions":[{"type":"webhook.http","params":{"url":"http://192.168.10.50:8123/api/webhook","allow_lan":false}}]}`,
 	} {
-		req = httptest.NewRequest(http.MethodPost, "/api/v1/services/cron", bytes.NewBufferString(badCron))
+		req = httptest.NewRequest(http.MethodPost, "/api/v1/waggle/rules", bytes.NewBufferString(badRule))
 		req.Header.Set("Authorization", authHdr)
 		rec = httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 for invalid cron payload %s, got %d", badCron, rec.Code)
+			t.Fatalf("expected 400 for invalid waggle payload %s, got %d %s", badRule, rec.Code, rec.Body.String())
 		}
 	}
 
-	// Update & Delete cron job
-	req = httptest.NewRequest(http.MethodPut, "/api/v1/services/cron/nightly_wan", bytes.NewBufferString(`{"name":"Weekly Reboot","schedule":"30 3 * * 0","action":"reboot","enabled":false}`))
+	// Toggle, Update & Delete Waggle rule
+	req = httptest.NewRequest(http.MethodPatch, "/api/v1/waggle/rules/nightly_wan/toggle", bytes.NewBufferString(`{"enabled":false}`))
 	req.Header.Set("Authorization", authHdr)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT /api/v1/services/cron/nightly_wan failed: %d %s", rec.Code, rec.Body.String())
-	}
-	cronBytes, _ = os.ReadFile(srv.Cfg.CrontabPath)
-	if strings.Contains(string(cronBytes), "/sbin/reboot") {
-		t.Fatalf("disabled cron job should not appear as active crontab entry:\n%s", string(cronBytes))
+		t.Fatalf("PATCH /api/v1/waggle/rules/nightly_wan/toggle failed: %d %s", rec.Code, rec.Body.String())
 	}
 
-	req = httptest.NewRequest(http.MethodDelete, "/api/v1/services/cron/nightly_wan", nil)
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/waggle/rules/nightly_wan", bytes.NewBufferString(`{"name":"Weekly Reboot","enabled":false,"trigger":{"type":"schedule.cron","params":{"cron":"30 3 * * 0"}},"actions":[{"type":"system.reboot"}]}`))
 	req.Header.Set("Authorization", authHdr)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("DELETE /api/v1/services/cron/nightly_wan failed: %d", rec.Code)
+		t.Fatalf("PUT /api/v1/waggle/rules/nightly_wan failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/waggle/rules/nightly_wan", nil)
+	req.Header.Set("Authorization", authHdr)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/v1/waggle/rules/nightly_wan failed: %d", rec.Code)
 	}
 
 	// iperf3 server status & port validation guard (<1024 and >65535 rejected)
@@ -2745,26 +2750,15 @@ func TestPhase3And4HardeningRegressions(t *testing.T) {
 		}
 	}
 
-	// 6. Cron actions preserve offload on firewall_reload and never resurrect K42nft-offload
-	fwReloadCmd, err := ResolveCronActionCommand("firewall_reload", "")
-	if err != nil || !strings.Contains(fwReloadCmd, "S42nft-offload start") {
-		t.Fatalf("unexpected firewall_reload cron cmd: %q err=%v", fwReloadCmd, err)
-	}
-	sqmStopCmd, err := ResolveCronActionCommand("sqm_stop", "")
-	if err != nil || strings.Contains(sqmStopCmd, "K42nft-offload") {
-		t.Fatalf("sqm_stop cron cmd must not resurrect K42nft-offload: %q err=%v", sqmStopCmd, err)
-	}
-
-	// 7. Hive sysctl save keeps HDMI live dmesg printk level
+	// 6. Hive sysctl save keeps HDMI live dmesg printk level
 	if conf := RenderRouterSysctlConf(RouterSysctlConfig{ConntrackMax: 131072}); !strings.Contains(conf, "kernel.printk = 7 4 1 7") {
 		t.Fatalf("RenderRouterSysctlConf dropped kernel.printk:\n%s", conf)
 	}
 }
 
-func TestCronCustomScriptLifecycleAndRunNow(t *testing.T) {
+func TestWaggleScriptLifecycleDryRunAndSupportRedaction(t *testing.T) {
 	srv, dir := newTestServer(t, "")
 	defer srv.Close()
-	srv.Cfg.CrontabPath = filepath.Join(dir, "root.cron")
 	srv.Cfg.CronScriptsDir = filepath.Join(dir, "scripts")
 	h := srv.Handler()
 
@@ -2787,40 +2781,52 @@ func TestCronCustomScriptLifecycleAndRunNow(t *testing.T) {
 		return rr
 	}
 
-	// 1. Reject invalid shell syntax
-	bad := doAuthed(http.MethodPost, "/api/v1/services/cron", `{"id":"badsh","name":"Broken","schedule":"0 4 * * *","action":"custom_script","script":"if [ 1 -eq 1 ]; then echo oops","enabled":true}`)
+	// 1. Reject invalid POSIX shell syntax
+	bad := doAuthed(http.MethodPost, "/api/v1/waggle/rules", `{"id":"badsh","name":"Broken","enabled":true,"trigger":{"type":"schedule.cron","params":{"cron":"0 4 * * *"}},"actions":[{"type":"script.shell","params":{"script":"if [ 1 -eq 1 ]; then echo oops"}}]}`)
 	if bad.Code != http.StatusBadRequest || !strings.Contains(bad.Body.String(), "syntax") {
 		t.Fatalf("expected 400 syntax error for broken shell script, got %d %s", bad.Code, bad.Body.String())
 	}
 
-	// 2. Create valid custom_script task
-	okRes := doAuthed(http.MethodPost, "/api/v1/services/cron", `{"id":"hello1","name":"Hello Script","schedule":"*/15 * * * *","action":"custom_script","script":"echo netbee-cron-ok","enabled":true}`)
+	// 2. Create valid script.shell + log.record Waggle rule
+	okRes := doAuthed(http.MethodPost, "/api/v1/waggle/rules", `{"id":"hello1","name":"Hello Waggle","enabled":true,"trigger":{"type":"schedule.cron","params":{"cron":"*/15 * * * *"}},"actions":[{"type":"script.shell","params":{"script":"echo netbee-waggle-ok"}},{"type":"log.record","params":{"level":"info","message":"Ran {{rule.name}}"}}]}`)
 	if okRes.Code != http.StatusCreated {
-		t.Fatalf("expected 201 for valid custom_script cron, got %d %s", okRes.Code, okRes.Body.String())
+		t.Fatalf("expected 201 for valid script.shell waggle rule, got %d %s", okRes.Code, okRes.Body.String())
 	}
 	scriptFile := filepath.Join(srv.Cfg.CronScriptsDir, "hello1.sh")
 	rawScript, err := os.ReadFile(scriptFile)
 	if err != nil || !strings.HasPrefix(string(rawScript), "#!/bin/sh\n") {
 		t.Fatalf("expected executable script with shebang at %s, err=%v content=%q", scriptFile, err, string(rawScript))
 	}
-	rawCron, err := os.ReadFile(srv.Cfg.CrontabPath)
-	if err != nil || !strings.Contains(string(rawCron), "/bin/sh "+scriptFile) {
-		t.Fatalf("crontab missing custom script entry: err=%v cron=%q", err, string(rawCron))
+
+	// 3. Dry run evaluates cleanly without running shell script
+	dryRes := doAuthed(http.MethodPost, "/api/v1/waggle/rules/hello1/run?dry_run=true", "")
+	if dryRes.Code != http.StatusOK || !strings.Contains(dryRes.Body.String(), `"dry_run"`) {
+		t.Fatalf("expected dry_run result, got %d %s", dryRes.Code, dryRes.Body.String())
 	}
 
-	// 3. Execute immediately via POST /api/v1/services/cron/{id}/run
-	runRes := doAuthed(http.MethodPost, "/api/v1/services/cron/hello1/run", "")
-	if runRes.Code != http.StatusOK || !strings.Contains(runRes.Body.String(), "netbee-cron-ok") {
-		t.Fatalf("expected Run Now output 'netbee-cron-ok', got %d %s", runRes.Code, runRes.Body.String())
+	// 4. Execute immediately via POST /api/v1/waggle/rules/{id}/run and verify run history
+	runRes := doAuthed(http.MethodPost, "/api/v1/waggle/rules/hello1/run", "")
+	if runRes.Code != http.StatusOK || !strings.Contains(runRes.Body.String(), "netbee-waggle-ok") {
+		t.Fatalf("expected Run Now output 'netbee-waggle-ok', got %d %s", runRes.Code, runRes.Body.String())
+	}
+	runsRes := doAuthed(http.MethodGet, "/api/v1/waggle/runs?rule_id=hello1", "")
+	if runsRes.Code != http.StatusOK || !strings.Contains(runsRes.Body.String(), "netbee-waggle-ok") {
+		t.Fatalf("expected run record in history, got %d %s", runsRes.Code, runsRes.Body.String())
 	}
 
-	// 4. Delete task and confirm script file is cleaned up
-	delRes := doAuthed(http.MethodDelete, "/api/v1/services/cron/hello1", "")
+	// 5. Support bundle redacts custom scripts and webhook headers
+	redacted := redactStateForSupport(srv.Store.Get())
+	if len(redacted.WaggleRules) != 1 || redacted.WaggleRules[0].Actions[0].Params["script"] != "[REDACTED_CUSTOM_SCRIPT]" {
+		t.Fatalf("expected script redacted in support bundle, got %+v", redacted.WaggleRules)
+	}
+
+	// 6. Delete rule and confirm script file is cleaned up
+	delRes := doAuthed(http.MethodDelete, "/api/v1/waggle/rules/hello1", "")
 	if delRes.Code != http.StatusOK {
-		t.Fatalf("delete custom_script task failed: %d %s", delRes.Code, delRes.Body.String())
+		t.Fatalf("delete waggle rule failed: %d %s", delRes.Code, delRes.Body.String())
 	}
 	if _, err := os.Stat(scriptFile); !os.IsNotExist(err) {
-		t.Fatalf("expected deleted cron script file %s to be removed", scriptFile)
+		t.Fatalf("expected deleted waggle script file %s to be removed", scriptFile)
 	}
 }
 

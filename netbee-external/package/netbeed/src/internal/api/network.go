@@ -737,7 +737,24 @@ func (s *Server) sampleNeighborPresence() {
 		return
 	}
 	if res, err := sys.Run(4*time.Second, "ip", "-j", "neigh", "show"); err == nil && strings.TrimSpace(res.Stdout) != "" {
-		_ = s.presence.enrichForIface([]byte(res.Stdout), time.Now(), s.activeLANIface())
+		lanIf := s.activeLANIface()
+		_ = s.presence.enrichForIface([]byte(res.Stdout), time.Now(), lanIf)
+		// Feed live active LAN neighbor map into Waggle Actions presence tracker (0 extra syscalls)
+		var rows []struct {
+			Dst    string `json:"dst"`
+			Dev    string `json:"dev"`
+			Lladdr string `json:"lladdr"`
+			State  any    `json:"state"`
+		}
+		if json.Unmarshal([]byte(res.Stdout), &rows) == nil {
+			active := make(map[string]string)
+			for _, row := range rows {
+				if (lanIf == "" || row.Dev == lanIf) && row.Lladdr != "" && !strings.Contains(row.Dst, ":") && neighborIsActiveState(row.State) {
+					active[strings.ToLower(row.Lladdr)] = row.Dst
+				}
+			}
+			s.observeWaggleTransitions(active)
+		}
 	}
 }
 

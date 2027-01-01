@@ -355,3 +355,16 @@ func (s *Server) handleResetTrafficPeaks(w http.ResponseWriter, r *http.Request)
 	}
 	s.handleGetTrafficPeaks(w, r)
 }
+
+// LiveRates returns the most recently sampled RX/TX Mbps for an interface.
+func (t *trafficPeakTracker) LiveRates(iface string) (float64, float64) {
+	if t == nil {
+		return 0, 0
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	if rec, ok := t.records[iface]; ok && rec != nil {
+		return rec.LiveRxMbps, rec.LiveTxMbps
+	}
+	return 0, 0
+}

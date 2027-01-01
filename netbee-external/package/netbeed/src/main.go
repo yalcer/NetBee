@@ -424,6 +424,7 @@ func main() {
 	go apiSrv.StartDDNS(appCtx)
 	go apiSrv.StartSmartQoSSync(appCtx)
 	apiSrv.StartTelemetryMonitor(appCtx)
+	apiSrv.StartWaggle(appCtx)
 
 	<-appCtx.Done()
 

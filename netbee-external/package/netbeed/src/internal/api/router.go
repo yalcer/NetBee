@@ -28,6 +28,7 @@ import (
 	"github.com/yalcer/netbee/netbeed/internal/auth"
 	"github.com/yalcer/netbee/netbeed/internal/config"
 	"github.com/yalcer/netbee/netbeed/internal/sys"
+	"github.com/yalcer/netbee/netbeed/internal/waggle"
 )
 
 var errPayloadTooLarge = errors.New("request body exceeds maximum allowed size")
@@ -49,15 +50,16 @@ type Server struct {
 	i18n       *i18nManager
 	ddns       *ddnsManager
 	peaks      *trafficPeakTracker
-	hub        *telemetryHub
-	telemetry  *localTelemetry
+	hub          *telemetryHub
+	telemetry    *localTelemetry
 	presence     *neighborPresenceTracker
+	waggleBridge *serverWaggleBridge
+	waggle       *waggle.Engine
 	bindHookMu   sync.RWMutex
 	bindSyncHook func()
 	dnsMu        sync.Mutex // serializes live netbee-dnsd / netbee-dhcpd control RPCs
-	netApplyMu sync.Mutex // serializes WAN/LAN/IPv6 interface reconfigurations and rollback hooks
-	fwMu       sync.Mutex // serializes nftables drop-in generation, validation, and reloads
-	cronMu     sync.Mutex // serializes root crontab and custom script synchronization
+	netApplyMu   sync.Mutex // serializes WAN/LAN/IPv6 interface reconfigurations and rollback hooks
+	fwMu         sync.Mutex // serializes nftables drop-in generation, validation, and reloads
 }
 
 func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Manager, version string) *Server {
@@ -90,10 +92,15 @@ func NewServer(cfg config.RuntimeConfig, store *config.Store, authMgr *auth.Mana
 		telemetry: newLocalTelemetry(cfg.StatePath, version),
 		presence:  newNeighborPresenceTracker(),
 	}
+	srv.waggleBridge = newServerWaggleBridge(srv)
+	srv.waggle = waggle.NewEngine(srv.waggleBridge)
 	return srv
 }
 
 func (s *Server) Close() {
+	if s.waggle != nil {
+		s.waggle.Stop()
+	}
 	// Revert any unconfirmed 60-second anti-lockout mutation before shutdown
 	// so a restart or SIGTERM never permanently commits broken network/firewall state.
 	if s.Rollback != nil && s.Rollback.Status().Active {
@@ -308,7 +315,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/traffic/peaks", s.requireAuth(s.handleGetTrafficPeaks))
 	mux.HandleFunc("POST /api/v1/traffic/peaks/reset", s.requireAuth(s.handleResetTrafficPeaks))
 
-	// NTP (Chrony), IPv6 (radvd/dhcpcd), SSH (Dropbear) & Scheduled Tasks (crond)
+	// NTP (Chrony), IPv6 (radvd/dhcpcd), SSH (Dropbear), Waggle Actions & DDNS
 	mux.HandleFunc("GET /api/v1/services/ntp", s.requireAuth(s.handleGetNTP))
 	mux.HandleFunc("PUT /api/v1/services/ntp", s.requireAuth(s.handleSetNTP))
 	mux.HandleFunc("GET /api/v1/services/ipv6", s.requireAuth(s.handleGetIPv6))
@@ -317,14 +324,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/services/ssh", s.requireAuth(s.handleSetSSH))
 	mux.HandleFunc("POST /api/v1/services/ssh/keys", s.requireAuth(s.handleAddSSHKey))
 	mux.HandleFunc("DELETE /api/v1/services/ssh/keys/{index}", s.requireAuth(s.handleDelSSHKey))
-	mux.HandleFunc("GET /api/v1/services/cron", s.requireAuth(s.handleGetCron))
-	mux.HandleFunc("POST /api/v1/services/cron", s.requireAuth(s.handleAddCron))
-	mux.HandleFunc("PUT /api/v1/services/cron/{id}", s.requireAuth(s.handleUpdateCron))
-	mux.HandleFunc("DELETE /api/v1/services/cron/{id}", s.requireAuth(s.handleDelCron))
-	mux.HandleFunc("POST /api/v1/services/cron/{id}/run", s.requireAuth(s.handleRunCron))
 	mux.HandleFunc("GET /api/v1/services/ddns", s.requireAuth(s.handleGetDDNS))
 	mux.HandleFunc("PUT /api/v1/services/ddns", s.requireAuth(s.handleSetDDNS))
 	mux.HandleFunc("POST /api/v1/services/ddns/update", s.requireAuth(s.handleTriggerDDNS))
+
+	// Waggle Actions (native event + schedule automation engine, replaces crond)
+	mux.HandleFunc("GET /api/v1/waggle/catalog", s.requireAuth(s.handleWaggleCatalog))
+	mux.HandleFunc("GET /api/v1/waggle/rules", s.requireAuth(s.handleWaggleListRules))
+	mux.HandleFunc("POST /api/v1/waggle/rules", s.requireAuth(s.handleWaggleCreateRule))
+	mux.HandleFunc("PUT /api/v1/waggle/rules/{id}", s.requireAuth(s.handleWaggleUpdateRule))
+	mux.HandleFunc("PATCH /api/v1/waggle/rules/{id}/toggle", s.requireAuth(s.handleWaggleToggleRule))
+	mux.HandleFunc("DELETE /api/v1/waggle/rules/{id}", s.requireAuth(s.handleWaggleDeleteRule))
+	mux.HandleFunc("POST /api/v1/waggle/rules/{id}/run", s.requireAuth(s.handleWaggleRunRule))
+	mux.HandleFunc("GET /api/v1/waggle/runs", s.requireAuth(s.handleWaggleListRuns))
+	mux.HandleFunc("DELETE /api/v1/waggle/runs", s.requireAuth(s.handleWaggleClearRuns))
+	mux.HandleFunc("POST /api/v1/waggle/webhook-test", s.requireAuth(s.handleWaggleWebhookTest))
 
 	// Diagnostics & Temporary Local iperf3 Benchmark Server
 	mux.HandleFunc("POST /api/v1/diag/ping", s.requireAuth(s.handleDiagPing))
@@ -566,7 +580,7 @@ func (s *Server) RestoreRuntimeOnBoot() {
 	}
 	restorePersistedEthtool(st.Ethtool)
 	if len(st.CronJobs) > 0 {
-		_ = s.syncRootCrontab(st.CronJobs)
+		_ = s.syncWaggleScripts(st.WaggleRules)
 	}
 	if st.WireGuard.Enabled && st.WireGuard.PrivateKey != "" {
 		if err := applyWireGuard(st.WireGuard); err != nil {
@@ -664,8 +678,10 @@ func (s *Server) checkCarrierTransitions(prev map[string]int) {
 		prev[wanIf] = cur
 		if seen && old == 1 && cur == 0 {
 			log.Printf("link monitor: WAN (%s) carrier lost", wanIf)
+			s.emitWaggleEvent("wan.down", "link_monitor", map[string]string{"wan.iface": wanIf}, nil)
 		} else if seen && old == 0 && cur == 1 {
 			log.Printf("link monitor: WAN (%s) carrier restored", wanIf)
+			s.emitWaggleEvent("wan.up", "link_monitor", map[string]string{"wan.iface": wanIf}, nil)
 			if _, err := os.Stat("/usr/sbin/netbee-packet-steering"); err == nil {
 				_, _ = sys.Run(3*time.Second, "/usr/sbin/netbee-packet-steering", "start")
 			}

@@ -107,15 +107,21 @@ func (s *Server) runWatchdogCheck(triggerRecovery bool) WatchdogRuntimeStatus {
 	s.watchdog.status.LastCheckAt = nowStr
 	if okAny {
 		s.watchdog.status.Online = true
+		wasOffline := !s.watchdog.status.Online
+		s.watchdog.status.Online = true
 		s.watchdog.status.LastOKAt = nowStr
 		s.watchdog.status.LastTarget = hitTarget
 		s.watchdog.status.LastRTTMs = rtt
 		s.watchdog.status.ConsecutiveFailures = 0
 		snap := s.watchdog.status
 		s.watchdog.mu.Unlock()
+		if wasOffline {
+			s.emitWaggleEvent("wan.up", "watchdog", map[string]string{"wan.target": hitTarget}, map[string]float64{"wan.latency_ms": rtt})
+		}
 		return snap
 	}
 
+	wasOnline := s.watchdog.status.Online
 	s.watchdog.status.Online = false
 	s.watchdog.status.LastRTTMs = 0
 	if triggerRecovery && cfg.Enabled {
@@ -123,6 +129,9 @@ func (s *Server) runWatchdogCheck(triggerRecovery bool) WatchdogRuntimeStatus {
 	}
 	fails := s.watchdog.status.ConsecutiveFailures
 	s.watchdog.mu.Unlock()
+	if wasOnline {
+		s.emitWaggleEvent("wan.down", "watchdog", map[string]string{"wan.fails": strconv.Itoa(fails)}, nil)
+	}
 
 	if triggerRecovery && cfg.Enabled {
 		if cfg.Action == "wan_and_reboot" && cfg.RebootAfterChecks > cfg.FailThreshold && fails >= cfg.RebootAfterChecks {

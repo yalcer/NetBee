@@ -211,3 +211,38 @@ func TestDisabledServicesPersistsEmptyAcrossReloadAndLegacyMigration(t *testing.
 		t.Fatalf("expected legacy migration with S50dropbear to keep dropbear enabled, got %v", got)
 	}
 }
+
+func TestLegacyCronMigrationToWaggleRules(t *testing.T) {
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "state.json")
+	raw := `{
+  "cron_jobs": [
+    {"id":"c1","name":"Nightly Reboot","schedule":"0 4 * * *","action":"reboot","enabled":true},
+    {"id":"c2","name":"Restart DNS","schedule":"30 3 * * *","action":"service_restart","target":"netbee-dnsd","enabled":true},
+    {"id":"c3","name":"My Hook","schedule":"*/15 * * * *","action":"custom_script","script":"#!/bin/sh\necho ok\n","enabled":false}
+  ]
+}`
+	if err := os.WriteFile(statePath, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := NewStore(statePath)
+	if err != nil {
+		t.Fatalf("NewStore failed: %v", err)
+	}
+	snap := st.Get()
+	if len(snap.CronJobs) != 0 {
+		t.Fatalf("expected legacy CronJobs cleared after migration, got %d", len(snap.CronJobs))
+	}
+	if len(snap.WaggleRules) != 3 {
+		t.Fatalf("expected 3 migrated WaggleRules, got %d", len(snap.WaggleRules))
+	}
+	if snap.WaggleRules[0].Trigger.Type != "schedule.cron" || snap.WaggleRules[0].Trigger.Params["cron"] != "0 4 * * *" || snap.WaggleRules[0].Actions[0].Type != "system.reboot" {
+		t.Fatalf("unexpected migrated rule[0]: %+v", snap.WaggleRules[0])
+	}
+	if snap.WaggleRules[1].Actions[0].Type != "service.action" || snap.WaggleRules[1].Actions[0].Params["service"] != "netbee-dnsd" {
+		t.Fatalf("unexpected migrated rule[1]: %+v", snap.WaggleRules[1])
+	}
+	if snap.WaggleRules[2].Enabled || snap.WaggleRules[2].Actions[0].Type != "script.shell" || snap.WaggleRules[2].Actions[0].Params["script"] == "" {
+		t.Fatalf("unexpected migrated rule[2]: %+v", snap.WaggleRules[2])
+	}
+}

@@ -199,14 +199,49 @@ type EthtoolConfig struct {
 	Offloads map[string]bool `json:"offloads,omitempty"`
 }
 
+// CronJob is kept strictly for automatic one-time migration of legacy state.json / .nbak
+// backups into WaggleRules after BusyBox crond retirement.
 type CronJob struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
-	Schedule string `json:"schedule"`         // 5-field cron expression, e.g. "0 4 * * *"
-	Action   string `json:"action"`           // whitelisted router action or "custom_script"
-	Target   string `json:"target,omitempty"` // optional target (e.g. service name for service_restart)
-	Script   string `json:"script,omitempty"` // POSIX shell script body when Action == "custom_script"
+	Schedule string `json:"schedule"`
+	Action   string `json:"action"`
+	Target   string `json:"target,omitempty"`
+	Script   string `json:"script,omitempty"`
 	Enabled  bool   `json:"enabled"`
+}
+
+// WaggleRule defines a native NetBeeRF automation ("When -> If -> Do").
+type WaggleRule struct {
+	ID            string            `json:"id"`
+	Name          string            `json:"name"`
+	Description   string            `json:"description,omitempty"`
+	Icon          string            `json:"icon,omitempty"`
+	Color         string            `json:"color,omitempty"`
+	Enabled       bool              `json:"enabled"`
+	Trigger       WaggleTrigger     `json:"trigger"`
+	ConditionMode string            `json:"condition_mode"` // "all" (AND) or "any" (OR)
+	Conditions    []WaggleCondition `json:"conditions"`
+	Actions       []WaggleAction    `json:"actions"`
+	CooldownSec   int               `json:"cooldown_sec"`
+	CreatedAt     string            `json:"created_at,omitempty"`
+}
+
+type WaggleTrigger struct {
+	Type   string         `json:"type"`
+	Params map[string]any `json:"params,omitempty"`
+}
+
+type WaggleCondition struct {
+	Type   string         `json:"type"`
+	Negate bool           `json:"negate,omitempty"`
+	Params map[string]any `json:"params,omitempty"`
+}
+
+type WaggleAction struct {
+	Type            string         `json:"type"`
+	Params          map[string]any `json:"params,omitempty"`
+	ContinueOnError bool           `json:"continue_on_error,omitempty"`
 }
 
 type WatchdogState struct {
@@ -321,7 +356,8 @@ type State struct {
 	DDNS             DDNSState                `json:"ddns"`
 	StaticRoutes     []StaticRoute            `json:"static_routes"`
 	Ethtool          map[string]EthtoolConfig `json:"ethtool"`
-	CronJobs         []CronJob                `json:"cron_jobs"`
+	CronJobs         []CronJob                `json:"cron_jobs,omitempty"`
+	WaggleRules      []WaggleRule             `json:"waggle_rules"`
 	Firewall         FirewallState            `json:"firewall"`
 	WireGuard        WireGuardState           `json:"wireguard"`
 	WireGuardClient  WireGuardClientState     `json:"wireguard_client"`
@@ -370,7 +406,7 @@ func DefaultState() State {
 		},
 		StaticRoutes: []StaticRoute{},
 		Ethtool:      map[string]EthtoolConfig{},
-		CronJobs:     []CronJob{},
+		WaggleRules:  []WaggleRule{},
 		Firewall: FirewallState{
 			TransparentDNS:  false,
 			ExposeWireGuard: false,
@@ -484,8 +520,14 @@ func normalizeState(st *State) {
 	if st.Ethtool == nil {
 		st.Ethtool = map[string]EthtoolConfig{}
 	}
-	if st.CronJobs == nil {
-		st.CronJobs = []CronJob{}
+	if st.WaggleRules == nil {
+		st.WaggleRules = []WaggleRule{}
+	}
+	if len(st.CronJobs) > 0 {
+		migrateLegacyCronJobs(st)
+	}
+	for i := range st.WaggleRules {
+		normalizeWaggleRule(&st.WaggleRules[i])
 	}
 	if st.Firewall.WireGuardPort == 0 {
 		st.Firewall.WireGuardPort = 51820
@@ -748,6 +790,7 @@ func cloneState(src State) State {
 	cp.StaticRoutes = append([]StaticRoute{}, src.StaticRoutes...)
 	cp.Ethtool = cloneEthtoolMap(src.Ethtool)
 	cp.CronJobs = append([]CronJob{}, src.CronJobs...)
+	cp.WaggleRules = cloneWaggleRules(src.WaggleRules)
 	cp.Firewall.CustomRules = cloneRules(src.Firewall.CustomRules)
 	cp.Firewall.PortForwards = append([]PortForward{}, src.Firewall.PortForwards...)
 	cp.Firewall.Aliases = make(map[string]FirewallAlias, len(src.Firewall.Aliases))
@@ -876,4 +919,147 @@ func AtomicWriteJSON(path string, v any, perm os.FileMode) error {
 	}
 	b = append(b, '\n')
 	return AtomicWriteFile(path, b, perm)
+}
+
+func normalizeWaggleRule(r *WaggleRule) {
+	if r.ConditionMode != "any" {
+		r.ConditionMode = "all"
+	}
+	if r.Trigger.Params == nil {
+		r.Trigger.Params = map[string]any{}
+	}
+	if r.Conditions == nil {
+		r.Conditions = []WaggleCondition{}
+	}
+	for i := range r.Conditions {
+		if r.Conditions[i].Params == nil {
+			r.Conditions[i].Params = map[string]any{}
+		}
+	}
+	if r.Actions == nil {
+		r.Actions = []WaggleAction{}
+	}
+	for i := range r.Actions {
+		if r.Actions[i].Params == nil {
+			r.Actions[i].Params = map[string]any{}
+		}
+	}
+	if r.CooldownSec < 0 {
+		r.CooldownSec = 0
+	}
+	if r.Color == "" {
+		r.Color = "amber"
+	}
+	if r.Icon == "" {
+		r.Icon = "zap"
+	}
+}
+
+func migrateLegacyCronJobs(st *State) {
+	existing := make(map[string]bool, len(st.WaggleRules))
+	for _, r := range st.WaggleRules {
+		existing[r.ID] = true
+	}
+	for _, job := range st.CronJobs {
+		if job.ID == "" && job.Schedule == "" {
+			continue
+		}
+		ruleID := "waggle_" + job.ID
+		if job.ID == "" {
+			ruleID = "waggle_migrated"
+		}
+		for existing[ruleID] {
+			ruleID += "_m"
+		}
+		var act WaggleAction
+		switch job.Action {
+		case "custom_script":
+			act = WaggleAction{Type: "script.shell", Params: map[string]any{"script": job.Script}}
+		case "wan_reconnect":
+			act = WaggleAction{Type: "wan.reconnect", Params: map[string]any{}}
+		case "firewall_reload":
+			act = WaggleAction{Type: "firewall.reload", Params: map[string]any{}}
+		case "sqm_start":
+			act = WaggleAction{Type: "sqm.toggle", Params: map[string]any{"enabled": true}}
+		case "sqm_stop":
+			act = WaggleAction{Type: "sqm.toggle", Params: map[string]any{"enabled": false}}
+		case "logs_rotate":
+			act = WaggleAction{Type: "logs.rotate", Params: map[string]any{}}
+		case "conntrack_flush":
+			act = WaggleAction{Type: "conntrack.flush", Params: map[string]any{}}
+		case "service_restart":
+			act = WaggleAction{Type: "service.action", Params: map[string]any{"service": job.Target, "action": "restart"}}
+		case "reboot":
+			act = WaggleAction{Type: "system.reboot", Params: map[string]any{}}
+		default:
+			continue
+		}
+		name := job.Name
+		if name == "" {
+			name = "Migrated Task (" + job.Action + ")"
+		}
+		st.WaggleRules = append(st.WaggleRules, WaggleRule{
+			ID:            ruleID,
+			Name:          name,
+			Description:   "Migrated automatically from legacy Scheduled Tasks (Cron)",
+			Icon:          "calendar-clock",
+			Color:         "amber",
+			Enabled:       job.Enabled,
+			Trigger:       WaggleTrigger{Type: "schedule.cron", Params: map[string]any{"cron": job.Schedule}},
+			ConditionMode: "all",
+			Conditions:    []WaggleCondition{},
+			Actions:       []WaggleAction{act},
+			CooldownSec:   0,
+		})
+		existing[ruleID] = true
+	}
+	st.CronJobs = nil
+}
+
+func cloneAnyValue(v any) any {
+	switch tv := v.(type) {
+	case map[string]any:
+		return cloneAnyMap(tv)
+	case []any:
+		out := make([]any, len(tv))
+		for i, item := range tv {
+			out[i] = cloneAnyValue(item)
+		}
+		return out
+	case []string:
+		return append([]string{}, tv...)
+	default:
+		return v
+	}
+}
+
+func cloneAnyMap(src map[string]any) map[string]any {
+	if src == nil {
+		return map[string]any{}
+	}
+	out := make(map[string]any, len(src))
+	for k, v := range src {
+		out[k] = cloneAnyValue(v)
+	}
+	return out
+}
+
+func cloneWaggleRules(src []WaggleRule) []WaggleRule {
+	out := make([]WaggleRule, len(src))
+	for i, r := range src {
+		cp := r
+		cp.Trigger.Params = cloneAnyMap(r.Trigger.Params)
+		cp.Conditions = make([]WaggleCondition, len(r.Conditions))
+		for j, c := range r.Conditions {
+			c.Params = cloneAnyMap(c.Params)
+			cp.Conditions[j] = c
+		}
+		cp.Actions = make([]WaggleAction, len(r.Actions))
+		for j, a := range r.Actions {
+			a.Params = cloneAnyMap(a.Params)
+			cp.Actions[j] = a
+		}
+		out[i] = cp
+	}
+	return out
 }

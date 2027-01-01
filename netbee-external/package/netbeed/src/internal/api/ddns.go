@@ -405,6 +405,11 @@ func (s *Server) runDDNSSync(ctx context.Context, force bool) DDNSStatus {
 	}
 	st := s.ddns.status
 	s.ddns.mu.Unlock()
+	if err == nil && prevIP != "" && prevIP != ip {
+		s.emitWaggleEvent("wan.ip_changed", "ddns", map[string]string{
+			"wan.ip": ip, "wan.prev_ip": prevIP,
+		}, nil)
+	}
 	return st
 }
 

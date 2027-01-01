@@ -99,7 +99,6 @@ var ManagedServices = []ManagedServiceDef{
 	{"vnstatd", "daemon", "Persistent Interface Traffic Accounting", "vnstatd", []string{"/var/run/vnstatd.pid", "/var/run/vnstat/vnstat.pid"}, "/etc/init.d/S86vnstatd", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"watchdog", "daemon", "Hardware Watchdog Keepalive Daemon", "watchdog", []string{"/var/run/watchdog.pid"}, "/etc/init.d/S15watchdog", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"triggerhappy", "daemon", "Hardware Power Button Event Daemon", "thd", []string{"/var/run/thd.pid"}, "/etc/init.d/S10triggerhappy", false, false, []string{"start", "stop", "restart"}},
-	{"crond", "daemon", "Scheduled Maintenance & Log Rotation Daemon", "crond", []string{"/var/run/crond.pid"}, "/etc/init.d/S50crond", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"syslogd", "daemon", "In-Memory System Ring-Buffer Logger", "syslogd", []string{"/var/run/syslogd.pid"}, "/etc/init.d/S01syslogd", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"klogd", "daemon", "Kernel Ring-Buffer Log Collector", "klogd", []string{"/var/run/klogd.pid"}, "/etc/init.d/S02klogd", true, false, []string{"start", "stop", "restart", "reload"}},
 	{"udevd", "daemon", "Dynamic Device & NIC Hotplug Manager", "udevd", []string{"/var/run/udevd.pid"}, "/etc/init.d/S10udevd", false, true, []string{"restart"}},

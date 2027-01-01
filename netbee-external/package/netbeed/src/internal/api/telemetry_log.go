@@ -297,6 +297,7 @@ func (s *Server) StartTelemetryMonitor(ctx context.Context) {
 						s.telemetry.RecordThrottled("svc_down:"+svc.Name, 30*time.Minute, "error", "service", "critical_service_down",
 							fmt.Sprintf("Critical service %s is not running", svc.Name),
 							map[string]string{"service": svc.Name})
+						s.emitWaggleEvent("service.crashed", "telemetry", map[string]string{"service.name": svc.Name}, nil)
 					}
 				}
 			}
@@ -395,6 +396,7 @@ func redactStateForSupport(cp config.State) config.State {
 			cp.CronJobs[i].Script = "[REDACTED_CUSTOM_SCRIPT]"
 		}
 	}
+	cp.WaggleRules = redactWaggleRules(cp.WaggleRules)
 	return cp
 }
 
