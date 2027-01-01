@@ -10,10 +10,10 @@
       "dir": "ltr",
       "version": "0.5.0-r1",
       "min_os_version": "0.5.0",
-      "translated_keys": 3558,
-      "coverage": 94,
-      "bytes": 280175,
-      "sha256": "e8e110db4f3f1c0b45f93390b6c73a02d698bc57be1e96b7ae27b2e9d68755c9",
+      "translated_keys": 3766,
+      "coverage": 100,
+      "bytes": 293435,
+      "sha256": "9b12d76c5b67cd764c5eebc2acf6d819c4b643090248d5e397b323093ec8d8e0",
       "file": "de.json",
       "authors": [
         "NetBee contributors"
@@ -26,10 +26,10 @@
       "dir": "ltr",
       "version": "0.5.0-r1",
       "min_os_version": "0.5.0",
-      "translated_keys": 3558,
-      "coverage": 94,
-      "bytes": 281281,
-      "sha256": "7586885d193a27bed7bce4ac8665fba3214720e5bec1b6e9acda0a4f662a75af",
+      "translated_keys": 3766,
+      "coverage": 100,
+      "bytes": 294692,
+      "sha256": "0d896500bf5184f6a4055393797a1b399f514e2bd32a34c437dd77a2a274bd54",
       "file": "es.json",
       "authors": [
         "NetBee contributors"
@@ -42,10 +42,10 @@
       "dir": "ltr",
       "version": "0.5.0-r1",
       "min_os_version": "0.5.0",
-      "translated_keys": 3558,
-      "coverage": 94,
-      "bytes": 288034,
-      "sha256": "5c14c83a26bfec0e0fb449e744d60d5353b5d9ca53da95832694298e45e40196",
+      "translated_keys": 3766,
+      "coverage": 100,
+      "bytes": 301755,
+      "sha256": "a429807f51a2d94c44789c01cde886a66c514e4e7d088eb6abc176281ee00f8f",
       "file": "fr.json",
       "authors": [
         "NetBee contributors"
@@ -58,10 +58,10 @@
       "dir": "ltr",
       "version": "0.5.0-r1",
       "min_os_version": "0.5.0",
-      "translated_keys": 3558,
-      "coverage": 94,
-      "bytes": 311449,
-      "sha256": "d7e57d422652580e0be739dd76604d9618fce6057b200b513816c0e4faff26b1",
+      "translated_keys": 3766,
+      "coverage": 100,
+      "bytes": 326047,
+      "sha256": "4c158642aac20669167b13503de9c05b5a5308bb7aba93a2f9912e64545efaaa",
       "file": "ja.json",
       "authors": [
         "NetBee contributors"
@@ -74,10 +74,10 @@
       "dir": "ltr",
       "version": "0.5.0-r1",
       "min_os_version": "0.5.0",
-      "translated_keys": 3558,
-      "coverage": 94,
-      "bytes": 280917,
-      "sha256": "adc62db8f315b500a1721de410b562fe745522481c58b84b33048dc88a1aa1c6",
+      "translated_keys": 3766,
+      "coverage": 100,
+      "bytes": 294100,
+      "sha256": "fd8adcfbfe3dbd486b13deda2fcca16f195e179001c1fd2bcc8ee7673a7a007f",
       "file": "ko.json",
       "authors": [
         "NetBee contributors"
@@ -90,10 +90,10 @@
       "dir": "ltr",
       "version": "0.5.0-r1",
       "min_os_version": "0.5.0",
-      "translated_keys": 3558,
-      "coverage": 94,
-      "bytes": 280455,
-      "sha256": "f1af051f1ec10a1643c3013f8cde7dd54c32631f302461ea9521336ae05f7f15",
+      "translated_keys": 3766,
+      "coverage": 100,
+      "bytes": 293719,
+      "sha256": "e807004f7c819afd17f68b2b7397899d46262b5afb17fc8c4088be115af03c50",
       "file": "pl.json",
       "authors": [
         "NetBee contributors"
@@ -106,10 +106,10 @@
       "dir": "ltr",
       "version": "0.5.0-r1",
       "min_os_version": "0.5.0",
-      "translated_keys": 3558,
-      "coverage": 94,
-      "bytes": 384577,
-      "sha256": "9f90265d12076681fab71739d0c7c98c51f52061c29e660160effebf868ce2af",
+      "translated_keys": 3766,
+      "coverage": 100,
+      "bytes": 402324,
+      "sha256": "0fd4d87c59982d527235d3b9ea1b8c1ef50c40e2d4199115093ddcda71a69248",
       "file": "ru.json",
       "authors": [
         "NetBee contributors"
@@ -138,10 +138,10 @@
       "dir": "ltr",
       "version": "0.5.0-r1",
       "min_os_version": "0.5.0",
-      "translated_keys": 3558,
-      "coverage": 94,
-      "bytes": 249576,
-      "sha256": "2ba5ba15f594fbdef87d35afeaa6eead6ac6e17359b8901299c95f6a563d08ff",
+      "translated_keys": 3766,
+      "coverage": 100,
+      "bytes": 261767,
+      "sha256": "b5f4d477c04927d72fac11d49caecbf85961aefa744deadc020dd01202c63537",
       "file": "zh-CN.json",
       "authors": [
         "NetBee contributors"
