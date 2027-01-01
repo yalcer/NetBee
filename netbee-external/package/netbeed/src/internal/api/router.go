@@ -164,6 +164,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/system/backup/files", s.requireAuth(s.handleGetBackupFiles))
 	mux.HandleFunc("POST /api/v1/system/restore", s.requireAuth(s.handleBackupRestore))
 	mux.HandleFunc("GET /api/v1/system/ota/status", s.requireAuth(s.handleOTAStatus))
+	mux.HandleFunc("GET /api/v1/system/ota/check", s.requireAuth(s.handleOTACheck))
 	mux.HandleFunc("GET /api/v1/system/telemetry/events", s.requireAuth(s.handleGetTelemetryEvents))
 	mux.HandleFunc("DELETE /api/v1/system/telemetry/events", s.requireAuth(s.handleClearTelemetryEvents))
 	mux.HandleFunc("GET /api/v1/system/support-bundle", s.requireAuth(s.handleDownloadSupportBundle))

@@ -825,6 +825,14 @@
   border-color: var(--q-border);
 }
 
+.q-ota-rel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .q-fw-subpanel .ui.secondary.button,
 .q-ota-progress-panel .ui.secondary.button {
   background-color: var(--q-elevated) !important;

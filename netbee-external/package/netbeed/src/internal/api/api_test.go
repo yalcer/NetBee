@@ -1670,7 +1670,7 @@ func TestRAUCOTAHelpersAndEndpoints(t *testing.T) {
 		_, _ = w.Write([]byte("fake-raucb"))
 	}))
 	defer ts.Close()
-	if _, _, err := downloadOTABundleToTemp(context.Background(), ts.URL); err == nil {
+	if _, _, err := downloadOTABundleToTemp(context.Background(), ts.URL, nil); err == nil {
 		t.Fatal("expected downloadOTABundleToTemp to reject loopback TLS server")
 	}
 
@@ -1745,6 +1745,126 @@ func TestRAUCOTAHelpersAndEndpoints(t *testing.T) {
 	h.ServeHTTP(recPr, reqPr)
 	if recPr.Code != http.StatusOK || !strings.Contains(recPr.Body.String(), `"state":"idle"`) {
 		t.Fatalf("GET /api/v1/system/ota/progress failed: %d %s", recPr.Code, recPr.Body.String())
+	}
+}
+
+func TestOTAGitHubReleaseCheckAndSemver(t *testing.T) {
+	// 1. Semver comparison edge cases
+	cases := []struct {
+		a, b string
+		want int
+	}{
+		{"0.5.1", "0.5.0", 1},
+		{"v0.5.10", "0.5.9", 1},
+		{"0.5.0", "v0.5.0", 0},
+		{"0.5.1", "0.5.1-rc1", 1},
+		{"0.4.9", "0.5.0", -1},
+		{"1.0.0", "0.9.99", 1},
+	}
+	for _, tc := range cases {
+		if got := CompareSemver(tc.a, tc.b); got != tc.want {
+			t.Fatalf("CompareSemver(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+
+	// 2. Mock GitHub Releases API server
+	callCount := 0
+	mode := "update"
+	ghSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		w.Header().Set("Content-Type", "application/json")
+		switch mode {
+		case "404":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"Not Found"}`))
+		case "same":
+			_, _ = w.Write([]byte(`{
+				"tag_name": "v0.5.0",
+				"name": "NetBeeRF 0.5.0",
+				"html_url": "https://github.com/yalcer/NetBee/releases/tag/v0.5.0",
+				"published_at": "2027-01-01T10:00:00Z",
+				"assets": [
+					{"name":"netbeerf-0.5.0-rpi5.raucb","size":75000000,"browser_download_url":"https://github.com/yalcer/NetBee/releases/download/v0.5.0/netbeerf-0.5.0-rpi5.raucb"}
+				]
+			}`))
+		default:
+			_, _ = w.Write([]byte(`{
+				"tag_name": "v0.5.1",
+				"name": "NetBeeRF 0.5.1",
+				"body": "Security fixes and performance improvements.",
+				"html_url": "https://github.com/yalcer/NetBee/releases/tag/v0.5.1",
+				"published_at": "2027-01-02T12:00:00Z",
+				"assets": [
+					{"name":"netbeerf-0.5.1-rpi5.img.xz","size":120000000,"browser_download_url":"https://github.com/yalcer/NetBee/releases/download/v0.5.1/netbeerf-0.5.1-rpi5.img.xz"},
+					{"name":"netbeerf-0.5.1-other.raucb","size":71000000,"browser_download_url":"https://github.com/yalcer/NetBee/releases/download/v0.5.1/netbeerf-0.5.1-other.raucb"},
+					{"name":"netbeerf-0.5.1-rpi5.raucb","size":78643200,"digest":"sha256:abcdef0123456789","browser_download_url":"https://github.com/yalcer/NetBee/releases/download/v0.5.1/netbeerf-0.5.1-rpi5.raucb"}
+				]
+			}`))
+		}
+	}))
+	defer ghSrv.Close()
+
+	origURL := otaReleaseAPIURL
+	origClient := otaCheckClient
+	otaReleaseAPIURL = ghSrv.URL
+	otaCheckClient = func() *http.Client { return ghSrv.Client() }
+	defer func() {
+		otaReleaseAPIURL = origURL
+		otaCheckClient = origClient
+	}()
+
+	srv, _ := newTestServer(t, "")
+	defer srv.Close()
+	srv.Version = "0.5.0"
+	h := srv.Handler()
+	loginRec := httptest.NewRecorder()
+	h.ServeHTTP(loginRec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"netbee"}`)))
+	var lb struct{ Token string `json:"token"` }
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &lb)
+
+	doCheck := func(q string) OTAReleaseInfo {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/system/ota/check"+q, nil)
+		req.Header.Set("Authorization", "Bearer "+lb.Token)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/system/ota/check%s returned %d: %s", q, rec.Code, rec.Body.String())
+		}
+		var out OTAReleaseInfo
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("unmarshal OTAReleaseInfo failed: %v", err)
+		}
+		return out
+	}
+
+	// Update available + picks rpi5 .raucb asset specifically
+	rel := doCheck("?refresh=1")
+	if !rel.UpdateAvailable || rel.LatestVersion != "0.5.1" || !rel.BundleFound || rel.BundleName != "netbeerf-0.5.1-rpi5.raucb" || rel.BundleSHA256 != "abcdef0123456789" {
+		t.Fatalf("unexpected release info: %+v", rel)
+	}
+	if callCount != 1 {
+		t.Fatalf("expected 1 GitHub API call, got %d", callCount)
+	}
+
+	// Second call without refresh=1 uses cache
+	_ = doCheck("")
+	if callCount != 1 {
+		t.Fatalf("expected cached response (1 call), got %d", callCount)
+	}
+
+	// Same version reports up-to-date
+	mode = "same"
+	relSame := doCheck("?refresh=1")
+	if relSame.UpdateAvailable || relSame.LatestVersion != "0.5.0" || !relSame.BundleFound {
+		t.Fatalf("expected up-to-date release info, got %+v", relSame)
+	}
+
+	// 404 (no published releases yet) returns clean 200 with no_releases=true
+	mode = "404"
+	relNone := doCheck("?refresh=1")
+	if !relNone.NoReleases || relNone.UpdateAvailable || relNone.BundleFound {
+		t.Fatalf("expected no_releases=true, got %+v", relNone)
 	}
 }
 

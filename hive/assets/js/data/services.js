@@ -4847,6 +4847,11 @@
         return Hive.api.request('/system/ota/status', { method: 'GET' });
       },
 
+      checkOtaRelease: function (forceRefresh) {
+        var qs = forceRefresh ? '?refresh=1' : '';
+        return Hive.api.request('/system/ota/check' + qs, { method: 'GET' });
+      },
+
       getOtaProgress: function () {
         return Hive.api.request('/system/ota/progress', { method: 'GET' });
       },

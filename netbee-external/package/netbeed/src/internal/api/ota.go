@@ -29,10 +29,14 @@ import (
 )
 
 const (
-	maxOTABundleBytes  int64 = 350 << 20 // 350 MB max .raucb upload
-	raucSystemConfPath       = "/etc/rauc/system.conf"
-	raucKeyringPath          = "/etc/rauc/keyring.pem"
-	raucBootEnvPath          = "/data/rauc-boot.env"
+	maxOTABundleBytes       int64 = 350 << 20 // 350 MB max .raucb upload
+	raucSystemConfPath            = "/etc/rauc/system.conf"
+	raucKeyringPath               = "/etc/rauc/keyring.pem"
+	raucBootEnvPath               = "/data/rauc-boot.env"
+	defaultOTAReleaseAPIURL       = "https://api.github.com/repos/yalcer/NetBee/releases/latest"
+	defaultOTAReleasesPage        = "https://github.com/yalcer/NetBee/releases"
+	maxOTAReleaseJSONBytes  int64 = 512 << 10 // 512 KiB max GitHub API payload
+	otaReleaseCacheTTL            = 5 * time.Minute
 
 	// Linux SYS_REBOOT constants used to invoke LINUX_REBOOT_CMD_RESTART2 with
 	// "0 tryboot", instructing Raspberry Pi 5 firmware to boot the inactive slot
@@ -42,7 +46,11 @@ const (
 	linuxRebootCmdRestart2 = 0xa1b2c3d4
 )
 
-var raucPctRe = regexp.MustCompile(`\b(\d{1,3})%`)
+var (
+	raucPctRe        = regexp.MustCompile(`\b(\d{1,3})%`)
+	otaReleaseAPIURL = defaultOTAReleaseAPIURL
+	otaCheckClient   func() *http.Client // optional unit-test override
+)
 
 type OTASlotInfo struct {
 	Name               string `json:"name"`
@@ -74,12 +82,34 @@ type OTAJobStatus struct {
 	Logs           []string `json:"logs"`
 }
 
+type OTAReleaseInfo struct {
+	OK              bool   `json:"ok"`
+	CurrentVersion  string `json:"current_version"`
+	LatestVersion   string `json:"latest_version,omitempty"`
+	TagName         string `json:"tag_name,omitempty"`
+	ReleaseName     string `json:"release_name,omitempty"`
+	PublishedAt     string `json:"published_at,omitempty"`
+	HTMLURL         string `json:"html_url,omitempty"`
+	ReleasesURL     string `json:"releases_url"`
+	Notes           string `json:"notes,omitempty"`
+	UpdateAvailable bool   `json:"update_available"`
+	NoReleases      bool   `json:"no_releases,omitempty"`
+	BundleFound     bool   `json:"bundle_found"`
+	BundleName      string `json:"bundle_name,omitempty"`
+	BundleSize      int64  `json:"bundle_size,omitempty"`
+	BundleURL       string `json:"bundle_url,omitempty"`
+	BundleSHA256    string `json:"bundle_sha256,omitempty"`
+	CheckedAt       string `json:"checked_at"`
+}
+
 type otaManager struct {
 	mu sync.Mutex
 	// uploading is tracked separately from job.State so concurrent bundle uploads
 	// are rejected before the streaming upload hands off to rauc install.
-	uploading bool
-	job       OTAJobStatus
+	uploading      bool
+	job            OTAJobStatus
+	cachedRelease  *OTAReleaseInfo
+	cachedRelAt    time.Time
 }
 
 func (m *otaManager) beginUpload() bool {
@@ -181,6 +211,20 @@ func (m *otaManager) appendLog(line string) {
 		}
 	}
 	m.job.Message = line
+}
+
+func (m *otaManager) setDownloadProgress(pct int, msg string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.job.State != "installing" {
+		return
+	}
+	if pct > m.job.Percent && pct <= 100 {
+		m.job.Percent = pct
+	}
+	if msg != "" {
+		m.job.Message = msg
+	}
 }
 
 func (m *otaManager) finish(err error, targetSlot string) {
@@ -428,9 +472,29 @@ func newOTADownloadClient() *http.Client {
 	}
 }
 
+type progressReader struct {
+	r          io.Reader
+	total      int64
+	read       int64
+	lastReport time.Time
+	onProgress func(written, total int64)
+}
+
+func (pr *progressReader) Read(p []byte) (int, error) {
+	n, err := pr.r.Read(p)
+	if n > 0 {
+		pr.read += int64(n)
+		if pr.onProgress != nil && (time.Since(pr.lastReport) >= 350*time.Millisecond || err == io.EOF) {
+			pr.lastReport = time.Now()
+			pr.onProgress(pr.read, pr.total)
+		}
+	}
+	return n, err
+}
+
 // downloadOTABundleToTemp fetches an HTTPS OTA bundle safely inside Go with IP
 // pinning and strict size enforcement, returning a 0600 local file for RAUC.
-func downloadOTABundleToTemp(ctx context.Context, rawURL string) (string, int64, error) {
+func downloadOTABundleToTemp(ctx context.Context, rawURL string, onProgress func(written, total int64)) (string, int64, error) {
 	validURL, err := ValidateOTAURL(rawURL)
 	if err != nil {
 		return "", 0, err
@@ -439,7 +503,7 @@ func downloadOTABundleToTemp(ctx context.Context, rawURL string) (string, int64,
 	if err != nil {
 		return "", 0, fmt.Errorf("ota download request failed: %w", err)
 	}
-	req.Header.Set("User-Agent", "NetBee-OTA/1.0")
+	req.Header.Set("User-Agent", "NetBeeRF-OTA/1.0")
 
 	resp, err := newOTADownloadClient().Do(req)
 	if err != nil {
@@ -465,7 +529,15 @@ func downloadOTABundleToTemp(ctx context.Context, rawURL string) (string, int64,
 	tmpPath := f.Name()
 	_ = f.Chmod(0600)
 
-	written, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxOTABundleBytes+1))
+	var src io.Reader = io.LimitReader(resp.Body, maxOTABundleBytes+1)
+	if onProgress != nil {
+		src = &progressReader{
+			r:          src,
+			total:      resp.ContentLength,
+			onProgress: onProgress,
+		}
+	}
+	written, copyErr := io.Copy(f, src)
 	closeErr := f.Close()
 	if copyErr != nil {
 		_ = os.Remove(tmpPath)
@@ -691,6 +763,285 @@ func (s *Server) handleOTAStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+type githubReleaseAsset struct {
+	Name               string `json:"name"`
+	Size               int64  `json:"size"`
+	BrowserDownloadURL string `json:"browser_download_url"`
+	Digest             string `json:"digest"`
+}
+
+type githubReleasePayload struct {
+	TagName     string               `json:"tag_name"`
+	Name        string               `json:"name"`
+	Body        string               `json:"body"`
+	HTMLURL     string               `json:"html_url"`
+	PublishedAt string               `json:"published_at"`
+	Draft       bool                 `json:"draft"`
+	Prerelease  bool                 `json:"prerelease"`
+	Assets      []githubReleaseAsset `json:"assets"`
+}
+
+func normalizeSemverString(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimLeft(s, "vV")
+	return strings.TrimSpace(s)
+}
+
+func parseSemverParts(raw string) (major, minor, patch int, pre string, ok bool) {
+	s := normalizeSemverString(raw)
+	if s == "" {
+		return 0, 0, 0, "", false
+	}
+	if idx := strings.IndexByte(s, '+'); idx != -1 {
+		s = s[:idx]
+	}
+	if idx := strings.IndexByte(s, '-'); idx != -1 {
+		pre = s[idx+1:]
+		s = s[:idx]
+	}
+	parts := strings.Split(s, ".")
+	if len(parts) < 2 || len(parts) > 3 {
+		return 0, 0, 0, "", false
+	}
+	var nums [3]int
+	for i := 0; i < len(parts); i++ {
+		n, err := strconv.Atoi(parts[i])
+		if err != nil || n < 0 {
+			return 0, 0, 0, "", false
+		}
+		nums[i] = n
+	}
+	return nums[0], nums[1], nums[2], pre, true
+}
+
+// CompareSemver compares two semantic versions (e.g. "v0.5.1" vs "0.5.0").
+// Returns 1 if a > b, -1 if a < b, 0 if equal or unparseable.
+func CompareSemver(a, b string) int {
+	aMaj, aMin, aPat, aPre, aOk := parseSemverParts(a)
+	bMaj, bMin, bPat, bPre, bOk := parseSemverParts(b)
+	if !aOk || !bOk {
+		na := normalizeSemverString(a)
+		nb := normalizeSemverString(b)
+		if na == nb {
+			return 0
+		}
+		if na > nb {
+			return 1
+		}
+		return -1
+	}
+	if aMaj != bMaj {
+		if aMaj > bMaj {
+			return 1
+		}
+		return -1
+	}
+	if aMin != bMin {
+		if aMin > bMin {
+			return 1
+		}
+		return -1
+	}
+	if aPat != bPat {
+		if aPat > bPat {
+			return 1
+		}
+		return -1
+	}
+	// Stable release (no pre-release suffix) is newer than pre-release of same version
+	if aPre == "" && bPre != "" {
+		return 1
+	}
+	if aPre != "" && bPre == "" {
+		return -1
+	}
+	if aPre > bPre {
+		return 1
+	}
+	if aPre < bPre {
+		return -1
+	}
+	return 0
+}
+
+func pickOTAReleaseAsset(assets []githubReleaseAsset, boardHint string) *githubReleaseAsset {
+	hint := strings.ToLower(strings.TrimSpace(boardHint))
+	var fallback *githubReleaseAsset
+	for i := range assets {
+		a := &assets[i]
+		low := strings.ToLower(strings.TrimSpace(a.Name))
+		if !strings.HasSuffix(low, ".raucb") || strings.TrimSpace(a.BrowserDownloadURL) == "" {
+			continue
+		}
+		if hint != "" && strings.Contains(low, hint) {
+			return a
+		}
+		if fallback == nil {
+			fallback = a
+		}
+	}
+	return fallback
+}
+
+func isTrustedGitHubDownloadHost(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "https" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "github.com" ||
+		host == "objects.githubusercontent.com" ||
+		host == "release-assets.githubusercontent.com" ||
+		strings.HasSuffix(host, ".githubusercontent.com")
+}
+
+func (s *Server) handleOTACheck(w http.ResponseWriter, r *http.Request) {
+	refresh := r.URL.Query().Get("refresh") == "1" || strings.EqualFold(r.URL.Query().Get("refresh"), "true")
+
+	if !refresh {
+		s.ota.mu.Lock()
+		if s.ota.cachedRelease != nil && time.Since(s.ota.cachedRelAt) < otaReleaseCacheTTL {
+			cp := *s.ota.cachedRelease
+			s.ota.mu.Unlock()
+			writeJSON(w, http.StatusOK, cp)
+			return
+		}
+		s.ota.mu.Unlock()
+	}
+
+	osInfo := sys.ReadOSInfo()
+	currentVer := normalizeSemverString(s.Version)
+	if currentVer == "" || strings.EqualFold(currentVer, "dev") {
+		currentVer = normalizeSemverString(osInfo.Version)
+	}
+	boardHint := strings.TrimSpace(osInfo.Board)
+	if boardHint == "" {
+		boardHint = "rpi5"
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, otaReleaseAPIURL, nil)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to prepare GitHub release request")
+		return
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "NetBeeRF-OTA/"+currentVer)
+
+	client := newOTADownloadClient()
+	if otaCheckClient != nil {
+		client = otaCheckClient()
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "Unable to reach GitHub Releases — check internet connectivity.")
+		return
+	}
+	defer resp.Body.Close()
+
+	nowISO := time.Now().UTC().Format(time.RFC3339)
+
+	if resp.StatusCode == http.StatusNotFound {
+		info := OTAReleaseInfo{
+			OK:              true,
+			CurrentVersion:  currentVer,
+			ReleasesURL:     defaultOTAReleasesPage,
+			UpdateAvailable: false,
+			NoReleases:      true,
+			BundleFound:     false,
+			CheckedAt:       nowISO,
+		}
+		s.ota.mu.Lock()
+		cp := info
+		s.ota.cachedRelease = &cp
+		s.ota.cachedRelAt = time.Now()
+		s.ota.mu.Unlock()
+		writeJSON(w, http.StatusOK, info)
+		return
+	}
+
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		writeErr(w, http.StatusBadGateway, "GitHub API rate limit reached — please try again in a few minutes.")
+		return
+	}
+	if resp.StatusCode != http.StatusOK {
+		writeErr(w, http.StatusBadGateway, fmt.Sprintf("GitHub Releases returned HTTP %d", resp.StatusCode))
+		return
+	}
+
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxOTAReleaseJSONBytes+1))
+	if err != nil || int64(len(bodyBytes)) > maxOTAReleaseJSONBytes {
+		writeErr(w, http.StatusBadGateway, "failed to read GitHub release metadata")
+		return
+	}
+
+	var rel githubReleasePayload
+	if err := json.Unmarshal(bodyBytes, &rel); err != nil {
+		writeErr(w, http.StatusBadGateway, "failed to parse GitHub release metadata")
+		return
+	}
+
+	latestVer := normalizeSemverString(rel.TagName)
+	if latestVer == "" {
+		latestVer = normalizeSemverString(rel.Name)
+	}
+	notes := strings.TrimSpace(strings.ReplaceAll(rel.Body, "\r\n", "\n"))
+	if len(notes) > 1200 {
+		notes = strings.TrimSpace(notes[:1200]) + "…"
+	}
+
+	info := OTAReleaseInfo{
+		OK:              true,
+		CurrentVersion:  currentVer,
+		LatestVersion:   latestVer,
+		TagName:         strings.TrimSpace(rel.TagName),
+		ReleaseName:     strings.TrimSpace(rel.Name),
+		PublishedAt:     strings.TrimSpace(rel.PublishedAt),
+		HTMLURL:         strings.TrimSpace(rel.HTMLURL),
+		ReleasesURL:     defaultOTAReleasesPage,
+		Notes:           notes,
+		UpdateAvailable: latestVer != "" && currentVer != "" && CompareSemver(latestVer, currentVer) > 0,
+		CheckedAt:       nowISO,
+	}
+	if info.HTMLURL == "" {
+		info.HTMLURL = defaultOTAReleasesPage
+	}
+
+	if asset := pickOTAReleaseAsset(rel.Assets, boardHint); asset != nil {
+		dlURL := strings.TrimSpace(asset.BrowserDownloadURL)
+		urlValid := false
+		if otaReleaseAPIURL == defaultOTAReleaseAPIURL {
+			if valid, vErr := ValidateOTAURL(dlURL); vErr == nil && isTrustedGitHubDownloadHost(valid) {
+				dlURL = valid
+				urlValid = true
+			}
+		} else if dlURL != "" {
+			urlValid = true
+		}
+		if urlValid {
+			info.BundleFound = true
+			info.BundleName = strings.TrimSpace(asset.Name)
+			info.BundleSize = asset.Size
+			info.BundleURL = dlURL
+			if strings.HasPrefix(strings.ToLower(asset.Digest), "sha256:") {
+				info.BundleSHA256 = strings.TrimPrefix(strings.ToLower(asset.Digest), "sha256:")
+			}
+		}
+	}
+
+	s.ota.mu.Lock()
+	cp := info
+	s.ota.cachedRelease = &cp
+	s.ota.cachedRelAt = time.Now()
+	s.ota.mu.Unlock()
+
+	writeJSON(w, http.StatusOK, info)
+}
+
 func (s *Server) handleOTAProgress(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.ota.snapshot())
 }
@@ -881,7 +1232,17 @@ func (s *Server) runRAUCInstall(sourceArg, cleanupPath string) {
 	installPath := sourceArg
 	if strings.HasPrefix(sourceArg, "https://") {
 		s.ota.appendLog("Downloading OTA bundle over verified HTTPS...")
-		localPath, nBytes, err := downloadOTABundleToTemp(ctx, sourceArg)
+		localPath, nBytes, err := downloadOTABundleToTemp(ctx, sourceArg, func(written, total int64) {
+			if total > 0 {
+				dlPct := 5 + int((written*30)/total)
+				if dlPct > 35 {
+					dlPct = 35
+				}
+				s.ota.setDownloadProgress(dlPct, fmt.Sprintf("Downloading OTA bundle (%.1f / %.1f MB)...", float64(written)/(1024*1024), float64(total)/(1024*1024)))
+			} else {
+				s.ota.setDownloadProgress(15, fmt.Sprintf("Downloading OTA bundle (%.1f MB)...", float64(written)/(1024*1024)))
+			}
+		})
 		if err != nil {
 			s.ota.finish(err, "")
 			return

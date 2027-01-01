@@ -30,6 +30,9 @@
     otaLogsUserToggled: false,
     otaSelectedFile: null,
     otaInspectInfo: null,
+    otaRelease: null,
+    otaCheckingRelease: false,
+    otaReleaseError: '',
     otaPollTimer: null,
     backupFiles: null,
     backupFilesOpen: false,
@@ -319,8 +322,114 @@
     $mgBtn.find('span').text(bootedAlreadyGood ? tr('firmware.btn_slot_confirmed', 'Slot Confirmed') : tr('firmware.btn_confirm_slot', 'Confirm Slot'));
     var canOtaUpload = Boolean(!isInstalling && ota.available && ota.ab_mode);
     state.$root.find('#q-ota-select-file-btn').prop('disabled', !canOtaUpload).toggleClass('disabled', !canOtaUpload);
-    state.$root.find('#q-ota-install-url-btn').prop('disabled', isInstalling || !ota.available || !ota.ab_mode || !ota.keyring_present);
+    renderReleaseSection();
     if (Hive.icons) Hive.icons.render(state.$root[0]);
+  }
+
+  function renderReleaseSection() {
+    if (!state.$root) return;
+    var esc = Hive.format.escapeHtml;
+    var ota = state.ota || {};
+    var job = state.otaJob || ota.job || { state: 'idle' };
+    var isInstalling = state.otaUploading || job.state === 'installing';
+    var $btn = state.$root.find('#q-ota-check-updates-btn');
+    var $box = state.$root.find('#q-ota-release-result');
+
+    $btn
+      .toggleClass('loading', Boolean(state.otaCheckingRelease))
+      .prop('disabled', Boolean(state.otaCheckingRelease || isInstalling));
+
+    if (state.otaReleaseError) {
+      $box
+        .html(
+          '<div style="display:flex;align-items:flex-start;gap:8px;font-size:12px;">' +
+          '  <i data-lucide="wifi-off" class="q-icon q-icon-sm q-text-warning" style="margin-top:1px;flex-shrink:0;"></i>' +
+          '  <span class="q-text-secondary">' + esc(state.otaReleaseError) + '</span>' +
+          '</div>'
+        )
+        .removeAttr('hidden');
+      return;
+    }
+
+    var rel = state.otaRelease;
+    if (!rel) {
+      $box.attr('hidden', true).empty();
+      return;
+    }
+
+    var relLink = rel.html_url || rel.releases_url || 'https://github.com/yalcer/NetBee/releases';
+    var canInstallRel = !isInstalling && Boolean(ota.available && ota.ab_mode && ota.keyring_present && rel.bundle_found && rel.bundle_url);
+    var installDisabledTip = !ota.ab_mode || !ota.keyring_present
+      ? tr('firmware.requires_ab_keyring_tip', 'Requires A/B SD image and verification keyring')
+      : '';
+
+    if (rel.no_releases) {
+      $box
+        .html(
+          '<div class="q-ota-rel-head">' +
+          '  <span class="q-text-secondary" style="font-size:12px;">' + esc(tr('firmware.rel_none_found', 'No published releases found on GitHub yet.')) + '</span>' +
+          '  <a class="ui mini basic button" href="' + esc(relLink) + '" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" class="q-icon q-icon-xs"></i><span>' + esc(tr('firmware.rel_open_github', 'GitHub Releases')) + '</span></a>' +
+          '</div>'
+        )
+        .removeAttr('hidden');
+      return;
+    }
+
+    var verTag = rel.tag_name || (rel.latest_version ? ('v' + rel.latest_version) : '—');
+    var pubDate = '';
+    if (rel.published_at) {
+      try {
+        pubDate = Hive.i18n && Hive.i18n.formatDate
+          ? Hive.i18n.formatDate(rel.published_at, { dateStyle: 'medium' })
+          : String(rel.published_at).slice(0, 10);
+      } catch (e) {
+        pubDate = String(rel.published_at).slice(0, 10);
+      }
+    }
+
+    if (rel.update_available) {
+      var actionHtml = rel.bundle_found
+        ? '<button type="button" class="ui mini primary button" id="q-ota-install-release-btn"' + (!canInstallRel ? ' disabled title="' + esc(installDisabledTip) + '"' : '') + '><i data-lucide="download" class="q-icon q-icon-xs"></i><span>' + esc(tr('firmware.rel_btn_download_install', 'Download & Install')) + '</span></button>'
+        : '<span class="ui mini label q-status-warning">' + esc(tr('firmware.rel_no_bundle_badge', 'No .raucb Asset')) + '</span>';
+
+      var metaRows =
+        '<div class="q-kv-list" style="margin-top:8px;">' +
+        (rel.bundle_found
+          ? '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('firmware.rel_label_package', 'Package')) + '</span><span class="q-kv-value q-mono">' + esc(rel.bundle_name || '—') + (rel.bundle_size ? (' <span class="q-text-muted">(' + esc(formatBytesShort(rel.bundle_size)) + ')</span>') : '') + '</span></div>'
+          : '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('firmware.rel_label_package', 'Package')) + '</span><span class="q-kv-value q-text-warning">' + esc(tr('firmware.rel_no_bundle_msg', 'Release has no signed .raucb OTA bundle attached.')) + '</span></div>') +
+        '<div class="q-kv-row"><span class="q-kv-label">' + esc(tr('firmware.rel_label_release', 'Release')) + '</span><span class="q-kv-value">' +
+        (pubDate ? ('<span class="q-mono q-text-secondary" style="margin-right:8px;">' + esc(pubDate) + '</span>') : '') +
+        '<a href="' + esc(relLink) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;font-size:12px;">' + esc(tr('firmware.rel_notes_link', 'Release Notes')) + ' ↗</a>' +
+        '</span></div>' +
+        '</div>';
+
+      $box
+        .html(
+          '<div class="q-ota-rel-head">' +
+          '  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+          '    <span class="ui mini label q-status-info">' + esc(tr('firmware.rel_new_badge', 'Update Available')) + '</span>' +
+          '    <strong class="q-mono" style="font-size:12.5px;">' + esc(verTag) + '</strong>' +
+          '  </div>' +
+          actionHtml +
+          '</div>' +
+          metaRows
+        )
+        .removeAttr('hidden');
+      return;
+    }
+
+    // Up to date
+    $box
+      .html(
+        '<div class="q-ota-rel-head">' +
+        '  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+        '    <span class="ui mini label q-status-success"><span class="q-status-dot is-success"></span>' + esc(tr('firmware.rel_up_to_date', 'Up to Date')) + '</span>' +
+        '    <span class="q-mono q-text-secondary" style="font-size:12px;">' + esc(rel.current_version || '—') + (rel.latest_version ? (' · ' + esc(tr('firmware.rel_latest_short', { ver: verTag }, 'Latest {ver}'))) : '') + '</span>' +
+        '  </div>' +
+        '  <a class="ui mini basic button" href="' + esc(relLink) + '" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" class="q-icon q-icon-xs"></i><span>' + esc(tr('firmware.rel_notes_link', 'Release Notes')) + '</span></a>' +
+        '</div>'
+      )
+      .removeAttr('hidden');
   }
 
   function renderBackupFilesList() {
@@ -438,6 +547,9 @@
     state.pendingRestoreBuffer = null;
     state.otaSelectedFile = null;
     state.otaInspectInfo = null;
+    state.otaRelease = null;
+    state.otaCheckingRelease = false;
+    state.otaReleaseError = '';
     state.otaUploading = false;
     state.otaUploadPct = 0;
     state.otaLogsOpen = false;
@@ -492,14 +604,12 @@
         '      <div id="q-ota-file-summary" class="q-diag-result-box" style="margin-top:10px;" hidden></div>' +
         '    </div>' +
         '    <div class="q-fw-subpanel">' +
-        '      <div class="q-fw-subpanel-title">' + esc(tr('firmware.install_url_title', 'Install from URL')) + '</div>' +
-        '      <p class="q-text-muted q-fw-subpanel-desc">' + esc(tr('firmware.install_url_desc', 'Download and install directly from a trusted HTTPS link (plain HTTP triggers a warning).')) + '</p>' +
-        '      <form class="ui form" id="q-ota-url-form" style="margin-top:auto;" novalidate>' +
-        '        <div class="ui action fluid input">' +
-        '          <input type="url" id="q-ota-url-input" aria-label="' + esc(tr('firmware.url_input_aria', 'Firmware bundle URL')) + '" class="q-mono" placeholder="https://releases.example.com/netbee-os.raucb">' +
-        '          <button type="submit" class="ui small primary button" id="q-ota-install-url-btn">' + esc(tr('firmware.btn_install', 'Install')) + '</button>' +
-        '        </div>' +
-        '      </form>' +
+        '      <div class="q-fw-subpanel-title">' + esc(tr('firmware.rel_panel_title', 'Online Update (GitHub Releases)')) + '</div>' +
+        '      <p class="q-text-muted q-fw-subpanel-desc">' + esc(tr('firmware.rel_panel_desc', 'Check official NetBeeRF releases on GitHub and install signed .raucb updates directly to the standby slot.')) + '</p>' +
+        '      <div class="q-fw-subpanel-actions">' +
+        '        <button type="button" class="ui small secondary button" id="q-ota-check-updates-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('firmware.rel_btn_check', 'Check for Updates')) + '</span></button>' +
+        '      </div>' +
+        '      <div id="q-ota-release-result" class="q-diag-result-box" style="margin-top:10px;" hidden></div>' +
         '    </div>' +
         '  </div>' +
         '  <div id="q-ota-progress-wrap" style="margin-top:var(--q-space-4);" hidden></div>' +
@@ -807,26 +917,62 @@
       });
     });
 
-    $container.on('submit.qFirmware', '#q-ota-url-form', function (e) {
-      e.preventDefault();
-      var url = $.trim(state.$root.find('#q-ota-url-input').val());
-      if (!Hive.validators || !Hive.validators.isHttpUrl(url)) {
-        Hive.ui.notify({ title: tr('firmware.invalid_url_title', 'Invalid OTA URL'), message: tr('firmware.invalid_url_msg', 'Enter a valid http:// or https:// URL to a signed .raucb bundle.'), type: 'error' });
-        return;
-      }
-      var isPlainHttp = /^http:\/\//i.test(url);
+    $container.on('click.qFirmware', '#q-ota-check-updates-btn', function () {
+      if (state.otaCheckingRelease) return;
+      var tok = state.mountToken;
+      state.otaCheckingRelease = true;
+      state.otaReleaseError = '';
+      renderReleaseSection();
+      Hive.services.firmware
+        .checkOtaRelease(true)
+        .then(function (res) {
+          if (!state.$root || tok !== state.mountToken) return;
+          state.otaRelease = res || null;
+          state.otaReleaseError = '';
+          if (res && res.update_available) {
+            Hive.ui.notify({
+              title: tr('firmware.rel_new_badge', 'Update Available'),
+              message: tr('firmware.rel_found_toast', { ver: res.tag_name || res.latest_version || '' }, 'NetBeeRF {ver} is available on GitHub Releases.'),
+              type: 'info',
+              displayTime: 4500
+            });
+          } else if (res && !res.no_releases) {
+            Hive.ui.notify({
+              title: tr('firmware.rel_up_to_date', 'Up to Date'),
+              message: tr('firmware.rel_uptodate_toast', { ver: res.current_version || '' }, 'You are already running the latest NetBeeRF release ({ver}).'),
+              type: 'success',
+              displayTime: 3500
+            });
+          }
+        })
+        .catch(function (err) {
+          if (!state.$root || tok !== state.mountToken) return;
+          state.otaRelease = null;
+          state.otaReleaseError = (err && err.message) || tr('firmware.rel_check_err', 'Unable to reach GitHub Releases — check internet connectivity.');
+        })
+        .finally(function () {
+          state.otaCheckingRelease = false;
+          if (state.$root && tok === state.mountToken) {
+            renderReleaseSection();
+            if (Hive.icons) Hive.icons.render(state.$root.find('#q-ota-release-result')[0]);
+          }
+        });
+    });
+
+    $container.on('click.qFirmware', '#q-ota-install-release-btn', function () {
+      var rel = state.otaRelease;
+      if (!rel || !rel.bundle_found || !rel.bundle_url) return;
+      var verTag = rel.tag_name || rel.latest_version || '';
       Hive.ui.confirm({
-        title: isPlainHttp ? tr('firmware.install_http_confirm_title', 'Install OTA Update Over Unencrypted HTTP?') : tr('firmware.install_url_confirm_title', 'Install OTA Update from URL?'),
-        message: isPlainHttp
-          ? tr('firmware.install_http_confirm_msg', { url: url }, 'Warning: This URL uses unencrypted http:// instead of https://. Although RAUC verifies cryptographic signatures, HTTPS is strongly recommended. Proceed with {url} into the inactive A/B slot?')
-          : tr('firmware.install_url_confirm_msg', { url: url }, 'Download, verify signature, and flash {url} into the inactive A/B slot?'),
-        confirmText: isPlainHttp ? tr('firmware.btn_proceed_http', 'Proceed Over HTTP') : tr('firmware.btn_start_ota', 'Start OTA Install'),
+        title: tr('firmware.rel_install_confirm_title', { ver: verTag }, 'Install NetBeeRF {ver}?'),
+        message: tr('firmware.rel_install_confirm_msg', { ver: verTag, name: rel.bundle_name || '' }, 'Download "{name}" from official GitHub Releases, verify its cryptographic signature, and flash it to the inactive A/B slot?'),
+        confirmText: tr('firmware.rel_btn_download_install', 'Download & Install'),
         danger: false,
         onConfirm: function () {
           if (!state.$root) return;
-          var $btn = state.$root.find('#q-ota-install-url-btn').addClass('loading disabled');
+          var $btn = state.$root.find('#q-ota-install-release-btn').addClass('loading disabled');
           Hive.services.firmware
-            .installOtaUrl(url)
+            .installOtaUrl(rel.bundle_url)
             .then(function (res) {
               if (!state.$root) return;
               state.otaJob = (res && res.job) || { state: 'installing', percent: 5, logs: [] };
