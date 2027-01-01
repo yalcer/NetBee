@@ -616,6 +616,16 @@ func (s *Server) reloadFirewallAndAux(st config.State) error {
 
 // mutateAndApplyFirewall snapshots state & nft drop-in BEFORE mutating Store, validates via nft -c, and reloads.
 func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.FirewallState) error) error {
+	return s.mutateAndApplyFirewallOpts(reason, true, mutate)
+}
+
+// mutateAndApplyFirewallNoRollback applies a validated atomic firewall mutation without arming
+// the interactive UI confirmation rollback timer (used by unattended Waggle Actions).
+func (s *Server) mutateAndApplyFirewallNoRollback(reason string, mutate func(*config.FirewallState) error) error {
+	return s.mutateAndApplyFirewallOpts(reason, false, mutate)
+}
+
+func (s *Server) mutateAndApplyFirewallOpts(reason string, armRollback bool, mutate func(*config.FirewallState) error) error {
 	s.fwMu.Lock()
 	defer s.fwMu.Unlock()
 
@@ -632,17 +642,19 @@ func (s *Server) mutateAndApplyFirewall(reason string, mutate func(*config.Firew
 		restoreFileSnapshot(uiNftDropInPath, prevNftData, prevNftErr, 0644)
 		restoreFileSnapshot(s.Cfg.StatePath, prevStateData, prevStateErr, 0600)
 		_ = s.Store.Reload()
-		if !wasActive {
+		if armRollback && !wasActive {
 			// Disarm pending rollback cleanly without invoking onRevert synchronously under s.fwMu.
 			s.Rollback.Confirm()
 		}
 	}
 
-	files := []string{uiNftDropInPath, s.Cfg.StatePath}
-	s.Rollback.Begin(reason, time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
-		_ = s.Store.Reload()
-		_ = s.reloadFirewallAndAux(s.Store.Get())
-	})
+	if armRollback {
+		files := []string{uiNftDropInPath, s.Cfg.StatePath}
+		s.Rollback.Begin(reason, time.Duration(s.Cfg.RollbackSeconds)*time.Second, files, func() {
+			_ = s.Store.Reload()
+			_ = s.reloadFirewallAndAux(s.Store.Get())
+		})
+	}
 
 	var fw config.FirewallState
 	var lan config.LANState

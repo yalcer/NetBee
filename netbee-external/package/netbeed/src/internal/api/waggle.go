@@ -489,7 +489,7 @@ func (b *serverWaggleBridge) ExecAction(ctx context.Context, act config.WaggleAc
 		if err != nil {
 			return "", err
 		}
-		if err := s.mutateAndApplyFirewall("Waggle Action: "+act.Type, func(fw *config.FirewallState) error {
+		if err := s.mutateAndApplyFirewallNoRollback("Waggle Action: "+act.Type, func(fw *config.FirewallState) error {
 			next := make([]config.FirewallRule, 0, len(fw.CustomRules)+1)
 			for _, r := range fw.CustomRules {
 				if r.ID == ruleID {
@@ -759,7 +759,7 @@ func (b *serverWaggleBridge) ExecAction(ctx context.Context, act config.WaggleAc
 		if dryRun {
 			return fmt.Sprintf("Would set firewall rule %s enabled=%v", ruleID, enabled), nil
 		}
-		if err := s.mutateAndApplyFirewall("Waggle Action: rule toggle "+ruleID, func(fw *config.FirewallState) error {
+		if err := s.mutateAndApplyFirewallNoRollback("Waggle Action: rule toggle "+ruleID, func(fw *config.FirewallState) error {
 			for i := range fw.CustomRules {
 				if fw.CustomRules[i].ID == ruleID {
 					fw.CustomRules[i].Enabled = enabled
@@ -781,7 +781,7 @@ func (b *serverWaggleBridge) ExecAction(ctx context.Context, act config.WaggleAc
 		if dryRun {
 			return fmt.Sprintf("Would set port forward %s enabled=%v", pfID, enabled), nil
 		}
-		if err := s.mutateAndApplyFirewall("Waggle Action: port forward toggle "+pfID, func(fw *config.FirewallState) error {
+		if err := s.mutateAndApplyFirewallNoRollback("Waggle Action: port forward toggle "+pfID, func(fw *config.FirewallState) error {
 			for i := range fw.PortForwards {
 				if fw.PortForwards[i].ID == pfID {
 					fw.PortForwards[i].Enabled = enabled
