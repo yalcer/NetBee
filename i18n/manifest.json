@@ -20,6 +20,38 @@
       ]
     },
     {
+      "code": "es",
+      "name": "Spanish",
+      "native_name": "Español",
+      "dir": "ltr",
+      "version": "0.5.0-r1",
+      "min_os_version": "0.5.0",
+      "translated_keys": 3708,
+      "coverage": 100,
+      "bytes": 279788,
+      "sha256": "04eacdb872d4e88132da2179cc41854ba3b9e99e51374fdd007e53e9177c53f8",
+      "file": "es.json",
+      "authors": [
+        "NetBee contributors"
+      ]
+    },
+    {
+      "code": "fr",
+      "name": "French",
+      "native_name": "Français",
+      "dir": "ltr",
+      "version": "0.5.0-r1",
+      "min_os_version": "0.5.0",
+      "translated_keys": 3708,
+      "coverage": 100,
+      "bytes": 286496,
+      "sha256": "ac4e348b38a71add6223891e32e4b35940c55f96a1542dbe2a2282cf916ad134",
+      "file": "fr.json",
+      "authors": [
+        "NetBee contributors"
+      ]
+    },
+    {
       "code": "ja",
       "name": "Japanese",
       "native_name": "日本語",
