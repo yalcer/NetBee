@@ -710,7 +710,6 @@
     var wgRes = payload.wgRes;
     var ntpRes = payload.ntpRes;
     var sshRes = payload.sshRes;
-    var cronRes = payload.cronRes;
     var sysctlRes = payload.sysctlRes;
     var tlsRes = payload.tlsRes;
     var usersRes = payload.usersRes;
@@ -1199,14 +1198,6 @@
           if (Array.isArray(tzRes.timezones) && tzRes.timezones.length) {
             st.general.availableTimezones = tzRes.timezones;
           }
-        }
-        if (cronRes) {
-          st.cron = {
-            crondRunning: Boolean(cronRes.crond_running),
-            systemJobs: Array.isArray(cronRes.system_jobs) ? cronRes.system_jobs : [],
-            jobs: Array.isArray(cronRes.jobs) ? cronRes.jobs : [],
-            supportedActions: Array.isArray(cronRes.supported_actions) ? cronRes.supported_actions : []
-          };
         }
         if (sysctlRes && sysctlRes.config) {
           var sc = sysctlRes.config;
@@ -1752,7 +1743,6 @@
           return Promise.all([
             safeGet('/services/ntp'),
             safeGet('/system/timezones'),
-            safeGet('/services/cron'),
             safeGet('/system/sysctl'),
             safeGet('/system/rclocal'),
             safeGet('/system/watchdog')
@@ -1763,10 +1753,9 @@
                 {
                   ntpRes: r[0],
                   tzRes: r[1],
-                  cronRes: r[2],
-                  sysctlRes: r[3],
-                  rcLocalRes: r[4],
-                  watchdogRes: r[5]
+                  sysctlRes: r[2],
+                  rcLocalRes: r[3],
+                  watchdogRes: r[4]
                 },
                 'domain-settings'
               )
@@ -1816,7 +1805,7 @@
       safeGet('/vpn/wireguard'),
       safeGet('/services/ntp'),
       safeGet('/services/ssh'),
-      safeGet('/services/cron'),
+      Promise.resolve(null),
       safeGet('/system/sysctl'),
       safeGet('/system/tls'),
       safeGet('/system/users'),
@@ -1857,7 +1846,6 @@
           wgRes: res[10],
           ntpRes: res[11],
           sshRes: res[12],
-          cronRes: res[13],
           sysctlRes: res[14],
           tlsRes: res[15],
           usersRes: res[16],
@@ -4576,7 +4564,6 @@
             daemons: clone(st.daemons),
             rcLocal: st.rcLocal || '',
             watchdog: clone(st.watchdog || {}),
-            cron: clone(st.cron),
             sysctl: clone(st.sysctl)
           };
         });
@@ -4695,28 +4682,6 @@
           }
           return res;
         });
-      },
-
-      addCronJob: function (job) {
-        return Hive.api.request('/services/cron', { method: 'POST', body: job }).then(function (res) {
-          return refreshDomain('settings').then(function () { return res; });
-        });
-      },
-
-      updateCronJob: function (id, job) {
-        return Hive.api.request('/services/cron/' + encodeURIComponent(id), { method: 'PUT', body: job }).then(function (res) {
-          return refreshDomain('settings').then(function () { return res; });
-        });
-      },
-
-      deleteCronJob: function (id) {
-        return Hive.api.request('/services/cron/' + encodeURIComponent(id), { method: 'DELETE' }).then(function (res) {
-          return refreshDomain('settings').then(function () { return res; });
-        });
-      },
-
-      runCronJob: function (id) {
-        return Hive.api.request('/services/cron/' + encodeURIComponent(id) + '/run', { method: 'POST' });
       },
 
       saveSysctl: function (cfg) {
@@ -5703,6 +5668,55 @@
       deletePack: function (code) {
         return Hive.api.request('/i18n/pack/' + encodeURIComponent(code), {
           method: 'DELETE'
+        });
+      }
+    },
+
+    waggle: {
+      getCatalog: function () {
+        return Hive.api.request('/waggle/catalog');
+      },
+      getRules: function () {
+        return Hive.api.request('/waggle/rules');
+      },
+      createRule: function (rule) {
+        return Hive.api.request('/waggle/rules', { method: 'POST', body: rule });
+      },
+      updateRule: function (id, rule) {
+        return Hive.api.request('/waggle/rules/' + encodeURIComponent(id), { method: 'PUT', body: rule });
+      },
+      toggleRule: function (id, enabled) {
+        return Hive.api.request('/waggle/rules/' + encodeURIComponent(id) + '/toggle', {
+          method: 'PATCH',
+          body: { enabled: Boolean(enabled) }
+        });
+      },
+      deleteRule: function (id) {
+        return Hive.api.request('/waggle/rules/' + encodeURIComponent(id), { method: 'DELETE' });
+      },
+      runRule: function (id, dryRun) {
+        var qs = dryRun ? '?dry_run=true' : '';
+        return Hive.api.request('/waggle/rules/' + encodeURIComponent(id) + '/run' + qs, {
+          method: 'POST',
+          timeoutMs: 35000
+        });
+      },
+      getRuns: function (opts) {
+        var parts = [];
+        if (opts && opts.ruleId) parts.push('rule_id=' + encodeURIComponent(opts.ruleId));
+        if (opts && opts.status) parts.push('status=' + encodeURIComponent(opts.status));
+        if (opts && opts.limit) parts.push('limit=' + encodeURIComponent(opts.limit));
+        var qs = parts.length ? ('?' + parts.join('&')) : '';
+        return Hive.api.request('/waggle/runs' + qs);
+      },
+      clearRuns: function () {
+        return Hive.api.request('/waggle/runs', { method: 'DELETE' });
+      },
+      testWebhook: function (payload) {
+        return Hive.api.request('/waggle/webhook-test', {
+          method: 'POST',
+          timeoutMs: 18000,
+          body: payload
         });
       }
     },

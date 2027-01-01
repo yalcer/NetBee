@@ -170,13 +170,22 @@
         label: 'System',
         items: [
           {
+            id: 'system-waggle',
+            label: 'Waggle Actions',
+            icon: 'zap',
+            route: '/system/waggle',
+            group: 'System',
+            status: 'active',
+            description: 'Shortcuts-style router automation engine: time schedules, live network/device/VPN triggers, conditions, and multi-step actions.'
+          },
+          {
             id: 'system-settings',
             label: 'General & Services',
             icon: 'sliders-horizontal',
             route: '/system/settings',
             group: 'System',
             status: 'active',
-            description: 'Hostname, timezone, Chrony NTP, system daemons, scheduled cron jobs, watchdog, and DDNS.'
+            description: 'Hostname, timezone, Chrony NTP, system daemons, watchdog, and DDNS.'
           },
           {
             id: 'system-access',
@@ -223,6 +232,7 @@
       '/security/nat': 'assets/js/modules/nat.js',
       '/security/vpn': 'assets/js/modules/vpn.js',
       '/security/adblock': 'assets/js/modules/adblock.js',
+      '/system/waggle': 'assets/js/modules/waggle.js',
       '/system/settings': 'assets/js/modules/settings.js',
       '/system/access': 'assets/js/modules/access.js',
       '/system/firmware': 'assets/js/modules/firmware.js',

@@ -1570,6 +1570,22 @@ body.q-drawer-scroll-lock {
     white-space: normal !important;
     word-break: break-word;
   }
+
+  .q-waggle-rule-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .q-waggle-rule-actions {
+    justify-content: flex-end;
+    padding-top: 8px;
+    border-top: 1px solid var(--q-border-subtle);
+  }
+
+  .q-waggle-recipes-grid {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 @media (max-width: 380px) {

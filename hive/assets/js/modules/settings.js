@@ -13,58 +13,6 @@
   var Hive = (window.Hive = window.Hive || {});
 
 
-  var CRON_SERVICE_TARGETS = [
-    'netbee-dnsd',
-    'netbee-dhcpd',
-    'chronyd',
-    'dhcpcd',
-    'dropbear',
-    'radvd',
-    'vnstatd',
-    'sqm',
-    'nftables',
-    'nft-offload'
-  ];
-
-  var CRON_SCRIPT_TEMPLATES = {
-    health: {
-      name: 'Log Router Temp & Memory',
-      script:
-        '#!/bin/sh\n' +
-        '# Write SoC temperature & free memory to syslog\n' +
-        'TEMP_MC="$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)"\n' +
-        'TEMP_C="$((TEMP_MC / 1000))"\n' +
-        'MEM_AVAIL="$(awk \'/MemAvailable/ {print int($2/1024) "MB"}\' /proc/meminfo 2>/dev/null)"\n' +
-        'logger -t user-task "Health check: SoC=${TEMP_C}C MemAvail=${MEM_AVAIL}"\n' +
-        'echo "SoC=${TEMP_C}C MemAvail=${MEM_AVAIL}"\n'
-    },
-    wol: {
-      name: 'Scheduled Wake-on-LAN',
-      script:
-        '#!/bin/sh\n' +
-        '# Wake a LAN PC by MAC address (replace MAC below)\n' +
-        'TARGET_MAC="AA:BB:CC:DD:EE:FF"\n' +
-        'ether-wake -i eth0 "$TARGET_MAC"\n' +
-        'echo "Sent WoL magic packet to $TARGET_MAC"\n'
-    },
-    webhook: {
-      name: 'HTTPS Heartbeat Ping',
-      script:
-        '#!/bin/sh\n' +
-        '# Ping a healthcheck / webhook endpoint over HTTPS\n' +
-        'URL="https://hc-ping.com/your-uuid-here"\n' +
-        'wget -q -T 10 -O - "$URL"\n'
-    },
-    clean: {
-      name: 'Custom Shell Task',
-      script:
-        '#!/bin/sh\n' +
-        '# POSIX shell script executed by BusyBox crond\n' +
-        'set -e\n' +
-        'echo "Task executed at $(date)"\n'
-    }
-  };
-
   function tr(k, params, fb) {
     return Hive.i18n ? Hive.i18n.t(k, params, fb) : (typeof params === 'string' ? params : (fb || k));
   }
@@ -82,46 +30,12 @@
     i18nCatalog: null,
     i18nFilter: '',
     i18nLoadingCatalog: false,
-    editingCronId: null,
     pendingPowerAction: null,
     stateListener: null
   };
 
   function cleanupDetachedModals() {
-    $('#q-cron-modal, #q-power-modal').modal('hide').remove();
-  }
-
-  function validCronExpr(expr) {
-    var s = $.trim(expr || '');
-    if (!s || /[#;\r\n]/.test(s)) return false;
-    var parts = s.split(/\s+/);
-    if (parts.length !== 5) return false;
-    return parts.every(function (p) { return /^[0-9*,/-]+$/.test(p); });
-  }
-
-  function cronActionDesc(action, fallbackDesc) {
-    switch (action) {
-      case 'custom_script': return tr('settings.cron_act_custom_script', 'Run a custom POSIX shell script');
-      case 'wan_reconnect': return tr('settings.cron_act_wan_reconnect', 'Reconnect WAN (renew DHCP or redial PPPoE/ONT)');
-      case 'firewall_reload': return tr('settings.cron_act_firewall_reload', 'Reload nftables firewall ruleset');
-      case 'sqm_start': return tr('settings.cron_act_sqm_start', 'Enable/restart SQM CAKE traffic shaping');
-      case 'sqm_stop': return tr('settings.cron_act_sqm_stop', 'Stop SQM CAKE and re-enable gigabit flow offload');
-      case 'logs_rotate': return tr('settings.cron_act_logs_rotate', 'Force immediate RAM syslog rotation');
-      case 'conntrack_flush': return tr('settings.cron_act_conntrack_flush', 'Flush active NAT/conntrack session table');
-      case 'service_restart': return tr('settings.cron_act_service_restart', 'Restart a specific managed service');
-      case 'reboot': return tr('settings.cron_act_reboot', 'Reboot the router cleanly');
-      default: return fallbackDesc || action;
-    }
-  }
-
-  function cronTemplateName(key) {
-    switch (key) {
-      case 'health': return tr('settings.cron_tpl_health_name', 'Log Router Temp & Memory');
-      case 'wol': return tr('settings.cron_tpl_wol_name', 'Scheduled Wake-on-LAN');
-      case 'webhook': return tr('settings.cron_tpl_webhook_name', 'HTTPS Heartbeat Ping');
-      case 'clean': return tr('settings.cron_tpl_clean_name', 'Custom Shell Task');
-      default: return '';
-    }
+    $('#q-power-modal').modal('hide').remove();
   }
 
   function svcActionLabel(act) {
@@ -134,160 +48,7 @@
     }
   }
 
-  function renderModalsHtml() {
-    var esc = Hive.format.escapeHtml;
-    var actions = (state.data && state.data.cron && state.data.cron.supportedActions) || [];
-    if (!actions.length) {
-      actions = [
-        { action: 'custom_script', needs_target: false },
-        { action: 'wan_reconnect', needs_target: false },
-        { action: 'firewall_reload', needs_target: false },
-        { action: 'sqm_start', needs_target: false },
-        { action: 'sqm_stop', needs_target: false },
-        { action: 'logs_rotate', needs_target: false },
-        { action: 'conntrack_flush', needs_target: false },
-        { action: 'service_restart', needs_target: true },
-        { action: 'reboot', needs_target: false }
-      ];
-    }
-
-    var actionMenu = actions
-      .map(function (a) {
-        return '<div class="item" data-value="' + esc(a.action) + '"><span class="q-mono">' + esc(a.action) + '</span> — ' + esc(cronActionDesc(a.action, a.description)) + '</div>';
-      })
-      .join('');
-
-    var targetMenu = CRON_SERVICE_TARGETS
-      .map(function (svc) {
-        return '<div class="item" data-value="' + esc(svc) + '"><span class="q-mono">' + esc(svc) + '</span></div>';
-      })
-      .join('');
-
-    return (
-      // Scheduled Task (Cron) Modal
-      '<div class="ui small modal" id="q-cron-modal" role="dialog" aria-labelledby="q-cron-title">' +
-      '  <div class="header">' +
-      '    <span class="q-modal-header-title" id="q-cron-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span id="q-cron-heading">' + esc(tr('settings.cron_modal_add_title', 'Add Scheduled Task')) + '</span></span>' +
-      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
-      '  </div>' +
-      '  <div class="content">' +
-      '    <form class="ui form" id="q-cron-form" novalidate>' +
-      '      <div class="field required" id="q-cron-name-field">' +
-      '        <label for="q-cron-name">' + esc(tr('settings.col_task_name', 'Task Name')) + '</label>' +
-      '        <input id="q-cron-name" type="text" placeholder="' + esc(tr('settings.cron_name_placeholder', 'Nightly PPPoE Reconnect')) + '">' +
-      '        <span class="q-field-error" id="q-cron-name-err" hidden>' + esc(tr('settings.cron_name_err', 'Enter a safe task name (1–64 chars).')) + '</span>' +
-      '      </div>' +
-      '      <div class="q-cron-builder">' +
-      '        <div class="q-cron-builder-head">' +
-      '          <strong style="font-size:13px;color:var(--q-text);">' + esc(tr('settings.cron_builder_title', 'Schedule Builder')) + '</strong>' +
-      '          <div style="display:flex;gap:5px;flex-wrap:wrap;">' +
-      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 4 * * *">' + esc(tr('settings.cron_preset_daily_04', 'Daily 04:00')) + '</button>' +
-      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 4 * * 0">' + esc(tr('settings.cron_preset_sun_04', 'Sun 04:00')) + '</button>' +
-      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="*/30 * * * *">' + esc(tr('settings.cron_preset_30m', 'Every 30m')) + '</button>' +
-      '            <button type="button" class="ui mini basic button q-cron-preset" data-expr="0 */6 * * *">' + esc(tr('settings.cron_preset_6h', 'Every 6h')) + '</button>' +
-      '          </div>' +
-      '        </div>' +
-      '        <div class="two fields" style="margin-bottom:8px;">' +
-      '          <div class="field" style="margin-bottom:0;">' +
-      '            <label>' + esc(tr('settings.cron_repeat_freq', 'Repeat Frequency')) + '</label>' +
-      '            <div class="ui fluid selection dropdown" id="q-cron-freq-dd" data-q-manual-init>' +
-      '              <input type="hidden" id="q-cron-freq" value="daily"><i class="dropdown icon"></i><div class="text">' + esc(tr('settings.cron_freq_daily', 'Daily')) + '</div>' +
-      '              <div class="menu">' +
-      '                <div class="item" data-value="every_minutes">' + esc(tr('settings.cron_freq_every_minutes', 'Every N Minutes')) + '</div>' +
-      '                <div class="item" data-value="hourly">' + esc(tr('settings.cron_freq_hourly', 'Hourly')) + '</div>' +
-      '                <div class="item" data-value="every_hours">' + esc(tr('settings.cron_freq_every_hours', 'Every N Hours')) + '</div>' +
-      '                <div class="item" data-value="daily">' + esc(tr('settings.cron_freq_daily', 'Daily')) + '</div>' +
-      '                <div class="item" data-value="weekly">' + esc(tr('settings.cron_freq_weekly', 'Weekly (Select Days)')) + '</div>' +
-      '                <div class="item" data-value="monthly">' + esc(tr('settings.cron_freq_monthly', 'Monthly (Day of Month)')) + '</div>' +
-      '                <div class="item" data-value="custom">' + esc(tr('settings.cron_freq_custom', 'Custom Cron Expression')) + '</div>' +
-      '              </div>' +
-      '            </div>' +
-      '          </div>' +
-      '          <div class="field" id="q-cron-time-wrap" style="margin-bottom:0;">' +
-      '            <label for="q-cron-time">' + esc(tr('settings.cron_run_time', 'Run Time (24h)')) + '</label>' +
-      '            <input id="q-cron-time" type="time" class="q-mono" value="04:00">' +
-      '          </div>' +
-      '          <div class="field" id="q-cron-min-int-wrap" style="margin-bottom:0;" hidden>' +
-      '            <label for="q-cron-min-int">' + esc(tr('settings.cron_interval_min', 'Interval (Minutes, 1–59)')) + '</label>' +
-      '            <input id="q-cron-min-int" type="number" class="q-mono" min="1" max="59" value="30">' +
-      '          </div>' +
-      '          <div class="field" id="q-cron-hr-int-wrap" style="margin-bottom:0;" hidden>' +
-      '            <label for="q-cron-hr-int">' + esc(tr('settings.cron_every_hours', 'Every N Hours (1–23)')) + '</label>' +
-      '            <input id="q-cron-hr-int" type="number" class="q-mono" min="1" max="23" value="6">' +
-      '          </div>' +
-      '          <div class="field" id="q-cron-at-min-wrap" style="margin-bottom:0;" hidden>' +
-      '            <label for="q-cron-at-min">' + esc(tr('settings.cron_at_minute', 'At Minute (0–59)')) + '</label>' +
-      '            <input id="q-cron-at-min" type="number" class="q-mono" min="0" max="59" value="0">' +
-      '          </div>' +
-      '        </div>' +
-      '        <div class="field" id="q-cron-days-wrap" style="margin-bottom:8px;" hidden>' +
-      '          <label>' + esc(tr('settings.cron_days_of_week', 'Days of Week')) + '</label>' +
-      '          <div class="q-weekday-row" id="q-cron-weekdays">' +
-      '            <span class="q-weekday-chip" data-dow="1" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_mon', 'Mon')) + '</span>' +
-      '            <span class="q-weekday-chip" data-dow="2" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_tue', 'Tue')) + '</span>' +
-      '            <span class="q-weekday-chip" data-dow="3" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_wed', 'Wed')) + '</span>' +
-      '            <span class="q-weekday-chip" data-dow="4" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_thu', 'Thu')) + '</span>' +
-      '            <span class="q-weekday-chip" data-dow="5" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_fri', 'Fri')) + '</span>' +
-      '            <span class="q-weekday-chip" data-dow="6" tabindex="0" role="checkbox" aria-checked="false">' + esc(tr('common.day_sat', 'Sat')) + '</span>' +
-      '            <span class="q-weekday-chip is-active" data-dow="0" tabindex="0" role="checkbox" aria-checked="true">' + esc(tr('common.day_sun', 'Sun')) + '</span>' +
-      '          </div>' +
-      '        </div>' +
-      '        <div class="field" id="q-cron-dom-wrap" style="margin-bottom:8px;" hidden>' +
-      '          <label for="q-cron-dom">' + esc(tr('settings.cron_day_of_month', 'Day of Month (1–28)')) + '</label>' +
-      '          <input id="q-cron-dom" type="number" class="q-mono" min="1" max="28" value="1" style="max-width:140px;">' +
-      '        </div>' +
-      '        <div class="field required" id="q-cron-sched-field" style="margin-bottom:0;" hidden>' +
-      '          <label for="q-cron-sched">' + esc(tr('settings.cron_custom_expr_label', 'Custom 5-Field Cron (min hour dom mon dow)')) + '</label>' +
-      '          <input id="q-cron-sched" type="text" class="q-mono" value="0 4 * * *" placeholder="0 4 * * *">' +
-      '          <span class="q-field-error" id="q-cron-sched-err" hidden>' + esc(tr('settings.cron_sched_err', 'Enter a valid 5-field cron expression, e.g. 0 4 * * *.')) + '</span>' +
-      '        </div>' +
-      '        <div class="q-cron-preview">' +
-      '          <span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="calendar-clock" class="q-icon q-icon-sm q-text-accent"></i><strong id="q-cron-preview-text">' + esc(tr('settings.cron_desc_daily', { time: '04:00' }, 'Every day at {time}')) + '</strong></span>' +
-      '          <code class="q-mono q-text-muted" id="q-cron-preview-expr">0 4 * * *</code>' +
-      '        </div>' +
-      '      </div>' +
-      '      <div class="two fields">' +
-      '        <div class="field">' +
-      '          <label>' + esc(tr('settings.cron_task_action', 'Task Action')) + '</label>' +
-      '          <div class="ui fluid selection dropdown" id="q-cron-action-dd" data-q-manual-init>' +
-      '            <input type="hidden" id="q-cron-action" value="wan_reconnect"><i class="dropdown icon"></i><div class="text">wan_reconnect</div>' +
-      '            <div class="menu">' + actionMenu + '</div>' +
-      '          </div>' +
-      '        </div>' +
-      '        <div class="field" id="q-cron-target-wrap">' +
-      '          <label>' + esc(tr('settings.cron_target_service', 'Target Service (for service_restart)')) + '</label>' +
-      '          <div class="ui fluid selection dropdown" id="q-cron-target-dd">' +
-      '            <input type="hidden" id="q-cron-target" value="netbee-dnsd"><i class="dropdown icon"></i><div class="text">netbee-dnsd</div>' +
-      '            <div class="menu">' + targetMenu + '</div>' +
-      '          </div>' +
-      '        </div>' +
-      '      </div>' +
-      '      <div class="field required" id="q-cron-script-wrap" hidden>' +
-      '        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">' +
-      '          <label for="q-cron-script" style="margin:0;">' + esc(tr('settings.cron_custom_script_label', 'Custom POSIX Shell Script')) + ' (<span class="q-mono">/bin/sh</span>)</label>' +
-      '          <div style="display:flex;gap:5px;flex-wrap:wrap;">' +
-      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="health">' + esc(tr('settings.cron_tpl_health', 'Temp & RAM Log')) + '</button>' +
-      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="wol">' + esc(tr('settings.cron_tpl_wol', 'Wake-on-LAN')) + '</button>' +
-      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="webhook">' + esc(tr('settings.cron_tpl_webhook', 'HTTPS Ping')) + '</button>' +
-      '            <button type="button" class="ui mini basic button q-cron-tpl-btn" data-tpl="clean">' + esc(tr('settings.cron_tpl_clean', 'Blank Template')) + '</button>' +
-      '          </div>' +
-      '        </div>' +
-      '        <textarea id="q-cron-script" rows="8" class="q-mono" spellcheck="false" placeholder="#!/bin/sh&#10;echo &quot;Hello from NetBee&quot;"></textarea>' +
-      '        <span class="q-field-error" id="q-cron-script-err" hidden>' + esc(tr('settings.cron_script_err', 'Enter a non-empty POSIX shell script (max 16 KB).')) + '</span>' +
-      '        <div class="q-field-hint">' + esc(tr('settings.cron_script_hint', 'Validated automatically with /bin/sh -n on save, stored persistently in /etc/netbee/scripts/, and preserved across OTA upgrades & backups.')) + '</div>' +
-      '      </div>' +
-      '      <div class="field" style="margin-bottom:0;">' +
-      '        <div class="ui toggle checkbox" id="q-cron-enabled-chk"><input type="checkbox" id="q-cron-enabled" checked><label for="q-cron-enabled">' + esc(tr('settings.cron_enabled_label', 'Schedule enabled')) + '</label></div>' +
-      '      </div>' +
-      '    </form>' +
-      '  </div>' +
-      '  <div class="actions">' +
-      '    <button type="button" class="ui secondary cancel button">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
-      '    <button type="button" class="ui primary button" id="q-cron-save-btn">' + esc(tr('settings.cron_save_btn', 'Save Schedule')) + '</button>' +
-      '  </div>' +
-      '</div>'
-    );
-  }
+  function renderModalsHtml() { return ""; }
 
   function syncWatchdogRebootField(act) {
     var val = String(act || $('#q-wd-action').val() || 'wan_reconnect');
@@ -547,7 +308,6 @@
     var fmt = Hive.format;
 
     state.$root.find('[data-set-count="daemons"]').text((d.daemons || []).length);
-    state.$root.find('[data-set-count="cron"]').text((d.cron && d.cron.jobs ? d.cron.jobs.length : 0));
 
     // Tab 1: General Identity & Chrony NTP
     var $genForm = state.$root.find('#q-set-general-form');
@@ -677,43 +437,7 @@
       $rcEditor.val(d.rcLocal || '#!/bin/sh\n# Custom startup commands executed at the end of system boot\nexit 0\n');
     }
 
-    // Tab 3: Scheduled Tasks (crond)
-    var cron = d.cron || { crondRunning: false, systemJobs: [], jobs: [] };
-    state.$root.find('#q-cron-daemon-badge')
-      .attr('class', 'ui label q-mono ' + (cron.crondRunning ? 'q-status-success' : 'q-status-warning'))
-      .text(cron.crondRunning ? tr('settings.crond_running', 'crond Running') : tr('settings.crond_standby', 'crond Standby'));
-
-    var cronRows = (cron.jobs || [])
-      .map(function (j) {
-        var isScript = j.action === 'custom_script';
-        var actDesc = isScript ? tr('settings.cron_custom_script', 'Custom Script') : (j.action + (j.target ? ' (' + j.target + ')' : ''));
-        var scriptLines = isScript && j.script ? j.script.trim().split('\n').length : 0;
-        var actSub = isScript ? ('<span class="q-rule-desc q-mono">/bin/sh · ' + esc(tn('settings.cron_script_lines', scriptLines, null, '{count} line', '{count} lines')) + '</span>') : '';
-        var humanSched = describeCronExpr(j.schedule);
-        var canRunNow = j.action !== 'reboot';
-        return (
-          '<tr class="' + (j.enabled ? '' : 'q-rule-disabled') + '">' +
-          '  <td><strong>' + esc(j.name) + '</strong><span class="q-rule-desc q-mono">' + esc(j.id) + '</span></td>' +
-          '  <td><strong>' + esc(humanSched) + '</strong><span class="q-rule-desc q-mono">' + esc(j.schedule) + '</span></td>' +
-          '  <td><span class="ui label q-badge-square q-mono' + (isScript ? ' q-status-info' : '') + '">' + esc(actDesc) + '</span>' + actSub + '</td>' +
-          '  <td><span class="ui label ' + (j.enabled ? 'q-status-success' : '') + '">' + esc(j.enabled ? tr('common.enabled', 'Enabled') : tr('common.disabled', 'Disabled')) + '</span></td>' +
-          '  <td><div class="q-row-actions">' +
-          (canRunNow ? '    <button type="button" class="ui mini icon button q-btn-ghost q-cron-run-btn" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '" title="' + esc(tr('settings.cron_run_tip', 'Run task now')) + '" aria-label="' + esc(tr('settings.cron_run_aria', { name: j.name }, 'Run scheduled task {name} now')) + '"><i data-lucide="play" class="q-icon q-icon-sm q-text-success"></i></button>' : '') +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-cron-edit-btn" data-id="' + esc(j.id) + '" title="' + esc(tr('settings.cron_edit_tip', 'Edit task')) + '" aria-label="' + esc(tr('settings.cron_edit_aria', { name: j.name }, 'Edit scheduled task {name}')) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-cron-del-btn" data-id="' + esc(j.id) + '" data-name="' + esc(j.name) + '" title="' + esc(tr('settings.cron_del_tip', 'Delete task')) + '" aria-label="' + esc(tr('settings.cron_del_aria', { name: j.name }, 'Delete scheduled task {name}')) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
-          '  </div></td>' +
-          '</tr>'
-        );
-      })
-      .join('');
-    state.$root.find('#q-cron-tbody').html(
-      cronRows ||
-      '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--q-text-muted);">' +
-      esc(tr('settings.cron_empty', { button: tr('settings.add_task', 'Add Task') }, 'No scheduled tasks yet. Click "{button}" to schedule built-in router actions or your own shell scripts.')) +
-      '</td></tr>'
-    );
-
-    // Tab 4: Connectivity Watchdog (Watchcat)
+    // Tab 3: Connectivity Watchdog (Watchcat)
     var wd = d.watchdog || {};
     var wdc = wd.config || { enabled: false, targets: ['1.1.1.1', '8.8.8.8'], intervalSec: 30, failThreshold: 6, action: 'wan_reconnect', rebootAfterChecks: 20 };
     var wds = wd.status || { online: true, consecutiveFailures: 0, recoveriesCount: 0 };
@@ -762,265 +486,6 @@
     renderDdnsSection();
 
     if (Hive.icons) Hive.icons.render();
-  }
-
-  function cronDowName(d) {
-    switch (String(d)) {
-      case '0':
-      case '7': return tr('common.day_sun', 'Sun');
-      case '1': return tr('common.day_mon', 'Mon');
-      case '2': return tr('common.day_tue', 'Tue');
-      case '3': return tr('common.day_wed', 'Wed');
-      case '4': return tr('common.day_thu', 'Thu');
-      case '5': return tr('common.day_fri', 'Fri');
-      case '6': return tr('common.day_sat', 'Sat');
-      default: return String(d);
-    }
-  }
-
-  function pad2(n) {
-    var num = Math.max(0, Math.floor(Number(n) || 0));
-    return num < 10 ? ('0' + num) : String(num);
-  }
-
-  function describeCronExpr(expr) {
-    var parts = String(expr || '').trim().split(/\s+/);
-    if (parts.length !== 5) return tr('settings.cron_desc_custom', 'Custom cron schedule');
-    var m = parts[0], h = parts[1], dom = parts[2], mon = parts[3], dow = parts[4];
-    var mInt = /^\d{1,2}$/.test(m) ? Number(m) : -1;
-    var hInt = /^\d{1,2}$/.test(h) ? Number(h) : -1;
-    if (/^\*\/\d+$/.test(m) && h === '*' && dom === '*' && mon === '*' && dow === '*') {
-      var stepM = Number(m.slice(2));
-      return tn('settings.cron_desc_every_min', stepM, null, 'Every minute', 'Every {count} minutes');
-    }
-    if (mInt >= 0 && h === '*' && dom === '*' && mon === '*' && dow === '*') {
-      return tr('settings.cron_desc_hourly', { min: pad2(mInt) }, 'Hourly at :{min}');
-    }
-    if (mInt >= 0 && /^\*\/\d+$/.test(h) && dom === '*' && mon === '*' && dow === '*') {
-      var stepH = Number(h.slice(2));
-      return tn('settings.cron_desc_every_hours', stepH, { min: pad2(mInt) }, 'Every {count} hour at :{min}', 'Every {count} hours at :{min}');
-    }
-    if (mInt >= 0 && hInt >= 0 && dom === '*' && mon === '*' && dow === '*') {
-      return tr('settings.cron_desc_daily', { time: pad2(hInt) + ':' + pad2(mInt) }, 'Every day at {time}');
-    }
-    if (mInt >= 0 && hInt >= 0 && dom === '*' && mon === '*' && /^[0-7](,[0-7])*$/.test(dow)) {
-      var labels = dow.split(',').map(cronDowName);
-      return tr('settings.cron_desc_weekly', { days: labels.join(', '), time: pad2(hInt) + ':' + pad2(mInt) }, 'Every {days} at {time}');
-    }
-    if (mInt >= 0 && hInt >= 0 && /^\d{1,2}$/.test(dom) && mon === '*' && dow === '*') {
-      return tr('settings.cron_desc_monthly', { day: Number(dom), time: pad2(hInt) + ':' + pad2(mInt) }, 'Monthly on day {day} at {time}');
-    }
-    return tr('settings.cron_desc_custom', 'Custom cron schedule');
-  }
-
-  function setCronDowChips(dows) {
-    var set = {};
-    (dows || []).forEach(function (d) { set[String(d === '7' ? '0' : d)] = true; });
-    $('#q-cron-weekdays .q-weekday-chip').each(function () {
-      var $c = $(this);
-      var on = Boolean(set[$c.attr('data-dow')]);
-      $c.toggleClass('is-active', on).attr('aria-checked', String(on));
-    });
-  }
-
-  function readCronDowChips() {
-    var out = [];
-    $('#q-cron-weekdays .q-weekday-chip.is-active').each(function () {
-      out.push($(this).attr('data-dow'));
-    });
-    return out;
-  }
-
-  function syncCronBuilderVisibility(freq) {
-    var f = String(freq || $('#q-cron-freq').val() || 'daily');
-    $('#q-cron-time-wrap').prop('hidden', !(f === 'daily' || f === 'weekly' || f === 'monthly'));
-    $('#q-cron-min-int-wrap').prop('hidden', f !== 'every_minutes');
-    $('#q-cron-hr-int-wrap').prop('hidden', f !== 'every_hours');
-    $('#q-cron-at-min-wrap').prop('hidden', f !== 'hourly');
-    $('#q-cron-days-wrap').prop('hidden', f !== 'weekly');
-    $('#q-cron-dom-wrap').prop('hidden', f !== 'monthly');
-    $('#q-cron-sched-field').prop('hidden', f !== 'custom');
-  }
-
-  function updateCronFromBuilder() {
-    var f = String($('#q-cron-freq').val() || 'daily');
-    syncCronBuilderVisibility(f);
-    var expr = '';
-    if (f === 'custom') {
-      expr = $.trim($('#q-cron-sched').val()).replace(/\s+/g, ' ');
-    } else if (f === 'every_minutes') {
-      var stepM = Math.max(1, Math.min(59, Math.round(Number($('#q-cron-min-int').val()) || 30)));
-      expr = '*/' + stepM + ' * * * *';
-    } else if (f === 'hourly') {
-      var atM = Math.max(0, Math.min(59, Math.round(Number($('#q-cron-at-min').val()) || 0)));
-      expr = atM + ' * * * *';
-    } else if (f === 'every_hours') {
-      var stepH = Math.max(1, Math.min(23, Math.round(Number($('#q-cron-hr-int').val()) || 6)));
-      expr = '0 */' + stepH + ' * * *';
-    } else {
-      var tVal = String($('#q-cron-time').val() || '04:00');
-      var tp = tVal.split(':');
-      var hh = Math.max(0, Math.min(23, Number(tp[0]) || 0));
-      var mm = Math.max(0, Math.min(59, Number(tp[1]) || 0));
-      if (f === 'daily') {
-        expr = mm + ' ' + hh + ' * * *';
-      } else if (f === 'weekly') {
-        var dows = readCronDowChips();
-        if (!dows.length) {
-          dows = ['0'];
-          setCronDowChips(dows);
-        }
-        expr = mm + ' ' + hh + ' * * ' + dows.join(',');
-      } else if (f === 'monthly') {
-        var dom = Math.max(1, Math.min(28, Math.round(Number($('#q-cron-dom').val()) || 1)));
-        expr = mm + ' ' + hh + ' ' + dom + ' * *';
-      }
-    }
-    if (f !== 'custom') {
-      $('#q-cron-sched').val(expr);
-    }
-    $('#q-cron-preview-text').text(describeCronExpr(expr));
-    $('#q-cron-preview-expr').text(expr || '—');
-  }
-
-  function applyCronToBuilder(expr) {
-    var clean = String(expr || '0 4 * * *').trim().replace(/\s+/g, ' ');
-    var parts = clean.split(' ');
-    var mode = 'custom';
-    if (parts.length === 5) {
-      var m = parts[0], h = parts[1], dom = parts[2], mon = parts[3], dow = parts[4];
-      var mInt = /^\d{1,2}$/.test(m) ? Number(m) : -1;
-      var hInt = /^\d{1,2}$/.test(h) ? Number(h) : -1;
-      if (/^\*\/\d+$/.test(m) && h === '*' && dom === '*' && mon === '*' && dow === '*') {
-        mode = 'every_minutes';
-        $('#q-cron-min-int').val(Math.max(1, Math.min(59, Number(m.slice(2)) || 30)));
-      } else if (mInt >= 0 && h === '*' && dom === '*' && mon === '*' && dow === '*') {
-        mode = 'hourly';
-        $('#q-cron-at-min').val(mInt);
-      } else if (m === '0' && /^\*\/\d+$/.test(h) && dom === '*' && mon === '*' && dow === '*') {
-        mode = 'every_hours';
-        $('#q-cron-hr-int').val(Math.max(1, Math.min(23, Number(h.slice(2)) || 6)));
-      } else if (mInt >= 0 && hInt >= 0 && dom === '*' && mon === '*' && dow === '*') {
-        mode = 'daily';
-        $('#q-cron-time').val(pad2(hInt) + ':' + pad2(mInt));
-      } else if (mInt >= 0 && hInt >= 0 && dom === '*' && mon === '*' && /^[0-7](,[0-7])*$/.test(dow)) {
-        mode = 'weekly';
-        $('#q-cron-time').val(pad2(hInt) + ':' + pad2(mInt));
-        setCronDowChips(dow.split(','));
-      } else if (mInt >= 0 && hInt >= 0 && /^\d{1,2}$/.test(dom) && Number(dom) >= 1 && Number(dom) <= 28 && mon === '*' && dow === '*') {
-        mode = 'monthly';
-        $('#q-cron-time').val(pad2(hInt) + ':' + pad2(mInt));
-        $('#q-cron-dom').val(Number(dom));
-      }
-    }
-    $('#q-cron-sched').val(clean);
-    $('#q-cron-freq-dd')
-      .dropdown({ onChange: function () { updateCronFromBuilder(); } })
-      .dropdown('set selected', mode);
-    syncCronBuilderVisibility(mode);
-    $('#q-cron-preview-text').text(describeCronExpr(clean));
-    $('#q-cron-preview-expr').text(clean);
-  }
-
-  function syncCronTargetField(act) {
-    var val = String(act || $('#q-cron-action').val() || '');
-    var needsTarget = val === 'service_restart';
-    var isCustom = val === 'custom_script';
-    $('#q-cron-target-dd').toggleClass('disabled', !needsTarget);
-    $('#q-cron-target-wrap').prop('hidden', isCustom);
-    $('#q-cron-script-wrap').prop('hidden', !isCustom);
-    if (isCustom && !$.trim($('#q-cron-script').val())) {
-      $('#q-cron-script').val(CRON_SCRIPT_TEMPLATES.clean.script);
-    }
-  }
-
-  function openCronModal(id) {
-    state.editingCronId = id || null;
-    var jobs = (state.data && state.data.cron && state.data.cron.jobs) || [];
-    var j = id ? jobs.find(function (x) { return x.id === id; }) : null;
-
-    $('#q-cron-heading').text(
-      j
-        ? tr('settings.cron_modal_edit_title', { name: j.name }, 'Edit Scheduled Task ({name})')
-        : tr('settings.cron_modal_add_title', 'Add Scheduled Task')
-    );
-    $('#q-cron-name').val(j ? j.name : '');
-    applyCronToBuilder(j ? j.schedule : '0 4 * * *');
-    var act = j ? j.action : 'custom_script';
-    $('#q-cron-script').val(j && j.script ? j.script : (act === 'custom_script' ? CRON_SCRIPT_TEMPLATES.clean.script : ''));
-    $('#q-cron-action-dd')
-      .dropdown({ onChange: syncCronTargetField })
-      .dropdown('set selected', act);
-    $('#q-cron-target-dd').dropdown('set selected', j && j.target ? j.target : 'netbee-dnsd');
-    syncCronTargetField(act);
-    $('#q-cron-enabled-chk').checkbox(!j || j.enabled ? 'set checked' : 'set unchecked');
-
-    $('#q-cron-name-field, #q-cron-sched-field, #q-cron-script-wrap').removeClass('error');
-    $('#q-cron-name-err, #q-cron-sched-err, #q-cron-script-err').attr('hidden', true);
-    Hive.ui.openModal('#q-cron-modal');
-    if (Hive.icons) Hive.icons.render($('#q-cron-modal')[0]);
-  }
-
-  function saveCronModal() {
-    updateCronFromBuilder();
-    var name = $.trim($('#q-cron-name').val());
-    var schedule = $.trim($('#q-cron-sched').val()).replace(/\s+/g, ' ');
-    var action = $('#q-cron-action').val() || 'wan_reconnect';
-    var target = action === 'service_restart' ? ($('#q-cron-target').val() || 'netbee-dnsd') : '';
-    var script = action === 'custom_script' ? ($('#q-cron-script').val() || '') : '';
-    var enabled = $('#q-cron-enabled').is(':checked');
-
-    var ok = true;
-    $('#q-cron-name-field, #q-cron-sched-field, #q-cron-script-wrap').removeClass('error');
-    $('#q-cron-name-err, #q-cron-sched-err, #q-cron-script-err').attr('hidden', true);
-
-    if (!name || name.length > 64 || /[<>&"';`$]/.test(name)) {
-      $('#q-cron-name-field').addClass('error');
-      $('#q-cron-name-err').removeAttr('hidden');
-      ok = false;
-    }
-    if (!validCronExpr(schedule)) {
-      $('#q-cron-sched-field').addClass('error');
-      $('#q-cron-sched-err').removeAttr('hidden');
-      ok = false;
-    }
-    if (action === 'custom_script' && (!$.trim(script) || script.length > 16384)) {
-      $('#q-cron-script-wrap').addClass('error');
-      $('#q-cron-script-err').removeAttr('hidden');
-      ok = false;
-    }
-    if (!ok) return;
-
-    var $btn = $('#q-cron-save-btn');
-    if ($btn.hasClass('loading')) return;
-    $btn.addClass('loading disabled');
-
-    var payload = { name: name, schedule: schedule, action: action, target: target, script: script, enabled: enabled };
-    var req = state.editingCronId
-      ? Hive.services.settings.updateCronJob(state.editingCronId, payload)
-      : Hive.services.settings.addCronJob(payload);
-
-    req
-      .then(function () {
-        $('#q-cron-modal').modal('hide');
-        Hive.ui.notify({
-          title: tr('settings.cron_saved_title', 'Scheduled Task Saved'),
-          message: tr('settings.cron_saved_msg', 'Updated maintenance schedule and reloaded scheduler.'),
-          type: 'success'
-        });
-        loadAndRender();
-      })
-      .catch(function (err) {
-        Hive.ui.notify({
-          title: tr('settings.cron_invalid_title', 'Invalid Schedule'),
-          message: err.message || tr('settings.cron_save_err_msg', 'Failed to save cron job.'),
-          type: 'error',
-          displayTime: 4500
-        });
-      })
-      .finally(function () {
-        $btn.removeClass('loading disabled');
-      });
   }
 
   function saveRcLocalScript(runNow) {
@@ -1086,7 +551,7 @@
         '<div class="q-page-header">' +
         '  <div>' +
         '    <h1 class="q-page-title">' + esc(tr('settings.page_title', 'General & Services')) + '</h1>' +
-        '    <p class="q-page-subtitle">' + esc(tr('settings.page_subtitle', 'Manage router identity, language, NTP time, system services, schedules, watchdog, and DDNS.')) + '</p>' +
+        '    <p class="q-page-subtitle">' + esc(tr('settings.page_subtitle', 'Manage router identity, language, NTP time, system services, watchdog, and DDNS.')) + '</p>' +
         '  </div>' +
         '</div>' +
 
@@ -1095,7 +560,6 @@
         '    <div class="ui secondary pointing menu" data-tab-context="#q-set-tabs-ctx">' +
         '      <a class="item active" data-tab="general">' + esc(tr('settings.tab_general', 'Time & Identity')) + '</a>' +
         '      <a class="item" data-tab="daemons">' + esc(tr('settings.tab_daemons', 'System Daemons')) + ' <span class="ui label q-mono" data-set-count="daemons">0</span></a>' +
-        '      <a class="item" data-tab="cron">' + esc(tr('settings.tab_cron', 'Scheduled Tasks')) + ' <span class="ui label q-mono" data-set-count="cron">0</span></a>' +
         '      <a class="item" data-tab="watchdog">' + esc(tr('settings.tab_watchdog', 'Connectivity Watchdog')) + '</a>' +
         '      <a class="item" data-tab="ddns">' + esc(tr('settings.tab_ddns', 'Dynamic DNS (DDNS)')) + '</a>' +
         '    </div>' +
@@ -1168,28 +632,7 @@
         '    </div>' +
         '  </div>' +
 
-        // Tab 3: Scheduled Tasks
-        '  <div class="ui tab q-tab-plain" data-tab="cron">' +
-        '    <div class="q-card">' +
-        '      <div class="q-card-header">' +
-        '        <div><h2 class="q-card-title">' + esc(tr('settings.cron_title', 'Automated Maintenance & Custom Scripts')) + '</h2><p class="q-card-subtitle">' + esc(tr('settings.cron_sub', 'Schedule built-in router actions or your own POSIX shell scripts with syntax validation and instant test execution.')) + '</p></div>' +
-        '        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
-        '          <span class="ui label q-mono" id="q-cron-daemon-badge">—</span>' +
-        '          <button type="button" class="ui primary small button" id="q-cron-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>' + esc(tr('settings.add_task', 'Add Task')) + '</span></button>' +
-        '        </div>' +
-        '      </div>' +
-        '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th>' + esc(tr('settings.col_task_name', 'Task Name')) + '</th><th style="width:210px;">' + esc(tr('settings.col_schedule', 'Schedule')) + '</th><th>' + esc(tr('settings.col_action', 'Action')) + '</th><th style="width:100px;">' + esc(tr('common.status', 'Status')) + '</th><th style="width:118px;">' + esc(tr('common.actions', 'Actions')) + '</th></tr></thead><tbody id="q-cron-tbody"></tbody></table></div>' +
-        '      <div id="q-cron-run-panel" style="margin-top:var(--q-space-4);padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);" hidden>' +
-        '        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">' +
-        '          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><strong id="q-cron-run-title">' + esc(tr('settings.cron_run_last_output', 'Last Execution Output')) + '</strong><span class="ui mini label q-mono" id="q-cron-run-badge">—</span></div>' +
-        '          <button type="button" class="ui mini icon button q-btn-ghost" id="q-cron-run-close" aria-label="' + esc(tr('settings.cron_run_hide_aria', 'Hide output')) + '"><i data-lucide="x" class="q-icon q-icon-sm"></i></button>' +
-        '        </div>' +
-        '        <pre class="q-code-block" id="q-cron-run-output" style="max-height:220px;margin:0;"></pre>' +
-        '      </div>' +
-        '    </div>' +
-        '  </div>' +
-
-        // Tab 4: Connectivity Watchdog (Watchcat)
+        // Tab 3: Connectivity Watchdog (Watchcat)
         '  <div class="ui tab q-tab-plain" data-tab="watchdog">' +
         '    <div class="q-kpi-grid q-kpi-grid-3">' +
         '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('settings.wd_kpi_engine', 'Watchdog Engine')) + '</span><span class="q-kpi-icon"><i data-lucide="shield-check" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value" id="q-wd-kpi-state">—</div><div class="q-kpi-sub"><span class="q-mono" id="q-wd-kpi-intv"></span></div></div>' +
@@ -1573,81 +1016,7 @@
       runServiceOp();
     });
 
-    // Tab 3 Cron
-    $container.on('click.qSettings', '#q-cron-add-btn', function () { openCronModal(null); });
-    $container.on('click.qSettings', '.q-cron-edit-btn', function () { openCronModal($(this).attr('data-id')); });
-    $container.on('click.qSettings', '#q-cron-run-close', function () {
-      state.$root.find('#q-cron-run-panel').attr('hidden', true);
-    });
-    $container.on('click.qSettings', '.q-cron-run-btn', function () {
-      var $btn = $(this);
-      if ($btn.hasClass('loading')) return;
-      var id = $btn.attr('data-id');
-      var taskName = $btn.attr('data-name') || id;
-      $btn.addClass('loading disabled');
-      Hive.services.settings
-        .runCronJob(id)
-        .then(function (res) {
-          if (!state.$root) return;
-          var ok = Boolean(res && res.ok);
-          var exitCode = res && res.exit_code !== undefined ? res.exit_code : (ok ? 0 : 1);
-          var durMs = res && res.duration_ms !== undefined ? res.duration_ms : 0;
-          var out = (res && res.output) ? res.output : tr('settings.cron_run_no_output', '(Completed with no stdout/stderr output)');
-          state.$root.find('#q-cron-run-title').text(tr('settings.cron_run_output_title', { name: taskName }, 'Execution Output — {name}'));
-          state.$root.find('#q-cron-run-badge')
-            .attr('class', 'ui mini label q-mono ' + (ok ? 'q-status-success' : 'q-status-danger'))
-            .text(tr('settings.cron_run_exit_badge', { code: exitCode, ms: durMs }, 'Exit {code} · {ms} ms'));
-          state.$root.find('#q-cron-run-output').text(out);
-          state.$root.find('#q-cron-run-panel').removeAttr('hidden');
-          Hive.ui.notify({
-            title: ok ? tr('settings.cron_run_ok_title', 'Task Executed Successfully') : tr('settings.cron_run_warn_title', 'Task Returned Non-Zero Exit'),
-            message: tr('settings.cron_run_done_msg', { name: taskName, code: exitCode, ms: durMs }, '{name} finished with exit code {code} ({ms} ms).'),
-            type: ok ? 'success' : 'warning'
-          });
-        })
-        .catch(function (err) {
-          Hive.ui.notify({
-            title: tr('settings.cron_run_err_title', 'Task Execution Failed'),
-            message: (err && err.message) || tr('settings.cron_run_err_msg', 'Could not execute scheduled task.'),
-            type: 'error',
-            displayTime: 4500
-          });
-        })
-        .finally(function () {
-          if (state.$root) $btn.removeClass('loading disabled');
-        });
-    });
-    $container.on('click.qSettings', '.q-cron-del-btn', function () {
-      var id = $(this).attr('data-id');
-      var taskName = $(this).attr('data-name') || id;
-      Hive.ui.confirm({
-        title: tr('settings.cron_del_confirm_title', 'Delete Scheduled Task?'),
-        message: tr('settings.cron_del_confirm_msg', { name: taskName }, 'Permanently remove scheduled task "{name}"?'),
-        confirmText: tr('settings.cron_del_confirm_btn', 'Delete Task'),
-        danger: true,
-        onConfirm: function () {
-          Hive.services.settings
-            .deleteCronJob(id)
-            .then(function () {
-              Hive.ui.notify({
-                title: tr('settings.cron_deleted_title', 'Scheduled Task Deleted'),
-                message: tr('settings.cron_deleted_msg', { name: taskName }, 'Removed "{name}" from maintenance schedules.'),
-                type: 'warning'
-              });
-              loadAndRender();
-            })
-            .catch(function (err) {
-              Hive.ui.notify({
-                title: tr('settings.cron_del_err_title', 'Delete Failed'),
-                message: err.message || tr('settings.cron_del_err_msg', 'Could not remove task.'),
-                type: 'error'
-              });
-            });
-        }
-      });
-    });
-
-    // Tab 4 Watchdog
+    // Tab 3 Watchdog
     $container.on('click.qSettings', '#q-wd-probe-btn', function () {
       var $btn = $(this);
       if ($btn.hasClass('loading')) return;
@@ -1890,38 +1259,6 @@
         });
     });
 
-
-    $(document).on('click.qSettingsModal', '.q-cron-preset', function () {
-      applyCronToBuilder($(this).attr('data-expr'));
-    });
-    $(document).on('click.qSettingsModal', '.q-cron-tpl-btn', function () {
-      var tplKey = $(this).attr('data-tpl');
-      var tpl = CRON_SCRIPT_TEMPLATES[tplKey];
-      if (!tpl) return;
-      $('#q-cron-script').val(tpl.script);
-      if (!$.trim($('#q-cron-name').val())) {
-        $('#q-cron-name').val(cronTemplateName(tplKey) || tpl.name);
-      }
-      $('#q-cron-script-wrap').removeClass('error');
-      $('#q-cron-script-err').attr('hidden', true);
-    });
-    $(document).on('input.qSettingsModal change.qSettingsModal', '#q-cron-time, #q-cron-min-int, #q-cron-hr-int, #q-cron-at-min, #q-cron-dom, #q-cron-sched', function () {
-      updateCronFromBuilder();
-    });
-    $(document).on('click.qSettingsModal', '#q-cron-weekdays .q-weekday-chip', function () {
-      var $c = $(this);
-      var next = !$c.hasClass('is-active');
-      $c.toggleClass('is-active', next).attr('aria-checked', String(next));
-      updateCronFromBuilder();
-    });
-    $(document).on('keydown.qSettingsModal', '#q-cron-weekdays .q-weekday-chip', function (e) {
-      if (e.key === ' ' || e.key === 'Enter') {
-        e.preventDefault();
-        $(this).trigger('click');
-      }
-    });
-    $(document).on('click.qSettingsModal', '#q-cron-save-btn', saveCronModal);
-    $(document).on('submit.qSettingsModal', '#q-cron-form', function (e) { e.preventDefault(); saveCronModal(); });
 
     $(document).on('click.qSettingsModal', '#q-power-confirm-btn', function () {
       var act = state.pendingPowerAction;
