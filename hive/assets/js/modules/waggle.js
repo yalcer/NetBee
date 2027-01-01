@@ -631,13 +631,40 @@
     $('#q-wg-cron-human').text(describeCronExpr(expr));
   }
 
+  function cleanupDetachedModals() {
+    $('#q-waggle-modal').modal('hide').remove();
+  }
+
+  function renderModalHtml() {
+    var esc = Hive.format.escapeHtml;
+    return (
+      '<div class="ui large modal" id="q-waggle-modal" role="dialog" aria-labelledby="q-wg-modal-title">' +
+      '  <div class="header">' +
+      '    <span class="q-modal-header-title" id="q-wg-modal-title"><i data-lucide="zap" class="q-icon q-text-accent"></i><span id="q-wg-modal-heading">' + esc(tr('waggle.builder_new_title', 'Create New Waggle Automation')) + '</span></span>' +
+      '    <button type="button" class="ui mini icon button q-btn-ghost cancel" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon"></i></button>' +
+      '  </div>' +
+      '  <div class="scrolling content" id="q-waggle-modal-body"></div>' +
+      '  <div class="actions q-waggle-modal-actions">' +
+      '    <div class="q-waggle-modal-actions-left">' +
+      '      <label class="q-waggle-inline-check"><input type="checkbox" id="q-wg-enabled" checked> <strong>' + esc(tr('waggle.field_enabled', 'Automation Enabled')) + '</strong></label>' +
+      '      <label class="q-waggle-inline-check"><span class="q-text-muted" style="font-size:12px;">' + esc(tr('waggle.field_cooldown', 'Cooldown (sec):')) + '</span> <input type="number" id="q-wg-cooldown" class="q-mono" min="0" max="86400" value="0" style="width:76px;padding:4px 8px;"></label>' +
+      '    </div>' +
+      '    <div class="q-waggle-modal-actions-right">' +
+      '      <button type="button" class="ui secondary cancel button" id="q-wg-cancel-btn">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
+      '      <button type="button" class="ui basic button" id="q-wg-dryrun-btn" hidden><i data-lucide="flask-conical" class="q-icon q-icon-sm"></i><span>' + esc(tr('waggle.btn_dry_run', 'Dry Run')) + '</span></button>' +
+      '      <button type="button" class="ui primary button" id="q-wg-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>' + esc(tr('waggle.btn_save', 'Save Automation')) + '</span></button>' +
+      '    </div>' +
+      '  </div>' +
+      '</div>'
+    );
+  }
+
   function renderBuilder() {
-    if (!state.$root) return;
-    var $card = state.$root.find('#q-waggle-editor-card');
-    if (!state.draft) {
-      $card.attr('hidden', true).empty();
-      return;
-    }
+    var $modal = $('#q-waggle-modal');
+    var $body = $('#q-waggle-modal-body');
+    if (!$modal.length || !$body.length || !state.draft) return;
+
+    var prevScroll = $body[0] ? $body[0].scrollTop : 0;
     var d = state.draft;
     var esc = Hive.format.escapeHtml;
     var trigList = (state.catalog && state.catalog.triggers) || [];
@@ -697,14 +724,13 @@
       ? tr('waggle.builder_edit_title', { name: d.name || state.editingId }, 'Edit Automation ({name})')
       : tr('waggle.builder_new_title', 'Create New Waggle Automation');
 
-    $card.html(
-      '<div class="q-card-header">' +
-      '  <div style="min-width:0;flex:1 1 auto;">' +
-      '    <h2 class="q-card-title"><i data-lucide="zap" class="q-icon q-text-accent"></i><span>' + esc(titleText) + '</span></h2>' +
-      '    <p class="q-card-subtitle">' + esc(tr('waggle.builder_sub', 'Compose When → If → Do steps. Test safely with Dry Run before saving.')) + '</p>' +
-      '  </div>' +
-      '  <button type="button" class="ui small icon button q-btn-ghost" id="q-wg-editor-close" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon q-icon-sm"></i></button>' +
-      '</div>' +
+    $('#q-wg-modal-heading').text(titleText);
+    $('#q-wg-enabled').prop('checked', Boolean(d.enabled));
+    $('#q-wg-cooldown').val(d.cooldown_sec || 0);
+    $('#q-wg-dryrun-btn').prop('hidden', !state.editingId);
+
+    $body.html(
+      '<p class="q-text-muted" style="margin:0 0 var(--q-space-3);font-size:12.5px;">' + esc(tr('waggle.builder_sub', 'Compose When → If → Do steps. Test safely with Dry Run before saving.')) + '</p>' +
       '<form class="ui form" id="q-waggle-form" novalidate>' +
       '  <div class="two fields">' +
       '    <div class="field required"><label for="q-wg-name">' + esc(tr('waggle.field_name', 'Automation Name')) + '</label><input id="q-wg-name" type="text" value="' + esc(d.name || '') + '" placeholder="' + esc(tr('waggle.field_name_ph', 'e.g. Bedtime Kids Control')) + '"></div>' +
@@ -742,7 +768,7 @@
       '  </div>' +
 
       // Block 3: DO (Actions Pipeline)
-      '  <div class="q-waggle-block is-do">' +
+      '  <div class="q-waggle-block is-do" style="margin-bottom:0;">' +
       '    <div class="q-waggle-block-head">' +
       '      <span class="q-waggle-phase-badge is-do">' + esc(tr('waggle.phase_do', 'DO')) + '</span>' +
       '      <strong>' + esc(tr('waggle.block_do_title', 'Ordered Action Steps')) + '</strong>' +
@@ -750,25 +776,14 @@
       '    </div>' +
       '    <div id="q-wg-acts-list">' + actHtml + '</div>' +
       '  </div>' +
-
-      '  <div class="q-waggle-builder-footer">' +
-      '    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">' +
-      '      <label class="q-waggle-inline-check"><input type="checkbox" id="q-wg-enabled"' + (d.enabled ? ' checked' : '') + '> <strong>' + esc(tr('waggle.field_enabled', 'Automation Enabled')) + '</strong></label>' +
-      '      <label class="q-waggle-inline-check"><span class="q-text-muted" style="font-size:12px;">' + esc(tr('waggle.field_cooldown', 'Cooldown (sec):')) + '</span> <input type="number" id="q-wg-cooldown" class="q-mono" min="0" max="86400" value="' + esc(d.cooldown_sec || 0) + '" style="width:82px;padding:4px 8px;"></label>' +
-      '    </div>' +
-      '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-      '      <button type="button" class="ui secondary button" id="q-wg-cancel-btn">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
-      (state.editingId ? '      <button type="button" class="ui basic button" id="q-wg-dryrun-btn"><i data-lucide="flask-conical" class="q-icon q-icon-sm"></i><span>' + esc(tr('waggle.btn_dry_run', 'Dry Run')) + '</span></button>' : '') +
-      '      <button type="submit" class="ui primary button" id="q-wg-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>' + esc(tr('waggle.btn_save', 'Save Automation')) + '</span></button>' +
-      '    </div>' +
-      '  </div>' +
       '</form>'
-    ).removeAttr('hidden');
+    );
 
     if (d.trigger && d.trigger.type === 'schedule.cron') {
       syncCronBuilderFromExpr(d.trigger.params.cron || '0 4 * * *');
     }
-    if (Hive.icons) Hive.icons.render($card[0]);
+    if (Hive.icons) Hive.icons.render($modal[0]);
+    if ($body[0]) $body[0].scrollTop = prevScroll;
   }
 
   function renderRunPreviewBanner() {
@@ -835,10 +850,9 @@
         '<div class="q-wgc-empty">' +
         '  <i data-lucide="zap" class="q-icon q-icon-lg q-text-muted"></i>' +
         '  <div class="q-wgc-empty-title">' + esc(rules.length ? tr('waggle.empty_filtered', 'No automations match this filter') : tr('waggle.empty_title', 'No Waggle Automations Yet')) + '</div>' +
-        '  <div class="q-text-muted" style="font-size:12.5px;max-width:480px;">' + esc(tr('waggle.empty_desc', 'Build Shortcuts-style automations with schedules, live device/VPN/WAN triggers, conditions, and multi-step router actions — or start from the Recipe Gallery.')) + '</div>' +
+        '  <div class="q-text-muted" style="font-size:12.5px;max-width:480px;">' + esc(tr('waggle.empty_desc', 'Build Shortcuts-style automations with schedules, live device/VPN/WAN triggers, conditions, and multi-step router actions.')) + '</div>' +
         '  <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;justify-content:center;">' +
         '    <button type="button" class="ui small primary button" id="q-wg-empty-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>' + esc(tr('waggle.btn_new', 'New Automation')) + '</span></button>' +
-        '    <button type="button" class="ui small secondary button" id="q-wg-empty-recipes-btn"><i data-lucide="sparkles" class="q-icon q-icon-sm"></i><span>' + esc(tr('waggle.btn_browse_recipes', 'Browse Recipes')) + '</span></button>' +
         '  </div>' +
         '</div>'
       );
@@ -885,36 +899,6 @@
     }
     renderRunPreviewBanner();
     if (Hive.icons) Hive.icons.render(state.$root.find('[data-tab="rules"]')[0]);
-  }
-
-  function renderRecipesTab() {
-    if (!state.$root) return;
-    var esc = Hive.format.escapeHtml;
-    var recipes = (state.catalog && state.catalog.recipes) || [];
-    var html = recipes.map(function (rec) {
-      var r = rec.rule || {};
-      var actNames = (r.actions || []).map(function (a) { return actionLabel(a.type); }).join(' → ');
-      return (
-        '<div class="q-waggle-recipe-card">' +
-        '  <div class="q-waggle-recipe-top">' +
-        '    <div class="q-waggle-rule-icon is-' + esc(rec.color || 'amber') + '"><i data-lucide="' + esc(rec.icon || 'zap') + '" class="q-icon"></i></div>' +
-        '    <div style="min-width:0;flex:1;">' +
-        '      <strong style="display:block;color:var(--q-text);font-size:14px;">' + esc(rec.name) + '</strong>' +
-        '      <span class="q-text-muted" style="font-size:12px;">' + esc(rec.description) + '</span>' +
-        '    </div>' +
-        '  </div>' +
-        '  <div class="q-waggle-flow-pills" style="margin:10px 0;">' +
-        '    <span class="q-waggle-pill is-when"><strong>WHEN</strong> ' + esc(triggerSummary(r.trigger)) + '</span>' +
-        '    <span class="q-waggle-pill is-do"><strong>DO</strong> ' + esc(actNames) + '</span>' +
-        '  </div>' +
-        '  <div style="display:flex;justify-content:flex-end;">' +
-        '    <button type="button" class="ui small secondary button q-wg-use-recipe-btn" data-recipe="' + esc(rec.id) + '"><i data-lucide="plus" class="q-icon q-icon-xs"></i><span>' + esc(tr('waggle.btn_use_recipe', 'Use Template')) + '</span></button>' +
-        '  </div>' +
-        '</div>'
-      );
-    }).join('');
-    state.$root.find('#q-waggle-recipes-grid').html(html);
-    if (Hive.icons) Hive.icons.render(state.$root.find('[data-tab="recipes"]')[0]);
   }
 
   function renderRunsTab() {
@@ -971,7 +955,6 @@
       state.runs = (arr[2] && Array.isArray(arr[2].runs)) ? arr[2].runs : [];
       state.lanDevices = arr[3] || [];
       renderRulesTab();
-      renderRecipesTab();
       renderRunsTab();
     });
   }
@@ -981,10 +964,17 @@
     state.editingId = editingId || null;
     renderBuilder();
     renderRulesTab();
-    var el = document.getElementById('q-waggle-editor-card');
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
+    Hive.ui.openModal('#q-waggle-modal', {
+      onHidden: function () {
+        state.draft = null;
+        state.editingId = null;
+        if (state.$root) renderRulesTab();
+      }
+    });
+  }
+
+  function closeBuilder() {
+    $('#q-waggle-modal').modal('hide');
   }
 
   function syncDraftCoreFields() {
@@ -1002,6 +992,8 @@
     state.draft = null;
     state.editingId = null;
     state.lastPreviewRun = null;
+    $(document).off('.qWaggleModal');
+    cleanupDetachedModals();
 
     var esc = Hive.format.escapeHtml;
     $container.html(
@@ -1016,7 +1008,6 @@
       '  <div class="q-zone-tabs-bar">' +
       '    <div class="ui secondary pointing menu" data-tab-context="#q-waggle-tabs-ctx">' +
       '      <a class="item active" data-tab="rules"><i data-lucide="zap" class="q-icon q-icon-sm" style="margin-right:6px;"></i>' + esc(tr('waggle.tab_rules', 'Automations')) + ' <span class="ui label q-mono" data-wg-count="rules">0</span></a>' +
-      '      <a class="item" data-tab="recipes"><i data-lucide="sparkles" class="q-icon q-icon-sm" style="margin-right:6px;"></i>' + esc(tr('waggle.tab_recipes', 'Recipe Gallery')) + '</a>' +
       '      <a class="item" data-tab="runs"><i data-lucide="history" class="q-icon q-icon-sm" style="margin-right:6px;"></i>' + esc(tr('waggle.tab_runs', 'Execution History')) + ' <span class="ui label q-mono" data-wg-count="runs">0</span></a>' +
       '    </div>' +
       '  </div>' +
@@ -1051,21 +1042,9 @@
       '      </div>' +
       '      <div id="q-waggle-rules-list"></div>' +
       '    </div>' +
-
-      '    <div class="q-card" id="q-waggle-editor-card" hidden style="margin-bottom:var(--q-space-4);"></div>' +
       '  </div>' +
 
-      // Tab 2: Recipe Gallery
-      '  <div class="ui tab q-tab-plain" data-tab="recipes">' +
-      '    <div class="q-card">' +
-      '      <div class="q-card-header">' +
-      '        <div><h2 class="q-card-title"><i data-lucide="sparkles" class="q-icon q-text-accent"></i><span>' + esc(tr('waggle.recipes_title', 'Ready-to-Use Waggle Recipes')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('waggle.recipes_sub', 'Start with a tested home-router automation template and tailor devices, schedules, or webhooks to your setup.')) + '</p></div>' +
-      '      </div>' +
-      '      <div class="q-waggle-recipes-grid" id="q-waggle-recipes-grid"></div>' +
-      '    </div>' +
-      '  </div>' +
-
-      // Tab 3: Execution History
+      // Tab 2: Execution History
       '  <div class="ui tab q-tab-plain" data-tab="runs">' +
       '    <div class="q-card">' +
       '      <div class="q-card-header">' +
@@ -1081,7 +1060,8 @@
       '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th style="width:120px;">' + esc(tr('waggle.col_time', 'Time')) + '</th><th>' + esc(tr('waggle.col_rule', 'Automation')) + '</th><th>' + esc(tr('waggle.col_trigger', 'Trigger Reason')) + '</th><th style="width:92px;">' + esc(tr('waggle.col_duration', 'Duration')) + '</th><th style="width:120px;">' + esc(tr('common.status', 'Status')) + '</th></tr></thead><tbody id="q-waggle-runs-tbody"></tbody></table></div>' +
       '    </div>' +
       '  </div>' +
-      '</div>'
+      '</div>' +
+      renderModalHtml()
     );
 
     if (Hive.icons) Hive.icons.render($container[0]);
@@ -1107,15 +1087,6 @@
     $container.on('click.qWaggle', '#q-wg-add-btn, #q-wg-empty-add-btn', function () {
       openBuilder(null, null);
     });
-    $container.on('click.qWaggle', '#q-wg-empty-recipes-btn', function () {
-      state.$root.find('#q-waggle-tabs-ctx [data-tab="recipes"]').first().trigger('click');
-    });
-    $container.on('click.qWaggle', '#q-wg-editor-close, #q-wg-cancel-btn', function () {
-      state.draft = null;
-      state.editingId = null;
-      renderBuilder();
-      renderRulesTab();
-    });
     $container.on('click.qWaggle', '#q-wg-preview-close', function () {
       state.lastPreviewRun = null;
       renderRunPreviewBanner();
@@ -1132,15 +1103,6 @@
       var cp = cloneRule(r);
       cp.id = '';
       cp.name = (cp.name || 'Automation') + ' (Copy)';
-      openBuilder(cp, null);
-    });
-    $container.on('click.qWaggle', '.q-wg-use-recipe-btn', function () {
-      var recId = $(this).attr('data-recipe');
-      var rec = ((state.catalog && state.catalog.recipes) || []).find(function (x) { return x.id === recId; });
-      if (!rec || !rec.rule) return;
-      state.$root.find('#q-waggle-tabs-ctx .menu .item[data-tab="rules"]').trigger('click');
-      var cp = cloneRule(rec.rule);
-      cp.id = '';
       openBuilder(cp, null);
     });
     $container.on('change.qWaggle', '.q-wg-row-toggle input', function () {
@@ -1187,9 +1149,7 @@
         onConfirm: function () {
           Hive.services.waggle.deleteRule(id).then(function () {
             if (state.editingId === id) {
-              state.draft = null;
-              state.editingId = null;
-              renderBuilder();
+              closeBuilder();
             }
             Hive.ui.notify({ title: tr('waggle.deleted_title', 'Automation Deleted'), message: (r && r.name) || id, type: 'warning' });
             loadAll();
@@ -1198,22 +1158,54 @@
       });
     });
 
-    // Builder interactions
-    $container.on('click.qWaggle', '.q-waggle-icon-pick', function () {
+    function submitWaggleForm() {
+      if (!state.draft) return;
+      syncDraftCoreFields();
+      if (!state.draft.name) {
+        Hive.ui.notify({ title: tr('waggle.name_req_title', 'Name Required'), message: tr('waggle.name_req_msg', 'Give your automation a short descriptive name.'), type: 'error' });
+        $('#q-wg-name').trigger('focus');
+        return;
+      }
+      var $btn = $('#q-wg-save-btn').addClass('loading disabled');
+      var req = state.editingId
+        ? Hive.services.waggle.updateRule(state.editingId, state.draft)
+        : Hive.services.waggle.createRule(state.draft);
+      req.then(function () {
+        closeBuilder();
+        Hive.ui.notify({
+          title: tr('waggle.saved_title', 'Automation Saved'),
+          message: tr('waggle.saved_msg', 'Waggle Actions engine updated immediately.'),
+          type: 'success'
+        });
+        loadAll();
+      }).catch(function (err) {
+        Hive.ui.notify({
+          title: tr('waggle.save_err_title', 'Validation Error'),
+          message: (err && err.message) || tr('waggle.save_err_msg', 'Could not save automation.'),
+          type: 'error',
+          displayTime: 5500
+        });
+      }).finally(function () {
+        $btn.removeClass('loading disabled');
+      });
+    }
+
+    // Builder modal interactions (bound on document because Fomantic detaches modals to body)
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-waggle-icon-pick', function () {
       if (!state.draft) return;
       syncDraftCoreFields();
       state.draft.icon = $(this).attr('data-icon');
-      state.$root.find('.q-waggle-icon-pick').removeClass('is-active');
+      $('#q-waggle-modal .q-waggle-icon-pick').removeClass('is-active');
       $(this).addClass('is-active');
     });
-    $container.on('click.qWaggle', '.q-waggle-color-dot', function () {
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-waggle-color-dot', function () {
       if (!state.draft) return;
       syncDraftCoreFields();
       state.draft.color = $(this).attr('data-color');
-      state.$root.find('.q-waggle-color-dot').removeClass('is-active');
+      $('#q-waggle-modal .q-waggle-color-dot').removeClass('is-active');
       $(this).addClass('is-active');
     });
-    $container.on('change.qWaggle', '#q-wg-trig-type', function () {
+    $(document).on('change.qWaggleModal', '#q-wg-trig-type', function () {
       if (!state.draft) return;
       syncDraftCoreFields();
       var t = $(this).val();
@@ -1222,27 +1214,27 @@
       else if (state.draft.cooldown_sec === 0) state.draft.cooldown_sec = 60;
       renderBuilder();
     });
-    $container.on('click.qWaggle', '.q-wg-cron-preset', function () {
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-cron-preset', function () {
       var expr = $(this).attr('data-expr');
       if (state.draft && state.draft.trigger) state.draft.trigger.params.cron = expr;
       syncCronBuilderFromExpr(expr);
     });
-    $container.on('change.qWaggle input.qWaggle', '#q-wg-cron-freq, #q-wg-cron-time, #q-wg-cron-step, #q-wg-cron-dom, #q-wg-cron-expr', function () {
+    $(document).on('change.qWaggleModal input.qWaggleModal', '#q-wg-cron-freq, #q-wg-cron-time, #q-wg-cron-step, #q-wg-cron-dom, #q-wg-cron-expr', function () {
       if (this.id === 'q-wg-cron-expr') {
         $('#q-wg-cron-freq').val('custom');
         syncCronFieldsVisibility('custom');
       }
       computeCronFromUI();
     });
-    $container.on('click.qWaggle', '#q-wg-cron-weekdays .q-weekday-chip', function () {
+    $(document).on('click.qWaggleModal', '#q-wg-cron-weekdays .q-weekday-chip', function () {
       $(this).toggleClass('is-active');
       computeCronFromUI();
     });
-    $container.on('change.qWaggle', '.q-wg-trig-devpick', function () {
+    $(document).on('change.qWaggleModal', '#q-waggle-modal .q-wg-trig-devpick', function () {
       var v = $(this).val() || '';
-      state.$root.find('.q-wg-trig-param[data-key="mac"]').val(v).trigger('input');
+      $('#q-waggle-modal .q-wg-trig-param[data-key="mac"]').val(v).trigger('input');
     });
-    $container.on('input.qWaggle change.qWaggle', '.q-wg-trig-param', function () {
+    $(document).on('input.qWaggleModal change.qWaggleModal', '#q-waggle-modal .q-wg-trig-param', function () {
       if (!state.draft || !state.draft.trigger) return;
       var k = $(this).attr('data-key');
       var val = $(this).attr('data-num') ? Number($(this).val() || 0) : $.trim($(this).val() || '');
@@ -1250,14 +1242,14 @@
     });
 
     // Conditions
-    $container.on('click.qWaggle', '#q-wg-add-cond-btn', function () {
+    $(document).on('click.qWaggleModal', '#q-wg-add-cond-btn', function () {
       if (!state.draft) return;
       syncDraftCoreFields();
       if ((state.draft.conditions || []).length >= 8) return;
       state.draft.conditions.push({ type: 'time.between', negate: false, params: defaultParamsForCondition('time.between') });
       renderBuilder();
     });
-    $container.on('change.qWaggle', '.q-wg-cond-type', function () {
+    $(document).on('change.qWaggleModal', '#q-waggle-modal .q-wg-cond-type', function () {
       if (!state.draft) return;
       syncDraftCoreFields();
       var idx = Number($(this).attr('data-idx'));
@@ -1265,17 +1257,17 @@
       state.draft.conditions[idx] = { type: t, negate: Boolean(state.draft.conditions[idx].negate), params: defaultParamsForCondition(t) };
       renderBuilder();
     });
-    $container.on('change.qWaggle', '.q-wg-cond-neg', function () {
+    $(document).on('change.qWaggleModal', '#q-waggle-modal .q-wg-cond-neg', function () {
       var idx = Number($(this).attr('data-idx'));
       if (state.draft && state.draft.conditions[idx]) state.draft.conditions[idx].negate = this.checked;
     });
-    $container.on('click.qWaggle', '.q-wg-cond-del', function () {
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-cond-del', function () {
       if (!state.draft) return;
       syncDraftCoreFields();
       state.draft.conditions.splice(Number($(this).attr('data-idx')), 1);
       renderBuilder();
     });
-    $container.on('input.qWaggle change.qWaggle', '.q-wg-cond-param', function () {
+    $(document).on('input.qWaggleModal change.qWaggleModal', '#q-waggle-modal .q-wg-cond-param', function () {
       var idx = Number($(this).attr('data-idx'));
       var k = $(this).attr('data-key');
       if (!state.draft || !state.draft.conditions[idx]) return;
@@ -1286,14 +1278,14 @@
     });
 
     // Actions
-    $container.on('click.qWaggle', '#q-wg-add-act-btn', function () {
+    $(document).on('click.qWaggleModal', '#q-wg-add-act-btn', function () {
       if (!state.draft) return;
       syncDraftCoreFields();
       if ((state.draft.actions || []).length >= 10) return;
       state.draft.actions.push({ type: 'log.record', params: defaultParamsForAction('log.record') });
       renderBuilder();
     });
-    $container.on('change.qWaggle', '.q-wg-act-type', function () {
+    $(document).on('change.qWaggleModal', '#q-waggle-modal .q-wg-act-type', function () {
       if (!state.draft) return;
       syncDraftCoreFields();
       var idx = Number($(this).attr('data-idx'));
@@ -1301,7 +1293,7 @@
       state.draft.actions[idx] = { type: t, params: defaultParamsForAction(t) };
       renderBuilder();
     });
-    $container.on('click.qWaggle', '.q-wg-act-up', function () {
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-act-up', function () {
       if (!state.draft) return;
       syncDraftCoreFields();
       var idx = Number($(this).attr('data-idx'));
@@ -1311,7 +1303,7 @@
       state.draft.actions[idx] = tmp;
       renderBuilder();
     });
-    $container.on('click.qWaggle', '.q-wg-act-down', function () {
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-act-down', function () {
       if (!state.draft) return;
       syncDraftCoreFields();
       var idx = Number($(this).attr('data-idx'));
@@ -1321,13 +1313,13 @@
       state.draft.actions[idx] = tmp;
       renderBuilder();
     });
-    $container.on('click.qWaggle', '.q-wg-act-del', function () {
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-act-del', function () {
       if (!state.draft || state.draft.actions.length <= 1) return;
       syncDraftCoreFields();
       state.draft.actions.splice(Number($(this).attr('data-idx')), 1);
       renderBuilder();
     });
-    $container.on('change.qWaggle', '.q-wg-act-devpick', function () {
+    $(document).on('change.qWaggleModal', '#q-waggle-modal .q-wg-act-devpick', function () {
       var idx = Number($(this).attr('data-idx'));
       var mac = $(this).val() || '';
       var dev = (state.lanDevices || []).find(function (d) { return (d.mac || '').toLowerCase() === mac.toLowerCase(); });
@@ -1338,7 +1330,7 @@
         renderBuilder();
       }
     });
-    $container.on('click.qWaggle', '.q-wg-svc-chip', function () {
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-svc-chip', function () {
       var idx = Number($(this).attr('data-idx'));
       var svc = $(this).attr('data-svc');
       if (!state.draft || !state.draft.actions[idx]) return;
@@ -1349,15 +1341,15 @@
       state.draft.actions[idx].params.services = list;
       renderBuilder();
     });
-    $container.on('click.qWaggle', '.q-wg-var-chip', function () {
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-var-chip', function () {
       var idx = Number($(this).attr('data-idx'));
       var token = $(this).attr('data-var');
-      var $ta = state.$root.find('.q-wg-webhook-body[data-idx="' + idx + '"]');
+      var $ta = $('#q-waggle-modal .q-wg-webhook-body[data-idx="' + idx + '"]');
       if (!$ta.length) return;
       var cur = $ta.val() || '';
       $ta.val(cur + (cur && !/\s$/.test(cur) ? ' ' : '') + token).trigger('input');
     });
-    $container.on('input.qWaggle change.qWaggle', '.q-wg-act-param', function () {
+    $(document).on('input.qWaggleModal change.qWaggleModal', '#q-waggle-modal .q-wg-act-param', function () {
       var idx = Number($(this).attr('data-idx'));
       var k = $(this).attr('data-key');
       if (!state.draft || !state.draft.actions[idx]) return;
@@ -1369,7 +1361,7 @@
       else val = $(this).val();
       state.draft.actions[idx].params[k] = val;
     });
-    $container.on('click.qWaggle', '.q-wg-test-webhook-btn', function () {
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-test-webhook-btn', function () {
       var idx = Number($(this).attr('data-idx'));
       var a = state.draft && state.draft.actions[idx];
       if (!a || !a.params || !a.params.url) {
@@ -1395,16 +1387,17 @@
       }).catch(function (err) {
         Hive.ui.notify({ title: tr('waggle.webhook_fail_title', 'Webhook Test Failed'), message: (err && err.message) || '', type: 'error' });
       }).finally(function () {
-        if (state.$root) $btn.removeClass('loading disabled');
+        $btn.removeClass('loading disabled');
       });
     });
 
-    $container.on('click.qWaggle', '#q-wg-dryrun-btn', function () {
+    $(document).on('click.qWaggleModal', '#q-wg-dryrun-btn', function () {
       if (!state.editingId) return;
       var $btn = $(this).addClass('loading disabled');
       Hive.services.waggle.runRule(state.editingId, true).then(function (res) {
         state.lastPreviewRun = res && res.run ? res.run : null;
         renderRunPreviewBanner();
+        closeBuilder();
         Hive.ui.notify({
           title: tr('waggle.dryrun_title', 'Dry Run Complete'),
           message: tr('waggle.dryrun_msg', 'Evaluated conditions and simulated all steps with zero router changes.'),
@@ -1413,43 +1406,14 @@
       }).catch(function (err) {
         Hive.ui.notify({ title: tr('common.action_failed', 'Action Failed'), message: (err && err.message) || '', type: 'error' });
       }).finally(function () {
-        if (state.$root) $btn.removeClass('loading disabled');
+        $btn.removeClass('loading disabled');
       });
     });
 
-    $container.on('submit.qWaggle', '#q-waggle-form', function (e) {
+    $(document).on('click.qWaggleModal', '#q-wg-save-btn', submitWaggleForm);
+    $(document).on('submit.qWaggleModal', '#q-waggle-form', function (e) {
       e.preventDefault();
-      if (!state.draft) return;
-      syncDraftCoreFields();
-      if (!state.draft.name) {
-        Hive.ui.notify({ title: tr('waggle.name_req_title', 'Name Required'), message: tr('waggle.name_req_msg', 'Give your automation a short descriptive name.'), type: 'error' });
-        $('#q-wg-name').trigger('focus');
-        return;
-      }
-      var $btn = $('#q-wg-save-btn').addClass('loading disabled');
-      var req = state.editingId
-        ? Hive.services.waggle.updateRule(state.editingId, state.draft)
-        : Hive.services.waggle.createRule(state.draft);
-      req.then(function () {
-        state.draft = null;
-        state.editingId = null;
-        renderBuilder();
-        Hive.ui.notify({
-          title: tr('waggle.saved_title', 'Automation Saved'),
-          message: tr('waggle.saved_msg', 'Waggle Actions engine updated immediately.'),
-          type: 'success'
-        });
-        loadAll();
-      }).catch(function (err) {
-        Hive.ui.notify({
-          title: tr('waggle.save_err_title', 'Validation Error'),
-          message: (err && err.message) || tr('waggle.save_err_msg', 'Could not save automation.'),
-          type: 'error',
-          displayTime: 5500
-        });
-      }).finally(function () {
-        if (state.$root) $btn.removeClass('loading disabled');
-      });
+      submitWaggleForm();
     });
 
     // Runs tab
@@ -1474,6 +1438,8 @@
 
   function unmount() {
     state.mountToken += 1;
+    $(document).off('.qWaggleModal');
+    cleanupDetachedModals();
     if (state.$root) {
       state.$root.off('.qWaggle');
       state.$root = null;

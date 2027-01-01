@@ -1476,8 +1476,8 @@ func redactWaggleRules(rules []config.WaggleRule) []config.WaggleRule {
 	return out
 }
 
-// buildWaggleCatalog returns the canonical trigger, condition, action, template variable,
-// and ready-to-use recipe gallery consumed by the Hive Waggle Actions builder.
+// buildWaggleCatalog returns the canonical trigger, condition, action, and template
+// variable catalog consumed by the Hive Waggle Actions builder.
 func buildWaggleCatalog() map[string]any {
 	return map[string]any{
 		"triggers": []map[string]any{
@@ -1552,111 +1552,6 @@ func buildWaggleCatalog() map[string]any {
 			"{{device.name}}", "{{device.ip}}", "{{device.mac}}", "{{device.mbps}}",
 			"{{wan.ip}}", "{{wan.iface}}", "{{wan.latency_ms}}", "{{vpn.iface}}", "{{vpn.name}}",
 			"{{system.temp_c}}", "{{system.cpu_pct}}", "{{system.ram_pct}}", "{{service.name}}",
-		},
-		"recipes": []map[string]any{
-			{
-				"id": "bedtime_kids", "name": "Bedtime Kids Control", "icon": "moon", "color": "purple",
-				"description": "Block distracting video/social apps every school night at 22:00.",
-				"rule": config.WaggleRule{
-					Name: "Bedtime Kids Control", Description: "Block TikTok, YouTube & Gaming at 22:00 Mon–Fri",
-					Icon: "moon", Color: "purple", Enabled: true, ConditionMode: "all", CooldownSec: 0,
-					Trigger: config.WaggleTrigger{Type: "schedule.cron", Params: map[string]any{"cron": "0 22 * * 1-5"}},
-					Actions: []config.WaggleAction{
-						{Type: "adblock.service_set", Params: map[string]any{"services": []string{"tiktok", "youtube", "roblox"}, "block": true}},
-						{Type: "log.record", Params: map[string]any{"level": "info", "message": "Bedtime app restrictions enabled"}},
-					},
-				},
-			},
-			{
-				"id": "unknown_device_alert", "name": "Unknown Device Security Alert", "icon": "shield-alert", "color": "red",
-				"description": "Send an instant webhook alert whenever a new unknown MAC joins your LAN.",
-				"rule": config.WaggleRule{
-					Name: "Unknown Device Security Alert", Description: "Notify on any never-seen LAN MAC address",
-					Icon: "shield-alert", Color: "red", Enabled: true, ConditionMode: "all", CooldownSec: 30,
-					Trigger: config.WaggleTrigger{Type: "device.unknown_joined", Params: map[string]any{}},
-					Actions: []config.WaggleAction{
-						{Type: "log.record", Params: map[string]any{"level": "warn", "message": "Unknown device joined LAN: {{device.ip}} ({{device.mac}})"}},
-						{Type: "webhook.http", Params: map[string]any{"url": "https://ntfy.sh/netbee-alerts", "method": "POST", "content_type": "text/plain", "body": "NetBeeRF Alert: Unknown device {{device.ip}} ({{device.mac}}) joined at {{time}}"}},
-					},
-				},
-			},
-			{
-				"id": "nightly_maintenance", "name": "Nightly Smart Maintenance", "icon": "sparkles", "color": "amber",
-				"description": "Refresh AdBlock filter lists and rotate RAM logs every night at 04:00.",
-				"rule": config.WaggleRule{
-					Name: "Nightly Smart Maintenance", Description: "Update DNS blocklists and rotate logs at 04:00",
-					Icon: "sparkles", Color: "amber", Enabled: true, ConditionMode: "all", CooldownSec: 0,
-					Trigger: config.WaggleTrigger{Type: "schedule.cron", Params: map[string]any{"cron": "0 4 * * *"}},
-					Actions: []config.WaggleAction{
-						{Type: "dns.update_blocklists", Params: map[string]any{}},
-						{Type: "logs.rotate", Params: map[string]any{}},
-					},
-				},
-			},
-			{
-				"id": "gaming_boost", "name": "Auto Gaming Boost (eBPF)", "icon": "gamepad-2", "color": "green",
-				"description": "Automatically enable CAKE SQM shaping whenever gaming traffic is detected.",
-				"rule": config.WaggleRule{
-					Name: "Auto Gaming Boost", Description: "Enable SQM CAKE when eBPF detects active gaming traffic",
-					Icon: "gamepad-2", Color: "green", Enabled: true, ConditionMode: "all", CooldownSec: 300,
-					Trigger:    config.WaggleTrigger{Type: "traffic.category_active", Params: map[string]any{"category": "game", "for_sec": 15}},
-					Conditions: []config.WaggleCondition{{Type: "sqm.enabled", Params: map[string]any{"enabled": false}}},
-					Actions: []config.WaggleAction{
-						{Type: "sqm.toggle", Params: map[string]any{"enabled": true}},
-						{Type: "log.record", Params: map[string]any{"level": "info", "message": "Gaming traffic detected — SQM CAKE enabled"}},
-					},
-				},
-			},
-			{
-				"id": "vpn_drop_alert", "name": "VPN Tunnel Drop Alert", "icon": "globe-lock", "color": "blue",
-				"description": "Record a warning and notify you if any outbound wg1–wg6 VPN tunnel drops.",
-				"rule": config.WaggleRule{
-					Name: "VPN Tunnel Drop Alert", Description: "Alert when an outbound WireGuard client tunnel stalls",
-					Icon: "globe-lock", Color: "blue", Enabled: true, ConditionMode: "all", CooldownSec: 120,
-					Trigger: config.WaggleTrigger{Type: "vpn.client_down", Params: map[string]any{"iface": "any"}},
-					Actions: []config.WaggleAction{
-						{Type: "log.record", Params: map[string]any{"level": "warn", "message": "VPN client tunnel {{vpn.iface}} ({{vpn.name}}) handshake stalled"}},
-					},
-				},
-			},
-			{
-				"id": "high_temp_guard", "name": "High Temperature Guard", "icon": "thermometer", "color": "red",
-				"description": "Alert when Raspberry Pi 5 SoC temperature stays above 80°C for 60 seconds.",
-				"rule": config.WaggleRule{
-					Name: "High Temperature Guard", Description: "Monitor RPi 5 thermal envelope (> 80°C)",
-					Icon: "thermometer", Color: "red", Enabled: true, ConditionMode: "all", CooldownSec: 600,
-					Trigger: config.WaggleTrigger{Type: "system.temp_high", Params: map[string]any{"threshold_c": 80, "for_sec": 60}},
-					Actions: []config.WaggleAction{
-						{Type: "log.record", Params: map[string]any{"level": "warn", "message": "RPi 5 SoC temperature reached {{system.temp_c}}°C"}},
-					},
-				},
-			},
-			{
-				"id": "wan_auto_heal", "name": "WAN Outage Auto-Heal", "icon": "wifi-off", "color": "amber",
-				"description": "Automatically reconnect WAN uplink whenever internet drops.",
-				"rule": config.WaggleRule{
-					Name: "WAN Outage Auto-Heal", Description: "Reconnect WAN DHCP/PPPoE on link loss",
-					Icon: "wifi-off", Color: "amber", Enabled: true, ConditionMode: "all", CooldownSec: 180,
-					Trigger: config.WaggleTrigger{Type: "wan.down", Params: map[string]any{}},
-					Actions: []config.WaggleAction{
-						{Type: "wan.reconnect", Params: map[string]any{}},
-						{Type: "log.record", Params: map[string]any{"level": "warn", "message": "WAN outage detected — auto-reconnect triggered"}},
-					},
-				},
-			},
-			{
-				"id": "quick_flush_dns", "name": "Quick Network Refresh", "icon": "refresh-cw", "color": "blue",
-				"description": "One-click manual shortcut to flush DNS cache and reload firewall rules.",
-				"rule": config.WaggleRule{
-					Name: "Quick Network Refresh", Description: "Manual shortcut: flush DNS cache + reload nftables",
-					Icon: "refresh-cw", Color: "blue", Enabled: true, ConditionMode: "all", CooldownSec: 0,
-					Trigger: config.WaggleTrigger{Type: "manual", Params: map[string]any{}},
-					Actions: []config.WaggleAction{
-						{Type: "dns.flush_cache", Params: map[string]any{}},
-						{Type: "firewall.reload", Params: map[string]any{}},
-					},
-				},
-			},
 		},
 	}
 }

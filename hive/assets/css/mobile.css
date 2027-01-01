@@ -1583,8 +1583,23 @@ body.q-drawer-scroll-lock {
     border-top: 1px solid var(--q-border-subtle);
   }
 
-  .q-waggle-recipes-grid {
-    grid-template-columns: 1fr !important;
+  .q-waggle-modal-actions-left,
+  .q-waggle-modal-actions-right,
+  .q-wgc-modal-actions-right {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .q-waggle-modal-actions-left {
+    justify-content: space-between;
+  }
+
+  #q-waggle-modal > .content {
+    max-height: calc(100dvh - 250px - var(--q-safe-top) - var(--q-safe-bottom)) !important;
+  }
+
+  #q-wgc-modal > .content {
+    max-height: calc(100dvh - 210px - var(--q-safe-top) - var(--q-safe-bottom)) !important;
   }
 }
 

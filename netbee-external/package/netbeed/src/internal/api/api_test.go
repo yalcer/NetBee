@@ -514,7 +514,7 @@ func TestSubsystemIntegrationsWireGuardTLSAndServices(t *testing.T) {
 	req.Header.Set("Authorization", authHdr)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "schedule.cron") || !strings.Contains(rec.Body.String(), "bedtime_kids") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "schedule.cron") || !strings.Contains(rec.Body.String(), "vpn.client_assign_device") || strings.Contains(rec.Body.String(), `"recipes"`) {
 		t.Fatalf("GET /api/v1/waggle/catalog failed: %d %s", rec.Code, rec.Body.String())
 	}
 

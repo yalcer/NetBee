@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_version": "0.5.0",
-  "total_keys": 3771,
+  "total_keys": 3766,
   "languages": [
     {
       "code": "de",
@@ -122,10 +122,10 @@
       "dir": "ltr",
       "version": "0.5.0-r2",
       "min_os_version": "0.5.0",
-      "translated_keys": 3771,
+      "translated_keys": 3766,
       "coverage": 100,
-      "bytes": 273999,
-      "sha256": "f47d9f49c511debd1e404f45daa352fd8dd3eba34311e6face326e03b9f2c25d",
+      "bytes": 273562,
+      "sha256": "73135b468d62bf70cbe10f8c265f22ae80f6f5058dfd089d5e13fe8662472e8c",
       "file": "tr.json",
       "authors": [
         "yalcer"
