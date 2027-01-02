@@ -838,7 +838,9 @@
     state.$root.find('[data-wg-count="rules"]').text(rules.length);
     state.$root.find('[data-wg-count="runs"]').text((state.runs || []).length);
 
-    state.$root.find('#q-wg-add-btn').prop('disabled', rules.length >= state.maxRules);
+    state.$root.find('#q-wg-add-btn')
+      .prop('hidden', rules.length === 0)
+      .prop('disabled', rules.length >= state.maxRules);
     state.$root.find('.q-wg-filter-pill').each(function () {
       $(this).toggleClass('is-active', $(this).attr('data-filter') === state.filter);
     });
@@ -846,14 +848,13 @@
     var filtered = rules.filter(ruleMatchesFilter);
     var $wrap = state.$root.find('#q-waggle-rules-list');
     if (!filtered.length) {
+      var showCta = rules.length === 0;
       $wrap.html(
-        '<div class="q-wgc-empty">' +
-        '  <i data-lucide="zap" class="q-icon q-icon-lg q-text-muted"></i>' +
-        '  <div class="q-wgc-empty-title">' + esc(rules.length ? tr('waggle.empty_filtered', 'No automations match this filter') : tr('waggle.empty_title', 'No Waggle Automations Yet')) + '</div>' +
-        '  <div class="q-text-muted" style="font-size:12.5px;max-width:480px;">' + esc(tr('waggle.empty_desc', 'Build Shortcuts-style automations with schedules, live device/VPN/WAN triggers, conditions, and multi-step router actions.')) + '</div>' +
-        '  <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;justify-content:center;">' +
-        '    <button type="button" class="ui small primary button" id="q-wg-empty-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>' + esc(tr('waggle.btn_new', 'New Automation')) + '</span></button>' +
-        '  </div>' +
+        '<div class="q-empty-state">' +
+        '  <span class="q-empty-state-icon"><i data-lucide="zap" class="q-icon"></i></span>' +
+        '  <div class="q-empty-state-title">' + esc(rules.length ? tr('waggle.empty_filtered', 'No automations match this filter') : tr('waggle.empty_title', 'No Waggle Automations Yet')) + '</div>' +
+        '  <div class="q-empty-state-desc">' + esc(tr('waggle.empty_desc', 'Build Shortcuts-style automations with schedules, live device/VPN/WAN triggers, conditions, and multi-step router actions.')) + '</div>' +
+        (showCta ? '  <button type="button" class="ui mini secondary button" id="q-wg-empty-add-btn" style="margin-top:4px;"><i data-lucide="plus" class="q-icon q-icon-xs"></i><span>' + esc(tr('waggle.btn_new', 'New Automation')) + '</span></button>' : '') +
         '</div>'
       );
     } else {
@@ -1037,7 +1038,7 @@
       '        </div>' +
       '        <div style="display:flex;gap:8px;flex-wrap:wrap;flex-shrink:0;align-items:center;">' +
       '          <button type="button" class="ui small basic button" id="q-wg-refresh-btn"><i data-lucide="refresh-cw" class="q-icon q-icon-sm"></i><span>' + esc(tr('common.refresh_status', 'Refresh')) + '</span></button>' +
-      '          <button type="button" class="ui small primary button" id="q-wg-add-btn"><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>' + esc(tr('waggle.btn_new', 'New Automation')) + '</span></button>' +
+      '          <button type="button" class="ui small primary button" id="q-wg-add-btn" hidden><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>' + esc(tr('waggle.btn_new', 'New Automation')) + '</span></button>' +
       '        </div>' +
       '      </div>' +
       '      <div id="q-waggle-rules-list"></div>' +
