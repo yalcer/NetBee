@@ -455,7 +455,7 @@
           '    <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('netsvc.kv_v6_pool', 'DHCPv6 Pool')) + '</span><span class="q-kv-value q-mono">' + esc(v6Summary) + '</span></div>' +
           '    <div class="q-kv-row"><span class="q-kv-label">' + esc(tr('netsvc.kv_active_leases', 'Active Leases')) + '</span><span class="q-kv-value q-mono">' + used + ' / ' + sc.poolSize + '</span></div>' +
           '  </div>' +
-          '  <div class="ui tiny ' + (sc.enabled ? 'success' : '') + ' progress" data-percent="' + pct + '"><div class="bar" style="width:' + pct + '%;min-width:0;' + (pct === 0 ? 'display:none;' : '') + '"></div></div>' +
+          '  <div class="ui tiny progress" data-percent="' + pct + '"><div class="bar" style="width:' + pct + '%;min-width:0;' + (pct === 0 ? 'display:none;' : '') + '"></div></div>' +
           '</div>'
         );
       })
