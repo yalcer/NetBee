@@ -199,11 +199,10 @@
       '          <span class="q-field-error" id="q-wgs-port-err" hidden>' + esc(tr('vpn.srv_port_err', 'Enter a valid port 1–65535.')) + '</span>' +
       '        </div>' +
       '      </div>' +
-      '      <div class="two fields">' +
+      '      <div class="two fields" style="margin-bottom:6px;">' +
       '        <div class="field" id="q-wgs-ep-field">' +
       '          <label for="q-wgs-endpoint">' + esc(tr('vpn.srv_public_endpoint', 'Public Endpoint Host / IP (For Client Profiles)')) + '</label>' +
       '          <input id="q-wgs-endpoint" type="text" class="q-mono" placeholder="' + esc(tr('vpn.srv_endpoint_placeholder', 'vpn.example.com or 203.0.113.10')) + '">' +
-      '          <div class="q-field-hint">' + esc(tr('vpn.srv_ddns_hint', 'Using a dynamic home IP?')) + ' <a href="#/system/settings?tab=ddns" class="q-wg-ddns-link" style="text-decoration:underline;">' + esc(tr('vpn.srv_ddns_link', 'Configure Dynamic DNS (DDNS) →')) + '</a></div>' +
       '          <span class="q-field-error" id="q-wgs-ep-err" hidden>' + esc(tr('vpn.srv_endpoint_err', 'Enter a valid hostname or public IP.')) + '</span>' +
       '        </div>' +
       '        <div class="field" id="q-wgs-dns-field">' +
@@ -212,6 +211,7 @@
       '          <span class="q-field-error" id="q-wgs-dns-err" hidden>' + esc(tr('vpn.srv_dns_err', 'Enter valid IPv4/IPv6 DNS server address(es).')) + '</span>' +
       '        </div>' +
       '      </div>' +
+      '      <div class="q-field-hint" style="margin-top:0;margin-bottom:var(--q-space-4);">' + esc(tr('vpn.srv_ddns_hint', 'Using a dynamic home IP?')) + ' <a href="#/system/settings?tab=ddns" class="q-wg-ddns-link" style="text-decoration:underline;white-space:nowrap;">' + esc(tr('vpn.srv_ddns_link', 'Configure Dynamic DNS (DDNS) →')) + '</a></div>' +
       '      <div class="two fields" style="margin-bottom:0;">' +
       '        <div class="field"><div class="ui toggle checkbox" id="q-wgs-enabled-chk"><input type="checkbox" id="q-wgs-enabled"><label for="q-wgs-enabled">' + esc(tr('vpn.srv_enable_wg0', 'Enable WireGuard Interface (wg0)')) + '</label></div></div>' +
       '        <div class="field"><div class="ui toggle checkbox" id="q-wgs-fw-chk"><input type="checkbox" id="q-wgs-fw"><label for="q-wgs-fw">' + esc(tr('vpn.srv_open_wan_fw', 'Open UDP port on WAN Firewall')) + '</label></div></div>' +
