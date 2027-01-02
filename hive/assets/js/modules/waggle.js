@@ -846,57 +846,60 @@
     });
 
     var filtered = rules.filter(ruleMatchesFilter);
-    var $wrap = state.$root.find('#q-waggle-rules-list');
+    var $tbody = state.$root.find('#q-waggle-rules-tbody');
     if (!filtered.length) {
       var showCta = rules.length === 0;
-      $wrap.html(
-        '<div class="q-empty-state">' +
-        '  <span class="q-empty-state-icon"><i data-lucide="zap" class="q-icon"></i></span>' +
-        '  <div class="q-empty-state-title">' + esc(rules.length ? tr('waggle.empty_filtered', 'No automations match this filter') : tr('waggle.empty_title', 'No Waggle Automations Yet')) + '</div>' +
-        '  <div class="q-empty-state-desc">' + esc(tr('waggle.empty_desc', 'Build Shortcuts-style automations with schedules, live device/VPN/WAN triggers, conditions, and multi-step router actions.')) + '</div>' +
-        (showCta ? '  <button type="button" class="ui mini secondary button" id="q-wg-empty-add-btn" style="margin-top:4px;"><i data-lucide="plus" class="q-icon q-icon-xs"></i><span>' + esc(tr('waggle.btn_new', 'New Automation')) + '</span></button>' : '') +
-        '</div>'
-      );
+      $tbody.html(Hive.ui.renderEmptyRow({
+        colspan: 6,
+        icon: 'zap',
+        title: rules.length ? tr('waggle.empty_filtered', 'No automations match this filter') : tr('waggle.empty_title', 'No Waggle Automations Yet'),
+        message: tr('waggle.empty_desc', 'Build Shortcuts-style automations with schedules, live device/VPN/WAN triggers, conditions, and multi-step router actions.'),
+        ctaLabel: showCta ? tr('waggle.btn_new', 'New Automation') : '',
+        ctaTrigger: showCta ? '#q-wg-add-btn' : ''
+      }));
     } else {
-      var cards = filtered.map(function (r) {
+      var rowsHtml = filtered.map(function (r) {
         var st = (state.stats && state.stats[r.id]) || {};
-        var isEditing = state.editingId === r.id;
         var col = r.color || 'amber';
         var ic = r.icon || 'zap';
         var condCount = (r.conditions || []).length;
         var actNames = (r.actions || []).slice(0, 2).map(function (a) { return actionLabel(a.type); }).join(' → ');
         if ((r.actions || []).length > 2) actNames += ' +' + ((r.actions || []).length - 2);
-        var lastBadge = '';
-        if (st.last_status === 'ok') lastBadge = '<span class="ui mini label q-status-success">' + esc(tr('waggle.last_ok', 'Last OK')) + '</span>';
-        else if (st.last_status === 'error' || st.last_status === 'partial') lastBadge = '<span class="ui mini label q-status-danger">' + esc(tr('waggle.last_err', 'Error')) + '</span>';
+
+        var hasErr = st.last_status === 'error' || st.last_status === 'partial';
+        var dotCls = !r.enabled ? 'is-danger' : (hasErr ? 'is-warning' : 'is-success');
+        var stCls = !r.enabled ? '' : (hasErr ? 'q-status-warning' : 'q-status-success');
+        var stLabel = !r.enabled ? tr('common.disabled', 'Disabled') : (hasErr ? tr('waggle.last_err', 'Error') : tr('common.active', 'Active'));
+
+        var schedMain = st.next_run_at
+          ? tr('waggle.next_prefix', { time: formatShortTime(st.next_run_at) }, 'Next {time}')
+          : (st.last_run_at ? formatShortTime(st.last_run_at) : '—');
+        var schedSub = st.last_status === 'ok'
+          ? tr('waggle.last_ok', 'Last OK')
+          : (hasErr ? tr('waggle.last_err', 'Error') : (st.run_count ? (st.run_count + '×') : ''));
 
         return (
-          '<div class="q-waggle-rule-card' + (r.enabled ? ' is-enabled' : ' is-disabled') + (isEditing ? ' is-editing' : '') + '" data-id="' + esc(r.id) + '">' +
-          '  <div class="q-waggle-rule-icon is-' + esc(col) + '"><i data-lucide="' + esc(ic) + '" class="q-icon"></i></div>' +
-          '  <div class="q-waggle-rule-main">' +
-          '    <div class="q-waggle-rule-head">' +
-          '      <strong class="q-waggle-rule-name">' + esc(r.name) + '</strong>' +
-          '      ' + lastBadge +
-          (st.next_run_at ? '      <span class="ui mini label q-badge-square q-mono">' + esc(tr('waggle.next_prefix', { time: formatShortTime(st.next_run_at) }, 'Next {time}')) + '</span>' : '') +
-          '    </div>' +
-          '    <div class="q-waggle-flow-pills">' +
-          '      <span class="q-waggle-pill is-when"><strong>WHEN</strong> ' + esc(triggerSummary(r.trigger)) + '</span>' +
-          (condCount > 0 ? '      <span class="q-waggle-pill is-if"><strong>IF</strong> ' + esc(tn('waggle.cond_count', condCount, null, '{count} guard', '{count} guards')) + '</span>' : '') +
-          '      <span class="q-waggle-pill is-do"><strong>DO</strong> ' + esc(actNames || '—') + '</span>' +
-          '    </div>' +
-          '  </div>' +
-          '  <div class="q-waggle-rule-actions">' +
+          '<tr class="q-waggle-rule-row' + (r.enabled ? '' : ' q-rule-disabled') + '" data-id="' + esc(r.id) + '">' +
+          '  <td><div style="display:flex;align-items:center;gap:10px;min-width:0;"><span class="q-waggle-rule-icon is-' + esc(col) + '"><i data-lucide="' + esc(ic) + '" class="q-icon q-icon-sm"></i></span><div style="min-width:0;"><strong>' + esc(r.name) + '</strong>' + (r.description ? '<span class="q-rule-desc">' + esc(r.description) + '</span>' : '') + '</div></div></td>' +
+          '  <td><div class="q-waggle-flow-pills">' +
+          '    <span class="q-waggle-pill is-when"><strong>WHEN</strong> ' + esc(triggerSummary(r.trigger)) + '</span>' +
+          (condCount > 0 ? '    <span class="q-waggle-pill is-if"><strong>IF</strong> ' + esc(tn('waggle.cond_count', condCount, null, '{count} guard', '{count} guards')) + '</span>' : '') +
+          '    <span class="q-waggle-pill is-do"><strong>DO</strong> ' + esc(actNames || '—') + '</span>' +
+          '  </div></td>' +
+          '  <td class="q-mono q-text-secondary">' + esc(schedMain) + (schedSub ? '<span class="q-rule-desc">' + esc(schedSub) + '</span>' : '') + '</td>' +
+          '  <td><span class="ui label ' + stCls + '"><span class="q-status-dot ' + dotCls + '"></span>' + esc(stLabel) + '</span></td>' +
+          '  <td><div class="ui fitted toggle checkbox q-wg-row-toggle" data-id="' + esc(r.id) + '"><input type="checkbox"' + (r.enabled ? ' checked' : '') + ' aria-label="' + esc(r.name) + '"><label></label></div></td>' +
+          '  <td><div class="q-row-actions">' +
           '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-run-btn" data-id="' + esc(r.id) + '" title="' + esc(tr('waggle.run_now_tip', 'Run now')) + '" aria-label="' + esc(tr('waggle.run_now_tip', 'Run now')) + '"><i data-lucide="play" class="q-icon q-icon-sm q-text-success"></i></button>' +
-          '    <div class="ui fitted toggle checkbox q-wg-row-toggle" data-id="' + esc(r.id) + '"><input type="checkbox"' + (r.enabled ? ' checked' : '') + ' aria-label="' + esc(r.name) + '"><label></label></div>' +
-          '    <button type="button" class="ui mini secondary button q-wg-edit-btn" data-id="' + esc(r.id) + '"><i data-lucide="pencil" class="q-icon q-icon-xs"></i><span>' + esc(tr('common.edit', 'Edit')) + '</span></button>' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-dup-btn" data-id="' + esc(r.id) + '" title="' + esc(tr('waggle.duplicate_tip', 'Duplicate')) + '"><i data-lucide="copy" class="q-icon q-icon-xs"></i></button>' +
-          '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-del-btn" data-id="' + esc(r.id) + '" title="' + esc(tr('common.delete', 'Delete')) + '"><i data-lucide="trash-2" class="q-icon q-icon-xs q-text-danger"></i></button>' +
-          '  </div>' +
-          '</div>'
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-edit-btn" data-id="' + esc(r.id) + '" title="' + esc(tr('common.edit', 'Edit')) + '" aria-label="' + esc(tr('common.edit', 'Edit')) + '"><i data-lucide="pencil" class="q-icon q-icon-sm"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-dup-btn" data-id="' + esc(r.id) + '" title="' + esc(tr('waggle.duplicate_tip', 'Duplicate')) + '" aria-label="' + esc(tr('waggle.duplicate_tip', 'Duplicate')) + '"><i data-lucide="copy" class="q-icon q-icon-sm"></i></button>' +
+          '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-del-btn" data-id="' + esc(r.id) + '" title="' + esc(tr('common.delete', 'Delete')) + '" aria-label="' + esc(tr('common.delete', 'Delete')) + '"><i data-lucide="trash-2" class="q-icon q-icon-sm q-text-danger"></i></button>' +
+          '  </div></td>' +
+          '</tr>'
         );
       }).join('');
-      $wrap.html('<div class="q-waggle-rules-list">' + cards + '</div>');
-      $wrap.find('.q-wg-row-toggle').checkbox();
+      $tbody.html(rowsHtml);
+      $tbody.find('.q-wg-row-toggle').checkbox();
     }
     renderRunPreviewBanner();
     if (Hive.icons) Hive.icons.render(state.$root.find('[data-tab="rules"]')[0]);
@@ -1024,10 +1027,10 @@
 
       '    <div class="q-card" id="q-waggle-run-preview" hidden style="margin-bottom:var(--q-space-4);"></div>' +
 
-      '    <div class="q-card" id="q-waggle-list-card" style="margin-bottom:var(--q-space-4);">' +
+      '    <div class="q-card" id="q-waggle-list-card">' +
       '      <div class="q-card-header">' +
       '        <div style="min-width:0;flex:1 1 auto;">' +
-      '          <h2 class="q-card-title"><i data-lucide="workflow" class="q-icon q-text-accent"></i><span>' + esc(tr('waggle.list_title', 'Router Automations & Schedules')) + '</span></h2>' +
+      '          <h2 class="q-card-title">' + esc(tr('waggle.list_title', 'Router Automations & Schedules')) + '</h2>' +
       '          <div class="q-dev-filter-pills" style="margin-top:8px;">' +
       '            <button type="button" class="q-dev-pill q-wg-filter-pill is-active" data-filter="all">' + esc(tr('common.all', 'All')) + '</button>' +
       '            <button type="button" class="q-dev-pill q-wg-filter-pill" data-filter="scheduled">' + esc(tr('waggle.filter_scheduled', 'Scheduled')) + '</button>' +
@@ -1041,7 +1044,12 @@
       '          <button type="button" class="ui small primary button" id="q-wg-add-btn" hidden><i data-lucide="plus" class="q-icon q-icon-sm"></i><span>' + esc(tr('waggle.btn_new', 'New Automation')) + '</span></button>' +
       '        </div>' +
       '      </div>' +
-      '      <div id="q-waggle-rules-list"></div>' +
+      '      <div class="q-table-wrap" id="q-waggle-rules-list">' +
+      '        <table class="ui selectable striped table">' +
+      '          <thead><tr><th>' + esc(tr('waggle.col_rule', 'Automation')) + '</th><th>' + esc(tr('waggle.col_flow', 'When / If / Do Flow')) + '</th><th>' + esc(tr('waggle.col_schedule_last', 'Next / Last Run')) + '</th><th>' + esc(tr('common.status', 'Status')) + '</th><th>' + esc(tr('common.state', 'State')) + '</th><th style="width:146px;">' + esc(tr('common.actions', 'Actions')) + '</th></tr></thead>' +
+      '          <tbody id="q-waggle-rules-tbody"></tbody>' +
+      '        </table>' +
+      '      </div>' +
       '    </div>' +
       '  </div>' +
 
