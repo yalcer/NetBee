@@ -2358,9 +2358,49 @@
   transition: border-color var(--q-transition-fast), background-color var(--q-transition-fast);
 }
 
+.q-lang-installed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.q-lang-installed-row .q-lang-strip {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .q-lang-chip.is-active {
-  border-color: var(--q-primary-border);
+  border-color: var(--q-success-border);
+  background: var(--q-success-soft);
+}
+
+.q-lang-chip.is-selected {
+  border-color: var(--q-primary);
   background: var(--q-primary-soft);
+  box-shadow: 0 0 0 1px var(--q-primary-border);
+}
+
+.q-lang-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: var(--q-radius-sm);
+  border: 1px solid var(--q-primary-border);
+  background: var(--q-primary-soft);
+}
+
+.q-lang-upd-chk {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--q-primary);
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
 .q-lang-chip-active,
@@ -2495,97 +2535,111 @@
   white-space: nowrap;
 }
 
-/* Multi-Tunnel Outbound WireGuard Clients (VPN -> Client Tab) */
-.q-wgc-tunnel-list {
+/* Multi-Tunnel Outbound WireGuard Clients (VPN -> Client Modal) */
+.q-wgc-devices-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  transition: grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease, margin-top 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.q-wgc-devices-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: 12px;
+}
+
+.q-wgc-devices-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.q-wgc-device-chips {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
-.q-wgc-tunnel-card {
-  display: flex;
+.q-wgc-dev-chip {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 11px 14px;
+  gap: 7px;
+  padding: 6px 11px;
   border-radius: var(--q-radius-md);
+  border: 1px solid var(--q-border-strong);
+  background: var(--q-surface);
+  color: var(--q-text);
+  font-size: 12.5px;
+  font-weight: var(--q-weight-medium);
+  line-height: 1.25;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+}
+
+.q-wgc-dev-chip:hover:not(:disabled) {
+  background: var(--q-surface-hover);
+  border-color: var(--q-primary-border);
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.q-wgc-dev-chip .q-wgc-chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--q-border-strong);
+  flex-shrink: 0;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.q-wgc-dev-chip .q-wgc-chip-name {
+  color: var(--q-text);
+  font-weight: var(--q-weight-semibold);
+}
+
+.q-wgc-dev-chip .q-wgc-chip-ip {
+  font-size: 11.5px;
+  padding: 1px 6px;
+  border-radius: var(--q-radius-sm);
   background: var(--q-elevated);
   border: 1px solid var(--q-border-subtle);
-  transition: border-color var(--q-transition-fast), background-color var(--q-transition-fast);
-}
-
-.q-wgc-tunnel-card.is-active {
-  border-color: var(--q-success-border);
-}
-
-.q-wgc-tunnel-card.is-editing {
-  border-color: var(--q-primary-border);
-  background: var(--q-primary-soft);
-}
-
-.q-wgc-tunnel-main {
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.q-wgc-tunnel-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-bottom: 5px;
-}
-
-.q-wgc-tunnel-name {
-  font-size: 13.5px;
-  font-weight: var(--q-weight-semibold);
-  color: var(--q-text);
-}
-
-.q-wgc-tunnel-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  font-size: 12px;
   color: var(--q-text-secondary);
 }
 
-.q-wgc-tunnel-meta > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.q-wgc-dev-chip.is-active {
+  background: var(--q-primary-soft);
+  border-color: var(--q-primary);
+  color: var(--q-primary-text);
+  box-shadow: 0 0 0 1px var(--q-primary-border);
 }
 
-.q-wgc-tunnel-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+.q-wgc-dev-chip.is-active .q-wgc-chip-dot {
+  background: var(--q-primary);
+  box-shadow: 0 0 0 2px var(--q-primary-soft);
 }
 
-.q-wgc-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 6px;
-  padding: 24px 16px;
-  border-radius: var(--q-radius-md);
-  border: 1px dashed var(--q-border);
-  background: var(--q-elevated);
+.q-wgc-dev-chip.is-active .q-wgc-chip-name {
+  color: var(--q-primary-text);
 }
 
-.q-wgc-empty-title {
-  font-size: 13.5px;
-  font-weight: var(--q-weight-semibold);
-  color: var(--q-text);
+.q-wgc-dev-chip.is-active .q-wgc-chip-ip {
+  background: rgba(245, 166, 35, 0.14);
+  border-color: var(--q-primary-border);
+  color: var(--q-primary-text);
+}
+
+[data-theme="light"] .q-wgc-dev-chip {
+  background: var(--q-surface);
+  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.08);
 }
 
 .q-wgc-dev-chip.is-claimed {
-  opacity: 0.55;
+  opacity: 0.58;
   cursor: not-allowed;
   border-style: dashed;
+  box-shadow: none;
 }
 
 /* ==========================================================================
