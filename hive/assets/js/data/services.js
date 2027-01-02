@@ -194,8 +194,31 @@
     var blocked = [];
     var allowlist = [];
     var passthrough = [];
+    var seenIds = {};
     // Matches standard domains, leading wildcards (*.example.com), trailing/TLD wildcards (redlib.*), inline wildcards, and underscore labels
     var ruleDomainRe = /^(?:\*\.)?(?:[a-z0-9_*][a-z0-9_*-]*\.)+(?:\*|[a-z0-9*-]{2,}|[a-z0-9-]*\*[a-z0-9-]*)$/i;
+
+    function stableRuleId(prefix, host, rawLine) {
+      var base = prefix + '-' + String(host || '').toLowerCase().replace(/[^a-zA-Z0-9.-]/g, '_');
+      if (!seenIds[base]) {
+        seenIds[base] = 1;
+        return base;
+      }
+      // Deterministic content hash for additional rules sharing the same host (position-independent)
+      var h = 2166136261;
+      var s = String(rawLine || '');
+      for (var i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = (h + (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24)) >>> 0;
+      }
+      var candidate = base + '-' + h.toString(36);
+      while (seenIds[candidate]) {
+        seenIds[base] += 1;
+        candidate = base + '-' + h.toString(36) + '-' + seenIds[base];
+      }
+      seenIds[candidate] = 1;
+      return candidate;
+    }
 
     function splitHostAndMods(rawPart) {
       var s = String(rawPart || '').trim();
@@ -219,7 +242,7 @@
       return /\$(?:.*,)?(?:dnsrewrite|badfilter)\b/i.test(String(mods || ''));
     }
 
-    (rulesArr || []).forEach(function (raw, idx) {
+    (rulesArr || []).forEach(function (raw) {
       var line = String(raw || '').trim();
       if (!line) return;
       if (line.charAt(0) === '!' || line.charAt(0) === '#') {
@@ -233,7 +256,7 @@
           var parsedA = splitHostAndMods(restA);
           if (parsedA.host && ruleDomainRe.test(parsedA.host) && !isNonDomainModifier(parsedA.mods)) {
             allowlist.push({
-              id: 'alw-' + idx + '-' + parsedA.host.replace(/[^a-zA-Z0-9.-]/g, '_'),
+              id: stableRuleId('alw', parsedA.host, line),
               domain: parsedA.host.toLowerCase(),
               rawRule: line,
               reason: parsedA.mods ? ('DNS exception · ' + parsedA.mods) : 'DNS exception rule',
@@ -252,7 +275,7 @@
           var parsedB = splitHostAndMods(restB);
           if (parsedB.host && ruleDomainRe.test(parsedB.host) && !isNonDomainModifier(parsedB.mods)) {
             blocked.push({
-              id: 'blk-' + idx + '-' + parsedB.host.replace(/[^a-zA-Z0-9.-]/g, '_'),
+              id: stableRuleId('blk', parsedB.host, line),
               domain: parsedB.host.toLowerCase(),
               rawRule: line,
               reason: parsedB.mods ? ('Custom block · ' + parsedB.mods) : 'Custom block rule',
@@ -270,7 +293,7 @@
         var hDom = hostsMatch[1].trim().replace(/\.$/, '');
         if (ruleDomainRe.test(hDom)) {
           blocked.push({
-            id: 'blk-' + idx + '-' + hDom.replace(/[^a-zA-Z0-9.-]/g, '_'),
+            id: stableRuleId('blk', hDom, line),
             domain: hDom.toLowerCase(),
             rawRule: line,
             reason: 'Hosts block rule',
@@ -284,7 +307,7 @@
         var parsedC = splitHostAndMods(line);
         if (parsedC.host && ruleDomainRe.test(parsedC.host) && !isNonDomainModifier(parsedC.mods)) {
           blocked.push({
-            id: 'blk-' + idx + '-' + parsedC.host.replace(/[^a-zA-Z0-9.-]/g, '_'),
+            id: stableRuleId('blk', parsedC.host, line),
             domain: parsedC.host.toLowerCase(),
             rawRule: line,
             reason: parsedC.mods ? ('Domain block · ' + parsedC.mods) : 'Domain block',
@@ -4350,6 +4373,7 @@
           target.unshift({
             id: id,
             domain: domain,
+            rawRule: isAllow ? ('@@||' + domain + '^') : ('||' + domain + '^'),
             reason: payload.reason || (isAllow ? 'Exception rule' : 'Custom block'),
             addedAt: 'Staged'
           });
