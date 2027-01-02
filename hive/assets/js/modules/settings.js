@@ -29,6 +29,8 @@
     i18nInstalled: null,
     i18nCatalog: null,
     i18nFilter: '',
+    i18nSelectedCode: null,
+    i18nUpdateChecked: {},
     i18nLoadingCatalog: false,
     pendingPowerAction: null,
     stateListener: null
@@ -156,6 +158,14 @@
       ? rawInstalled
       : [{ code: 'en', name: 'English', native_name: 'English', built_in: true, active: activeCode === 'en' }];
 
+    // Sync selected language with active language if unset or no longer installed
+    var installedCodes = {};
+    installed.forEach(function (lang) { installedCodes[lang.code] = true; });
+    if (!state.i18nSelectedCode || !installedCodes[state.i18nSelectedCode]) {
+      state.i18nSelectedCode = activeCode;
+    }
+    var selectedCode = state.i18nSelectedCode;
+
     // Missing pack recovery banner (e.g. after restoring .nbak backup)
     var $missing = state.$root.find('#q-lang-missing-banner');
     if (meta.missingPack && meta.requestedCode) {
@@ -163,16 +173,17 @@
         '<i data-lucide="download-cloud" class="q-icon q-icon-sm q-message-icon"></i>' +
         '<div class="q-message-body" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%;">' +
         '  <span>' + esc(tr('i18n.missing_pack_notice', { code: meta.requestedCode }, 'Your restored configuration selected language "{code}", which is not installed on this device yet. Showing English until downloaded.')) + '</span>' +
-        '  <button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(meta.requestedCode) + '"><i data-lucide="download" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.download_apply', 'Download & Apply')) + '</span></button>' +
+        '  <button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(meta.requestedCode) + '" data-name="' + esc(meta.requestedCode) + '" data-mode="download"><i data-lucide="download" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.download_pack', 'Download')) + '</span></button>' +
         '</div>'
       ).removeAttr('hidden');
     } else {
       $missing.attr('hidden', true).empty();
     }
 
-    // Installed languages — ultra-compact clickable chips
+    // Installed languages — compact selectable chips (applied explicitly via Apply button)
     var instHtml = installed.map(function (lang) {
       var isAct = lang.code === activeCode;
+      var isSel = lang.code === selectedCode;
       var isBuiltin = Boolean(lang.built_in || lang.builtin || lang.code === 'en');
       var label = lang.native_name || lang.name || lang.code;
       var tipMeta = isBuiltin
@@ -181,20 +192,14 @@
       var delBtn = !isBuiltin
         ? '<button type="button" class="q-lang-chip-del q-lang-del-btn" data-code="' + esc(lang.code) + '" data-name="' + esc(label) + '" title="' + esc(tr('i18n.delete_pack', 'Delete language pack')) + '" aria-label="' + esc(tr('i18n.delete_pack', 'Delete language pack')) + '"><i data-lucide="x" class="q-icon q-icon-xs"></i></button>'
         : '';
-      if (isAct) {
-        return (
-          '<div class="q-lang-chip is-active" title="' + esc(tipMeta) + '">' +
-          '  <span class="q-lang-chip-active">' +
-          '    <span class="q-status-dot is-success"></span>' +
-          '    <span class="q-lang-chip-name">' + esc(label) + '</span>' +
-          '  </span>' +
-          delBtn +
-          '</div>'
-        );
-      }
+      var chipCls = 'q-lang-chip' + (isAct ? ' is-active' : '') + (isSel && !isAct ? ' is-selected' : '');
+      var dotHtml = isAct
+        ? '<span class="q-status-dot is-success" title="' + esc(tr('common.active', 'Active')) + '"></span>'
+        : (isSel ? '<span class="q-status-dot is-warning"></span>' : '');
       return (
-        '<div class="q-lang-chip" title="' + esc(tipMeta) + '">' +
-        '  <button type="button" class="q-lang-chip-btn q-lang-activate-btn" data-code="' + esc(lang.code) + '" title="' + esc(tr('i18n.activate', 'Use') + ': ' + label) + '">' +
+        '<div class="' + chipCls + '" title="' + esc(tipMeta) + '">' +
+        '  <button type="button" class="q-lang-chip-btn q-lang-select-btn" data-code="' + esc(lang.code) + '" aria-pressed="' + (isSel ? 'true' : 'false') + '" title="' + esc(tipMeta) + '">' +
+        '    ' + dotHtml +
         '    <span class="q-lang-chip-name">' + esc(label) + '</span>' +
         '  </button>' +
         delBtn +
@@ -203,17 +208,26 @@
     }).join('');
     state.$root.find('#q-lang-installed-list').html(instHtml);
 
+    var canApply = Boolean(selectedCode && selectedCode !== activeCode);
+    state.$root.find('#q-lang-apply-btn')
+      .prop('disabled', !canApply)
+      .toggleClass('disabled', !canApply);
+
     // Collapsible GitHub Catalog section (only shown when fetching or loaded)
     var $catSec = state.$root.find('#q-lang-catalog-section');
     var $catWrap = state.$root.find('#q-lang-catalog-wrap');
+    var $batchWrap = state.$root.find('#q-lang-batch-update-bar');
     if (!state.i18nLoadingCatalog && !state.i18nCatalog) {
       $catSec.attr('hidden', true);
+      $batchWrap.attr('hidden', true).empty();
       $catWrap.empty();
     } else {
       $catSec.removeAttr('hidden');
       if (state.i18nLoadingCatalog) {
+        $batchWrap.attr('hidden', true).empty();
         $catWrap.html('<div class="q-text-muted" style="padding:10px 8px;text-align:center;font-size:12.5px;"><div class="ui active mini inline loader" style="margin-right:8px;"></div>' + esc(tr('i18n.fetching_catalog', 'Fetching available language packs from GitHub…')) + '</div>');
       } else if (state.i18nCatalog.offline) {
+        $batchWrap.attr('hidden', true).empty();
         $catWrap.html(
           '<div class="ui warning message" style="margin:0;padding:8px 12px;font-size:12.5px;">' +
           '  <i data-lucide="wifi-off" class="q-icon q-icon-sm q-message-icon"></i>' +
@@ -223,6 +237,30 @@
       } else {
         var filterQ = String(state.i18nFilter || '').toLowerCase().trim();
         var catalogList = Array.isArray(state.i18nCatalog.available) ? state.i18nCatalog.available : (Array.isArray(state.i18nCatalog.languages) ? state.i18nCatalog.languages : []);
+        var updatableAll = catalogList.filter(function (l) { return Boolean(l && l.installed && l.update_available); });
+        updatableAll.forEach(function (l) {
+          if (state.i18nUpdateChecked[l.code] === undefined) {
+            state.i18nUpdateChecked[l.code] = true;
+          }
+        });
+        var selectedUpdateCodes = updatableAll.filter(function (l) { return Boolean(state.i18nUpdateChecked[l.code]); }).map(function (l) { return l.code; });
+
+        if (updatableAll.length > 0) {
+          var batchLbl = selectedUpdateCodes.length === updatableAll.length
+            ? tr('i18n.update_all_btn', { count: selectedUpdateCodes.length }, 'Update All ({count})')
+            : tr('i18n.update_selected_btn', { count: selectedUpdateCodes.length }, 'Update Selected ({count})');
+          $batchWrap.html(
+            '<span class="q-text-secondary" style="font-size:12px;">' +
+            esc(tn('i18n.updates_available_count', updatableAll.length, null, '{count} installed language has an update available.', '{count} installed languages have updates available.')) +
+            '</span>' +
+            '<button type="button" class="ui mini primary button' + (selectedUpdateCodes.length ? '' : ' disabled') + '" id="q-lang-update-batch-btn"' + (selectedUpdateCodes.length ? '' : ' disabled') + '>' +
+            '  <i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i><span>' + esc(batchLbl) + '</span>' +
+            '</button>'
+          ).removeAttr('hidden');
+        } else {
+          $batchWrap.attr('hidden', true).empty();
+        }
+
         var langs = catalogList.filter(function (l) {
           if (!filterQ) return true;
           return (String(l.code || '') + ' ' + String(l.name || '') + ' ' + String(l.native_name || '')).toLowerCase().indexOf(filterQ) !== -1;
@@ -235,22 +273,25 @@
             var covHtml = cov < 100
               ? '<span class="q-lang-row-cov q-mono">' + cov + '%</span>'
               : '';
+            var nativeLbl = l.native_name || l.name || l.code;
+            var enLbl = (l.name && l.name !== nativeLbl) ? l.name : '';
+            var chkHtml = '';
             var btnHtml = '';
             if (l.installed && !l.update_available) {
               btnHtml = l.active
                 ? '<span class="ui mini label q-status-success">' + esc(tr('common.active', 'Active')) + '</span>'
-                : '<button type="button" class="ui mini secondary button q-lang-activate-btn" data-code="' + esc(l.code) + '">' + esc(tr('i18n.activate', 'Use')) + '</button>';
+                : '<button type="button" class="ui mini secondary button q-lang-select-btn" data-code="' + esc(l.code) + '">' + esc(l.code === selectedCode ? tr('i18n.selected_label', 'Selected') : tr('i18n.select_label', 'Select')) + '</button>';
             } else if (l.installed && l.update_available) {
-              btnHtml = '<button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(l.code) + '"><i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.update_pack', 'Update')) + '</span></button>';
+              chkHtml = '<input type="checkbox" class="q-lang-upd-chk" data-code="' + esc(l.code) + '"' + (state.i18nUpdateChecked[l.code] ? ' checked' : '') + ' aria-label="' + esc(nativeLbl) + '">';
+              btnHtml = '<button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(l.code) + '" data-name="' + esc(nativeLbl) + '" data-mode="update"><i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.update_pack', 'Update')) + '</span></button>';
             } else {
-              btnHtml = '<button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(l.code) + '"><i data-lucide="download" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.download_apply', 'Download & Apply')) + '</span></button>';
+              btnHtml = '<button type="button" class="ui mini primary button q-lang-install-btn" data-code="' + esc(l.code) + '" data-name="' + esc(nativeLbl) + '" data-mode="download"><i data-lucide="download" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.download_pack', 'Download')) + '</span></button>';
             }
-            var nativeLbl = l.native_name || l.name || l.code;
-            var enLbl = (l.name && l.name !== nativeLbl) ? l.name : '';
             var tipText = (l.name || l.code) + ' · v' + (l.version || '1') + ' · ' + formatPackSize(l.bytes) + (cov < 100 ? (' · ' + cov + '%') : '');
             return (
               '<div class="q-lang-row" title="' + esc(tipText) + '">' +
               '  <div class="q-lang-row-main">' +
+              '    ' + chkHtml +
               '    <span class="q-lang-row-native">' + esc(nativeLbl) + '</span>' +
               (enLbl ? ('<span class="q-lang-row-en">' + esc(enLbl) + '</span>') : '') +
               covHtml +
@@ -593,13 +634,17 @@
         '        <button type="button" class="ui mini secondary button q-lang-browse-btn" id="q-lang-check-btn"><i data-lucide="download-cloud" class="q-icon q-icon-xs"></i><span>' + esc(tr('i18n.check_catalog', 'Check for Languages / Updates')) + '</span></button>' +
         '      </div>' +
         '      <div class="ui warning message" id="q-lang-missing-banner" hidden style="margin-top:8px;margin-bottom:0;font-size:12.5px;"></div>' +
-        '      <div id="q-lang-installed-list" class="q-lang-strip"></div>' +
+        '      <div class="q-lang-installed-row">' +
+        '        <div id="q-lang-installed-list" class="q-lang-strip"></div>' +
+        '        <button type="button" class="ui mini primary button disabled" id="q-lang-apply-btn" disabled><i data-lucide="check" class="q-icon q-icon-xs"></i><span>' + esc(tr('common.apply', 'Apply')) + '</span></button>' +
+        '      </div>' +
         '      <div id="q-lang-catalog-section" class="q-lang-catalog-section" hidden>' +
         '        <div class="q-lang-catalog-bar">' +
         '          <div class="ui mini icon input q-lang-search-wrap"><input type="search" id="q-lang-search" placeholder="' + esc(tr('i18n.filter_placeholder', 'Filter languages…')) + '" data-q-no-dirty><i class="search icon"></i></div>' +
         '          <button type="button" class="ui mini icon button q-btn-ghost" id="q-lang-catalog-refresh" title="' + esc(tr('common.refresh_status', 'Refresh Status')) + '" aria-label="' + esc(tr('common.refresh_status', 'Refresh Status')) + '"><i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i></button>' +
         '          <button type="button" class="ui mini icon button q-btn-ghost" id="q-lang-catalog-close" title="' + esc(tr('common.close', 'Close')) + '" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon q-icon-xs"></i></button>' +
         '        </div>' +
+        '        <div id="q-lang-batch-update-bar" class="q-lang-batch-bar" hidden></div>' +
         '        <div id="q-lang-catalog-wrap"></div>' +
         '      </div>' +
         '    </div>' +
@@ -778,21 +823,109 @@
       state.i18nFilter = $(this).val() || '';
       renderLanguageSection();
     });
-    $container.on('click.qSettings', '.q-lang-install-btn', function () {
-      var $btn = $(this);
-      var code = $btn.attr('data-code');
-      if (!code || $btn.hasClass('loading')) return;
-      $btn.addClass('loading disabled');
-      Hive.services.i18n.install(code, true).then(function () {
+    function applySelectedLanguage(code, $triggerBtn) {
+      if (!code) return;
+      if ($triggerBtn) $triggerBtn.addClass('loading disabled');
+      Hive.services.i18n.setActive(code).then(function () {
         Hive.ui.notify({
-          title: tr('i18n.installed_title', 'Language Pack Installed'),
+          title: tr('i18n.switching_title', 'Applying Language'),
           message: tr('i18n.reloading_msg', 'Applying selected language and reloading Hive…'),
           type: 'success',
-          displayTime: 2500
+          displayTime: 2200
         });
         window.setTimeout(function () {
           Hive.i18n.reloadWithLanguage();
-        }, 400);
+        }, 300);
+      }).catch(function (err) {
+        if ($triggerBtn) $triggerBtn.removeClass('loading disabled');
+        Hive.ui.notify({
+          title: tr('i18n.switch_failed_title', 'Language Switch Failed'),
+          message: (err && err.message) || tr('i18n.switch_failed_msg', 'Could not switch interface language.'),
+          type: 'error'
+        });
+      });
+    }
+
+    function markCatalogCodeInstalled(code) {
+      if (!state.i18nCatalog) return;
+      var list = Array.isArray(state.i18nCatalog.available) ? state.i18nCatalog.available : (Array.isArray(state.i18nCatalog.languages) ? state.i18nCatalog.languages : []);
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].code === code) {
+          list[i].installed = true;
+          list[i].update_available = false;
+        }
+      }
+      delete state.i18nUpdateChecked[code];
+    }
+
+    $container.on('click.qSettings', '.q-lang-select-btn', function () {
+      var code = $(this).attr('data-code');
+      if (!code) return;
+      state.i18nSelectedCode = code;
+      renderLanguageSection();
+    });
+
+    $container.on('click.qSettings', '#q-lang-apply-btn', function () {
+      var $btn = $(this);
+      var code = state.i18nSelectedCode;
+      var activeCode = (state.i18nInstalled && state.i18nInstalled.active) || (Hive.i18n && Hive.i18n.getMeta ? Hive.i18n.getMeta().code : 'en');
+      if (!code || code === activeCode || $btn.hasClass('loading') || $btn.prop('disabled')) return;
+      applySelectedLanguage(code, $btn);
+    });
+
+    $container.on('change.qSettings', '.q-lang-upd-chk', function () {
+      var code = $(this).attr('data-code');
+      if (!code) return;
+      state.i18nUpdateChecked[code] = this.checked;
+      renderLanguageSection();
+    });
+
+    $container.on('click.qSettings', '.q-lang-install-btn', function () {
+      var $btn = $(this);
+      var code = $btn.attr('data-code');
+      var langName = $btn.attr('data-name') || code;
+      var mode = $btn.attr('data-mode') || 'download';
+      if (!code || $btn.hasClass('loading')) return;
+      $btn.addClass('loading disabled');
+      Hive.services.i18n.install(code, false).then(function () {
+        markCatalogCodeInstalled(code);
+        return loadInstalledLanguages().then(function () {
+          var activeCode = (state.i18nInstalled && state.i18nInstalled.active) || (Hive.i18n && Hive.i18n.getMeta ? Hive.i18n.getMeta().code : 'en');
+          if (mode === 'update') {
+            Hive.ui.notify({
+              title: tr('i18n.updated_title', 'Language Pack Updated'),
+              message: tr('i18n.updated_single_msg', { name: langName }, 'Updated "{name}" to the latest version.'),
+              type: 'success'
+            });
+            if (code === activeCode) {
+              Hive.ui.confirm({
+                title: tr('i18n.reload_updated_title', 'Reload Updated Language?'),
+                message: tr('i18n.reload_updated_msg', { name: langName }, '"{name}" is currently active. Reload Hive now to apply the updated translations?'),
+                confirmText: tr('i18n.reload_now', 'Reload Now'),
+                cancelText: tr('i18n.later', 'Later'),
+                danger: false,
+                onConfirm: function () { Hive.i18n.reloadWithLanguage(); }
+              });
+            }
+            return;
+          }
+          Hive.ui.notify({
+            title: tr('i18n.installed_title', 'Language Pack Installed'),
+            message: tr('i18n.downloaded_ready_msg', { name: langName }, '"{name}" has been downloaded and verified.'),
+            type: 'success',
+            displayTime: 3000
+          });
+          Hive.ui.confirm({
+            title: tr('i18n.switch_prompt_title', 'Switch Interface Language?'),
+            message: tr('i18n.switch_prompt_msg', { name: langName }, '"{name}" has been installed. Do you want to switch the interface to "{name}" now?'),
+            confirmText: tr('i18n.switch_now', 'Switch Now'),
+            cancelText: tr('i18n.stay_current', 'Keep Current'),
+            danger: false,
+            onConfirm: function () {
+              applySelectedLanguage(code, null);
+            }
+          });
+        });
       }).catch(function (err) {
         $btn.removeClass('loading disabled');
         Hive.ui.notify({
@@ -803,19 +936,66 @@
         });
       });
     });
-    $container.on('click.qSettings', '.q-lang-activate-btn', function () {
+
+    $container.on('click.qSettings', '#q-lang-update-batch-btn', function () {
       var $btn = $(this);
-      var code = $btn.attr('data-code');
-      if (!code || $btn.hasClass('loading')) return;
+      if ($btn.hasClass('loading') || $btn.prop('disabled')) return;
+      var catalogList = (state.i18nCatalog && (Array.isArray(state.i18nCatalog.available) ? state.i18nCatalog.available : state.i18nCatalog.languages)) || [];
+      var targets = catalogList.filter(function (l) {
+        return l && l.installed && l.update_available && state.i18nUpdateChecked[l.code];
+      });
+      if (!targets.length) return;
+
+      var token = state.mountToken;
+      var activeCode = (state.i18nInstalled && state.i18nInstalled.active) || (Hive.i18n && Hive.i18n.getMeta ? Hive.i18n.getMeta().code : 'en');
       $btn.addClass('loading disabled');
-      Hive.services.i18n.setActive(code).then(function () {
-        Hive.i18n.reloadWithLanguage();
-      }).catch(function (err) {
-        $btn.removeClass('loading disabled');
-        Hive.ui.notify({
-          title: tr('i18n.switch_failed_title', 'Language Switch Failed'),
-          message: (err && err.message) || tr('i18n.switch_failed_msg', 'Could not switch interface language.'),
-          type: 'error'
+      var succeeded = [];
+      var failed = [];
+      var chain = Promise.resolve();
+      targets.forEach(function (item, idx) {
+        chain = chain.then(function () {
+          if (!state.$root || token !== state.mountToken) return;
+          $btn.find('span').text(tr('i18n.updating_progress', { cur: idx + 1, total: targets.length }, 'Updating {cur}/{total}…'));
+          return Hive.services.i18n.install(item.code, false).then(function () {
+            markCatalogCodeInstalled(item.code);
+            succeeded.push(item.code);
+          }).catch(function (err) {
+            failed.push((item.native_name || item.code) + ': ' + ((err && err.message) || 'error'));
+          });
+        });
+      });
+
+      chain.finally(function () {
+        if (!state.$root || token !== state.mountToken) return;
+        loadInstalledLanguages().finally(function () {
+          if (!state.$root || token !== state.mountToken) return;
+          renderLanguageSection();
+          if (succeeded.length) {
+            Hive.ui.notify({
+              title: tr('i18n.batch_updated_title', 'Language Packs Updated'),
+              message: tn('i18n.batch_updated_msg', succeeded.length, null, 'Updated {count} language pack successfully.', 'Updated {count} language packs successfully.'),
+              type: failed.length ? 'warning' : 'success',
+              displayTime: 4000
+            });
+          }
+          if (failed.length) {
+            Hive.ui.notify({
+              title: tr('i18n.install_failed_title', 'Language Download Failed'),
+              message: failed.join(' · '),
+              type: 'error',
+              displayTime: 5500
+            });
+          }
+          if (succeeded.indexOf(activeCode) !== -1) {
+            Hive.ui.confirm({
+              title: tr('i18n.reload_updated_title', 'Reload Updated Language?'),
+              message: tr('i18n.reload_active_batch_msg', 'Your active interface language was updated. Reload Hive now to apply the new translations?'),
+              confirmText: tr('i18n.reload_now', 'Reload Now'),
+              cancelText: tr('i18n.later', 'Later'),
+              danger: false,
+              onConfirm: function () { Hive.i18n.reloadWithLanguage(); }
+            });
+          }
         });
       });
     });
