@@ -252,17 +252,17 @@
     );
   }
 
-  function syncWanChoiceUI() {
+  function syncWanChoiceUI(immediate) {
     var choice = state.form.wanChoice || 'keep';
     state.$root.find('.q-setup-mode-card').each(function () {
       var val = $(this).attr('data-wan-choice');
       var sel = val === choice;
       $(this).toggleClass('is-selected', sel).attr('aria-pressed', String(sel));
     });
-    $('#q-wiz-pppoe-panel').prop('hidden', choice !== 'pppoe');
-    $('#q-wiz-static-panel').prop('hidden', choice !== 'static');
-    $('#q-wiz-vlan-panel').prop('hidden', choice === 'keep');
-    $('#q-wiz-vlan-id-wrap').prop('hidden', !$('#q-wiz-vlan-en').is(':checked'));
+    Hive.ui.setCollapse('#q-wiz-pppoe-panel', choice === 'pppoe', immediate);
+    Hive.ui.setCollapse('#q-wiz-static-panel', choice === 'static', immediate);
+    Hive.ui.setCollapse('#q-wiz-vlan-panel', choice !== 'keep', immediate);
+    Hive.ui.setCollapse('#q-wiz-vlan-id-wrap', $('#q-wiz-vlan-en').is(':checked'), immediate);
   }
 
   function renderReviewSummary() {
@@ -309,11 +309,20 @@
     );
   }
 
-  function goToStep(idx) {
+  function goToStep(idx, animateDir) {
     var stepsLen = getSteps().length;
+    var prevStep = state.step;
     state.step = Math.max(0, Math.min(stepsLen - 1, idx));
     if (state.step > state.maxVisited) state.maxVisited = state.step;
     showStepError('');
+
+    var dirClass = '';
+    if (animateDir !== false && state.step !== prevStep) {
+      dirClass = state.step > prevStep ? 'is-enter-next' : 'is-enter-prev';
+    }
+
+    var pct = Math.round(((state.step + 1) / stepsLen) * 100);
+    state.$root.find('#q-wiz-progress-fill').css('width', pct + '%');
 
     state.$root.find('.q-setup-step').each(function () {
       var sIdx = Number($(this).attr('data-step'));
@@ -330,7 +339,17 @@
 
     state.$root.find('.q-setup-pane').each(function () {
       var pIdx = Number($(this).attr('data-pane'));
-      $(this).prop('hidden', pIdx !== state.step);
+      var $p = $(this);
+      $p.removeClass('is-enter-next is-enter-prev');
+      if (pIdx === state.step) {
+        $p.prop('hidden', false);
+        if (dirClass) {
+          void this.offsetWidth;
+          $p.addClass(dirClass);
+        }
+      } else {
+        $p.prop('hidden', true);
+      }
     });
 
     $('#q-wiz-back-btn').prop('hidden', state.step === 0 || state.completed);
@@ -339,7 +358,7 @@
 
     if (state.step === 2) {
       renderWanHardwareBanner();
-      syncWanChoiceUI();
+      syncWanChoiceUI(true);
     } else if (state.step === 3) {
       renderReviewSummary();
     }
@@ -388,12 +407,16 @@
   function setApplyTaskState(id, status, detail) {
     var $row = $('#q-wiz-task-' + id);
     if (!$row.length) return;
+    $row.removeClass('is-running is-done is-error');
     var badge = '';
     if (status === 'running') {
+      $row.addClass('is-running');
       badge = '<span class="ui mini label q-status-info">' + esc(tr('setup.task_applying', 'Applying...')) + '</span>';
     } else if (status === 'done') {
+      $row.addClass('is-done');
       badge = '<span class="ui mini label q-status-success">' + esc(detail || tr('setup.task_done', 'Done')) + '</span>';
     } else if (status === 'error') {
+      $row.addClass('is-error');
       badge = '<span class="ui mini label q-status-danger">' + esc(detail || tr('setup.task_failed', 'Failed')) + '</span>';
     } else {
       badge = '<span class="ui mini label">' + esc(tr('setup.task_queued', 'Queued')) + '</span>';
@@ -589,9 +612,9 @@
     }
 
     $list.html(
-      tasks.map(function (t) {
+      tasks.map(function (t, idx) {
         return (
-          '<div class="q-setup-apply-row" id="q-wiz-task-' + esc(t.id) + '">' +
+          '<div class="q-setup-apply-row" id="q-wiz-task-' + esc(t.id) + '" style="animation-delay:' + (idx * 45) + 'ms;">' +
           '  <span>' + esc(t.label) + '</span>' +
           '  <span class="q-wiz-task-badge"><span class="ui mini label">' + esc(tr('setup.task_queued', 'Queued')) + '</span></span>' +
           '</div>'
@@ -739,6 +762,7 @@
 
       '  <div class="q-setup-card">' +
       '    <nav class="q-setup-stepper" aria-label="' + esc(tr('setup.steps_aria', 'Setup steps')) + '">' + stepButtons + '</nav>' +
+      '    <div class="q-setup-progress-track" aria-hidden="true"><div class="q-setup-progress-fill" id="q-wiz-progress-fill"></div></div>' +
 
       '    <div class="q-setup-body">' +
       '      <div class="ui negative message" id="q-wiz-error" hidden style="margin-top:0;margin-bottom:16px;"></div>' +
@@ -770,10 +794,12 @@
       '              <input type="checkbox" id="q-wiz-sync-root" checked>' +
       '              <label for="q-wiz-sync-root">' + esc(tr('setup.sync_root_label', 'Also synchronize root SSH & console password (recommended)')) + '</label>' +
       '            </div>' +
-      '            <div class="ui warning message" id="q-wiz-root-warn" style="margin-top:10px;margin-bottom:0;font-size:12.5px;" hidden>' +
-      '              <i data-lucide="alert-triangle" class="q-icon q-icon-sm q-message-icon"></i>' +
-      '              <div class="q-message-body">' + esc(tr('setup.root_warn_msg', 'Leaving this unchecked keeps Linux root SSH & console on the factory password (netbee). Remember to update it or disable SSH in Users & Access.')) + '</div>' +
-      '            </div>' +
+      '            <div class="q-collapse q-collapse-mt-sm" id="q-wiz-root-warn" aria-hidden="true" inert><div class="q-collapse-inner">' +
+      '              <div class="ui visible warning message" style="margin:0;font-size:12.5px;">' +
+      '                <i data-lucide="alert-triangle" class="q-icon q-icon-sm q-message-icon"></i>' +
+      '                <div class="q-message-body">' + esc(tr('setup.root_warn_msg', 'Leaving this unchecked keeps Linux root SSH & console on the factory password (netbee). Remember to update it or disable SSH in Users & Access.')) + '</div>' +
+      '              </div>' +
+      '            </div></div>' +
       '          </div>' +
       '        </div>' +
       '      </div>' +
@@ -848,25 +874,25 @@
       '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="pppoe" data-vlan="101">' + esc(tr('setup.preset_uk_openreach', 'UK Openreach (VLAN 101)')) + '</button>' +
       '          <button type="button" class="ui mini basic button q-wiz-isp-preset" data-mode="pppoe" data-vlan="7">' + esc(tr('setup.preset_de_telekom', 'DE Telekom (VLAN 7)')) + '</button>' +
       '        </div>' +
-      '        <div class="q-setup-subpanel ui form" id="q-wiz-pppoe-panel" hidden>' +
+      '        <div class="q-collapse q-collapse-mb-lg" id="q-wiz-pppoe-panel" aria-hidden="true" inert><div class="q-collapse-inner"><div class="q-setup-subpanel ui form" style="margin-bottom:0;">' +
       '          <div class="two fields" style="margin-bottom:0;">' +
       '            <div class="field"><label for="q-wiz-pppoe-user">' + esc(tr('setup.pppoe_user_label', 'ISP PPPoE Username')) + '</label><input id="q-wiz-pppoe-user" type="text" class="q-mono" placeholder="' + esc(tr('setup.pppoe_user_placeholder', 'subscriber@isp.net')) + '"></div>' +
       '            <div class="field"><label for="q-wiz-pppoe-pass">' + esc(tr('setup.pppoe_pass_label', 'ISP PPPoE Password')) + '</label><input id="q-wiz-pppoe-pass" type="password" autocomplete="new-password" placeholder="' + esc(tr('setup.pppoe_pass_placeholder', 'ISP PPPoE password')) + '"></div>' +
       '          </div>' +
-      '        </div>' +
-      '        <div class="q-setup-subpanel ui form" id="q-wiz-static-panel" hidden>' +
+      '        </div></div></div>' +
+      '        <div class="q-collapse q-collapse-mb-lg" id="q-wiz-static-panel" aria-hidden="true" inert><div class="q-collapse-inner"><div class="q-setup-subpanel ui form" style="margin-bottom:0;">' +
       '          <div class="three fields" style="margin-bottom:0;">' +
       '            <div class="field"><label for="q-wiz-static-ip">' + esc(tr('setup.static_ip_label', 'WAN IPv4 Address')) + '</label><input id="q-wiz-static-ip" type="text" class="q-mono" placeholder="198.51.100.10"></div>' +
       '            <div class="field"><label for="q-wiz-static-mask">' + esc(tr('setup.static_mask_label', 'Subnet Mask')) + '</label><input id="q-wiz-static-mask" type="text" class="q-mono" value="255.255.255.0"></div>' +
       '            <div class="field"><label for="q-wiz-static-gw">' + esc(tr('setup.static_gw_label', 'Default Gateway')) + '</label><input id="q-wiz-static-gw" type="text" class="q-mono" placeholder="198.51.100.1"></div>' +
       '          </div>' +
-      '        </div>' +
-      '        <div class="q-setup-subpanel ui form" id="q-wiz-vlan-panel">' +
+      '        </div></div></div>' +
+      '        <div class="q-collapse q-collapse-mb-lg" id="q-wiz-vlan-panel" aria-hidden="true" inert><div class="q-collapse-inner"><div class="q-setup-subpanel ui form" style="margin-bottom:0;">' +
       '          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">' +
       '            <div class="ui toggle checkbox" id="q-wiz-vlan-en-chk"><input type="checkbox" id="q-wiz-vlan-en"><label for="q-wiz-vlan-en">' + esc(tr('setup.vlan_enable_label', 'Enable 802.1Q Fiber ONT VLAN Tagging (works with DHCP, PPPoE & Static)')) + '</label></div>' +
-      '            <div class="field" id="q-wiz-vlan-id-wrap" style="margin:0;max-width:160px;" hidden><input id="q-wiz-vlan-id" type="number" class="q-mono" min="1" max="4094" value="35" placeholder="' + esc(tr('setup.vlan_id_placeholder', 'VLAN ID (e.g. 35)')) + '"></div>' +
+      '            <div class="field q-collapse q-collapse-mb-0" id="q-wiz-vlan-id-wrap" style="margin:0;max-width:160px;" aria-hidden="true" inert><div class="q-collapse-inner"><input id="q-wiz-vlan-id" type="number" class="q-mono" min="1" max="4094" value="35" placeholder="' + esc(tr('setup.vlan_id_placeholder', 'VLAN ID (e.g. 35)')) + '"></div></div>' +
       '          </div>' +
-      '        </div>' +
+      '        </div></div></div>' +
       '        <div class="q-setup-subpanel" style="margin-bottom:12px;">' +
       '          <div class="ui toggle checkbox" id="q-wiz-wanping-chk">' +
       '            <input type="checkbox" id="q-wiz-wanping">' +
@@ -1008,7 +1034,7 @@
           state.form.vlanEnabled = true;
           $('#q-wiz-vlan-en-chk').checkbox('set checked');
         }
-        syncWanChoiceUI();
+        syncWanChoiceUI(true);
       }
       if (fwRes) {
         var fwCfg = (fwRes.config && typeof fwRes.config === 'object') ? fwRes.config : fwRes;
@@ -1118,15 +1144,15 @@
     if (Hive.icons) Hive.icons.render($container[0]);
     if (Hive.ui) Hive.ui.init($container);
     $('#q-wiz-sync-root-chk').checkbox(state.form.syncRootSsh ? 'set checked' : 'set unchecked');
-    $('#q-wiz-root-warn').prop('hidden', state.form.syncRootSsh);
+    Hive.ui.setCollapse('#q-wiz-root-warn', !state.form.syncRootSsh, true);
     $('#q-wiz-vlan-en-chk').checkbox(state.form.vlanEnabled ? 'set checked' : 'set unchecked');
     $('#q-wiz-wanping-chk').checkbox(state.form.blockWanPing ? 'set checked' : 'set unchecked');
-    $('#q-wiz-tz-dd').dropdown({ fullTextSearch: true });
+    $('#q-wiz-tz-dd').dropdown({ fullTextSearch: true, match: 'text', direction: 'downward', duration: 150 });
     renderSetupLangMenu(null);
     $('#q-wiz-lang-dd').dropdown({ action: 'nothing', transition: 'fade down', duration: 140 });
     updatePasswordMeter();
-    syncWanChoiceUI();
-    goToStep(initialStep);
+    syncWanChoiceUI(true);
+    goToStep(initialStep, false);
     hydrateWizardData(token, draft);
 
     if (state.step === 0) {
@@ -1259,12 +1285,12 @@
 
     $container.on('change.qSetup', '#q-wiz-sync-root', function () {
       var syncOn = this.checked;
-      $('#q-wiz-root-warn').prop('hidden', syncOn);
+      Hive.ui.setCollapse('#q-wiz-root-warn', !syncOn);
       if (!syncOn && Hive.icons) Hive.icons.render($('#q-wiz-root-warn')[0]);
     });
 
     $container.on('change.qSetup', '#q-wiz-vlan-en', function () {
-      $('#q-wiz-vlan-id-wrap').prop('hidden', !this.checked);
+      Hive.ui.setCollapse('#q-wiz-vlan-id-wrap', this.checked);
     });
 
     $container.on('click.qSetup', '#q-wiz-finish-btn', function () {

@@ -274,6 +274,24 @@
   function renderRouteSkeleton($mount, route, title) {
     if (!$mount || !$mount.length) return;
     var safeTitle = (Hive.format && Hive.format.escapeHtml) ? Hive.format.escapeHtml(title || 'Module') : 'Module';
+    if (route === '/setup') {
+      $mount.html(
+        '<div class="q-setup-shell" role="status" aria-live="polite" aria-label="Loading ' + safeTitle + '">' +
+        '  <div class="q-setup-topbar">' +
+        '    <span class="q-skeleton-bar" style="width:190px;height:36px;border-radius:10px;"></span>' +
+        '    <span class="q-skeleton-bar" style="width:140px;height:30px;border-radius:8px;"></span>' +
+        '  </div>' +
+        '  <div class="q-setup-card" style="padding:26px 28px;gap:16px;">' +
+        '    <span class="q-skeleton-bar" style="width:100%;height:44px;border-radius:10px;"></span>' +
+        '    <span class="q-skeleton-bar" style="width:45%;height:22px;"></span>' +
+        '    <span class="q-skeleton-bar" style="width:82%;height:13px;"></span>' +
+        '    <span class="q-skeleton-bar" style="width:100%;height:42px;"></span>' +
+        '    <span class="q-skeleton-bar" style="width:100%;height:42px;"></span>' +
+        '  </div>' +
+        '</div>'
+      );
+      return;
+    }
     var isOverview = !route || route === '/overview/system' || route === '/overview/statistics';
 
     var kpisHtml =

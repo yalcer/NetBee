@@ -312,6 +312,7 @@
     var seq = resolveSeq;
 
     unmountCurrent();
+    document.documentElement.classList.toggle('q-setup-mode', route === '/setup');
     activeRoute = route;
     $('.q-nav-item, .q-bottom-nav-item').removeClass('is-active');
 

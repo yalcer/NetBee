@@ -889,6 +889,7 @@
     clearRollbackTimer();
     resetLoginPasswordInput();
     $('#q-app-shell').attr('hidden', true);
+    document.documentElement.classList.remove('q-setup-mode');
     $('#q-staged-banner').removeClass('is-visible').attr('aria-hidden', 'true');
     $('#q-login-screen').removeAttr('hidden');
     if (errMessage) {
@@ -914,13 +915,6 @@
 
   function enterAuthenticatedShell(session, opts) {
     var fromLogin = Boolean(opts && opts.fromLogin);
-    $('#q-login-screen').attr('hidden', true);
-    $('#q-login-error').attr('hidden', true);
-    resetLoginPasswordInput();
-    $('#q-app-shell').removeAttr('hidden');
-
-    syncHostnameDisplay();
-
     var mustSetup = Boolean(session && session.mustChangePassword);
     var defaultHash = '#' + ((Hive.router && Hive.router.defaultRoute) || '/overview/system');
     var desiredHash = mustSetup ? '#/setup' : (fromLogin ? defaultHash : '');
@@ -931,6 +925,16 @@
         window.location.hash = desiredHash;
       }
     }
+
+    var enteringSetup = mustSetup || window.location.hash === '#/setup' || window.location.hash.indexOf('#/setup?') === 0;
+    document.documentElement.classList.toggle('q-setup-mode', enteringSetup);
+
+    $('#q-login-screen').attr('hidden', true);
+    $('#q-login-error').attr('hidden', true);
+    resetLoginPasswordInput();
+    $('#q-app-shell').removeAttr('hidden');
+
+    syncHostnameDisplay();
 
     // Start router & live SSE stream immediately (0ms, renders structured shimmer skeleton right away)
     if (!routerStarted && Hive.router) {
