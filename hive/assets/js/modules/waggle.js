@@ -20,12 +20,59 @@
     return Hive.i18n ? Hive.i18n.tn(k, count, params, fbOne, fbOther) : (count === 1 ? fbOne : fbOther);
   }
 
-  var ICON_CHOICES = [
-    'zap', 'moon', 'shield-alert', 'gamepad-2', 'globe-lock', 'thermometer',
-    'wifi-off', 'calendar-clock', 'sparkles', 'refresh-cw', 'terminal', 'bell'
-  ];
-  var COLOR_CHOICES = ['amber', 'green', 'blue', 'red', 'purple'];
   var POPULAR_SERVICES = ['youtube', 'tiktok', 'instagram', 'facebook', 'roblox', 'discord', 'netflix', 'twitch'];
+
+  var WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+  var TRIGGER_GROUPS = [
+    { id: 'all', cats: null },
+    { id: 'schedule', cats: ['schedule'] },
+    { id: 'network', cats: ['network'] },
+    { id: 'devices', cats: ['devices'] },
+    { id: 'vpn', cats: ['vpn'] },
+    { id: 'traffic_sec', cats: ['traffic', 'security'] },
+    { id: 'system', cats: ['system'] }
+  ];
+
+  var ACTION_GROUPS = [
+    { id: 'all', cats: null },
+    { id: 'devices', cats: ['devices'] },
+    { id: 'vpn', cats: ['vpn'] },
+    { id: 'dns', cats: ['dns'] },
+    { id: 'net_qos', cats: ['network', 'qos'] },
+    { id: 'sys_notify', cats: ['notify', 'system'] },
+    { id: 'flow', cats: ['flow'] }
+  ];
+
+  function weekdayShortLabel(key) {
+    switch (key) {
+      case 'mon': return tr('common.day_mon', 'Mon');
+      case 'tue': return tr('common.day_tue', 'Tue');
+      case 'wed': return tr('common.day_wed', 'Wed');
+      case 'thu': return tr('common.day_thu', 'Thu');
+      case 'fri': return tr('common.day_fri', 'Fri');
+      case 'sat': return tr('common.day_sat', 'Sat');
+      case 'sun': return tr('common.day_sun', 'Sun');
+      default: return key;
+    }
+  }
+
+  function pickerGroupLabel(id) {
+    switch (id) {
+      case 'all': return tr('common.all', 'All');
+      case 'schedule': return tr('waggle.cat_schedule', 'Schedule');
+      case 'network': return tr('waggle.cat_network', 'Network');
+      case 'devices': return tr('waggle.cat_devices', 'Devices');
+      case 'vpn': return tr('waggle.cat_vpn', 'VPN');
+      case 'traffic_sec': return tr('waggle.cat_traffic_sec', 'Traffic & DNS');
+      case 'system': return tr('waggle.cat_system', 'System');
+      case 'dns': return tr('waggle.cat_dns', 'DNS & AdBlock');
+      case 'net_qos': return tr('waggle.cat_net_qos', 'Network & QoS');
+      case 'sys_notify': return tr('waggle.cat_sys_notify', 'Notify & System');
+      case 'flow': return tr('waggle.cat_flow', 'Flow');
+      default: return id;
+    }
+  }
 
   var state = {
     $root: null,
@@ -41,15 +88,45 @@
     runsRuleFilter: '',
     runsStatusFilter: '',
     expandedRunId: null,
-    // Builder draft state (null = closed)
+    // Builder draft & picker state
     draft: null,
     editingId: null,
+    trigPickerOpen: false,
+    trigCat: 'all',
+    trigSearch: '',
+    actPickerTarget: null, // null = closed, 'add' = append, number = replace step index
+    actCat: 'all',
+    actSearch: '',
     lastPreviewRun: null
   };
 
   function pad2(n) {
     var num = Math.max(0, Math.floor(Number(n) || 0));
     return num < 10 ? ('0' + num) : String(num);
+  }
+
+  function categoryIcon(cat, type) {
+    if (type === 'manual') return 'play';
+    if (type === 'system.boot') return 'power';
+    switch (cat) {
+      case 'schedule': return 'calendar-clock';
+      case 'network': return 'globe';
+      case 'devices': return 'laptop';
+      case 'traffic': return 'activity';
+      case 'vpn': return 'lock-keyhole';
+      case 'security':
+      case 'dns': return 'shield';
+      case 'qos': return 'gauge';
+      case 'notify': return 'bell';
+      case 'system': return 'cpu';
+      case 'flow': return 'clock';
+      default: return 'zap';
+    }
+  }
+
+  function iconForTriggerType(type) {
+    var item = findCatalogItem(state.catalog && state.catalog.triggers, type);
+    return categoryIcon(item && item.category, type);
   }
 
   function cronDowName(d) {
@@ -113,14 +190,29 @@
     return (item && item.label) || type || '—';
   }
 
+  function triggerDesc(type) {
+    var item = findCatalogItem(state.catalog && state.catalog.triggers, type);
+    return (item && item.desc) || '';
+  }
+
   function conditionLabel(type) {
     var item = findCatalogItem(state.catalog && state.catalog.conditions, type);
     return (item && item.label) || type || '—';
   }
 
+  function conditionDesc(type) {
+    var item = findCatalogItem(state.catalog && state.catalog.conditions, type);
+    return (item && item.desc) || '';
+  }
+
   function actionLabel(type) {
     var item = findCatalogItem(state.catalog && state.catalog.actions, type);
     return (item && item.label) || type || '—';
+  }
+
+  function actionDesc(type) {
+    var item = findCatalogItem(state.catalog && state.catalog.actions, type);
+    return (item && item.desc) || '';
   }
 
   function triggerSummary(trig) {
@@ -190,7 +282,7 @@
       condition_mode: 'all',
       conditions: [],
       actions: [{ type: 'log.record', params: { level: 'info', message: 'Rule {{rule.name}} executed at {{time}}' } }],
-      cooldown_sec: 60
+      cooldown_sec: 0
     };
   }
 
@@ -256,157 +348,280 @@
     }
   }
 
+  function getStoreSnapshot() {
+    return (Hive.store && Hive.store.getState && Hive.store.getState()) || {};
+  }
+
   function renderDeviceSelectOptions(selectedVal, includeAny, useIp) {
     var esc = Hive.format.escapeHtml;
-    var html = includeAny ? ('<option value="">' + esc(tr('waggle.any_device', 'Any LAN Device')) + '</option>') : '<option value="">' + esc(tr('waggle.select_device_opt', 'Select connected LAN device…')) + '</option>';
+    var html = includeAny
+      ? ('<option value="">' + esc(tr('waggle.any_device', 'Any LAN Device')) + '</option>')
+      : ('<option value="">' + esc(tr('waggle.select_device_opt', 'Select connected LAN device…')) + '</option>');
     (state.lanDevices || []).forEach(function (d) {
       var val = useIp ? d.ip : (d.mac || d.ip);
       if (!val) return;
       var sel = String(selectedVal || '').toLowerCase() === String(val).toLowerCase() ? ' selected' : '';
-      html += '<option value="' + esc(val) + '"' + sel + '>' + esc(d.displayName) + ' (' + esc(useIp ? d.ip : (d.ip + ' · ' + (d.mac || ''))) + ')</option>';
+      html += '<option value="' + esc(val) + '"' + sel + '>' + esc(d.displayName) + ' (' + esc(useIp ? d.ip : (d.ip + (d.mac ? ' · ' + d.mac : ''))) + ')</option>';
     });
     return html;
   }
 
-  function renderTriggerParamsHtml(trig) {
+  function renderTunnelSelectOptions(selectedVal, includeAny, includeDirect) {
+    var esc = Hive.format.escapeHtml;
+    var st = getStoreSnapshot();
+    var clientMap = {};
+    ((st.vpn && st.vpn.clients) || []).forEach(function (c) {
+      var cfg = c && (c.config || c);
+      if (cfg && cfg.interface && cfg.name) clientMap[cfg.interface] = cfg.name;
+    });
+    var list = [];
+    if (includeAny) list.push('any');
+    ['wg1', 'wg2', 'wg3', 'wg4', 'wg5', 'wg6'].forEach(function (w) { list.push(w); });
+    if (includeDirect) list.push('direct');
+    return list.map(function (w) {
+      var lbl = w === 'any'
+        ? tr('waggle.any_tunnel', 'Any Active Tunnel (wg1–wg6)')
+        : (w === 'direct'
+          ? tr('waggle.direct_wan', 'Direct ISP WAN (Remove from VPN)')
+          : (clientMap[w] ? (w + ' — ' + clientMap[w]) : w));
+      return '<option value="' + esc(w) + '"' + (String(selectedVal || '') === w ? ' selected' : '') + '>' + esc(lbl) + '</option>';
+    }).join('');
+  }
+
+  function renderPeerSelectOptions(selectedVal, includeAny) {
+    var esc = Hive.format.escapeHtml;
+    var st = getStoreSnapshot();
+    var peers = (st.vpn && st.vpn.wireguard && st.vpn.wireguard.peers) || [];
+    var html = includeAny
+      ? ('<option value="any"' + (!selectedVal || selectedVal === 'any' ? ' selected' : '') + '>' + esc(tr('waggle.any_peer', 'Any WireGuard Peer')) + '</option>')
+      : ('<option value="">' + esc(tr('waggle.select_peer_opt', 'Select WireGuard peer…')) + '</option>');
+    peers.forEach(function (p) {
+      var val = p.id || p.name;
+      if (!val) return;
+      var sel = String(selectedVal || '') === String(val) ? ' selected' : '';
+      html += '<option value="' + esc(val) + '"' + sel + '>' + esc(p.name || val) + (p.allowedIps ? ' (' + esc(p.allowedIps) + ')' : '') + '</option>';
+    });
+    return html;
+  }
+
+  function renderFwRuleOptions(selectedVal) {
+    var esc = Hive.format.escapeHtml;
+    var st = getStoreSnapshot();
+    var rules = (st.firewall && st.firewall.rules) || [];
+    var html = '<option value="">' + esc(tr('waggle.select_fw_rule_opt', 'Select firewall rule…')) + '</option>';
+    rules.forEach(function (r) {
+      var sel = String(selectedVal || '') === String(r.id) ? ' selected' : '';
+      html += '<option value="' + esc(r.id) + '"' + sel + '>' + esc(r.description || r.id) + ' (' + esc(r.id) + ')</option>';
+    });
+    return html;
+  }
+
+  function renderPortForwardOptions(selectedVal) {
+    var esc = Hive.format.escapeHtml;
+    var st = getStoreSnapshot();
+    var list = (st.nat && st.nat.forwards) || [];
+    var html = '<option value="">' + esc(tr('waggle.select_pf_opt', 'Select port forward…')) + '</option>';
+    list.forEach(function (pf) {
+      var sel = String(selectedVal || '') === String(pf.id) ? ' selected' : '';
+      html += '<option value="' + esc(pf.id) + '"' + sel + '>' + esc(pf.name || pf.id) + ' (' + esc(pf.extPort || '') + ' → ' + esc(pf.intIp || '') + ')</option>';
+    });
+    return html;
+  }
+
+  function triggerNeedsCooldown(type) {
+    return type !== 'schedule.cron' && type !== 'manual' && type !== 'system.boot';
+  }
+
+  function renderTriggerParamsHtml(trig, cooldownSec) {
     var esc = Hive.format.escapeHtml;
     var p = (trig && trig.params) || {};
+    var inner = '';
     switch (trig.type) {
       case 'schedule.cron': {
-        var expr = p.cron || '0 4 * * *';
-        return (
-          '<div class="q-waggle-cron-box">' +
-          '  <div class="q-waggle-cron-presets">' +
-          '    <span class="q-text-muted" style="font-size:12px;">' + esc(tr('waggle.quick_presets', 'Presets:')) + '</span>' +
-          '    <button type="button" class="ui mini basic button q-wg-cron-preset" data-expr="0 4 * * *">' + esc(tr('waggle.preset_daily_04', 'Daily 04:00')) + '</button>' +
-          '    <button type="button" class="ui mini basic button q-wg-cron-preset" data-expr="0 22 * * 1-5">' + esc(tr('waggle.preset_weeknights', 'Weeknights 22:00')) + '</button>' +
-          '    <button type="button" class="ui mini basic button q-wg-cron-preset" data-expr="0 4 * * 0">' + esc(tr('waggle.preset_sun_04', 'Sun 04:00')) + '</button>' +
-          '    <button type="button" class="ui mini basic button q-wg-cron-preset" data-expr="*/30 * * * *">' + esc(tr('waggle.preset_30m', 'Every 30m')) + '</button>' +
-          '    <button type="button" class="ui mini basic button q-wg-cron-preset" data-expr="0 */6 * * *">' + esc(tr('waggle.preset_6h', 'Every 6h')) + '</button>' +
+        var expr = String(p.cron || '0 4 * * *').trim();
+        var presets = [
+          { expr: '0 4 * * *', label: tr('waggle.preset_daily_04', 'Daily 04:00') },
+          { expr: '0 22 * * 1-5', label: tr('waggle.preset_weeknights', 'Weeknights 22:00') },
+          { expr: '0 4 * * 0', label: tr('waggle.preset_sun_04', 'Sun 04:00') },
+          { expr: '*/30 * * * *', label: tr('waggle.preset_30m', 'Every 30m') },
+          { expr: '0 */6 * * *', label: tr('waggle.preset_6h', 'Every 6h') }
+        ];
+        inner =
+          '<div class="q-waggle-cron-presets">' +
+          '  <span class="q-text-muted" style="font-size:12px;">' + esc(tr('waggle.quick_presets', 'Presets:')) + '</span>' +
+          presets.map(function (pr) {
+            return '<button type="button" class="ui mini ' + (expr === pr.expr ? 'primary' : 'basic') + ' button q-wg-cron-preset" data-expr="' + esc(pr.expr) + '">' + esc(pr.label) + '</button>';
+          }).join('') +
+          '</div>' +
+          '<div class="two fields" style="margin-bottom:8px;">' +
+          '  <div class="field"><label for="q-wg-cron-freq">' + esc(tr('waggle.cron_freq_label', 'Frequency')) + '</label>' +
+          '    <select id="q-wg-cron-freq" class="q-native-select">' +
+          '      <option value="daily">' + esc(tr('waggle.freq_daily', 'Daily')) + '</option>' +
+          '      <option value="weekly">' + esc(tr('waggle.freq_weekly', 'Weekly (Weekdays)')) + '</option>' +
+          '      <option value="every_minutes">' + esc(tr('waggle.freq_every_min', 'Every N Minutes')) + '</option>' +
+          '      <option value="every_hours">' + esc(tr('waggle.freq_every_hr', 'Every N Hours')) + '</option>' +
+          '      <option value="monthly">' + esc(tr('waggle.freq_monthly', 'Monthly')) + '</option>' +
+          '      <option value="custom">' + esc(tr('waggle.freq_custom', 'Custom 5-Field Cron')) + '</option>' +
+          '    </select>' +
           '  </div>' +
-          '  <div class="three fields" style="margin-bottom:8px;">' +
-          '    <div class="field"><label>' + esc(tr('waggle.cron_freq_label', 'Frequency')) + '</label>' +
-          '      <select id="q-wg-cron-freq" class="ui dropdown q-native-select">' +
-          '        <option value="daily">' + esc(tr('waggle.freq_daily', 'Daily')) + '</option>' +
-          '        <option value="weekly">' + esc(tr('waggle.freq_weekly', 'Weekly (Weekdays)')) + '</option>' +
-          '        <option value="every_minutes">' + esc(tr('waggle.freq_every_min', 'Every N Minutes')) + '</option>' +
-          '        <option value="every_hours">' + esc(tr('waggle.freq_every_hr', 'Every N Hours')) + '</option>' +
-          '        <option value="monthly">' + esc(tr('waggle.freq_monthly', 'Monthly')) + '</option>' +
-          '        <option value="custom">' + esc(tr('waggle.freq_custom', 'Custom 5-Field Cron')) + '</option>' +
-          '      </select>' +
-          '    </div>' +
-          '    <div class="field" id="q-wg-cron-time-wrap"><label>' + esc(tr('waggle.cron_time_label', 'Run Time (24h)')) + '</label><input type="time" id="q-wg-cron-time" class="q-mono" value="04:00"></div>' +
-          '    <div class="field" id="q-wg-cron-step-wrap" hidden><label id="q-wg-cron-step-lbl">' + esc(tr('waggle.cron_step_label', 'Interval')) + '</label><input type="number" id="q-wg-cron-step" class="q-mono" min="1" max="59" value="30"></div>' +
-          '    <div class="field" id="q-wg-cron-dom-wrap" hidden><label>' + esc(tr('waggle.cron_dom_label', 'Day of Month (1–28)')) + '</label><input type="number" id="q-wg-cron-dom" class="q-mono" min="1" max="28" value="1"></div>' +
-          '    <div class="field"><label>' + esc(tr('waggle.cron_expr_label', 'Cron Expression')) + '</label><input type="text" id="q-wg-cron-expr" class="q-mono" value="' + esc(expr) + '" placeholder="0 4 * * *"></div>' +
+          '  <div class="field" id="q-wg-cron-time-wrap"><label for="q-wg-cron-time">' + esc(tr('waggle.cron_time_label', 'Run Time (24h)')) + '</label><input type="time" id="q-wg-cron-time" class="q-mono" value="04:00"></div>' +
+          '  <div class="field" id="q-wg-cron-step-wrap" hidden><label id="q-wg-cron-step-lbl" for="q-wg-cron-step">' + esc(tr('waggle.cron_step_label', 'Interval')) + '</label><input type="number" id="q-wg-cron-step" class="q-mono" min="1" max="59" value="30"></div>' +
+          '  <div class="field" id="q-wg-cron-dom-wrap" hidden><label for="q-wg-cron-dom">' + esc(tr('waggle.cron_dom_label', 'Day of Month (1–28)')) + '</label><input type="number" id="q-wg-cron-dom" class="q-mono" min="1" max="28" value="1"></div>' +
+          '</div>' +
+          '<div class="field q-collapse q-collapse-mb-sm" id="q-wg-cron-days-wrap" aria-hidden="true" inert><div class="q-collapse-inner">' +
+          '  <div class="q-weekday-row" id="q-wg-cron-weekdays">' +
+          '    <button type="button" class="q-weekday-chip" data-dow="1">' + esc(tr('common.day_mon', 'Mon')) + '</button>' +
+          '    <button type="button" class="q-weekday-chip" data-dow="2">' + esc(tr('common.day_tue', 'Tue')) + '</button>' +
+          '    <button type="button" class="q-weekday-chip" data-dow="3">' + esc(tr('common.day_wed', 'Wed')) + '</button>' +
+          '    <button type="button" class="q-weekday-chip" data-dow="4">' + esc(tr('common.day_thu', 'Thu')) + '</button>' +
+          '    <button type="button" class="q-weekday-chip" data-dow="5">' + esc(tr('common.day_fri', 'Fri')) + '</button>' +
+          '    <button type="button" class="q-weekday-chip" data-dow="6">' + esc(tr('common.day_sat', 'Sat')) + '</button>' +
+          '    <button type="button" class="q-weekday-chip" data-dow="0">' + esc(tr('common.day_sun', 'Sun')) + '</button>' +
           '  </div>' +
-          '  <div class="field q-collapse q-collapse-mb-sm" id="q-wg-cron-days-wrap" aria-hidden="true" inert><div class="q-collapse-inner">' +
-          '    <div class="q-weekday-row" id="q-wg-cron-weekdays">' +
-          '      <button type="button" class="q-weekday-chip" data-dow="1">' + esc(tr('common.day_mon', 'Mon')) + '</button>' +
-          '      <button type="button" class="q-weekday-chip" data-dow="2">' + esc(tr('common.day_tue', 'Tue')) + '</button>' +
-          '      <button type="button" class="q-weekday-chip" data-dow="3">' + esc(tr('common.day_wed', 'Wed')) + '</button>' +
-          '      <button type="button" class="q-weekday-chip" data-dow="4">' + esc(tr('common.day_thu', 'Thu')) + '</button>' +
-          '      <button type="button" class="q-weekday-chip" data-dow="5">' + esc(tr('common.day_fri', 'Fri')) + '</button>' +
-          '      <button type="button" class="q-weekday-chip" data-dow="6">' + esc(tr('common.day_sat', 'Sat')) + '</button>' +
-          '      <button type="button" class="q-weekday-chip" data-dow="0">' + esc(tr('common.day_sun', 'Sun')) + '</button>' +
-          '    </div>' +
-          '  </div></div>' +
-          '  <div class="q-waggle-cron-preview"><i data-lucide="calendar-clock" class="q-icon q-icon-xs q-text-accent"></i> <strong id="q-wg-cron-human">' + esc(describeCronExpr(expr)) + '</strong></div>' +
-          '</div>'
-        );
+          '</div></div>' +
+          '<div class="q-waggle-cron-preview">' +
+          '  <span style="display:inline-flex;align-items:center;gap:6px;"><i data-lucide="calendar-clock" class="q-icon q-icon-xs q-text-accent"></i> <strong id="q-wg-cron-human">' + esc(describeCronExpr(expr)) + '</strong></span>' +
+          '  <label class="q-wgb-cron-raw"><span>' + esc(tr('waggle.cron_expr_short', 'Cron:')) + '</span><input type="text" id="q-wg-cron-expr" class="q-mono" value="' + esc(expr) + '" placeholder="0 4 * * *"></label>' +
+          '</div>';
+        break;
       }
       case 'schedule.interval':
-        return '<div class="two fields"><div class="field"><label>' + esc(tr('waggle.param_every_min', 'Repeat Every (Minutes, 1–10080)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="every_minutes" data-num="1" min="1" max="10080" value="' + esc(p.every_minutes || 30) + '"></div></div>';
+        inner = '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_every_min', 'Repeat Every (Minutes, 1–10080)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="every_minutes" data-num="1" min="1" max="10080" value="' + esc(p.every_minutes || 30) + '"></div></div>';
+        break;
       case 'system.boot':
-        return '<div class="two fields"><div class="field"><label>' + esc(tr('waggle.param_boot_delay', 'Delay After Boot (0–300 sec)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="delay_sec" data-num="1" min="0" max="300" value="' + esc(p.delay_sec || 15) + '"></div></div>';
+        inner = '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_boot_delay', 'Delay After Boot (0–300 sec)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="delay_sec" data-num="1" min="0" max="300" value="' + esc(p.delay_sec || 15) + '"></div></div>';
+        break;
       case 'device.connected':
       case 'device.disconnected':
-        return (
-          '<div class="two fields">' +
-          '  <div class="field"><label>' + esc(tr('waggle.param_device_pick', 'LAN Device (Leave blank for Any)')) + '</label><select class="q-native-select q-wg-trig-devpick">' + renderDeviceSelectOptions(p.mac || '', true, false) + '</select></div>' +
+        inner =
+          '<div class="two fields" style="margin-bottom:0;">' +
+          '  <div class="field"><label>' + esc(tr('waggle.param_device_pick', 'LAN Device (Leave blank for Any)')) + '</label><select class="q-native-select q-wg-trig-devpick" data-target="mac">' + renderDeviceSelectOptions(p.mac || '', true, false) + '</select></div>' +
           '  <div class="field"><label>' + esc(tr('waggle.param_mac_or_ip', 'Target MAC or IPv4 (Optional)')) + '</label><input type="text" class="q-mono q-wg-trig-param" data-key="mac" value="' + esc(p.mac || '') + '" placeholder="aa:bb:cc:dd:ee:ff"></div>' +
-          '</div>'
-        );
+          '</div>';
+        break;
       case 'device.traffic_high':
-        return (
-          '<div class="three fields">' +
+        inner =
+          '<div class="two fields">' +
+          '  <div class="field"><label>' + esc(tr('waggle.param_device_pick', 'LAN Device (Leave blank for Any)')) + '</label><select class="q-native-select q-wg-trig-devpick" data-target="ip_or_mac">' + renderDeviceSelectOptions(p.ip_or_mac || '', true, false) + '</select></div>' +
           '  <div class="field"><label>' + esc(tr('waggle.param_mac_or_ip', 'Target MAC or IPv4 (Optional)')) + '</label><input type="text" class="q-mono q-wg-trig-param" data-key="ip_or_mac" value="' + esc(p.ip_or_mac || '') + '" placeholder="192.168.10.101"></div>' +
+          '</div>' +
+          '<div class="two fields" style="margin-bottom:0;">' +
           '  <div class="field"><label>' + esc(tr('waggle.param_mbps_thr', 'Bandwidth Threshold (Mbps)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="threshold_mbps" data-num="1" min="1" value="' + esc(p.threshold_mbps || 50) + '"></div>' +
           '  <div class="field"><label>' + esc(tr('waggle.param_for_sec', 'Sustained For (sec)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="for_sec" data-num="1" min="0" value="' + esc(p.for_sec || 30) + '"></div>' +
-          '</div>'
-        );
+          '</div>';
+        break;
       case 'traffic.category_active':
-        return (
-          '<div class="three fields">' +
+        inner =
+          '<div class="three fields" style="margin-bottom:0;">' +
           '  <div class="field"><label>' + esc(tr('waggle.param_category', 'eBPF Traffic Category')) + '</label><select class="q-native-select q-wg-trig-param" data-key="category">' +
           '    <option value="game"' + (p.category === 'game' ? ' selected' : '') + '>' + esc(tr('waggle.cat_game', 'Voice / Gaming')) + '</option>' +
           '    <option value="video"' + (p.category === 'video' ? ' selected' : '') + '>' + esc(tr('waggle.cat_video', 'Video / Calls')) + '</option>' +
           '    <option value="bulk"' + (p.category === 'bulk' ? ' selected' : '') + '>' + esc(tr('waggle.cat_bulk', 'Bulk Downloads')) + '</option>' +
           '  </select></div>' +
-          '  <div class="field"><label>' + esc(tr('waggle.param_mac_opt', 'Specific Device MAC (Optional)')) + '</label><input type="text" class="q-mono q-wg-trig-param" data-key="mac" value="' + esc(p.mac || '') + '" placeholder="any"></div>' +
+          '  <div class="field"><label>' + esc(tr('waggle.param_device_pick', 'LAN Device (Leave blank for Any)')) + '</label><select class="q-native-select q-wg-trig-param" data-key="mac">' + renderDeviceSelectOptions(p.mac || '', true, false) + '</select></div>' +
           '  <div class="field"><label>' + esc(tr('waggle.param_for_sec', 'Sustained For (sec)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="for_sec" data-num="1" min="0" value="' + esc(p.for_sec || 15) + '"></div>' +
-          '</div>'
-        );
+          '</div>';
+        break;
       case 'vpn.client_down':
       case 'vpn.client_up':
-        return (
-          '<div class="two fields"><div class="field"><label>' + esc(tr('waggle.param_vpn_iface', 'Outbound VPN Tunnel')) + '</label><select class="q-native-select q-wg-trig-param" data-key="iface">' +
-          ['any', 'wg1', 'wg2', 'wg3', 'wg4', 'wg5', 'wg6'].map(function (w) {
-            return '<option value="' + w + '"' + ((p.iface || 'any') === w ? ' selected' : '') + '>' + (w === 'any' ? esc(tr('waggle.any_tunnel', 'Any Active Tunnel (wg1–wg6)')) : w) + '</option>';
-          }).join('') +
-          '</select></div></div>'
-        );
+        inner = '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_vpn_iface', 'Outbound VPN Tunnel')) + '</label><select class="q-native-select q-wg-trig-param" data-key="iface">' + renderTunnelSelectOptions(p.iface || 'any', true, false) + '</select></div></div>';
+        break;
+      case 'vpn.peer_connected':
+      case 'vpn.peer_disconnected':
+        inner = '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_peer_id', 'Peer ID or Name')) + '</label><select class="q-native-select q-wg-trig-param" data-key="peer_id">' + renderPeerSelectOptions(p.peer_id || 'any', true) + '</select></div></div>';
+        break;
       case 'wan.latency_high':
-        return '<div class="two fields"><div class="field"><label>' + esc(tr('waggle.param_latency_ms', 'Latency Threshold (ms)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="threshold_ms" data-num="1" min="10" value="' + esc(p.threshold_ms || 120) + '"></div><div class="field"><label>' + esc(tr('waggle.param_for_sec', 'Sustained For (sec)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="for_sec" data-num="1" min="0" value="' + esc(p.for_sec || 30) + '"></div></div>';
+        inner = '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_latency_ms', 'Latency Threshold (ms)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="threshold_ms" data-num="1" min="10" value="' + esc(p.threshold_ms || 120) + '"></div><div class="field"><label>' + esc(tr('waggle.param_for_sec', 'Sustained For (sec)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="for_sec" data-num="1" min="0" value="' + esc(p.for_sec || 30) + '"></div></div>';
+        break;
       case 'wan.throughput_high':
-        return '<div class="three fields"><div class="field"><label>' + esc(tr('waggle.param_direction', 'Direction')) + '</label><select class="q-native-select q-wg-trig-param" data-key="direction"><option value="rx"' + (p.direction !== 'tx' ? ' selected' : '') + '>Download (RX)</option><option value="tx"' + (p.direction === 'tx' ? ' selected' : '') + '>Upload (TX)</option></select></div><div class="field"><label>' + esc(tr('waggle.param_mbps_thr', 'Threshold (Mbps)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="threshold_mbps" data-num="1" min="1" value="' + esc(p.threshold_mbps || 150) + '"></div><div class="field"><label>' + esc(tr('waggle.param_for_sec', 'Sustained For (sec)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="for_sec" data-num="1" min="0" value="' + esc(p.for_sec || 30) + '"></div></div>';
+        inner = '<div class="three fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_direction', 'Direction')) + '</label><select class="q-native-select q-wg-trig-param" data-key="direction"><option value="rx"' + (p.direction !== 'tx' ? ' selected' : '') + '>Download (RX)</option><option value="tx"' + (p.direction === 'tx' ? ' selected' : '') + '>Upload (TX)</option></select></div><div class="field"><label>' + esc(tr('waggle.param_mbps_thr', 'Threshold (Mbps)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="threshold_mbps" data-num="1" min="1" value="' + esc(p.threshold_mbps || 150) + '"></div><div class="field"><label>' + esc(tr('waggle.param_for_sec', 'Sustained For (sec)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="for_sec" data-num="1" min="0" value="' + esc(p.for_sec || 30) + '"></div></div>';
+        break;
       case 'dns.block_spike':
-        return '<div class="two fields"><div class="field"><label>' + esc(tr('waggle.param_dns_spike', 'Blocked Queries / Minute')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="threshold_per_min" data-num="1" min="5" value="' + esc(p.threshold_per_min || 50) + '"></div></div>';
+        inner = '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_dns_spike', 'Blocked Queries / Minute')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="threshold_per_min" data-num="1" min="5" value="' + esc(p.threshold_per_min || 50) + '"></div></div>';
+        break;
       case 'system.temp_high':
-        return '<div class="two fields"><div class="field"><label>' + esc(tr('waggle.param_temp_c', 'SoC Temperature Threshold (°C)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="threshold_c" data-num="1" min="40" max="100" value="' + esc(p.threshold_c || 80) + '"></div><div class="field"><label>' + esc(tr('waggle.param_for_sec', 'Sustained For (sec)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="for_sec" data-num="1" min="0" value="' + esc(p.for_sec || 60) + '"></div></div>';
+        inner = '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_temp_c', 'SoC Temperature Threshold (°C)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="threshold_c" data-num="1" min="40" max="100" value="' + esc(p.threshold_c || 80) + '"></div><div class="field"><label>' + esc(tr('waggle.param_for_sec', 'Sustained For (sec)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="for_sec" data-num="1" min="0" value="' + esc(p.for_sec || 60) + '"></div></div>';
+        break;
       case 'system.resource_high':
-        return '<div class="three fields"><div class="field"><label>' + esc(tr('waggle.param_metric', 'Resource')) + '</label><select class="q-native-select q-wg-trig-param" data-key="metric"><option value="cpu"' + (p.metric !== 'ram' ? ' selected' : '') + '>CPU %</option><option value="ram"' + (p.metric === 'ram' ? ' selected' : '') + '>RAM %</option></select></div><div class="field"><label>' + esc(tr('waggle.param_pct_thr', 'Threshold (%)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="threshold_pct" data-num="1" min="10" max="99" value="' + esc(p.threshold_pct || 85) + '"></div><div class="field"><label>' + esc(tr('waggle.param_for_sec', 'Sustained For (sec)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="for_sec" data-num="1" min="0" value="' + esc(p.for_sec || 60) + '"></div></div>';
+        inner = '<div class="three fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_metric', 'Resource')) + '</label><select class="q-native-select q-wg-trig-param" data-key="metric"><option value="cpu"' + (p.metric !== 'ram' ? ' selected' : '') + '>CPU %</option><option value="ram"' + (p.metric === 'ram' ? ' selected' : '') + '>RAM %</option></select></div><div class="field"><label>' + esc(tr('waggle.param_pct_thr', 'Threshold (%)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="threshold_pct" data-num="1" min="10" max="99" value="' + esc(p.threshold_pct || 85) + '"></div><div class="field"><label>' + esc(tr('waggle.param_for_sec', 'Sustained For (sec)')) + '</label><input type="number" class="q-mono q-wg-trig-param" data-key="for_sec" data-num="1" min="0" value="' + esc(p.for_sec || 60) + '"></div></div>';
+        break;
       case 'service.crashed': {
         var svcs = ['any'].concat((state.catalog && state.catalog.services) || ['netbee-dnsd', 'netbee-dhcpd', 'nftables']);
-        return '<div class="two fields"><div class="field"><label>' + esc(tr('waggle.param_service', 'Monitored Service')) + '</label><select class="q-native-select q-wg-trig-param" data-key="service">' +
+        inner = '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_service', 'Monitored Service')) + '</label><select class="q-native-select q-wg-trig-param" data-key="service">' +
           svcs.map(function (s) { return '<option value="' + esc(s) + '"' + ((p.service || 'any') === s ? ' selected' : '') + '>' + (s === 'any' ? esc(tr('waggle.any_service', 'Any Critical Service')) : esc(s)) + '</option>'; }).join('') +
           '</select></div></div>';
+        break;
       }
       default:
-        return '<div class="q-text-muted" style="font-size:12px;">' + esc(tr('waggle.trig_no_params', 'No additional parameters required for this trigger.')) + '</div>';
+        inner = '';
     }
+
+    var showCooldown = triggerNeedsCooldown(trig.type);
+    if (!inner && !showCooldown) return '';
+
+    var cooldownHtml = showCooldown
+      ? (
+        '<div class="q-wgb-cooldown-row"' + (inner ? '' : ' style="margin-top:0;padding-top:0;border-top:0;"') + '>' +
+        '  <span>' + esc(tr('waggle.cooldown_hint', 'Minimum wait between repeated triggers to prevent rapid re-runs.')) + '</span>' +
+        '  <label class="q-wgb-cooldown-input"><span>' + esc(tr('waggle.field_cooldown', 'Cooldown (sec):')) + '</span><input type="number" id="q-wg-cooldown" class="q-mono" min="0" max="86400" value="' + esc(cooldownSec || 0) + '"></label>' +
+        '</div>'
+      )
+      : '';
+
+    return '<div class="q-wgb-params-box">' + inner + cooldownHtml + '</div>';
   }
 
   function renderConditionParamsHtml(idx, cond) {
     var esc = Hive.format.escapeHtml;
     var p = (cond && cond.params) || {};
     switch (cond.type) {
-      case 'time.between':
+      case 'time.between': {
+        var activeDays = Array.isArray(p.weekdays) ? p.weekdays.map(function (d) { return String(d).toLowerCase().slice(0, 3); }) : [];
+        var dayChips = WEEKDAY_KEYS.map(function (wd) {
+          var on = activeDays.indexOf(wd) !== -1;
+          return '<button type="button" class="q-weekday-chip q-wg-cond-day' + (on ? ' is-active' : '') + '" data-idx="' + idx + '" data-day="' + wd + '">' + esc(weekdayShortLabel(wd)) + '</button>';
+        }).join('');
         return (
-          '<div class="two fields" style="margin-bottom:0;">' +
+          '<div class="two fields" style="margin-bottom:8px;">' +
           '  <div class="field"><label>' + esc(tr('waggle.cond_start', 'Start (HH:MM)')) + '</label><input type="time" class="q-mono q-wg-cond-param" data-idx="' + idx + '" data-key="start" value="' + esc(p.start || '22:00') + '"></div>' +
           '  <div class="field"><label>' + esc(tr('waggle.cond_end', 'End (HH:MM)')) + '</label><input type="time" class="q-mono q-wg-cond-param" data-idx="' + idx + '" data-key="end" value="' + esc(p.end || '07:00') + '"></div>' +
+          '</div>' +
+          '<div class="field" style="margin-bottom:0;">' +
+          '  <label style="font-size:11.5px;color:var(--q-text-muted);margin-bottom:4px;">' + esc(tr('waggle.cond_weekdays_label', 'Active Days (leave all unselected for every day)')) + '</label>' +
+          '  <div class="q-weekday-row">' + dayChips + '</div>' +
           '</div>'
         );
+      }
       case 'wan.status':
         return '<select class="q-native-select q-wg-cond-param" data-idx="' + idx + '" data-key="status"><option value="online"' + (p.status !== 'offline' ? ' selected' : '') + '>' + esc(tr('common.online', 'Online')) + '</option><option value="offline"' + (p.status === 'offline' ? ' selected' : '') + '>' + esc(tr('common.offline', 'Offline')) + '</option></select>';
       case 'device.online':
-        return '<input type="text" class="q-mono q-wg-cond-param" data-idx="' + idx + '" data-key="mac_or_ip" value="' + esc(p.mac_or_ip || '') + '" placeholder="192.168.10.101 or aa:bb:cc:dd:ee:ff">';
+        return (
+          '<div class="two fields" style="margin-bottom:0;">' +
+          '  <div class="field"><label>' + esc(tr('waggle.pick_device', 'Quick Pick LAN Device')) + '</label><select class="q-native-select q-wg-cond-devpick" data-idx="' + idx + '">' + renderDeviceSelectOptions(p.mac_or_ip || '', false, false) + '</select></div>' +
+          '  <div class="field"><label>' + esc(tr('waggle.param_mac_or_ip', 'Target MAC or IPv4 (Optional)')) + '</label><input type="text" class="q-mono q-wg-cond-param" data-idx="' + idx + '" data-key="mac_or_ip" value="' + esc(p.mac_or_ip || '') + '" placeholder="192.168.10.101 or aa:bb:cc:dd:ee:ff"></div>' +
+          '</div>'
+        );
       case 'vpn.client_active':
-        return '<select class="q-native-select q-wg-cond-param" data-idx="' + idx + '" data-key="iface">' +
-          ['any', 'wg1', 'wg2', 'wg3', 'wg4', 'wg5', 'wg6'].map(function (w) { return '<option value="' + w + '"' + ((p.iface || 'wg1') === w ? ' selected' : '') + '>' + w + '</option>'; }).join('') +
-          '</select>';
+        return '<select class="q-native-select q-wg-cond-param" data-idx="' + idx + '" data-key="iface">' + renderTunnelSelectOptions(p.iface || 'wg1', true, false) + '</select>';
       case 'adblock.enabled':
       case 'sqm.enabled':
         return '<select class="q-native-select q-wg-cond-param" data-idx="' + idx + '" data-key="enabled" data-bool="1"><option value="true"' + (p.enabled !== false ? ' selected' : '') + '>' + esc(tr('common.enabled', 'Enabled')) + '</option><option value="false"' + (p.enabled === false ? ' selected' : '') + '>' + esc(tr('common.disabled', 'Disabled')) + '</option></select>';
       case 'traffic.category_busy':
-        return '<select class="q-native-select q-wg-cond-param" data-idx="' + idx + '" data-key="category"><option value="game"' + (p.category === 'game' ? ' selected' : '') + '>Voice / Gaming</option><option value="video"' + (p.category === 'video' ? ' selected' : '') + '>Video / Calls</option><option value="bulk"' + (p.category === 'bulk' ? ' selected' : '') + '>Bulk</option></select>';
-      case 'metric.compare':
+        return '<select class="q-native-select q-wg-cond-param" data-idx="' + idx + '" data-key="category"><option value="game"' + (p.category === 'game' ? ' selected' : '') + '>' + esc(tr('waggle.cat_game', 'Voice / Gaming')) + '</option><option value="video"' + (p.category === 'video' ? ' selected' : '') + '>' + esc(tr('waggle.cat_video', 'Video / Calls')) + '</option><option value="bulk"' + (p.category === 'bulk' ? ' selected' : '') + '>' + esc(tr('waggle.cat_bulk', 'Bulk Downloads')) + '</option></select>';
+      case 'metric.compare': {
+        var metrics = [
+          { val: 'temp_c', label: 'SoC Temp (°C)' },
+          { val: 'cpu_pct', label: 'CPU Usage (%)' },
+          { val: 'ram_pct', label: 'RAM Usage (%)' },
+          { val: 'wan_rx_mbps', label: 'WAN Download (Mbps)' },
+          { val: 'wan_tx_mbps', label: 'WAN Upload (Mbps)' },
+          { val: 'wan_latency_ms', label: 'WAN Ping (ms)' }
+        ];
         return (
           '<div class="three fields" style="margin-bottom:0;">' +
           '  <div class="field"><select class="q-native-select q-wg-cond-param" data-idx="' + idx + '" data-key="metric">' +
-          ['temp_c', 'cpu_pct', 'ram_pct', 'wan_rx_mbps', 'wan_tx_mbps', 'wan_latency_ms'].map(function (m) {
-            return '<option value="' + m + '"' + ((p.metric || 'temp_c') === m ? ' selected' : '') + '>' + m + '</option>';
+          metrics.map(function (m) {
+            return '<option value="' + m.val + '"' + ((p.metric || 'temp_c') === m.val ? ' selected' : '') + '>' + esc(m.label) + '</option>';
           }).join('') +
           '  </select></div>' +
           '  <div class="field"><select class="q-native-select q-wg-cond-param" data-idx="' + idx + '" data-key="op">' +
@@ -415,6 +630,7 @@
           '  <div class="field"><input type="number" class="q-mono q-wg-cond-param" data-idx="' + idx + '" data-key="value" data-num="1" value="' + esc(p.value !== undefined ? p.value : 75) + '"></div>' +
           '</div>'
         );
+      }
       default:
         return '';
     }
@@ -431,7 +647,7 @@
       case 'device.unpause':
         return (
           '<div class="three fields" style="margin-bottom:0;">' +
-          '  <div class="field"><label>' + esc(tr('waggle.pick_device', 'Quick Pick LAN Device')) + '</label><select class="q-native-select q-wg-act-devpick" data-idx="' + idx + '">' + renderDeviceSelectOptions(p.mac || p.ip || '', false, false) + '</select></div>' +
+          '  <div class="field"><label>' + esc(tr('waggle.pick_device', 'Quick Pick LAN Device')) + '</label><select class="q-native-select q-wg-act-devpick" data-idx="' + idx + '" data-mode="mac_ip">' + renderDeviceSelectOptions(p.mac || p.ip || '', false, false) + '</select></div>' +
           '  <div class="field"><label>' + esc(tr('waggle.param_mac', 'Device MAC')) + '</label><input type="text" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="mac" value="' + esc(p.mac || '') + '" placeholder="aa:bb:cc:dd:ee:ff"></div>' +
           '  <div class="field"><label>' + esc(tr('waggle.param_ip', 'Device IPv4 (Optional)')) + '</label><input type="text" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="ip" value="' + esc(p.ip || '') + '" placeholder="192.168.10.105"></div>' +
           '</div>'
@@ -439,13 +655,14 @@
       case 'device.wol':
         return (
           '<div class="two fields" style="margin-bottom:0;">' +
-          '  <div class="field"><label>' + esc(tr('waggle.pick_device', 'Quick Pick LAN Device')) + '</label><select class="q-native-select q-wg-act-devpick" data-idx="' + idx + '">' + renderDeviceSelectOptions(p.mac || '', false, false) + '</select></div>' +
+          '  <div class="field"><label>' + esc(tr('waggle.pick_device', 'Quick Pick LAN Device')) + '</label><select class="q-native-select q-wg-act-devpick" data-idx="' + idx + '" data-mode="mac">' + renderDeviceSelectOptions(p.mac || '', false, false) + '</select></div>' +
           '  <div class="field"><label>' + esc(tr('waggle.param_mac', 'Target MAC Address')) + '</label><input type="text" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="mac" value="' + esc(p.mac || '') + '" placeholder="aa:bb:cc:dd:ee:ff"></div>' +
           '</div>'
         );
       case 'device.qos_tier':
         return (
-          '<div class="two fields" style="margin-bottom:0;">' +
+          '<div class="three fields" style="margin-bottom:0;">' +
+          '  <div class="field"><label>' + esc(tr('waggle.pick_device', 'Quick Pick LAN Device')) + '</label><select class="q-native-select q-wg-act-devpick" data-idx="' + idx + '" data-mode="mac">' + renderDeviceSelectOptions(p.mac || '', false, false) + '</select></div>' +
           '  <div class="field"><label>' + esc(tr('waggle.param_mac', 'Device MAC')) + '</label><input type="text" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="mac" value="' + esc(p.mac || '') + '" placeholder="aa:bb:cc:dd:ee:ff"></div>' +
           '  <div class="field"><label>' + esc(tr('waggle.param_qos_tier', 'Smart QoS Tier')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="tier">' +
           ['realtime', 'normal', 'bulk', 'auto'].map(function (t) { return '<option value="' + t + '"' + ((p.tier || 'realtime') === t ? ' selected' : '') + '>' + t + '</option>'; }).join('') +
@@ -455,26 +672,29 @@
       case 'vpn.client_toggle':
         return (
           '<div class="two fields" style="margin-bottom:0;">' +
-          '  <div class="field"><label>' + esc(tr('waggle.param_vpn_iface', 'Outbound Tunnel')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="iface">' +
-          ['wg1', 'wg2', 'wg3', 'wg4', 'wg5', 'wg6'].map(function (w) { return '<option value="' + w + '"' + ((p.iface || 'wg1') === w ? ' selected' : '') + '>' + w + '</option>'; }).join('') +
-          '  </select></div>' +
+          '  <div class="field"><label>' + esc(tr('waggle.param_vpn_iface', 'Outbound Tunnel')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="iface">' + renderTunnelSelectOptions(p.iface || 'wg1', false, false) + '</select></div>' +
           '  <div class="field"><label>' + esc(tr('common.state', 'State')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="enabled" data-bool="1"><option value="true"' + (p.enabled !== false ? ' selected' : '') + '>' + esc(tr('common.enable', 'Enable')) + '</option><option value="false"' + (p.enabled === false ? ' selected' : '') + '>' + esc(tr('common.disable', 'Disable')) + '</option></select></div>' +
           '</div>'
         );
       case 'vpn.client_assign_device':
         return (
-          '<div class="two fields" style="margin-bottom:0;">' +
+          '<div class="three fields" style="margin-bottom:0;">' +
+          '  <div class="field"><label>' + esc(tr('waggle.pick_device', 'Quick Pick LAN Device')) + '</label><select class="q-native-select q-wg-act-devpick" data-idx="' + idx + '" data-mode="ip">' + renderDeviceSelectOptions(p.ip || '', false, true) + '</select></div>' +
           '  <div class="field"><label>' + esc(tr('waggle.param_lan_ip', 'LAN Device IPv4')) + '</label><input type="text" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="ip" value="' + esc(p.ip || '') + '" placeholder="192.168.10.101"></div>' +
-          '  <div class="field"><label>' + esc(tr('waggle.param_route_via', 'Route Via')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="iface">' +
-          ['wg1', 'wg2', 'wg3', 'wg4', 'wg5', 'wg6', 'direct'].map(function (w) { return '<option value="' + w + '"' + ((p.iface || 'wg1') === w ? ' selected' : '') + '>' + (w === 'direct' ? esc(tr('waggle.direct_wan', 'Direct ISP WAN (Remove from VPN)')) : w) + '</option>'; }).join('') +
-          '  </select></div>' +
+          '  <div class="field"><label>' + esc(tr('waggle.param_route_via', 'Route Via')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="iface">' + renderTunnelSelectOptions(p.iface || 'wg1', false, true) + '</select></div>' +
           '</div>'
         );
       case 'vpn.server_toggle':
       case 'sqm.toggle':
         return '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('common.state', 'State')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="enabled" data-bool="1"><option value="true"' + (p.enabled !== false ? ' selected' : '') + '>' + esc(tr('common.enable', 'Enable')) + '</option><option value="false"' + (p.enabled === false ? ' selected' : '') + '>' + esc(tr('common.disable', 'Disable')) + '</option></select></div></div>';
       case 'vpn.peer_toggle':
-        return '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_peer_id', 'Peer ID or Name')) + '</label><input type="text" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="peer_id" value="' + esc(p.peer_id || '') + '" placeholder="peer-phone"></div><div class="field"><label>' + esc(tr('common.state', 'State')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="enabled" data-bool="1"><option value="true"' + (p.enabled !== false ? ' selected' : '') + '>' + esc(tr('common.enable', 'Enable')) + '</option><option value="false"' + (p.enabled === false ? ' selected' : '') + '>' + esc(tr('common.disable', 'Disable')) + '</option></select></div></div>';
+        return (
+          '<div class="three fields" style="margin-bottom:0;">' +
+          '  <div class="field"><label>' + esc(tr('waggle.pick_peer', 'Select Peer')) + '</label><select class="q-native-select q-wg-act-idpick" data-idx="' + idx + '" data-key="peer_id">' + renderPeerSelectOptions(p.peer_id || '', false) + '</select></div>' +
+          '  <div class="field"><label>' + esc(tr('waggle.param_peer_id', 'Peer ID or Name')) + '</label><input type="text" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="peer_id" value="' + esc(p.peer_id || '') + '" placeholder="peer-phone"></div>' +
+          '  <div class="field"><label>' + esc(tr('common.state', 'State')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="enabled" data-bool="1"><option value="true"' + (p.enabled !== false ? ' selected' : '') + '>' + esc(tr('common.enable', 'Enable')) + '</option><option value="false"' + (p.enabled === false ? ' selected' : '') + '>' + esc(tr('common.disable', 'Disable')) + '</option></select></div>' +
+          '</div>'
+        );
       case 'adblock.toggle':
         return '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('common.state', 'Protection State')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="enabled" data-bool="1"><option value="true"' + (p.enabled !== false ? ' selected' : '') + '>' + esc(tr('common.enable', 'Enable')) + '</option><option value="false"' + (p.enabled === false ? ' selected' : '') + '>' + esc(tr('common.disable', 'Disable / Pause')) + '</option></select></div><div class="field"><label>' + esc(tr('waggle.param_pause_min', 'Pause Duration (min, 0 = Indefinite)')) + '</label><input type="number" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="pause_minutes" data-num="1" min="0" max="1440" value="' + esc(p.pause_minutes || 0) + '"></div></div>';
       case 'adblock.service_set': {
@@ -492,11 +712,31 @@
         );
       }
       case 'firewall.rule_toggle':
-        return '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_fw_rule_id', 'Firewall Rule ID')) + '</label><input type="text" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="rule_id" value="' + esc(p.rule_id || '') + '" placeholder="rule-id"></div><div class="field"><label>' + esc(tr('common.state', 'State')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="enabled" data-bool="1"><option value="true"' + (p.enabled !== false ? ' selected' : '') + '>' + esc(tr('common.enable', 'Enable')) + '</option><option value="false"' + (p.enabled === false ? ' selected' : '') + '>' + esc(tr('common.disable', 'Disable')) + '</option></select></div></div>';
+        return (
+          '<div class="three fields" style="margin-bottom:0;">' +
+          '  <div class="field"><label>' + esc(tr('waggle.pick_fw_rule', 'Select Rule')) + '</label><select class="q-native-select q-wg-act-idpick" data-idx="' + idx + '" data-key="rule_id">' + renderFwRuleOptions(p.rule_id || '') + '</select></div>' +
+          '  <div class="field"><label>' + esc(tr('waggle.param_fw_rule_id', 'Firewall Rule ID')) + '</label><input type="text" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="rule_id" value="' + esc(p.rule_id || '') + '" placeholder="rule-id"></div>' +
+          '  <div class="field"><label>' + esc(tr('common.state', 'State')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="enabled" data-bool="1"><option value="true"' + (p.enabled !== false ? ' selected' : '') + '>' + esc(tr('common.enable', 'Enable')) + '</option><option value="false"' + (p.enabled === false ? ' selected' : '') + '>' + esc(tr('common.disable', 'Disable')) + '</option></select></div>' +
+          '</div>'
+        );
       case 'firewall.port_forward_toggle':
-        return '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_pf_id', 'Port Forward ID')) + '</label><input type="text" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="forward_id" value="' + esc(p.forward_id || '') + '" placeholder="pf-id"></div><div class="field"><label>' + esc(tr('common.state', 'State')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="enabled" data-bool="1"><option value="true"' + (p.enabled !== false ? ' selected' : '') + '>' + esc(tr('common.enable', 'Enable')) + '</option><option value="false"' + (p.enabled === false ? ' selected' : '') + '>' + esc(tr('common.disable', 'Disable')) + '</option></select></div></div>';
-      case 'sqm.set_bandwidth':
-        return '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_down_kbit', 'Download Limit (kbit/s)')) + '</label><input type="number" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="download_kbit" data-num="1" min="1000" max="2500000" value="' + esc(p.download_kbit || 100000) + '"></div><div class="field"><label>' + esc(tr('waggle.param_up_kbit', 'Upload Limit (kbit/s)')) + '</label><input type="number" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="upload_kbit" data-num="1" min="500" max="2500000" value="' + esc(p.upload_kbit || 50000) + '"></div></div>';
+        return (
+          '<div class="three fields" style="margin-bottom:0;">' +
+          '  <div class="field"><label>' + esc(tr('waggle.pick_pf', 'Select Port Forward')) + '</label><select class="q-native-select q-wg-act-idpick" data-idx="' + idx + '" data-key="forward_id">' + renderPortForwardOptions(p.forward_id || '') + '</select></div>' +
+          '  <div class="field"><label>' + esc(tr('waggle.param_pf_id', 'Port Forward ID')) + '</label><input type="text" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="forward_id" value="' + esc(p.forward_id || '') + '" placeholder="pf-id"></div>' +
+          '  <div class="field"><label>' + esc(tr('common.state', 'State')) + '</label><select class="q-native-select q-wg-act-param" data-idx="' + idx + '" data-key="enabled" data-bool="1"><option value="true"' + (p.enabled !== false ? ' selected' : '') + '>' + esc(tr('common.enable', 'Enable')) + '</option><option value="false"' + (p.enabled === false ? ' selected' : '') + '>' + esc(tr('common.disable', 'Disable')) + '</option></select></div>' +
+          '</div>'
+        );
+      case 'sqm.set_bandwidth': {
+        var dl = Number(p.download_kbit || 100000);
+        var ul = Number(p.upload_kbit || 50000);
+        return (
+          '<div class="two fields" style="margin-bottom:0;">' +
+          '  <div class="field"><label>' + esc(tr('waggle.param_down_kbit', 'Download Limit (kbit/s)')) + ' <span class="q-text-muted q-mono" data-bw-mbps="down-' + idx + '">(' + (dl / 1000).toFixed(1) + ' Mbps)</span></label><input type="number" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="download_kbit" data-num="1" min="1000" max="2500000" value="' + esc(dl) + '"></div>' +
+          '  <div class="field"><label>' + esc(tr('waggle.param_up_kbit', 'Upload Limit (kbit/s)')) + ' <span class="q-text-muted q-mono" data-bw-mbps="up-' + idx + '">(' + (ul / 1000).toFixed(1) + ' Mbps)</span></label><input type="number" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="upload_kbit" data-num="1" min="500" max="2500000" value="' + esc(ul) + '"></div>' +
+          '</div>'
+        );
+      }
       case 'webhook.http': {
         var varChips = varsList.slice(0, 10).map(function (v) {
           return '<button type="button" class="q-dev-pill q-wg-var-chip q-mono" data-idx="' + idx + '" data-var="' + esc(v) + '">' + esc(v) + '</button>';
@@ -543,7 +783,7 @@
       case 'flow.delay':
         return '<div class="two fields" style="margin-bottom:0;"><div class="field"><label>' + esc(tr('waggle.param_delay_sec', 'Wait Duration (1–300 seconds)')) + '</label><input type="number" class="q-mono q-wg-act-param" data-idx="' + idx + '" data-key="seconds" data-num="1" min="1" max="300" value="' + esc(p.seconds || 5) + '"></div></div>';
       default:
-        return '<div class="q-text-muted" style="font-size:12px;">' + esc(tr('waggle.act_no_params', 'Runs immediately with no extra parameters.')) + '</div>';
+        return '';
     }
   }
 
@@ -583,6 +823,11 @@
     $('#q-wg-cron-expr').val(clean);
     syncCronFieldsVisibility(mode, true);
     $('#q-wg-cron-human').text(describeCronExpr(clean));
+    $('#q-waggle-modal .q-wg-cron-preset').each(function () {
+      var match = $(this).attr('data-expr') === clean;
+      $(this).toggleClass('primary', match).toggleClass('basic', !match);
+    });
+    updateLiveSummary();
   }
 
   function syncCronFieldsVisibility(mode, immediate) {
@@ -629,6 +874,103 @@
       state.draft.trigger.params.cron = expr;
     }
     $('#q-wg-cron-human').text(describeCronExpr(expr));
+    $('#q-waggle-modal .q-wg-cron-preset').each(function () {
+      var match = $(this).attr('data-expr') === expr;
+      $(this).toggleClass('primary', match).toggleClass('basic', !match);
+    });
+    updateLiveSummary();
+  }
+
+  function renderSummaryHtml(d) {
+    if (!d) return '';
+    var esc = Hive.format.escapeHtml;
+    var condCount = (d.conditions || []).length;
+    var acts = d.actions || [];
+    var actText = acts.length
+      ? (acts.slice(0, 2).map(function (a) { return actionLabel(a.type); }).join(' → ') + (acts.length > 2 ? (' +' + (acts.length - 2)) : ''))
+      : '—';
+    return (
+      '<span class="q-wgb-summary-chip is-when"><span class="q-wgb-tag">' + esc(tr('waggle.phase_when', 'WHEN')) + '</span><span>' + esc(triggerSummary(d.trigger)) + '</span></span>' +
+      (condCount > 0
+        ? '<span class="q-wgb-summary-arrow">→</span><span class="q-wgb-summary-chip is-if"><span class="q-wgb-tag">' + esc(tr('waggle.phase_if', 'IF')) + '</span><span>' + esc(tn('waggle.cond_count', condCount, null, '{count} guard', '{count} guards')) + (condCount > 1 ? (' (' + (d.condition_mode === 'any' ? 'OR' : 'AND') + ')') : '') + '</span></span>'
+        : '') +
+      '<span class="q-wgb-summary-arrow">→</span>' +
+      '<span class="q-wgb-summary-chip is-do"><span class="q-wgb-tag">' + esc(tr('waggle.phase_do', 'DO')) + '</span><span>' + esc(actText) + '</span></span>'
+    );
+  }
+
+  function updateLiveSummary() {
+    if (!state.draft) return;
+    var $el = $('#q-wgb-live-summary');
+    if ($el.length) $el.html(renderSummaryHtml(state.draft));
+  }
+
+  function renderTriggerPickerGridHtml() {
+    var esc = Hive.format.escapeHtml;
+    var trigList = (state.catalog && state.catalog.triggers) || [];
+    var grp = TRIGGER_GROUPS.find(function (g) { return g.id === state.trigCat; }) || TRIGGER_GROUPS[0];
+    var q = String(state.trigSearch || '').toLowerCase().trim();
+    var curType = state.draft && state.draft.trigger ? state.draft.trigger.type : '';
+
+    var filtered = trigList.filter(function (t) {
+      if (grp.cats && grp.cats.indexOf(t.category) === -1) return false;
+      if (q) {
+        var hay = (String(t.label || '') + ' ' + String(t.desc || '') + ' ' + String(t.type || '')).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    if (!filtered.length) {
+      return '<div class="q-text-muted" style="grid-column:1/-1;padding:16px;text-align:center;font-size:12.5px;">' + esc(tr('waggle.picker_no_match', 'No matching options found.')) + '</div>';
+    }
+    return filtered.map(function (t) {
+      var active = t.type === curType;
+      return (
+        '<button type="button" class="q-wgb-pick-item q-wg-trig-pick' + (active ? ' is-active' : '') + '" data-type="' + esc(t.type) + '">' +
+        '  <span class="q-wgb-pick-icon"><i data-lucide="' + esc(categoryIcon(t.category, t.type)) + '" class="q-icon q-icon-xs"></i></span>' +
+        '  <span style="min-width:0;">' +
+        '    <div class="q-wgb-pick-title">' + esc(t.label) + '</div>' +
+        (t.desc ? '<div class="q-wgb-pick-desc">' + esc(t.desc) + '</div>' : '') +
+        '  </span>' +
+        '</button>'
+      );
+    }).join('');
+  }
+
+  function renderActionPickerGridHtml() {
+    var esc = Hive.format.escapeHtml;
+    var actList = (state.catalog && state.catalog.actions) || [];
+    var grp = ACTION_GROUPS.find(function (g) { return g.id === state.actCat; }) || ACTION_GROUPS[0];
+    var q = String(state.actSearch || '').toLowerCase().trim();
+    var activeType = (typeof state.actPickerTarget === 'number' && state.draft && state.draft.actions[state.actPickerTarget])
+      ? state.draft.actions[state.actPickerTarget].type
+      : '';
+
+    var filtered = actList.filter(function (a) {
+      if (grp.cats && grp.cats.indexOf(a.category) === -1) return false;
+      if (q) {
+        var hay = (String(a.label || '') + ' ' + String(a.desc || '') + ' ' + String(a.type || '')).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    if (!filtered.length) {
+      return '<div class="q-text-muted" style="grid-column:1/-1;padding:16px;text-align:center;font-size:12.5px;">' + esc(tr('waggle.picker_no_match', 'No matching options found.')) + '</div>';
+    }
+    return filtered.map(function (a) {
+      var active = activeType && a.type === activeType;
+      return (
+        '<button type="button" class="q-wgb-pick-item q-wg-act-pick' + (active ? ' is-active' : '') + '" data-type="' + esc(a.type) + '">' +
+        '  <span class="q-wgb-pick-icon"><i data-lucide="' + esc(categoryIcon(a.category, a.type)) + '" class="q-icon q-icon-xs"></i></span>' +
+        '  <span style="min-width:0;">' +
+        '    <div class="q-wgb-pick-title">' + esc(a.label) + '</div>' +
+        (a.desc ? '<div class="q-wgb-pick-desc">' + esc(a.desc) + '</div>' : '') +
+        '  </span>' +
+        '</button>'
+      );
+    }).join('');
   }
 
   function cleanupDetachedModals() {
@@ -646,8 +988,7 @@
       '  <div class="scrolling content" id="q-waggle-modal-body"></div>' +
       '  <div class="actions q-waggle-modal-actions">' +
       '    <div class="q-waggle-modal-actions-left">' +
-      '      <label class="q-waggle-inline-check"><input type="checkbox" id="q-wg-enabled" checked> <strong>' + esc(tr('waggle.field_enabled', 'Automation Enabled')) + '</strong></label>' +
-      '      <label class="q-waggle-inline-check"><span class="q-text-muted" style="font-size:12px;">' + esc(tr('waggle.field_cooldown', 'Cooldown (sec):')) + '</span> <input type="number" id="q-wg-cooldown" class="q-mono" min="0" max="86400" value="0" style="width:76px;padding:4px 8px;"></label>' +
+      '      <div class="ui toggle checkbox" id="q-wg-enabled-chk"><input type="checkbox" id="q-wg-enabled" checked><label for="q-wg-enabled"><strong>' + esc(tr('waggle.field_enabled', 'Automation Enabled')) + '</strong></label></div>' +
       '    </div>' +
       '    <div class="q-waggle-modal-actions-right">' +
       '      <button type="button" class="ui secondary cancel button" id="q-wg-cancel-btn">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
@@ -667,57 +1008,67 @@
     var prevScroll = $body[0] ? $body[0].scrollTop : 0;
     var d = state.draft;
     var esc = Hive.format.escapeHtml;
-    var trigList = (state.catalog && state.catalog.triggers) || [];
     var condList = (state.catalog && state.catalog.conditions) || [];
     var actList = (state.catalog && state.catalog.actions) || [];
 
-    var trigOpts = trigList.map(function (t) {
-      return '<option value="' + esc(t.type) + '"' + (d.trigger.type === t.type ? ' selected' : '') + '>[' + esc(t.category) + '] ' + esc(t.label) + '</option>';
+    var trigCatPills = TRIGGER_GROUPS.map(function (g) {
+      return '<button type="button" class="q-wgb-cat-pill q-wg-trig-cat' + (state.trigCat === g.id ? ' is-active' : '') + '" data-cat="' + esc(g.id) + '">' + esc(pickerGroupLabel(g.id)) + '</button>';
     }).join('');
 
-    var condHtml = (d.conditions || []).map(function (c, idx) {
+    var actCatPills = ACTION_GROUPS.map(function (g) {
+      return '<button type="button" class="q-wgb-cat-pill q-wg-act-cat' + (state.actCat === g.id ? ' is-active' : '') + '" data-cat="' + esc(g.id) + '">' + esc(pickerGroupLabel(g.id)) + '</button>';
+    }).join('');
+
+    var conds = d.conditions || [];
+    var condHtml = conds.map(function (c, idx) {
       var cOpts = condList.map(function (ci) {
         return '<option value="' + esc(ci.type) + '"' + (c.type === ci.type ? ' selected' : '') + '>' + esc(ci.label) + '</option>';
       }).join('');
+      var desc = conditionDesc(c.type);
       return (
-        '<div class="q-waggle-step-card q-waggle-cond-row" data-idx="' + idx + '">' +
-        '  <div class="q-waggle-step-head">' +
-        '    <span class="ui mini label q-badge-square">IF #' + (idx + 1) + '</span>' +
-        '    <select class="q-native-select q-wg-cond-type" data-idx="' + idx + '" style="flex:1;min-width:180px;">' + cOpts + '</select>' +
-        '    <label class="q-waggle-inline-check"><input type="checkbox" class="q-wg-cond-neg" data-idx="' + idx + '"' + (c.negate ? ' checked' : '') + '> <span>' + esc(tr('waggle.cond_not', 'NOT')) + '</span></label>' +
-        '    <button type="button" class="ui mini icon button q-btn-ghost q-wg-cond-del" data-idx="' + idx + '" aria-label="' + esc(tr('common.delete', 'Delete')) + '"><i data-lucide="x" class="q-icon q-icon-xs q-text-danger"></i></button>' +
+        '<div class="q-wgb-step-card q-waggle-cond-row" data-idx="' + idx + '">' +
+        '  <div class="q-wgb-step-head">' +
+        '    <div class="q-wgb-step-head-left">' +
+        '      <span class="q-wgb-step-index">' + (idx + 1) + '</span>' +
+        '      <select class="q-native-select q-wg-cond-type" data-idx="' + idx + '" style="flex:1;min-width:170px;">' + cOpts + '</select>' +
+        '    </div>' +
+        '    <div class="q-wgb-step-controls">' +
+        '      <button type="button" class="q-wgb-not-pill q-wg-cond-neg-btn' + (c.negate ? ' is-active' : '') + '" data-idx="' + idx + '" aria-pressed="' + (c.negate ? 'true' : 'false') + '" title="' + esc(tr('waggle.cond_not_tip', 'Invert this condition (NOT)')) + '">' + esc(c.negate ? tr('waggle.cond_not_on', 'NOT (Inverted)') : tr('waggle.cond_not', 'NOT')) + '</button>' +
+        '      <button type="button" class="ui mini icon button q-btn-ghost q-wg-cond-del" data-idx="' + idx + '" aria-label="' + esc(tr('common.delete', 'Delete')) + '"><i data-lucide="x" class="q-icon q-icon-xs q-text-danger"></i></button>' +
+        '    </div>' +
         '  </div>' +
+        (desc ? '<div class="q-wgb-selected-desc" style="margin:-4px 0 8px;">' + esc(desc) + '</div>' : '') +
         '  <div class="q-waggle-step-body">' + renderConditionParamsHtml(idx, c) + '</div>' +
         '</div>'
       );
     }).join('');
 
-    var actHtml = (d.actions || []).map(function (a, idx) {
-      var aOpts = actList.map(function (ai) {
-        return '<option value="' + esc(ai.type) + '"' + (a.type === ai.type ? ' selected' : '') + '>[' + esc(ai.category) + '] ' + esc(ai.label) + '</option>';
-      }).join('');
+    var acts = d.actions || [];
+    var actHtml = acts.map(function (a, idx) {
+      var meta = findCatalogItem(actList, a.type) || { label: a.type, desc: '', category: '' };
+      var paramsHtml = renderActionParamsHtml(idx, a);
+      var isChanging = state.actPickerTarget === idx;
       return (
-        '<div class="q-waggle-step-card" data-idx="' + idx + '">' +
-        '  <div class="q-waggle-step-head">' +
-        '    <span class="ui mini label q-status-info q-mono">#' + (idx + 1) + '</span>' +
-        '    <select class="q-native-select q-wg-act-type" data-idx="' + idx + '" style="flex:1;min-width:200px;">' + aOpts + '</select>' +
-        '    <div style="display:flex;gap:4px;">' +
+        '<div class="q-wgb-step-card" data-idx="' + idx + '">' +
+        '  <div class="q-wgb-step-head"' + (paramsHtml ? '' : ' style="margin-bottom:0;"') + '>' +
+        '    <div class="q-wgb-step-head-left">' +
+        '      <span class="q-wgb-step-index">' + (idx + 1) + '</span>' +
+        '      <span class="q-wgb-pick-icon" style="margin-top:0;"><i data-lucide="' + esc(categoryIcon(meta.category, a.type)) + '" class="q-icon q-icon-xs"></i></span>' +
+        '      <div style="min-width:0;">' +
+        '        <div class="q-wgb-selected-label">' + esc(meta.label || a.type) + '</div>' +
+        (meta.desc ? '<div class="q-wgb-selected-desc">' + esc(meta.desc) + '</div>' : '') +
+        '      </div>' +
+        '    </div>' +
+        '    <div class="q-wgb-step-controls">' +
+        '      <button type="button" class="ui mini ' + (isChanging ? 'primary' : 'basic') + ' button q-wg-act-change" data-idx="' + idx + '">' + esc(tr('waggle.btn_change', 'Change')) + '</button>' +
         '      <button type="button" class="ui mini icon button q-btn-ghost q-wg-act-up" data-idx="' + idx + '"' + (idx === 0 ? ' disabled' : '') + ' title="' + esc(tr('waggle.move_up', 'Move up')) + '"><i data-lucide="chevron-up" class="q-icon q-icon-xs"></i></button>' +
-        '      <button type="button" class="ui mini icon button q-btn-ghost q-wg-act-down" data-idx="' + idx + '"' + (idx === d.actions.length - 1 ? ' disabled' : '') + ' title="' + esc(tr('waggle.move_down', 'Move down')) + '"><i data-lucide="chevron-down" class="q-icon q-icon-xs"></i></button>' +
-        '      <button type="button" class="ui mini icon button q-btn-ghost q-wg-act-del" data-idx="' + idx + '"' + (d.actions.length <= 1 ? ' disabled' : '') + ' title="' + esc(tr('common.delete', 'Delete')) + '"><i data-lucide="trash-2" class="q-icon q-icon-xs q-text-danger"></i></button>' +
+        '      <button type="button" class="ui mini icon button q-btn-ghost q-wg-act-down" data-idx="' + idx + '"' + (idx === acts.length - 1 ? ' disabled' : '') + ' title="' + esc(tr('waggle.move_down', 'Move down')) + '"><i data-lucide="chevron-down" class="q-icon q-icon-xs"></i></button>' +
+        '      <button type="button" class="ui mini icon button q-btn-ghost q-wg-act-del" data-idx="' + idx + '"' + (acts.length <= 1 ? ' disabled' : '') + ' title="' + esc(tr('common.delete', 'Delete')) + '"><i data-lucide="trash-2" class="q-icon q-icon-xs q-text-danger"></i></button>' +
         '    </div>' +
         '  </div>' +
-        '  <div class="q-waggle-step-body">' + renderActionParamsHtml(idx, a) + '</div>' +
+        (paramsHtml ? ('  <div class="q-waggle-step-body">' + paramsHtml + '</div>') : '') +
         '</div>'
       );
-    }).join('');
-
-    var iconPills = ICON_CHOICES.map(function (ic) {
-      return '<button type="button" class="q-waggle-icon-pick' + (d.icon === ic ? ' is-active' : '') + '" data-icon="' + ic + '" title="' + ic + '"><i data-lucide="' + ic + '" class="q-icon q-icon-xs"></i></button>';
-    }).join('');
-
-    var colorPills = COLOR_CHOICES.map(function (col) {
-      return '<button type="button" class="q-waggle-color-dot is-' + col + (d.color === col ? ' is-active' : '') + '" data-color="' + col + '" title="' + col + '"></button>';
     }).join('');
 
     var titleText = state.editingId
@@ -725,56 +1076,114 @@
       : tr('waggle.builder_new_title', 'Create New Waggle Automation');
 
     $('#q-wg-modal-heading').text(titleText);
-    $('#q-wg-enabled').prop('checked', Boolean(d.enabled));
-    $('#q-wg-cooldown').val(d.cooldown_sec || 0);
+    $('#q-wg-enabled-chk').checkbox(d.enabled ? 'set checked' : 'set unchecked');
     $('#q-wg-dryrun-btn').prop('hidden', !state.editingId);
 
+    var trigParamsHtml = renderTriggerParamsHtml(d.trigger, d.cooldown_sec);
+    var actPickerTitle = typeof state.actPickerTarget === 'number'
+      ? tr('waggle.picker_replace_action', { step: state.actPickerTarget + 1 }, 'Choose replacement action for step #{step}')
+      : tr('waggle.picker_add_action', 'Choose an action to add');
+
     $body.html(
-      '<p class="q-text-muted" style="margin:0 0 var(--q-space-3);font-size:12.5px;">' + esc(tr('waggle.builder_sub', 'Compose When → If → Do steps. Test safely with Dry Run before saving.')) + '</p>' +
+      '<div class="q-wgb-summary" id="q-wgb-live-summary">' + renderSummaryHtml(d) + '</div>' +
       '<form class="ui form" id="q-waggle-form" novalidate>' +
       '  <div class="two fields">' +
       '    <div class="field required"><label for="q-wg-name">' + esc(tr('waggle.field_name', 'Automation Name')) + '</label><input id="q-wg-name" type="text" value="' + esc(d.name || '') + '" placeholder="' + esc(tr('waggle.field_name_ph', 'e.g. Bedtime Kids Control')) + '"></div>' +
       '    <div class="field"><label for="q-wg-desc">' + esc(tr('waggle.field_desc', 'Description (Optional)')) + '</label><input id="q-wg-desc" type="text" value="' + esc(d.description || '') + '" placeholder="' + esc(tr('waggle.field_desc_ph', 'What this automation does')) + '"></div>' +
       '  </div>' +
-      '  <div class="q-waggle-appearance-row">' +
-      '    <div class="q-waggle-icon-row">' + iconPills + '</div>' +
-      '    <div class="q-waggle-color-row">' + colorPills + '</div>' +
-      '  </div>' +
 
-      // Block 1: WHEN
-      '  <div class="q-waggle-block is-when">' +
-      '    <div class="q-waggle-block-head">' +
-      '      <span class="q-waggle-phase-badge is-when">' + esc(tr('waggle.phase_when', 'WHEN')) + '</span>' +
-      '      <strong>' + esc(tr('waggle.block_when_title', 'Trigger Event or Schedule')) + '</strong>' +
-      '    </div>' +
-      '    <div class="field"><select id="q-wg-trig-type" class="q-native-select">' + trigOpts + '</select></div>' +
-      '    <div id="q-wg-trig-params">' + renderTriggerParamsHtml(d.trigger) + '</div>' +
-      '  </div>' +
-
-      // Block 2: IF (Optional Conditions)
-      '  <div class="q-waggle-block is-if">' +
-      '    <div class="q-waggle-block-head">' +
-      '      <span class="q-waggle-phase-badge is-if">' + esc(tr('waggle.phase_if', 'IF')) + '</span>' +
-      '      <strong>' + esc(tr('waggle.block_if_title', 'Conditions (Optional Guards)')) + '</strong>' +
-      '      <div style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
-      '        <select id="q-wg-cond-mode" class="q-native-select" style="width:auto;padding:4px 8px;font-size:12px;">' +
-      '          <option value="all"' + (d.condition_mode !== 'any' ? ' selected' : '') + '>' + esc(tr('waggle.cond_mode_all', 'Match ALL (AND)')) + '</option>' +
-      '          <option value="any"' + (d.condition_mode === 'any' ? ' selected' : '') + '>' + esc(tr('waggle.cond_mode_any', 'Match ANY (OR)')) + '</option>' +
-      '        </select>' +
-      '        <button type="button" class="ui mini secondary button" id="q-wg-add-cond-btn"><i data-lucide="plus" class="q-icon q-icon-xs"></i><span>' + esc(tr('waggle.btn_add_cond', 'Add Condition')) + '</span></button>' +
+      '  <div class="q-wgb-pipeline">' +
+      // Stage 1: WHEN
+      '    <div class="q-wgb-stage is-when">' +
+      '      <div class="q-wgb-stage-head">' +
+      '        <div class="q-wgb-stage-title-wrap">' +
+      '          <span class="q-wgb-stage-num">1</span>' +
+      '          <div>' +
+      '            <span class="q-wgb-stage-title">' + esc(tr('waggle.phase_when', 'WHEN')) + ' · ' + esc(tr('waggle.block_when_title', 'Trigger Event or Schedule')) + '</span>' +
+      '          </div>' +
+      '        </div>' +
+      '        <button type="button" class="ui mini ' + (state.trigPickerOpen ? 'primary' : 'secondary') + ' button" id="q-wg-trig-picker-toggle" aria-expanded="' + (state.trigPickerOpen ? 'true' : 'false') + '">' +
+      '          <i data-lucide="' + (state.trigPickerOpen ? 'chevron-up' : 'sliders-horizontal') + '" class="q-icon q-icon-xs"></i><span>' + esc(state.trigPickerOpen ? tr('common.done', 'Done') : tr('waggle.btn_change_trigger', 'Change Trigger')) + '</span>' +
+      '        </button>' +
       '      </div>' +
+      '      <div class="q-wgb-selected-card">' +
+      '        <div class="q-wgb-selected-main">' +
+      '          <span class="q-wgb-selected-icon"><i data-lucide="' + esc(iconForTriggerType(d.trigger.type)) + '" class="q-icon q-icon-sm"></i></span>' +
+      '          <div style="min-width:0;">' +
+      '            <div class="q-wgb-selected-label">' + esc(triggerLabel(d.trigger.type)) + '</div>' +
+      '            <div class="q-wgb-selected-desc">' + esc(triggerDesc(d.trigger.type)) + '</div>' +
+      '          </div>' +
+      '        </div>' +
+      '      </div>' +
+      '      <div class="q-collapse q-collapse-mt-sm' + (state.trigPickerOpen ? ' is-open is-settled' : '') + '" id="q-wg-trig-picker-wrap" aria-hidden="' + (state.trigPickerOpen ? 'false' : 'true') + '"' + (state.trigPickerOpen ? '' : ' inert') + '><div class="q-collapse-inner">' +
+      '        <div class="q-wgb-picker-panel">' +
+      '          <div class="q-wgb-picker-toolbar">' +
+      '            <div class="q-wgb-picker-cats">' + trigCatPills + '</div>' +
+      '            <input type="search" id="q-wg-trig-search" class="q-wgb-picker-search" value="' + esc(state.trigSearch) + '" placeholder="' + esc(tr('waggle.search_triggers_ph', 'Search triggers…')) + '">' +
+      '          </div>' +
+      '          <div class="q-wgb-picker-grid" id="q-wg-trig-grid">' + renderTriggerPickerGridHtml() + '</div>' +
+      '        </div>' +
+      '      </div></div>' +
+      '      <div id="q-wg-trig-params">' + trigParamsHtml + '</div>' +
       '    </div>' +
-      '    <div id="q-wg-conds-list">' + (condHtml || '<div class="q-text-muted" style="font-size:12px;">' + esc(tr('waggle.no_conditions', 'No conditions — runs every time the trigger fires.')) + '</div>') + '</div>' +
-      '  </div>' +
 
-      // Block 3: DO (Actions Pipeline)
-      '  <div class="q-waggle-block is-do" style="margin-bottom:0;">' +
-      '    <div class="q-waggle-block-head">' +
-      '      <span class="q-waggle-phase-badge is-do">' + esc(tr('waggle.phase_do', 'DO')) + '</span>' +
-      '      <strong>' + esc(tr('waggle.block_do_title', 'Ordered Action Steps')) + '</strong>' +
-      '      <button type="button" class="ui mini secondary button" id="q-wg-add-act-btn" style="margin-left:auto;"><i data-lucide="plus" class="q-icon q-icon-xs"></i><span>' + esc(tr('waggle.btn_add_act', 'Add Action')) + '</span></button>' +
+      '    <div class="q-wgb-connector" aria-hidden="true"><span class="q-wgb-connector-dot"><i data-lucide="arrow-down" class="q-icon q-icon-xs"></i></span></div>' +
+
+      // Stage 2: IF (Optional Conditions)
+      '    <div class="q-wgb-stage is-if">' +
+      '      <div class="q-wgb-stage-head">' +
+      '        <div class="q-wgb-stage-title-wrap">' +
+      '          <span class="q-wgb-stage-num">2</span>' +
+      '          <div>' +
+      '            <span class="q-wgb-stage-title">' + esc(tr('waggle.phase_if', 'IF')) + ' · ' + esc(tr('waggle.block_if_title', 'Conditions (Optional Guards)')) + '</span>' +
+      (conds.length === 0 ? '<div class="q-wgb-selected-desc">' + esc(tr('waggle.no_conditions', 'No conditions — runs every time the trigger fires.')) + '</div>' : '') +
+      '          </div>' +
+      '        </div>' +
+      '        <div class="q-wgb-stage-controls">' +
+      (conds.length >= 2
+        ? (
+          '<div class="q-wgb-seg" role="group">' +
+          '  <button type="button" class="q-wgb-seg-btn q-wg-cond-mode-btn' + (d.condition_mode !== 'any' ? ' is-active' : '') + '" data-mode="all">' + esc(tr('waggle.cond_mode_all', 'Match ALL (AND)')) + '</button>' +
+          '  <button type="button" class="q-wgb-seg-btn q-wg-cond-mode-btn' + (d.condition_mode === 'any' ? ' is-active' : '') + '" data-mode="any">' + esc(tr('waggle.cond_mode_any', 'Match ANY (OR)')) + '</button>' +
+          '</div>'
+        )
+        : '') +
+      '          <button type="button" class="ui mini secondary button" id="q-wg-add-cond-btn"' + (conds.length >= 8 ? ' disabled' : '') + '><i data-lucide="plus" class="q-icon q-icon-xs"></i><span>' + esc(tr('waggle.btn_add_cond', 'Add Condition')) + '</span></button>' +
+      '        </div>' +
+      '      </div>' +
+      (conds.length > 0 ? ('<div class="q-wgb-step-list" id="q-wg-conds-list">' + condHtml + '</div>') : '') +
       '    </div>' +
-      '    <div id="q-wg-acts-list">' + actHtml + '</div>' +
+
+      '    <div class="q-wgb-connector" aria-hidden="true"><span class="q-wgb-connector-dot"><i data-lucide="arrow-down" class="q-icon q-icon-xs"></i></span></div>' +
+
+      // Stage 3: DO (Ordered Action Steps)
+      '    <div class="q-wgb-stage is-do">' +
+      '      <div class="q-wgb-stage-head">' +
+      '        <div class="q-wgb-stage-title-wrap">' +
+      '          <span class="q-wgb-stage-num">3</span>' +
+      '          <div>' +
+      '            <span class="q-wgb-stage-title">' + esc(tr('waggle.phase_do', 'DO')) + ' · ' + esc(tr('waggle.block_do_title', 'Ordered Action Steps')) + '</span>' +
+      '          </div>' +
+      '        </div>' +
+      '        <button type="button" class="ui mini ' + (state.actPickerTarget === 'add' ? 'primary' : 'secondary') + ' button" id="q-wg-add-act-btn"' + (acts.length >= 10 ? ' disabled' : '') + '><i data-lucide="plus" class="q-icon q-icon-xs"></i><span>' + esc(tr('waggle.btn_add_act', 'Add Action')) + '</span></button>' +
+      '      </div>' +
+      '      <div class="q-wgb-step-list" id="q-wg-acts-list">' + actHtml + '</div>' +
+      '      <div class="q-collapse q-collapse-mt-md' + (state.actPickerTarget !== null ? ' is-open is-settled' : '') + '" id="q-wg-act-picker-wrap" aria-hidden="' + (state.actPickerTarget !== null ? 'false' : 'true') + '"' + (state.actPickerTarget !== null ? '' : ' inert') + '><div class="q-collapse-inner">' +
+      '        <div class="q-wgb-picker-panel">' +
+      '          <div class="q-wgb-picker-toolbar">' +
+      '            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">' +
+      '              <strong style="font-size:12px;color:var(--q-text);">' + esc(actPickerTitle) + '</strong>' +
+      '            </div>' +
+      '            <div style="display:flex;align-items:center;gap:6px;">' +
+      '              <input type="search" id="q-wg-act-search" class="q-wgb-picker-search" value="' + esc(state.actSearch) + '" placeholder="' + esc(tr('waggle.search_actions_ph', 'Search actions…')) + '">' +
+      '              <button type="button" class="ui mini icon button q-btn-ghost" id="q-wg-act-picker-close" aria-label="' + esc(tr('common.close', 'Close')) + '"><i data-lucide="x" class="q-icon q-icon-xs"></i></button>' +
+      '            </div>' +
+      '          </div>' +
+      '          <div class="q-wgb-picker-cats" style="margin-bottom:10px;">' + actCatPills + '</div>' +
+      '          <div class="q-wgb-picker-grid" id="q-wg-act-grid">' + renderActionPickerGridHtml() + '</div>' +
+      '        </div>' +
+      '      </div></div>' +
+      '    </div>' +
       '  </div>' +
       '</form>'
     );
@@ -862,8 +1271,7 @@
     } else {
       var rowsHtml = filtered.map(function (r) {
         var st = (state.stats && state.stats[r.id]) || {};
-        var col = r.color || 'amber';
-        var ic = r.icon || 'zap';
+        var ic = iconForTriggerType(r.trigger && r.trigger.type);
         var condCount = (r.conditions || []).length;
         var actNames = (r.actions || []).slice(0, 2).map(function (a) { return actionLabel(a.type); }).join(' → ');
         if ((r.actions || []).length > 2) actNames += ' +' + ((r.actions || []).length - 2);
@@ -882,7 +1290,7 @@
 
         return (
           '<tr class="q-waggle-rule-row' + (r.enabled ? '' : ' q-rule-disabled') + '" data-id="' + esc(r.id) + '">' +
-          '  <td><div style="display:flex;align-items:center;gap:10px;min-width:0;"><span class="q-waggle-rule-icon is-' + esc(col) + '"><i data-lucide="' + esc(ic) + '" class="q-icon q-icon-sm"></i></span><div style="min-width:0;"><strong>' + esc(r.name) + '</strong>' + (r.description ? '<span class="q-rule-desc">' + esc(r.description) + '</span>' : '') + '</div></div></td>' +
+          '  <td><div style="display:flex;align-items:center;gap:10px;min-width:0;"><span class="q-waggle-rule-icon"><i data-lucide="' + esc(ic) + '" class="q-icon q-icon-sm"></i></span><div style="min-width:0;"><strong>' + esc(r.name) + '</strong>' + (r.description ? '<span class="q-rule-desc">' + esc(r.description) + '</span>' : '') + '</div></div></td>' +
           '  <td><div class="q-waggle-flow-pills">' +
           '    <span class="q-waggle-pill is-when"><strong>WHEN</strong> ' + esc(triggerSummary(r.trigger)) + '</span>' +
           (condCount > 0 ? '    <span class="q-waggle-pill is-if"><strong>IF</strong> ' + esc(tn('waggle.cond_count', condCount, null, '{count} guard', '{count} guards')) + '</span>' : '') +
@@ -968,12 +1376,20 @@
   function openBuilder(rule, editingId) {
     state.draft = cloneRule(rule || defaultRule());
     state.editingId = editingId || null;
+    state.trigPickerOpen = false;
+    state.trigCat = 'all';
+    state.trigSearch = '';
+    state.actPickerTarget = null;
+    state.actCat = 'all';
+    state.actSearch = '';
     renderBuilder();
     renderRulesTab();
     Hive.ui.openModal('#q-waggle-modal', {
       onHidden: function () {
         state.draft = null;
         state.editingId = null;
+        state.trigPickerOpen = false;
+        state.actPickerTarget = null;
         if (state.$root) renderRulesTab();
       }
     });
@@ -988,8 +1404,12 @@
     state.draft.name = $.trim($('#q-wg-name').val() || '');
     state.draft.description = $.trim($('#q-wg-desc').val() || '');
     state.draft.enabled = $('#q-wg-enabled').is(':checked');
-    state.draft.cooldown_sec = Math.max(0, Number($('#q-wg-cooldown').val() || 0));
-    state.draft.condition_mode = $('#q-wg-cond-mode').val() || 'all';
+    var $cd = $('#q-wg-cooldown');
+    if ($cd.length) {
+      state.draft.cooldown_sec = Math.max(0, Number($cd.val() || 0));
+    } else if (!triggerNeedsCooldown(state.draft.trigger && state.draft.trigger.type)) {
+      state.draft.cooldown_sec = 0;
+    }
   }
 
   function mount($container) {
@@ -1059,16 +1479,24 @@
       '  <div class="ui tab q-tab-plain" data-tab="runs">' +
       '    <div class="q-card">' +
       '      <div class="q-card-header">' +
-      '        <div style="min-width:0;flex:1 1 auto;"><h2 class="q-card-title"><i data-lucide="history" class="q-icon q-text-accent"></i><span>' + esc(tr('waggle.runs_title', 'Execution Audit Log')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('waggle.runs_sub', 'Click any run row to expand step-by-step execution traces and timing.')) + '</p></div>' +
-      '        <div style="display:flex;gap:8px;flex-wrap:wrap;flex-shrink:0;align-items:center;">' +
-      '          <select id="q-wg-runs-status" class="q-native-select" style="width:auto;padding:5px 10px;font-size:12.5px;">' +
+      '        <div>' +
+      '          <h2 class="q-card-title">' + esc(tr('waggle.runs_title', 'Live Execution History')) + '</h2>' +
+      '          <p class="q-card-subtitle">' + esc(tr('waggle.runs_sub', 'Click any run row to inspect step-by-step action traces, timing, and condition verdicts. Stored in RAM only.')) + '</p>' +
+      '        </div>' +
+      '        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
+      '          <select id="q-wg-runs-status" class="q-native-select" style="width:auto;min-width:130px;">' +
       '            <option value="">' + esc(tr('waggle.all_statuses', 'All Statuses')) + '</option>' +
       '            <option value="ok">OK</option><option value="dry_run">Dry Run</option><option value="error">Error</option><option value="skipped_condition">Skipped (IF)</option><option value="skipped_cooldown">Cooldown</option>' +
       '          </select>' +
-      '          <button type="button" class="ui small basic button" id="q-wg-runs-clear-btn"><i data-lucide="trash-2" class="q-icon q-icon-xs"></i><span>' + esc(tr('waggle.btn_clear_log', 'Clear Log')) + '</span></button>' +
+      '          <button type="button" class="ui mini basic negative button" id="q-wg-runs-clear-btn"><i data-lucide="trash-2" class="q-icon q-icon-xs"></i><span>' + esc(tr('waggle.btn_clear_runs', 'Clear History')) + '</span></button>' +
       '        </div>' +
       '      </div>' +
-      '      <div class="q-table-wrap"><table class="ui selectable striped table"><thead><tr><th style="width:120px;">' + esc(tr('waggle.col_time', 'Time')) + '</th><th>' + esc(tr('waggle.col_rule', 'Automation')) + '</th><th>' + esc(tr('waggle.col_trigger', 'Trigger Reason')) + '</th><th style="width:92px;">' + esc(tr('waggle.col_duration', 'Duration')) + '</th><th style="width:120px;">' + esc(tr('common.status', 'Status')) + '</th></tr></thead><tbody id="q-waggle-runs-tbody"></tbody></table></div>' +
+      '      <div class="q-table-wrap">' +
+      '        <table class="ui selectable striped table">' +
+      '          <thead><tr><th style="width:128px;">' + esc(tr('common.time', 'Time')) + '</th><th>' + esc(tr('waggle.col_rule', 'Automation')) + '</th><th>' + esc(tr('waggle.col_trigger', 'Trigger')) + '</th><th style="width:94px;">' + esc(tr('waggle.col_duration', 'Duration')) + '</th><th style="width:140px;">' + esc(tr('common.status', 'Status')) + '</th></tr></thead>' +
+      '          <tbody id="q-waggle-runs-tbody"></tbody>' +
+      '        </table>' +
+      '      </div>' +
       '    </div>' +
       '  </div>' +
       '</div>' +
@@ -1077,23 +1505,25 @@
 
     if (Hive.icons) Hive.icons.render($container[0]);
     if (Hive.ui) Hive.ui.init($container);
+    $('#q-wg-enabled-chk').checkbox();
+
     loadAll().catch(function (err) {
       if (!state.$root) return;
       Hive.ui.renderErrorState($container, {
         title: tr('waggle.load_err_title', 'Failed to Load Waggle Actions'),
-        message: (err && err.message) || tr('waggle.load_err_msg', 'Could not connect to Waggle Actions engine.'),
+        message: (err && err.message) || tr('waggle.load_err_msg', 'Could not fetch automation rules from router.'),
         onRetry: function () { mount($container); }
       });
     });
 
-    // Event bindings
+    // Event bindings — Automations list
     $container.on('click.qWaggle', '.q-wg-filter-pill', function () {
       state.filter = $(this).attr('data-filter') || 'all';
       renderRulesTab();
     });
     $container.on('click.qWaggle', '#q-wg-refresh-btn', function () {
-      var $b = $(this).addClass('loading disabled');
-      loadAll().finally(function () { if (state.$root) $b.removeClass('loading disabled'); });
+      var $btn = $(this).addClass('loading disabled');
+      loadAll().finally(function () { $btn.removeClass('loading disabled'); });
     });
     $container.on('click.qWaggle', '#q-wg-add-btn, #q-wg-empty-add-btn', function () {
       openBuilder(null, null);
@@ -1111,25 +1541,20 @@
       var id = $(this).attr('data-id');
       var r = (state.rules || []).find(function (x) { return x.id === id; });
       if (!r) return;
-      var cp = cloneRule(r);
-      cp.id = '';
-      cp.name = (cp.name || 'Automation') + ' (Copy)';
-      openBuilder(cp, null);
+      var copy = cloneRule(r);
+      copy.id = '';
+      copy.name = (copy.name || 'Automation') + ' (Copy)';
+      openBuilder(copy, null);
     });
     $container.on('change.qWaggle', '.q-wg-row-toggle input', function () {
-      var id = $(this).closest('.q-wg-row-toggle').attr('data-id');
+      var $tog = $(this).closest('.q-wg-row-toggle');
+      var id = $tog.attr('data-id');
       var enabled = this.checked;
       Hive.services.waggle.toggleRule(id, enabled).then(function () {
-        Hive.ui.notify({
-          title: tr('waggle.toggled_title', 'Automation Updated'),
-          message: enabled ? tr('waggle.enabled_msg', 'Automation enabled.') : tr('waggle.disabled_msg', 'Automation disabled.'),
-          type: 'success',
-          displayTime: 2200
-        });
         loadAll();
       }).catch(function (err) {
+        $tog.checkbox(enabled ? 'set unchecked' : 'set checked');
         Hive.ui.notify({ title: tr('common.action_failed', 'Action Failed'), message: (err && err.message) || '', type: 'error' });
-        loadAll();
       });
     });
     $container.on('click.qWaggle', '.q-wg-run-btn', function () {
@@ -1142,11 +1567,11 @@
           message: state.lastPreviewRun ? (state.lastPreviewRun.rule_name + ' — ' + state.lastPreviewRun.status + ' (' + state.lastPreviewRun.duration_ms + ' ms)') : '',
           type: res && res.ok ? 'success' : 'warning'
         });
-        loadAll();
+        return loadAll();
       }).catch(function (err) {
-        Hive.ui.notify({ title: tr('waggle.run_err_title', 'Execution Failed'), message: (err && err.message) || '', type: 'error' });
+        Hive.ui.notify({ title: tr('common.action_failed', 'Action Failed'), message: (err && err.message) || '', type: 'error' });
       }).finally(function () {
-        if (state.$root) $btn.removeClass('loading disabled');
+        $btn.removeClass('loading disabled');
       });
     });
     $container.on('click.qWaggle', '.q-wg-del-btn', function () {
@@ -1159,9 +1584,7 @@
         danger: true,
         onConfirm: function () {
           Hive.services.waggle.deleteRule(id).then(function () {
-            if (state.editingId === id) {
-              closeBuilder();
-            }
+            if (state.editingId === id) closeBuilder();
             Hive.ui.notify({ title: tr('waggle.deleted_title', 'Automation Deleted'), message: (r && r.name) || id, type: 'warning' });
             loadAll();
           });
@@ -1202,29 +1625,46 @@
     }
 
     // Builder modal interactions (bound on document because Fomantic detaches modals to body)
-    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-waggle-icon-pick', function () {
+    $(document).on('click.qWaggleModal', '#q-wg-trig-picker-toggle', function () {
       if (!state.draft) return;
-      syncDraftCoreFields();
-      state.draft.icon = $(this).attr('data-icon');
-      $('#q-waggle-modal .q-waggle-icon-pick').removeClass('is-active');
-      $(this).addClass('is-active');
+      state.trigPickerOpen = !state.trigPickerOpen;
+      var $wrap = $('#q-wg-trig-picker-wrap');
+      Hive.ui.setCollapse($wrap, state.trigPickerOpen);
+      var $btn = $(this);
+      $btn.toggleClass('primary', state.trigPickerOpen).toggleClass('secondary', !state.trigPickerOpen).attr('aria-expanded', String(state.trigPickerOpen));
+      $btn.html('<i data-lucide="' + (state.trigPickerOpen ? 'chevron-up' : 'sliders-horizontal') + '" class="q-icon q-icon-xs"></i><span>' + Hive.format.escapeHtml(state.trigPickerOpen ? tr('common.done', 'Done') : tr('waggle.btn_change_trigger', 'Change Trigger')) + '</span>');
+      if (Hive.icons) Hive.icons.render($btn[0]);
+      if (state.trigPickerOpen) {
+        window.setTimeout(function () { $('#q-wg-trig-search').trigger('focus'); }, 60);
+      }
     });
-    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-waggle-color-dot', function () {
-      if (!state.draft) return;
-      syncDraftCoreFields();
-      state.draft.color = $(this).attr('data-color');
-      $('#q-waggle-modal .q-waggle-color-dot').removeClass('is-active');
+
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-trig-cat', function () {
+      state.trigCat = $(this).attr('data-cat') || 'all';
+      $('#q-waggle-modal .q-wg-trig-cat').removeClass('is-active');
       $(this).addClass('is-active');
+      var $grid = $('#q-wg-trig-grid').html(renderTriggerPickerGridHtml());
+      if (Hive.icons) Hive.icons.render($grid[0]);
     });
-    $(document).on('change.qWaggleModal', '#q-wg-trig-type', function () {
+
+    $(document).on('input.qWaggleModal', '#q-wg-trig-search', function () {
+      state.trigSearch = $(this).val() || '';
+      var $grid = $('#q-wg-trig-grid').html(renderTriggerPickerGridHtml());
+      if (Hive.icons) Hive.icons.render($grid[0]);
+    });
+
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-trig-pick', function () {
       if (!state.draft) return;
       syncDraftCoreFields();
-      var t = $(this).val();
+      var t = $(this).attr('data-type');
+      if (!t) return;
       state.draft.trigger = { type: t, params: defaultParamsForTrigger(t) };
-      if (t === 'schedule.cron' || t === 'manual') state.draft.cooldown_sec = 0;
-      else if (state.draft.cooldown_sec === 0) state.draft.cooldown_sec = 60;
+      if (!triggerNeedsCooldown(t)) state.draft.cooldown_sec = 0;
+      else if (!state.draft.cooldown_sec) state.draft.cooldown_sec = 60;
+      state.trigPickerOpen = false;
       renderBuilder();
     });
+
     $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-cron-preset', function () {
       var expr = $(this).attr('data-expr');
       if (state.draft && state.draft.trigger) state.draft.trigger.params.cron = expr;
@@ -1233,7 +1673,7 @@
     $(document).on('change.qWaggleModal input.qWaggleModal', '#q-wg-cron-freq, #q-wg-cron-time, #q-wg-cron-step, #q-wg-cron-dom, #q-wg-cron-expr', function () {
       if (this.id === 'q-wg-cron-expr') {
         $('#q-wg-cron-freq').val('custom');
-        syncCronFieldsVisibility('custom');
+        syncCronFieldsVisibility('custom', false);
       }
       computeCronFromUI();
     });
@@ -1243,16 +1683,26 @@
     });
     $(document).on('change.qWaggleModal', '#q-waggle-modal .q-wg-trig-devpick', function () {
       var v = $(this).val() || '';
-      $('#q-waggle-modal .q-wg-trig-param[data-key="mac"]').val(v).trigger('input');
+      var target = $(this).attr('data-target') || 'mac';
+      $('#q-waggle-modal .q-wg-trig-param[data-key="' + target + '"]').val(v).trigger('input');
     });
     $(document).on('input.qWaggleModal change.qWaggleModal', '#q-waggle-modal .q-wg-trig-param', function () {
       if (!state.draft || !state.draft.trigger) return;
       var k = $(this).attr('data-key');
       var val = $(this).attr('data-num') ? Number($(this).val() || 0) : $.trim($(this).val() || '');
       state.draft.trigger.params[k] = val;
+      updateLiveSummary();
     });
 
     // Conditions
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-cond-mode-btn', function () {
+      if (!state.draft) return;
+      syncDraftCoreFields();
+      state.draft.condition_mode = $(this).attr('data-mode') || 'all';
+      $('#q-waggle-modal .q-wg-cond-mode-btn').removeClass('is-active');
+      $(this).addClass('is-active');
+      updateLiveSummary();
+    });
     $(document).on('click.qWaggleModal', '#q-wg-add-cond-btn', function () {
       if (!state.draft) return;
       syncDraftCoreFields();
@@ -1268,9 +1718,33 @@
       state.draft.conditions[idx] = { type: t, negate: Boolean(state.draft.conditions[idx].negate), params: defaultParamsForCondition(t) };
       renderBuilder();
     });
-    $(document).on('change.qWaggleModal', '#q-waggle-modal .q-wg-cond-neg', function () {
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-cond-neg-btn', function () {
       var idx = Number($(this).attr('data-idx'));
-      if (state.draft && state.draft.conditions[idx]) state.draft.conditions[idx].negate = this.checked;
+      if (!state.draft || !state.draft.conditions[idx]) return;
+      var next = !state.draft.conditions[idx].negate;
+      state.draft.conditions[idx].negate = next;
+      $(this)
+        .toggleClass('is-active', next)
+        .attr('aria-pressed', String(next))
+        .text(next ? tr('waggle.cond_not_on', 'NOT (Inverted)') : tr('waggle.cond_not', 'NOT'));
+    });
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-cond-day', function () {
+      var idx = Number($(this).attr('data-idx'));
+      var day = $(this).attr('data-day');
+      if (!state.draft || !state.draft.conditions[idx]) return;
+      var list = Array.isArray(state.draft.conditions[idx].params.weekdays)
+        ? state.draft.conditions[idx].params.weekdays.slice()
+        : [];
+      var pos = list.indexOf(day);
+      if (pos >= 0) list.splice(pos, 1);
+      else list.push(day);
+      state.draft.conditions[idx].params.weekdays = list;
+      $(this).toggleClass('is-active', pos < 0);
+    });
+    $(document).on('change.qWaggleModal', '#q-waggle-modal .q-wg-cond-devpick', function () {
+      var idx = Number($(this).attr('data-idx'));
+      var v = $(this).val() || '';
+      $('#q-waggle-modal .q-wg-cond-param[data-idx="' + idx + '"][data-key="mac_or_ip"]').val(v).trigger('input');
     });
     $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-cond-del', function () {
       if (!state.draft) return;
@@ -1288,20 +1762,57 @@
       state.draft.conditions[idx].params[k] = val;
     });
 
-    // Actions
+    // Actions & Categorized Action Picker
     $(document).on('click.qWaggleModal', '#q-wg-add-act-btn', function () {
-      if (!state.draft) return;
+      if (!state.draft || (state.draft.actions || []).length >= 10) return;
       syncDraftCoreFields();
-      if ((state.draft.actions || []).length >= 10) return;
-      state.draft.actions.push({ type: 'log.record', params: defaultParamsForAction('log.record') });
+      state.actPickerTarget = state.actPickerTarget === 'add' ? null : 'add';
+      state.actSearch = '';
       renderBuilder();
+      if (state.actPickerTarget !== null) {
+        window.setTimeout(function () { $('#q-wg-act-search').trigger('focus'); }, 60);
+      }
     });
-    $(document).on('change.qWaggleModal', '#q-waggle-modal .q-wg-act-type', function () {
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-act-change', function () {
       if (!state.draft) return;
       syncDraftCoreFields();
       var idx = Number($(this).attr('data-idx'));
-      var t = $(this).val();
-      state.draft.actions[idx] = { type: t, params: defaultParamsForAction(t) };
+      state.actPickerTarget = state.actPickerTarget === idx ? null : idx;
+      state.actSearch = '';
+      renderBuilder();
+      if (state.actPickerTarget !== null) {
+        window.setTimeout(function () { $('#q-wg-act-search').trigger('focus'); }, 60);
+      }
+    });
+    $(document).on('click.qWaggleModal', '#q-wg-act-picker-close', function () {
+      state.actPickerTarget = null;
+      Hive.ui.setCollapse('#q-wg-act-picker-wrap', false);
+      $('#q-wg-add-act-btn').removeClass('primary').addClass('secondary');
+      $('#q-waggle-modal .q-wg-act-change').removeClass('primary').addClass('basic');
+    });
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-act-cat', function () {
+      state.actCat = $(this).attr('data-cat') || 'all';
+      $('#q-waggle-modal .q-wg-act-cat').removeClass('is-active');
+      $(this).addClass('is-active');
+      var $grid = $('#q-wg-act-grid').html(renderActionPickerGridHtml());
+      if (Hive.icons) Hive.icons.render($grid[0]);
+    });
+    $(document).on('input.qWaggleModal', '#q-wg-act-search', function () {
+      state.actSearch = $(this).val() || '';
+      var $grid = $('#q-wg-act-grid').html(renderActionPickerGridHtml());
+      if (Hive.icons) Hive.icons.render($grid[0]);
+    });
+    $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-act-pick', function () {
+      if (!state.draft) return;
+      syncDraftCoreFields();
+      var t = $(this).attr('data-type');
+      if (!t) return;
+      if (typeof state.actPickerTarget === 'number' && state.draft.actions[state.actPickerTarget]) {
+        state.draft.actions[state.actPickerTarget] = { type: t, params: defaultParamsForAction(t) };
+      } else if (state.draft.actions.length < 10) {
+        state.draft.actions.push({ type: t, params: defaultParamsForAction(t) });
+      }
+      state.actPickerTarget = null;
       renderBuilder();
     });
     $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-act-up', function () {
@@ -1328,18 +1839,34 @@
       if (!state.draft || state.draft.actions.length <= 1) return;
       syncDraftCoreFields();
       state.draft.actions.splice(Number($(this).attr('data-idx')), 1);
+      if (typeof state.actPickerTarget === 'number') state.actPickerTarget = null;
       renderBuilder();
     });
     $(document).on('change.qWaggleModal', '#q-waggle-modal .q-wg-act-devpick', function () {
       var idx = Number($(this).attr('data-idx'));
-      var mac = $(this).val() || '';
-      var dev = (state.lanDevices || []).find(function (d) { return (d.mac || '').toLowerCase() === mac.toLowerCase(); });
-      if (state.draft && state.draft.actions[idx]) {
-        state.draft.actions[idx].params.mac = mac;
+      var mode = $(this).attr('data-mode') || 'mac_ip';
+      var val = $(this).val() || '';
+      if (!state.draft || !state.draft.actions[idx]) return;
+      if (mode === 'ip') {
+        state.draft.actions[idx].params.ip = val;
+        $('#q-waggle-modal .q-wg-act-param[data-idx="' + idx + '"][data-key="ip"]').val(val);
+        return;
+      }
+      var dev = (state.lanDevices || []).find(function (d) { return (d.mac || '').toLowerCase() === val.toLowerCase(); });
+      state.draft.actions[idx].params.mac = val;
+      if (mode === 'mac_ip') {
         if (dev && dev.ip) state.draft.actions[idx].params.ip = dev.ip;
         if (dev && dev.displayName) state.draft.actions[idx].params.name = dev.displayName;
-        renderBuilder();
       }
+      renderBuilder();
+    });
+    $(document).on('change.qWaggleModal', '#q-waggle-modal .q-wg-act-idpick', function () {
+      var idx = Number($(this).attr('data-idx'));
+      var key = $(this).attr('data-key');
+      var val = $(this).val() || '';
+      if (!state.draft || !state.draft.actions[idx] || !key) return;
+      state.draft.actions[idx].params[key] = val;
+      $('#q-waggle-modal .q-wg-act-param[data-idx="' + idx + '"][data-key="' + key + '"]').val(val);
     });
     $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-svc-chip', function () {
       var idx = Number($(this).attr('data-idx'));
@@ -1371,6 +1898,11 @@
       else if ($(this).attr('data-list')) val = String($(this).val() || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
       else val = $(this).val();
       state.draft.actions[idx].params[k] = val;
+      if (k === 'download_kbit') {
+        $('[data-bw-mbps="down-' + idx + '"]').text('(' + (Number(val || 0) / 1000).toFixed(1) + ' Mbps)');
+      } else if (k === 'upload_kbit') {
+        $('[data-bw-mbps="up-' + idx + '"]').text('(' + (Number(val || 0) / 1000).toFixed(1) + ' Mbps)');
+      }
     });
     $(document).on('click.qWaggleModal', '#q-waggle-modal .q-wg-test-webhook-btn', function () {
       var idx = Number($(this).attr('data-idx'));
