@@ -325,7 +325,7 @@
       '        <button type="button" class="ui small basic button" id="q-wgc-paste-toggle-btn"><i data-lucide="clipboard-paste" class="q-icon q-icon-sm"></i><span>' + esc(tr('vpn.paste_conf', 'Paste .conf Text')) + '</span></button>' +
       '      </div>' +
       '    </div>' +
-      '    <div class="q-setup-subpanel ui form" id="q-wgc-paste-wrap" hidden style="margin-bottom:var(--q-space-4);">' +
+      '    <div class="q-collapse q-collapse-mb-lg" id="q-wgc-paste-wrap" aria-hidden="true" inert><div class="q-collapse-inner"><div class="q-setup-subpanel ui form" style="margin-bottom:0;">' +
       '      <div class="field" style="margin-bottom:8px;">' +
       '        <label for="q-wgc-paste-text">' + esc(tr('vpn.paste_conf_label', 'Paste WireGuard .conf Contents')) + '</label>' +
       '        <textarea id="q-wgc-paste-text" rows="5" class="q-mono" placeholder="[Interface]&#10;PrivateKey = ...&#10;Address = 10.64.12.34/32&#10;&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = ...:51820"></textarea>' +
@@ -334,7 +334,7 @@
       '        <button type="button" class="ui mini basic button" id="q-wgc-paste-cancel-btn">' + esc(tr('common.cancel', 'Cancel')) + '</button>' +
       '        <button type="button" class="ui mini primary button" id="q-wgc-paste-parse-btn"><i data-lucide="check" class="q-icon q-icon-xs"></i><span>' + esc(tr('vpn.parse_fill', 'Parse & Fill Form')) + '</span></button>' +
       '      </div>' +
-      '    </div>' +
+      '    </div></div></div>' +
       '    <form class="ui form" id="q-wgc-form" novalidate>' +
       '      <div class="three fields">' +
       '        <div class="field"><label for="q-wgc-name">' + esc(tr('vpn.client_label', 'Profile Label')) + '</label><input id="q-wgc-name" type="text" placeholder="Mullvad DE-Frankfurt"></div>' +
@@ -372,8 +372,8 @@
       '            <div class="ui toggle checkbox" id="q-wgc-killswitch-chk"><input type="checkbox" id="q-wgc-killswitch"><label for="q-wgc-killswitch"><strong>' + esc(tr('vpn.kill_switch', 'Kill Switch')) + '</strong> — ' + esc(tr('vpn.kill_switch_desc', 'Block WAN egress if VPN drops')) + '</label></div>' +
       '          </div>' +
       '        </div>' +
-      '        <div class="q-wgc-devices-collapse" id="q-wgc-devices-wrap" aria-hidden="true">' +
-      '          <div class="q-wgc-devices-collapse-inner">' +
+      '        <div class="q-collapse q-collapse-mt-md" id="q-wgc-devices-wrap" aria-hidden="true" inert>' +
+      '          <div class="q-collapse-inner">' +
       '            <div class="field" style="margin-bottom:10px;">' +
       '              <label>' + esc(tr('vpn.quick_select_devices', 'Quick Select Connected LAN Devices')) + '</label>' +
       '              <div class="q-wgc-device-chips" id="q-wgc-device-chips"></div>' +
@@ -707,12 +707,10 @@
     return n + ' B';
   }
 
-  function syncClientRouteModeUI(mode) {
+  function syncClientRouteModeUI(mode, immediate) {
     var m = String(mode || $('#q-wgc-route-mode').val() || 'all_lan');
     var open = m === 'selected_devices';
-    $('#q-wgc-devices-wrap')
-      .toggleClass('is-open', open)
-      .attr('aria-hidden', open ? 'false' : 'true');
+    Hive.ui.setCollapse('#q-wgc-devices-wrap', open, immediate);
   }
 
   function formatHandshakeAge(tsSec) {
@@ -823,7 +821,7 @@
     $('#q-wgc-route-mode-dd').dropdown('set selected', modeVal);
     $('#q-wgc-routed-ips').val((c.routed_devices || []).join(', '));
     $('#q-wgc-killswitch-chk').checkbox(c.kill_switch ? 'set checked' : 'set unchecked');
-    syncClientRouteModeUI(modeVal);
+    syncClientRouteModeUI(modeVal, true);
     renderClientDeviceChips();
   }
 
@@ -837,20 +835,20 @@
       state.editingClientIface = '';
       populateClientEditorForm(null, true);
     }
-    $('#q-wgc-paste-wrap').attr('hidden', true);
-    $('#q-wgc-route-mode-dd').dropdown({ onChange: syncClientRouteModeUI });
+    Hive.ui.setCollapse('#q-wgc-paste-wrap', false, true);
+    $('#q-wgc-route-mode-dd').dropdown({ onChange: function (val) { syncClientRouteModeUI(val, false); } });
     renderClientSection();
     Hive.ui.openModal('#q-wgc-modal', {
       onHidden: function () {
         state.editingClientIface = null;
-        $('#q-wgc-paste-wrap').attr('hidden', true);
+        Hive.ui.setCollapse('#q-wgc-paste-wrap', false, true);
         if (state.$root) renderClientSection();
       }
     });
   }
 
   function closeClientEditor() {
-    $('#q-wgc-paste-wrap').attr('hidden', true);
+    Hive.ui.setCollapse('#q-wgc-paste-wrap', false, true);
     $('#q-wgc-modal').modal('hide');
   }
 
@@ -1126,7 +1124,7 @@
       $container.html(html);
       if (Hive.icons) Hive.icons.render();
       if (Hive.ui) Hive.ui.init($container);
-      $('#q-wgc-route-mode-dd').dropdown({ onChange: syncClientRouteModeUI });
+      $('#q-wgc-route-mode-dd').dropdown({ onChange: function (val) { syncClientRouteModeUI(val, false); } });
       renderContent();
       renderClientSection();
     }).catch(function (err) {
@@ -1265,7 +1263,7 @@
           if (p.persistent_keepalive !== undefined) $('#q-wgc-keepalive').val(p.persistent_keepalive);
           $('#q-wgc-dns').val(p.dns || '');
           state.importedClientAllowedIps = p.allowed_ips || '';
-          $('#q-wgc-paste-wrap').attr('hidden', true);
+          Hive.ui.setCollapse('#q-wgc-paste-wrap', false);
           $('#q-wgc-paste-text').val('');
           Hive.ui.notify({
             title: tr('vpn.conf_imported_title', 'Config Imported'),
@@ -1528,12 +1526,12 @@
     });
     $(document).on('click.qVpnModal', '#q-wgc-paste-toggle-btn', function () {
       var $wrap = $('#q-wgc-paste-wrap');
-      var wasHidden = $wrap.prop('hidden');
-      $wrap.prop('hidden', !wasHidden);
-      if (wasHidden) $('#q-wgc-paste-text').trigger('focus');
+      var willShow = !$wrap.hasClass('is-open');
+      Hive.ui.setCollapse($wrap, willShow);
+      if (willShow) $('#q-wgc-paste-text').trigger('focus');
     });
     $(document).on('click.qVpnModal', '#q-wgc-paste-cancel-btn', function () {
-      $('#q-wgc-paste-wrap').attr('hidden', true);
+      Hive.ui.setCollapse('#q-wgc-paste-wrap', false);
     });
     $(document).on('click.qVpnModal', '#q-wgc-paste-parse-btn', function () {
       var $btn = $(this).addClass('loading disabled');

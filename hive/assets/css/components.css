@@ -1139,6 +1139,82 @@ a.q-kpi-card:hover {
   display: none !important;
 }
 
+/* Smooth vertical expand/collapse transition (shared across collapsible & conditional panels) */
+.q-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  pointer-events: none;
+  transition:
+    grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease,
+    margin-top 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-bottom 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.q-collapse.q-collapse-instant {
+  transition: none !important;
+}
+
+.q-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.q-collapse > .q-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.q-collapse.is-open.is-settled > .q-collapse-inner {
+  overflow: visible;
+}
+
+.q-collapse.q-collapse-mt-sm.is-open { margin-top: 8px; }
+.q-collapse.q-collapse-mt-md.is-open { margin-top: 12px; }
+.q-collapse.q-collapse-mt-lg.is-open { margin-top: var(--q-space-4); }
+.q-collapse.q-collapse-mb-sm.is-open { margin-bottom: 8px; }
+.q-collapse.q-collapse-mb-md.is-open { margin-bottom: 12px; }
+.q-collapse.q-collapse-mb-lg.is-open { margin-bottom: var(--q-space-4); }
+
+.q-collapse-section.is-open {
+  margin-top: var(--q-space-4);
+}
+
+.q-collapse-section > .q-collapse-inner > .q-collapse-section-body {
+  padding-top: var(--q-space-4);
+  border-top: 1px solid var(--q-border-subtle);
+}
+
+.q-collapse-section.q-collapse-section-sm.is-open {
+  margin-top: 10px;
+}
+
+.q-collapse-section.q-collapse-section-sm > .q-collapse-inner > .q-collapse-section-body {
+  padding-top: 10px;
+}
+
+.ui.form .q-collapse.field {
+  margin-bottom: 0;
+}
+
+.ui.form .q-collapse.field.is-open {
+  margin-bottom: 1em;
+}
+
+.ui.form .q-collapse.q-collapse-mb-0.field.is-open {
+  margin-bottom: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .q-collapse {
+    transition: none;
+  }
+}
+
 /* Shimmer Skeletons for Instant Post-Login & Lazy Route Hydration */
 @keyframes qShimmer {
   0% {

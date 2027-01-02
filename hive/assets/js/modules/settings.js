@@ -57,14 +57,14 @@
     $('#q-wd-reboot-after').prop('disabled', val !== 'wan_and_reboot');
   }
 
-  function syncDdnsProviderFields(provider) {
+  function syncDdnsProviderFields(provider, immediate) {
     var p = String(provider || $('#q-ddns-provider').val() || 'duckdns').toLowerCase();
     var isCustom = p === 'custom';
     $('#q-ddns-host-wrap').prop('hidden', false);
     $('#q-ddns-token-wrap').prop('hidden', false);
-    $('#q-ddns-zone-wrap').prop('hidden', p !== 'cloudflare');
-    $('#q-ddns-user-wrap').prop('hidden', p !== 'noip');
-    $('#q-ddns-custom-wrap').prop('hidden', !isCustom);
+    Hive.ui.setCollapse('#q-ddns-zone-wrap', p === 'cloudflare', immediate);
+    Hive.ui.setCollapse('#q-ddns-user-wrap', p === 'noip', immediate);
+    Hive.ui.setCollapse('#q-ddns-custom-wrap', isCustom, immediate);
     var tokenLbl = p === 'noip'
       ? tr('settings.ddns_token_noip', 'No-IP Password / Key')
       : (p === 'cloudflare'
@@ -133,7 +133,7 @@
         .attr('placeholder', cfg.has_token
           ? tr('settings.ddns_token_saved_placeholder', 'Saved token on device — leave blank to keep')
           : tr('settings.ddns_token_placeholder', 'Enter provider API token or password'));
-      syncDdnsProviderFields(cfg.provider || 'duckdns');
+      syncDdnsProviderFields(cfg.provider || 'duckdns', true);
     }
   }
 
@@ -218,11 +218,10 @@
     var $catWrap = state.$root.find('#q-lang-catalog-wrap');
     var $batchWrap = state.$root.find('#q-lang-batch-update-bar');
     if (!state.i18nLoadingCatalog && !state.i18nCatalog) {
-      $catSec.attr('hidden', true);
-      $batchWrap.attr('hidden', true).empty();
-      $catWrap.empty();
+      Hive.ui.setCollapse($catSec, false);
+      $batchWrap.attr('hidden', true);
     } else {
-      $catSec.removeAttr('hidden');
+      Hive.ui.setCollapse($catSec, true);
       if (state.i18nLoadingCatalog) {
         $batchWrap.attr('hidden', true).empty();
         $catWrap.html('<div class="q-text-muted" style="padding:10px 8px;text-align:center;font-size:12.5px;"><div class="ui active mini inline loader" style="margin-right:8px;"></div>' + esc(tr('i18n.fetching_catalog', 'Fetching available language packs from GitHub…')) + '</div>');
@@ -638,7 +637,8 @@
         '        <div id="q-lang-installed-list" class="q-lang-strip"></div>' +
         '        <button type="button" class="ui mini primary button disabled" id="q-lang-apply-btn" disabled><i data-lucide="check" class="q-icon q-icon-xs"></i><span>' + esc(tr('common.apply', 'Apply')) + '</span></button>' +
         '      </div>' +
-        '      <div id="q-lang-catalog-section" class="q-lang-catalog-section" hidden>' +
+        '      <div id="q-lang-catalog-section" class="q-collapse" aria-hidden="true" inert>' +
+        '        <div class="q-collapse-inner"><div class="q-lang-catalog-section">' +
         '        <div class="q-lang-catalog-bar">' +
         '          <div class="ui mini icon input q-lang-search-wrap"><input type="search" id="q-lang-search" placeholder="' + esc(tr('i18n.filter_placeholder', 'Filter languages…')) + '" data-q-no-dirty><i class="search icon"></i></div>' +
         '          <button type="button" class="ui mini icon button q-btn-ghost" id="q-lang-catalog-refresh" title="' + esc(tr('common.refresh_status', 'Refresh Status')) + '" aria-label="' + esc(tr('common.refresh_status', 'Refresh Status')) + '"><i data-lucide="refresh-cw" class="q-icon q-icon-xs"></i></button>' +
@@ -646,6 +646,7 @@
         '        </div>' +
         '        <div id="q-lang-batch-update-bar" class="q-lang-batch-bar" hidden></div>' +
         '        <div id="q-lang-catalog-wrap"></div>' +
+        '        </div></div>' +
         '      </div>' +
         '    </div>' +
 
@@ -761,18 +762,18 @@
         '            <input id="q-ddns-token" type="password" class="q-mono" autocomplete="new-password" placeholder="' + esc(tr('settings.ddns_token_placeholder', 'Enter provider API token or password')) + '">' +
         '          </div>' +
         '        </div>' +
-        '        <div class="field" id="q-ddns-zone-wrap" hidden>' +
+        '        <div class="field q-collapse" id="q-ddns-zone-wrap" aria-hidden="true" inert><div class="q-collapse-inner">' +
         '          <label for="q-ddns-zone-id">' + esc(tr('settings.ddns_zone_id_label', 'Cloudflare Zone ID')) + '</label>' +
         '          <input id="q-ddns-zone-id" type="text" class="q-mono" placeholder="' + esc(tr('settings.ddns_zone_id_placeholder', '32-character Cloudflare Zone ID')) + '">' +
-        '        </div>' +
-        '        <div class="field" id="q-ddns-user-wrap" hidden>' +
+        '        </div></div>' +
+        '        <div class="field q-collapse" id="q-ddns-user-wrap" aria-hidden="true" inert><div class="q-collapse-inner">' +
         '          <label for="q-ddns-username">' + esc(tr('settings.ddns_username_label', 'No-IP Username / Email')) + '</label>' +
         '          <input id="q-ddns-username" type="text" class="q-mono" placeholder="user@example.com">' +
-        '        </div>' +
-        '        <div class="field" id="q-ddns-custom-wrap" hidden>' +
+        '        </div></div>' +
+        '        <div class="field q-collapse" id="q-ddns-custom-wrap" aria-hidden="true" inert><div class="q-collapse-inner">' +
         '          <label for="q-ddns-custom-url">' + esc(tr('settings.ddns_custom_url_label', 'Custom HTTPS Update URL (use {ip} placeholder)')) + '</label>' +
         '          <input id="q-ddns-custom-url" type="url" class="q-mono" placeholder="https://example.com/nic/update?myip={ip}&amp;token=SECRET">' +
-        '        </div>' +
+        '        </div></div>' +
         '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">' +
         '          <div class="ui toggle checkbox" id="q-ddns-enabled-chk"><input type="checkbox" id="q-ddns-enabled"><label for="q-ddns-enabled">' + esc(tr('settings.ddns_enabled_label', 'Enable background Dynamic DNS updates')) + '</label></div>' +
         '          <button type="submit" class="ui primary small button" id="q-ddns-save-btn">' + esc(tr('settings.ddns_save', 'Save & Apply DDNS')) + '</button>' +
@@ -787,7 +788,7 @@
       if (Hive.icons) Hive.icons.render($container[0]);
       if (Hive.ui) Hive.ui.init($container);
       $('#q-wd-action-dd').dropdown({ onChange: syncWatchdogRebootField });
-      $('#q-ddns-provider-dd').dropdown({ onChange: syncDdnsProviderFields });
+      $('#q-ddns-provider-dd').dropdown({ onChange: function (val) { syncDdnsProviderFields(val, false); } });
       renderAll();
       loadInstalledLanguages();
     }).catch(function (err) {

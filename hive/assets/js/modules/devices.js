@@ -374,16 +374,16 @@
       '        </div>' +
       '      </div>' +
       '      <div class="q-setup-subpanel" style="margin-bottom:0;">' +
-      '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">' +
+      '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
       '          <div class="ui toggle checkbox" id="q-dev-pause-chk"><input type="checkbox" id="q-dev-pause"><label for="q-dev-pause" style="font-weight:600;">' + esc(tr('devices.modal_pause_internet', 'Pause Internet Access for This Device')) + '</label></div>' +
       '        </div>' +
-      '        <div id="q-dev-sched-wrap" hidden>' +
-      '          <div class="ui toggle checkbox" id="q-dev-sched-chk" style="margin-bottom:10px;"><input type="checkbox" id="q-dev-sched"><label for="q-dev-sched">' + esc(tr('devices.modal_bedtime_toggle', 'Limit pause to a recurring Bedtime / Quiet Hours window')) + '</label></div>' +
-      '          <div class="two fields" id="q-dev-sched-times" hidden style="margin-bottom:8px;">' +
+      '        <div class="q-collapse q-collapse-mt-md" id="q-dev-sched-wrap" aria-hidden="true" inert><div class="q-collapse-inner">' +
+      '          <div class="ui toggle checkbox" id="q-dev-sched-chk"><input type="checkbox" id="q-dev-sched"><label for="q-dev-sched">' + esc(tr('devices.modal_bedtime_toggle', 'Limit pause to a recurring Bedtime / Quiet Hours window')) + '</label></div>' +
+      '          <div class="q-collapse q-collapse-mt-sm q-collapse-mb-sm" id="q-dev-sched-times" aria-hidden="true" inert><div class="q-collapse-inner"><div class="two fields" style="margin-bottom:0;">' +
       '            <div class="field"><label for="q-dev-sched-start">' + esc(tr('devices.modal_pause_from', 'Pause From (24h HH:MM)')) + '</label><input id="q-dev-sched-start" type="time" class="q-mono" value="22:00"></div>' +
       '            <div class="field"><label for="q-dev-sched-stop">' + esc(tr('devices.modal_resume_at', 'Resume At (24h HH:MM)')) + '</label><input id="q-dev-sched-stop" type="time" class="q-mono" value="07:00"></div>' +
-      '          </div>' +
-      '          <div class="field" id="q-dev-sched-days-wrap" hidden style="margin-bottom:0;">' +
+      '          </div></div></div>' +
+      '          <div class="q-collapse" id="q-dev-sched-days-wrap" aria-hidden="true" inert><div class="q-collapse-inner"><div class="field" style="margin-bottom:0;">' +
       '            <label>' + esc(tr('devices.modal_active_days', 'Active Days')) + ' <span class="q-text-muted">' + esc(tr('devices.modal_active_days_hint', '(Leave all unchecked for every day)')) + '</span></label>' +
       '            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:4px;">' +
       '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Monday"><label>' + esc(tr('common.day_mon', 'Mon')) + '</label></div>' +
@@ -394,8 +394,8 @@
       '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Saturday"><label>' + esc(tr('common.day_sat', 'Sat')) + '</label></div>' +
       '              <div class="ui checkbox"><input type="checkbox" class="q-dev-day-chk" value="Sunday"><label>' + esc(tr('common.day_sun', 'Sun')) + '</label></div>' +
       '            </div>' +
-      '          </div>' +
-      '        </div>' +
+      '          </div></div></div>' +
+      '        </div></div>' +
       '      </div>' +
       '    </form>' +
       '  </div>' +
@@ -440,11 +440,11 @@
 
     var hasPauseRule = Boolean(d.paused || d.hasSchedule || d.pauseRule);
     $('#q-dev-pause-chk').checkbox(hasPauseRule ? 'set checked' : 'set unchecked');
-    $('#q-dev-sched-wrap').prop('hidden', !hasPauseRule);
+    Hive.ui.setCollapse('#q-dev-sched-wrap', hasPauseRule, true);
     var hasSched = Boolean(d.pauseRule && d.pauseRule.start_time && d.pauseRule.stop_time);
     $('#q-dev-sched-chk').checkbox(hasSched ? 'set checked' : 'set unchecked');
-    $('#q-dev-sched-times').prop('hidden', !hasSched);
-    $('#q-dev-sched-days-wrap').prop('hidden', !hasSched);
+    Hive.ui.setCollapse('#q-dev-sched-times', hasSched, true);
+    Hive.ui.setCollapse('#q-dev-sched-days-wrap', hasSched, true);
     $('#q-dev-sched-start').val((d.pauseRule && d.pauseRule.start_time) || '22:00');
     $('#q-dev-sched-stop').val((d.pauseRule && d.pauseRule.stop_time) || '07:00');
     var savedDays = (d.pauseRule && Array.isArray(d.pauseRule.weekdays)) ? d.pauseRule.weekdays : [];
@@ -822,11 +822,11 @@
       if (!enable) $('#q-dev-ip-inp').val(d.ip || '');
     });
     $(document).on('change.qDevicesModal', '#q-dev-pause', function () {
-      $('#q-dev-sched-wrap').prop('hidden', !this.checked);
+      Hive.ui.setCollapse('#q-dev-sched-wrap', this.checked);
     });
     $(document).on('change.qDevicesModal', '#q-dev-sched', function () {
-      $('#q-dev-sched-times').prop('hidden', !this.checked);
-      $('#q-dev-sched-days-wrap').prop('hidden', !this.checked);
+      Hive.ui.setCollapse('#q-dev-sched-times', this.checked);
+      Hive.ui.setCollapse('#q-dev-sched-days-wrap', this.checked);
     });
     $(document).on('click.qDevicesModal', '#q-dev-wol-btn', function () {
       var d = state.editingDevice;

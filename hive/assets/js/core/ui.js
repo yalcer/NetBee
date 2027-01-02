@@ -1020,6 +1020,54 @@
     }
   }
 
+  /**
+   * Smoothly expand or collapse a .q-collapse container using CSS grid-row transitions.
+   * Sets inert + aria-hidden when collapsed, and marks .is-settled once expanded so
+   * Fomantic dropdowns and focus rings inside are never clipped by overflow:hidden.
+   */
+  function setCollapse(target, open, immediate) {
+    var $el = target && target.jquery ? target : $(target);
+    if (!$el || !$el.length) return;
+    var isOpen = Boolean(open);
+    var instant = Boolean(immediate || prefersReducedMotion());
+    $el.each(function () {
+      var node = this;
+      var $node = $(node);
+      var prevTimer = $node.data('qCollapseTimer');
+      if (prevTimer) {
+        window.clearTimeout(prevTimer);
+        $node.removeData('qCollapseTimer');
+      }
+      if (instant) {
+        $node.addClass('q-collapse-instant');
+      }
+      if (node.hasAttribute('hidden')) node.removeAttribute('hidden');
+      if (isOpen) {
+        node.inert = false;
+        node.setAttribute('aria-hidden', 'false');
+        $node.addClass('is-open');
+        if (instant) {
+          $node.addClass('is-settled');
+        } else {
+          $node.removeClass('is-settled');
+          var t = window.setTimeout(function () {
+            $node.removeData('qCollapseTimer');
+            if ($node.hasClass('is-open')) $node.addClass('is-settled');
+          }, 275);
+          $node.data('qCollapseTimer', t);
+        }
+      } else {
+        $node.removeClass('is-settled is-open');
+        node.setAttribute('aria-hidden', 'true');
+        node.inert = true;
+      }
+      if (instant) {
+        void node.offsetHeight;
+        $node.removeClass('q-collapse-instant');
+      }
+    });
+  }
+
   Hive.ui = {
     init: init,
     notify: notify,
@@ -1033,7 +1081,8 @@
     clearDirtyCards: clearDirtyCards,
     showReconnectOverlay: showReconnectOverlay,
     enhanceMobileTables: enhanceMobileTables,
-    animateRowRemove: animateRowRemove
+    animateRowRemove: animateRowRemove,
+    setCollapse: setCollapse
   };
 })(window, window.jQuery);
 

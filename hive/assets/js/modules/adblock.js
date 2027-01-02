@@ -1491,11 +1491,13 @@
         '        <div><h2 class="q-card-title"><i data-lucide="code-2" class="q-icon q-text-accent"></i><span>' + esc(tr('adblock.raw_rules_title', 'Advanced & Combined Filter Rules')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('adblock.raw_rules_subtitle', 'Edit raw DNS filter syntax (||domain^, @@||domain^, modifiers). Automatically synced with the tables above.')) + '</p></div>' +
         '        <button type="button" class="ui secondary small button q-ab-adv-toggle" id="q-ab-rawrules-toggle" data-target="#q-ab-rawrules-body" data-show-label="' + esc(tr('adblock.btn_show_advanced_rules', 'Show Advanced Rules')) + '" data-hide-label="' + esc(tr('adblock.btn_hide_advanced_rules', 'Hide Advanced Rules')) + '" aria-expanded="false"><i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>' + esc(tr('adblock.btn_show_advanced_rules', 'Show Advanced Rules')) + '</span></button>' +
         '      </div>' +
-        '      <div class="q-collapsible-body" id="q-ab-rawrules-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
+        '      <div class="q-collapsible-body q-collapse q-collapse-section" id="q-ab-rawrules-body" aria-hidden="true" inert>' +
+        '        <div class="q-collapse-inner"><div class="q-collapse-section-body">' +
         '        <form class="ui form" id="q-ab-advanced-rules-form">' +
         '          <div class="field"><label for="q-ab-advanced-rules">' + esc(tr('adblock.raw_rules_field_label', 'One filter rule per line')) + '</label><textarea id="q-ab-advanced-rules" rows="6" class="q-mono" placeholder="||ads.example.com^&#10;@@||safe.example.com^&#10;||example.org^$important"></textarea><div class="q-text-muted" style="font-size:11px;">' + esc(tr('adblock.raw_rules_hint', 'Edits here automatically sync with the tables above. Click Apply in the pending changes bar to push to NetBee DNS.')) + '</div></div>' +
         '          <div style="display:flex;justify-content:flex-end;"><button type="submit" class="ui mini primary button">' + esc(tr('adblock.btn_save_rules', 'Save Rules')) + '</button></div>' +
         '        </form>' +
+        '        </div></div>' +
         '      </div>' +
         '    </div>' +
         '  </div>' +
@@ -1519,7 +1521,8 @@
         '        <div><h2 class="q-card-title"><i data-lucide="clock" class="q-icon q-text-accent"></i><span>' + esc(tr('adblock.schedule_title', 'Blocked Apps Allow-Window Schedule')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('adblock.schedule_subtitle', 'Optionally choose days and hours when blocked apps are temporarily allowed (e.g., evening or weekend screen time).')) + '</p></div>' +
         '        <button type="button" class="ui secondary small button q-ab-adv-toggle" id="q-ab-sched-toggle" data-target="#q-ab-sched-body" data-show-label="' + esc(tr('adblock.btn_configure_schedule', 'Configure Schedule')) + '" data-hide-label="' + esc(tr('adblock.btn_hide_schedule', 'Hide Schedule')) + '" aria-expanded="false"><i data-lucide="clock" class="q-icon q-icon-sm"></i><span>' + esc(tr('adblock.btn_configure_schedule', 'Configure Schedule')) + '</span></button>' +
         '      </div>' +
-        '      <div class="q-collapsible-body" id="q-ab-sched-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
+        '      <div class="q-collapsible-body q-collapse q-collapse-section" id="q-ab-sched-body" aria-hidden="true" inert>' +
+        '        <div class="q-collapse-inner"><div class="q-collapse-section-body">' +
         '        <form class="ui form" id="q-ab-schedule-form">' +
         '          <div class="field">' +
         '            <label>' + esc(tr('adblock.schedule_days_label', 'Days Blocked Apps Are Temporarily Allowed')) + '</label>' +
@@ -1542,6 +1545,7 @@
         '            <button type="submit" class="ui mini primary button">' + esc(tr('adblock.btn_save_schedule', 'Save Schedule')) + '</button>' +
         '          </div>' +
         '        </form>' +
+        '        </div></div>' +
         '      </div>' +
         '    </div>' +
         '  </div>' +
@@ -1609,11 +1613,13 @@
         '        <div><h2 class="q-card-title"><i data-lucide="database" class="q-icon q-text-accent"></i><span>' + esc(tr('adblock.retention_title', 'Advanced Query Log & Statistics Retention')) + '</span></h2><p class="q-card-subtitle">' + esc(tr('adblock.retention_subtitle', 'Adjust log retention window, client IP anonymization, and domains excluded from query logs/statistics.')) + '</p></div>' +
         '        <button type="button" class="ui secondary small button q-ab-adv-toggle" id="q-ab-retention-toggle" data-target="#q-ab-retention-body" data-show-label="' + esc(tr('adblock.btn_show_retention', 'Show Retention Settings')) + '" data-hide-label="' + esc(tr('adblock.btn_hide_retention', 'Hide Retention Settings')) + '" aria-expanded="false"><i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>' + esc(tr('adblock.btn_show_retention', 'Show Retention Settings')) + '</span></button>' +
         '      </div>' +
-        '      <div class="q-collapsible-body" id="q-ab-retention-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
+        '      <div class="q-collapsible-body q-collapse q-collapse-section" id="q-ab-retention-body" aria-hidden="true" inert>' +
+        '        <div class="q-collapse-inner"><div class="q-collapse-section-body">' +
         '        <form class="ui form" id="q-ab-history-form"><div class="two fields">' +
         '          <div class="field"><div class="ui toggle checkbox" id="q-ab-qlog-enabled-chk"><input type="checkbox" id="q-ab-qlog-enabled"><label for="q-ab-qlog-enabled">' + esc(tr('adblock.retention_enable_qlog', 'Enable query log')) + '</label></div><label for="q-ab-qlog-interval" style="margin-top:10px;">' + esc(tr('adblock.retention_qlog_window', 'Query history window (days, 1–365)')) + '</label><input id="q-ab-qlog-interval" type="number" min="1" max="365" class="q-mono" value="1"><div class="q-field-hint">' + esc(tr('adblock.retention_qlog_hint', 'RAM-only ring buffer (up to 5,000 recent queries; clears on reboot to protect microSD flash).')) + '</div><div class="ui toggle checkbox" id="q-ab-qlog-anon-chk" style="margin-top:10px;"><input type="checkbox" id="q-ab-qlog-anon"><label for="q-ab-qlog-anon">' + esc(tr('adblock.retention_anonymize_ips', 'Anonymize client IPs')) + '</label></div><div class="ui toggle checkbox" id="q-ab-qlog-ignored-enabled-chk" style="margin-top:10px;"><input type="checkbox" id="q-ab-qlog-ignored-enabled"><label for="q-ab-qlog-ignored-enabled">' + esc(tr('adblock.retention_apply_ignored', 'Apply ignored domains')) + '</label></div><label for="q-ab-qlog-ignored" style="margin-top:10px;">' + esc(tr('adblock.retention_qlog_ignored_label', 'Ignored query-log domains (one per line)')) + '</label><textarea id="q-ab-qlog-ignored" rows="3" class="q-mono"></textarea></div>' +
         '          <div class="field"><div class="ui toggle checkbox" id="q-ab-stats-enabled-chk"><input type="checkbox" id="q-ab-stats-enabled"><label for="q-ab-stats-enabled">' + esc(tr('adblock.retention_enable_stats', 'Enable DNS statistics')) + '</label></div><label for="q-ab-stats-interval" style="margin-top:10px;">' + esc(tr('adblock.retention_stats_interval', 'Statistics history interval (days, 1–365)')) + '</label><input id="q-ab-stats-interval" type="number" min="1" max="365" class="q-mono" value="1"><div class="ui toggle checkbox" id="q-ab-stats-ignored-enabled-chk" style="margin-top:10px;"><input type="checkbox" id="q-ab-stats-ignored-enabled"><label for="q-ab-stats-ignored-enabled">' + esc(tr('adblock.retention_apply_ignored', 'Apply ignored domains')) + '</label></div><label for="q-ab-stats-ignored" style="margin-top:10px;">' + esc(tr('adblock.retention_stats_ignored_label', 'Ignored statistics domains (one per line)')) + '</label><textarea id="q-ab-stats-ignored" rows="3" class="q-mono"></textarea></div>' +
         '        </div><div style="display:flex;justify-content:flex-end;"><button type="submit" class="ui small primary button">' + esc(tr('adblock.btn_save_retention', 'Save & Apply Retention')) + '</button></div></form>' +
+        '        </div></div>' +
         '      </div>' +
         '    </div>' +
         '    <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
@@ -1688,8 +1694,8 @@
       var $btn = $(this);
       var $body = state.$root.find($btn.attr('data-target'));
       if (!$body.length) return;
-      var willShow = $body.is('[hidden]');
-      $body.prop('hidden', !willShow);
+      var willShow = !$body.hasClass('is-open');
+      Hive.ui.setCollapse($body, willShow);
       $btn.attr('aria-expanded', String(willShow));
       $btn.find('span').text(willShow ? ($btn.attr('data-hide-label') || tr('adblock.btn_hide_advanced', 'Hide Advanced Settings')) : ($btn.attr('data-show-label') || tr('adblock.btn_show_advanced', 'Show Advanced Settings')));
     });

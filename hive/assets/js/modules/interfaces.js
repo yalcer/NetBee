@@ -169,23 +169,23 @@
 
       '      <div class="two fields" style="align-items:center;">' +
       '        <div class="field" style="margin-bottom:0;"><div class="ui toggle checkbox" id="q-wan-vlan-chk"><input type="checkbox" id="q-wan-vlan-en"><label for="q-wan-vlan-en">' + esc(tr('interfaces.wan_enable_vlan', 'Enable 802.1Q VLAN Tagging')) + '</label></div></div>' +
-      '        <div class="field required" id="q-wan-vlan-wrap" hidden><label for="q-wan-vlan">' + esc(tr('interfaces.wan_vlan_id', '802.1Q VLAN ID (e.g. 35)')) + '</label><input id="q-wan-vlan" type="number" class="q-mono" min="1" max="4094" value="35"><span class="q-field-error" id="q-wan-vlan-err" hidden>' + esc(tr('interfaces.err_wan_vlan', 'Enter a VLAN tag between 1 and 4094.')) + '</span></div>' +
+      '        <div class="field q-collapse q-collapse-mb-0" id="q-wan-vlan-wrap" aria-hidden="true" inert><div class="q-collapse-inner"><div class="field required" style="margin-bottom:0;"><label for="q-wan-vlan">' + esc(tr('interfaces.wan_vlan_id', '802.1Q VLAN ID (e.g. 35)')) + '</label><input id="q-wan-vlan" type="number" class="q-mono" min="1" max="4094" value="35"><span class="q-field-error" id="q-wan-vlan-err" hidden>' + esc(tr('interfaces.err_wan_vlan', 'Enter a VLAN tag between 1 and 4094.')) + '</span></div></div></div>' +
       '      </div>' +
 
-      '      <div id="q-wan-static-wrap" hidden style="margin-bottom:var(--q-space-3);">' +
-      '        <div class="three fields">' +
+      '      <div class="q-collapse q-collapse-mb-md" id="q-wan-static-wrap" aria-hidden="true" inert><div class="q-collapse-inner">' +
+      '        <div class="three fields" style="margin-bottom:0;">' +
       '          <div class="field required" id="q-wan-stip-field"><label for="q-wan-stip">' + esc(tr('interfaces.wan_static_ip', 'WAN IPv4 Address')) + '</label><input id="q-wan-stip" type="text" class="q-mono" placeholder="203.0.113.10"><span class="q-field-error" id="q-wan-stip-err" hidden>' + esc(tr('interfaces.err_invalid_ipv4', 'Invalid IPv4.')) + '</span></div>' +
       '          <div class="field required" id="q-wan-stmask-field"><label for="q-wan-stmask">' + esc(tr('interfaces.subnet_mask', 'Subnet Mask')) + '</label><input id="q-wan-stmask" type="text" class="q-mono" value="255.255.255.0"><span class="q-field-error" id="q-wan-stmask-err" hidden>' + esc(tr('interfaces.err_invalid_mask', 'Invalid mask.')) + '</span></div>' +
       '          <div class="field required" id="q-wan-stgw-field"><label for="q-wan-stgw">' + esc(tr('interfaces.default_gateway', 'Default Gateway')) + '</label><input id="q-wan-stgw" type="text" class="q-mono" placeholder="203.0.113.1"><span class="q-field-error" id="q-wan-stgw-err" hidden>' + esc(tr('interfaces.err_invalid_gateway', 'Invalid gateway.')) + '</span></div>' +
       '        </div>' +
-      '      </div>' +
+      '      </div></div>' +
 
-      '      <div id="q-wan-pppoe-wrap" hidden style="margin-bottom:var(--q-space-3);">' +
-      '        <div class="two fields">' +
+      '      <div class="q-collapse q-collapse-mb-md" id="q-wan-pppoe-wrap" aria-hidden="true" inert><div class="q-collapse-inner">' +
+      '        <div class="two fields" style="margin-bottom:0;">' +
       '          <div class="field required" id="q-wan-user-field"><label for="q-wan-user">' + esc(tr('interfaces.pppoe_username', 'PPPoE Username')) + '</label><input id="q-wan-user" type="text" class="q-mono" placeholder="user@isp"><span class="q-field-error" id="q-wan-user-err" hidden>' + esc(tr('interfaces.err_pppoe_user', 'PPPoE username is required.')) + '</span></div>' +
       '          <div class="field" id="q-wan-pass-field"><label for="q-wan-pass">' + esc(tr('interfaces.pppoe_password', 'PPPoE Password')) + '</label><input id="q-wan-pass" type="password" autocomplete="new-password" placeholder="' + esc(tr('interfaces.pppoe_pass_keep_placeholder', 'Leave blank to keep stored password')) + '"><span class="q-field-error" id="q-wan-pass-err" hidden>' + esc(tr('interfaces.err_pppoe_pass', 'PPPoE password is required for initial PPPoE setup.')) + '</span></div>' +
       '        </div>' +
-      '      </div>' +
+      '      </div></div>' +
 
       '      <div class="two fields">' +
       '        <div class="field required" id="q-wan-mtu-field"><label for="q-wan-mtu">' + esc(tr('interfaces.wan_mtu_label', 'MTU (576 – 1508)')) + '</label><input id="q-wan-mtu" type="number" class="q-mono" min="576" max="1508" value="1500"><span class="q-field-error" id="q-wan-mtu-err" hidden>' + esc(tr('interfaces.err_wan_mtu', 'MTU must be between 576 and 1508.')) + '</span></div>' +
@@ -257,14 +257,14 @@
       '    <div class="q-kv-list" id="q-eth-link-summary" style="margin-bottom:var(--q-space-4);"></div>' +
       '    <form class="ui form" id="q-ethtool-form" novalidate>' +
       '      <div class="field"><div class="ui toggle checkbox" id="q-eth-autoneg-chk"><input type="checkbox" id="q-eth-autoneg" checked><label for="q-eth-autoneg">' + esc(tr('interfaces.eth_autoneg', 'Enable Ethernet Auto-Negotiation (Recommended)')) + '</label></div></div>' +
-      '      <div class="two fields" id="q-eth-manual-wrap" hidden>' +
+      '      <div class="q-collapse" id="q-eth-manual-wrap" aria-hidden="true" inert><div class="q-collapse-inner"><div class="two fields">' +
       '        <div class="field"><label>' + esc(tr('interfaces.eth_forced_speed', 'Forced Speed (Mb/s)')) + '</label>' +
       '          <div class="ui fluid selection dropdown" id="q-eth-speed-dd"><input type="hidden" id="q-eth-speed" value="1000"><i class="dropdown icon"></i><div class="text">1000 Mb/s</div><div class="menu"><div class="item" data-value="100">100 Mb/s</div><div class="item" data-value="1000">1000 Mb/s (1GbE)</div><div class="item" data-value="2500">2500 Mb/s (2.5GbE)</div></div></div>' +
       '        </div>' +
       '        <div class="field"><label>' + esc(tr('interfaces.eth_duplex', 'Duplex')) + '</label>' +
       '          <div class="ui fluid selection dropdown" id="q-eth-duplex-dd"><input type="hidden" id="q-eth-duplex" value="full"><i class="dropdown icon"></i><div class="text">' + esc(tr('interfaces.eth_duplex_full', 'Full Duplex')) + '</div><div class="menu"><div class="item" data-value="full">' + esc(tr('interfaces.eth_duplex_full', 'Full Duplex')) + '</div><div class="item" data-value="half">' + esc(tr('interfaces.eth_duplex_half', 'Half Duplex')) + '</div></div></div>' +
       '        </div>' +
-      '      </div>' +
+      '      </div></div></div>' +
       '      <div class="field"><label>' + esc(tr('interfaces.eth_wol', 'Wake-on-LAN (WoL)')) + '</label>' +
       '        <div class="ui fluid selection dropdown" id="q-eth-wol-dd"><input type="hidden" id="q-eth-wol" value=""><i class="dropdown icon"></i><div class="text">' + esc(tr('interfaces.eth_wol_unchanged', 'Leave Unchanged')) + '</div><div class="menu"><div class="item" data-value="">' + esc(tr('interfaces.eth_wol_unchanged', 'Leave Unchanged')) + '</div><div class="item" data-value="d">' + esc(tr('interfaces.eth_wol_disabled', 'Disabled (d)')) + '</div><div class="item" data-value="g">' + esc(tr('interfaces.eth_wol_magic', 'Wake on MagicPacket (g)')) + '</div></div></div>' +
       '      </div>' +
@@ -550,18 +550,13 @@
     });
   }
 
-  function syncWanProtoAndVlanFields() {
+  function syncWanProtoAndVlanFields(immediate) {
     var proto = $('#q-wan-proto').val() || 'dhcp';
     var vlanEn = $('#q-wan-vlan-en').is(':checked');
 
-    if (vlanEn) $('#q-wan-vlan-wrap').removeAttr('hidden');
-    else $('#q-wan-vlan-wrap').attr('hidden', true);
-
-    if (proto === 'static') $('#q-wan-static-wrap').removeAttr('hidden');
-    else $('#q-wan-static-wrap').attr('hidden', true);
-
-    if (proto === 'pppoe') $('#q-wan-pppoe-wrap').removeAttr('hidden');
-    else $('#q-wan-pppoe-wrap').attr('hidden', true);
+    Hive.ui.setCollapse('#q-wan-vlan-wrap', vlanEn, immediate);
+    Hive.ui.setCollapse('#q-wan-static-wrap', proto === 'static', immediate);
+    Hive.ui.setCollapse('#q-wan-pppoe-wrap', proto === 'pppoe', immediate);
 
     var curMtu = Number($('#q-wan-mtu').val());
     if (proto === 'pppoe' && curMtu === 1500) $('#q-wan-mtu').val(1492);
@@ -585,7 +580,7 @@
     $devDd.find('.menu').html(buildPhysicalDropdownMenuHtml(lanIf, 'LAN'));
     $devDd.dropdown({ allowAdditions: true, preserveHTML: false, onChange: updateWanPinMacHint }).dropdown('refresh').dropdown('set selected', selectedDev);
 
-    $('#q-wan-proto-dd').dropdown({ onChange: syncWanProtoAndVlanFields }).dropdown('set selected', proto);
+    $('#q-wan-proto-dd').dropdown({ onChange: function () { syncWanProtoAndVlanFields(false); } }).dropdown('set selected', proto);
     $('#q-wan-vlan-chk').checkbox(vlanEn ? 'set checked' : 'set unchecked');
     $('#q-wan-vlan').val(wan.vlanId || 35);
     $('#q-wan-stip').val(wan.staticIp || '');
@@ -599,7 +594,7 @@
     $('#q-wan-pinmac-chk').checkbox(wan.pinMac ? 'set checked' : 'set unchecked');
     $('#q-wan-v6pd-chk').checkbox(wan.ipv6Pd ? 'set checked' : 'set unchecked');
 
-    syncWanProtoAndVlanFields();
+    syncWanProtoAndVlanFields(true);
     $('#q-wan-form .field.error').removeClass('error');
     $('#q-wan-form .q-field-error').attr('hidden', true);
     Hive.ui.openModal('#q-wan-modal');
@@ -801,8 +796,7 @@
 
         var autoneg = persisted ? Boolean(persisted.autoneg) : link.autoneg !== false;
         $('#q-eth-autoneg-chk').checkbox(autoneg ? 'set checked' : 'set unchecked');
-        if (autoneg) $('#q-eth-manual-wrap').attr('hidden', true);
-        else $('#q-eth-manual-wrap').removeAttr('hidden');
+        Hive.ui.setCollapse('#q-eth-manual-wrap', !autoneg, true);
 
         var detectedSpeed = link.speed && /^\d+/.test(String(link.speed)) ? String(link.speed).match(/^\d+/)[0] : '1000';
         var effectiveSpeed = (persisted && persisted.speed) ? String(persisted.speed) : (['100', '1000', '2500'].indexOf(detectedSpeed) !== -1 ? detectedSpeed : '1000');
@@ -1078,10 +1072,11 @@
     });
 
     $(document).on('change.qIfacesModal', '#q-eth-autoneg', function () {
-      if (this.checked) $('#q-eth-manual-wrap').attr('hidden', true);
-      else $('#q-eth-manual-wrap').removeAttr('hidden');
+      Hive.ui.setCollapse('#q-eth-manual-wrap', !this.checked);
     });
-    $(document).on('change.qIfacesModal', '#q-wan-vlan-en', syncWanProtoAndVlanFields);
+    $(document).on('change.qIfacesModal', '#q-wan-vlan-en', function () {
+      syncWanProtoAndVlanFields(false);
+    });
 
     $(document).on('click.qIfacesModal', '#q-lan-save-btn', saveLanModal);
     $(document).on('submit.qIfacesModal', '#q-lan-form', function (e) { e.preventDefault(); saveLanModal(); });

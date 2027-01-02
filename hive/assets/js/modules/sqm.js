@@ -441,7 +441,8 @@
         '        <span id="q-sqm-adv-btn-lbl">' + esc(tr('sqm.adv_show_btn', 'Show Advanced CAKE Settings')) + '</span>' +
         '      </button>' +
         '    </div>' +
-        '    <div class="q-collapsible-body" id="q-sqm-advanced-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
+        '    <div class="q-collapsible-body q-collapse q-collapse-section" id="q-sqm-advanced-body" aria-hidden="true" inert>' +
+        '      <div class="q-collapse-inner"><div class="q-collapse-section-body">' +
         '      <div class="four fields">' +
         '      <div class="field">' +
         '        <label>' + esc(tr('sqm.diffserv_label', 'DiffServ Priority Tins')) + ' <button type="button" class="q-help-tip" data-q-popup data-content="' + esc(tr('sqm.diffserv_help', 'Separates traffic into priority queues using DSCP tags (Voice, Video, Best Effort, Bulk) so calls and games stay responsive during downloads.')) + '" aria-label="' + esc(tr('sqm.diffserv_help_aria', 'Help: DiffServ Priority Tins')) + '">?</button></label>' +
@@ -487,6 +488,7 @@
         '    <div style="display:flex;justify-content:flex-end;margin-top:var(--q-space-4);padding-top:var(--q-space-3);border-top:1px solid var(--q-border-subtle);">' +
         '      <button type="submit" class="ui primary small button" id="q-sqm-adv-save-btn"><i data-lucide="check" class="q-icon q-icon-sm"></i><span>' + esc(tr('sqm.stage_btn', 'Stage Queue Settings')) + '</span></button>' +
         '    </div>' +
+        '      </div></div>' +
         '    </div>' +
         '  </div>' +
         '</form>' +
@@ -504,11 +506,13 @@
         '      </button>' +
         '    </div>' +
         '  </div>' +
-        '  <div class="q-collapsible-body" id="q-sqm-status-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
+        '  <div class="q-collapsible-body q-collapse q-collapse-section" id="q-sqm-status-body" aria-hidden="true" inert>' +
+        '    <div class="q-collapse-inner"><div class="q-collapse-section-body">' +
         '    <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">' +
         '      <button type="button" class="ui mini secondary button" data-q-copy-target="#q-sqm-preview-code" data-q-copy-label="' + esc(tr('sqm.copy_policy_label', 'CAKE policy')) + '"><i data-lucide="copy" class="q-icon q-icon-xs"></i><span>' + esc(tr('sqm.copy_policy_btn', 'Copy Policy')) + '</span></button>' +
         '    </div>' +
         '    <pre class="q-code-block" id="q-sqm-preview-code"></pre>' +
+        '    </div></div>' +
         '  </div>' +
         '</div>';
 
@@ -554,8 +558,7 @@
     $container.on('click.qSqm', '#q-sqm-adv-toggle', function () {
       state.advancedOpen = !state.advancedOpen;
       var $body = state.$root.find('#q-sqm-advanced-body');
-      if (state.advancedOpen) $body.removeAttr('hidden');
-      else $body.attr('hidden', true);
+      Hive.ui.setCollapse($body, state.advancedOpen);
       $(this).attr('aria-expanded', String(state.advancedOpen));
       state.$root.find('#q-sqm-adv-btn-lbl').text(state.advancedOpen ? tr('sqm.adv_hide_btn', 'Hide Advanced CAKE Settings') : tr('sqm.adv_show_btn', 'Show Advanced CAKE Settings'));
       state.$root.find('#q-sqm-adv-icon').html('<i data-lucide="' + (state.advancedOpen ? 'chevron-up' : 'sliders-horizontal') + '" class="q-icon q-icon-sm"></i>');
@@ -565,8 +568,7 @@
     $container.on('click.qSqm', '#q-sqm-status-toggle', function () {
       state.statusOpen = !state.statusOpen;
       var $body = state.$root.find('#q-sqm-status-body');
-      if (state.statusOpen) $body.removeAttr('hidden');
-      else $body.attr('hidden', true);
+      Hive.ui.setCollapse($body, state.statusOpen);
       $(this).attr('aria-expanded', String(state.statusOpen));
       state.$root.find('#q-sqm-status-btn-lbl').text(state.statusOpen ? tr('sqm.status_hide_btn', 'Hide Qdisc Status') : tr('sqm.status_show_btn', 'Show Qdisc Status'));
       state.$root.find('#q-sqm-status-icon').html('<i data-lucide="' + (state.statusOpen ? 'chevron-up' : 'terminal') + '" class="q-icon q-icon-sm"></i>');

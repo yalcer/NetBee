@@ -326,19 +326,19 @@
   function syncBlockingModeFields() {
     if (!state.$root) return;
     var mode = state.$root.find('#q-dns-blocking-mode').val() || 'default';
-    state.$root.find('#q-dns-custom-block-fields').prop('hidden', mode !== 'custom_ip');
+    Hive.ui.setCollapse(state.$root.find('#q-dns-custom-block-fields'), mode === 'custom_ip');
   }
 
   function syncCustomEcsField() {
     if (!state.$root) return;
     var checked = state.$root.find('#q-dns-edns-custom').is(':checked');
-    state.$root.find('#q-dns-edns-custom-ip-wrap').prop('hidden', !checked);
+    Hive.ui.setCollapse(state.$root.find('#q-dns-edns-custom-ip-wrap'), checked);
   }
 
   function syncEncryptionFields() {
     if (!state.$root) return;
     var enabled = state.$root.find('#q-dns-en-enabled').is(':checked');
-    state.$root.find('#q-dns-en-cert-fields').prop('hidden', !enabled);
+    Hive.ui.setCollapse(state.$root.find('#q-dns-en-cert-fields'), enabled);
     state.$root.find('#q-dns-en-disabled-note').prop('hidden', enabled);
   }
 
@@ -871,7 +871,8 @@
         '          <i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.diag_show_btn', 'Show DHCP Diagnostics')) + '</span>' +
         '        </button>' +
         '      </div>' +
-        '      <div class="q-collapsible-body" id="q-dhcp-diag-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
+        '      <div class="q-collapsible-body q-collapse q-collapse-section" id="q-dhcp-diag-body" aria-hidden="true" inert>' +
+        '        <div class="q-collapse-inner"><div class="q-collapse-section-body">' +
         '        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:var(--q-space-3);">' +
         '          <button type="button" class="ui mini secondary button" id="q-dhcp-ifaces-btn"><i data-lucide="network" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_list_ifaces', 'List Interfaces')) + '</span></button>' +
         '          <button type="button" class="ui mini secondary button" id="q-dhcp-find-btn"><i data-lucide="radar" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.btn_find_dhcp', 'Find Active DHCP')) + '</span></button>' +
@@ -893,6 +894,7 @@
         '            <span class="q-text-muted" style="font-size:13px;">' + esc(tr('netsvc.diag_empty_hint', 'No diagnostic run yet. Click List Interfaces or Find Active DHCP to inspect.')) + '</span>' +
         '          </div>' +
         '        </div>' +
+        '        </div></div>' +
         '      </div>' +
         '    </div>' +
         '  </div>' +
@@ -984,7 +986,8 @@
         '              <i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.dns_tuning_show_btn', 'Show Advanced DNS Settings')) + '</span>' +
         '            </button>' +
         '          </div>' +
-        '          <div class="q-collapsible-body" id="q-dns-tuning-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
+        '          <div class="q-collapsible-body q-collapse q-collapse-section" id="q-dns-tuning-body" aria-hidden="true" inert>' +
+        '            <div class="q-collapse-inner"><div class="q-collapse-section-body">' +
 
         '        <div class="q-card" style="margin-bottom:var(--q-space-4);">' +
         '          <div class="q-card-header">' +
@@ -1047,7 +1050,7 @@
         '              <div class="q-field-hint">' + esc(tr('netsvc.hint_blocked_ttl', 'Seconds clients cache blocked answers (0 = default).')) + '</div>' +
         '            </div>' +
         '          </div>' +
-        '          <div class="two fields" id="q-dns-custom-block-fields" hidden>' +
+        '          <div class="q-collapse" id="q-dns-custom-block-fields" aria-hidden="true" inert><div class="q-collapse-inner"><div class="two fields">' +
         '            <div class="field">' +
         '              <label for="q-dns-blocking-ipv4">' + esc(tr('netsvc.field_custom_block_v4', 'Custom Blocking IPv4')) + '</label>' +
         '              <input id="q-dns-blocking-ipv4" type="text" class="q-mono" placeholder="0.0.0.0">' +
@@ -1058,7 +1061,7 @@
         '              <input id="q-dns-blocking-ipv6" type="text" class="q-mono" placeholder="::">' +
         '              <div class="q-field-hint">' + esc(tr('netsvc.hint_custom_block_v6', 'Returned for blocked AAAA queries in Custom IP mode.')) + '</div>' +
         '            </div>' +
-        '          </div>' +
+        '          </div></div></div>' +
         '          <div class="three fields">' +
         '            <div class="field">' +
         '              <label for="q-dns-ratelimit">' + esc(tr('netsvc.field_ratelimit', 'Rate Limit')) + '</label>' +
@@ -1096,11 +1099,11 @@
         '              <div class="field"><div class="ui toggle checkbox" id="q-dns-edns-chk"><input type="checkbox" id="q-dns-edns"><label for="q-dns-edns">' + esc(tr('netsvc.field_edns', 'EDNS Client Subnet (ECS)')) + '</label></div><div class="q-field-hint">' + esc(tr('netsvc.hint_edns', 'Forward client subnet hint to upstream resolvers for CDN geo-routing.')) + '</div></div>' +
         '              <div class="field"><div class="ui toggle checkbox" id="q-dns-edns-custom-chk"><input type="checkbox" id="q-dns-edns-custom"><label for="q-dns-edns-custom">' + esc(tr('netsvc.field_edns_custom', 'Use Custom ECS Address')) + '</label></div><div class="q-field-hint">' + esc(tr('netsvc.hint_edns_custom', 'Send a fixed public IP instead of the client subnet.')) + '</div></div>' +
         '            </div>' +
-        '            <div class="field" id="q-dns-edns-custom-ip-wrap" style="max-width:360px;" hidden>' +
+        '            <div class="field q-collapse" id="q-dns-edns-custom-ip-wrap" style="max-width:360px;" aria-hidden="true" inert><div class="q-collapse-inner">' +
         '              <label for="q-dns-edns-custom-ip">' + esc(tr('netsvc.field_edns_custom_ip', 'Custom ECS IP')) + '</label>' +
         '              <input id="q-dns-edns-custom-ip" type="text" class="q-mono" placeholder="203.0.113.1">' +
         '              <div class="q-field-hint">' + esc(tr('netsvc.hint_edns_custom_ip', 'IPv4 or IPv6 address advertised in EDNS Client Subnet option.')) + '</div>' +
-        '            </div>' +
+        '            </div></div>' +
         '            <div class="two fields">' +
         '              <div class="field"><div class="ui toggle checkbox" id="q-dns-private-ptr-chk"><input type="checkbox" id="q-dns-private-ptr"><label for="q-dns-private-ptr">' + esc(tr('netsvc.field_private_ptr', 'Use Private Reverse DNS Resolvers')) + '</label></div><div class="q-field-hint">' + esc(tr('netsvc.hint_private_ptr', 'Query local PTR servers for RFC1918 reverse lookups.')) + '</div></div>' +
         '              <div class="field"><div class="ui toggle checkbox" id="q-dns-resolve-clients-chk"><input type="checkbox" id="q-dns-resolve-clients"><label for="q-dns-resolve-clients">' + esc(tr('netsvc.field_resolve_clients', 'Resolve Client Hostnames')) + '</label></div><div class="q-field-hint">' + esc(tr('netsvc.hint_resolve_clients', 'Perform rDNS lookups to label LAN clients in query logs.')) + '</div></div>' +
@@ -1119,6 +1122,7 @@
         '            </div>' +
         '          </div>' +
         '        </details>' +
+        '            </div></div>' +
         '          </div>' +
         '        </div>' +
 
@@ -1164,7 +1168,8 @@
         '          <i data-lucide="sliders-horizontal" class="q-icon q-icon-sm"></i><span>' + esc(tr('netsvc.dns_adv_sec_show_btn', 'Show Access & Encryption')) + '</span>' +
         '        </button>' +
         '      </div>' +
-        '      <div class="q-collapsible-body" id="q-dns-adv-sec-body" hidden style="margin-top:var(--q-space-4);padding-top:var(--q-space-4);border-top:1px solid var(--q-border-subtle);">' +
+        '      <div class="q-collapsible-body q-collapse q-collapse-section" id="q-dns-adv-sec-body" aria-hidden="true" inert>' +
+        '        <div class="q-collapse-inner"><div class="q-collapse-section-body">' +
 
         '    <section class="q-dns-section" id="q-dns-section-access">' +
         '      <div class="q-dns-section-head">' +
@@ -1237,7 +1242,7 @@
         '            <div class="ui toggle checkbox" id="q-dns-en-plain-chk"><input type="checkbox" id="q-dns-en-plain"><label for="q-dns-en-plain">' + esc(tr('netsvc.field_plain_dns', 'Allow Plain DNS (Port 53)')) + '</label></div>' +
         '          </div>' +
         '          <div id="q-dns-en-disabled-note" class="q-field-hint" style="margin-top:4px;">' + esc(tr('netsvc.enc_disabled_note', 'Enable Encrypted DNS above to configure TLS certificate paths, PEM chains, and private keys.')) + '</div>' +
-        '          <div id="q-dns-en-cert-fields" hidden>' +
+        '          <div class="q-collapse q-collapse-mt-sm" id="q-dns-en-cert-fields" aria-hidden="true" inert><div class="q-collapse-inner">' +
         '            <div class="two fields">' +
         '              <div class="field"><label for="q-dns-en-cert-path">' + esc(tr('netsvc.field_cert_path', 'Certificate Path')) + '</label><input id="q-dns-en-cert-path" type="text" class="q-mono" autocomplete="off"><div class="q-field-hint">' + esc(tr('netsvc.hint_router_path', 'Path on router filesystem.')) + '</div></div>' +
         '              <div class="field"><label for="q-dns-en-key-path">' + esc(tr('netsvc.field_key_path', 'Private Key Path')) + '</label><input id="q-dns-en-key-path" type="text" class="q-mono" autocomplete="off"><div class="q-field-hint">' + esc(tr('netsvc.hint_router_path', 'Path on router filesystem.')) + '</div></div>' +
@@ -1254,7 +1259,7 @@
         '                <div class="q-field-hint">' + esc(tr('netsvc.hint_priv_key', 'Never returned by netbeed. Leave blank to keep the saved key.')) + '</div>' +
         '              </div>' +
         '            </div>' +
-        '          </div>' +
+        '          </div></div>' +
         '        </div>' +
         '        <div id="q-dns-encryption-result" class="q-diag-result-box" hidden></div>' +
         '      </div>' +
@@ -1283,6 +1288,7 @@
         '        </div>' +
         '      </div>' +
         '    </section>' +
+        '        </div></div>' +
         '      </div>' +
         '    </div>' +
 
@@ -1323,8 +1329,8 @@
       var targetSel = $btn.attr('data-target');
       var $body = state.$root.find(targetSel);
       if (!$body.length) return;
-      var willShow = $body.is('[hidden]');
-      $body.prop('hidden', !willShow);
+      var willShow = !$body.hasClass('is-open');
+      Hive.ui.setCollapse($body, willShow);
       $btn.attr('aria-expanded', String(willShow));
       $btn.find('span').text(willShow ? ($btn.attr('data-hide-label') || tr('netsvc.adv_hide_fallback', 'Hide Advanced Settings')) : ($btn.attr('data-show-label') || tr('netsvc.adv_show_fallback', 'Show Advanced Settings')));
     });

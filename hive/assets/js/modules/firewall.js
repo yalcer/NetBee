@@ -352,7 +352,7 @@
       '          <span style="font-size:12.5px;font-weight:600;color:var(--q-text);">' + esc(tr('firewall.adv_match_title', 'Advanced Packet Matching (Interfaces, MAC, Source Port, ICMP, DSCP, Logging)')) + '</span>' +
       '          <button type="button" class="ui mini secondary button" id="q-fw-adv-match-toggle" aria-expanded="false"><span>' + esc(tr('firewall.show_advanced', 'Show Advanced')) + '</span></button>' +
       '        </div>' +
-      '        <div id="q-fw-adv-match-body" hidden style="margin-top:12px;padding-top:12px;border-top:1px solid var(--q-border-subtle);">' +
+      '        <div class="q-collapse q-collapse-section q-collapse-section-sm" id="q-fw-adv-match-body" aria-hidden="true" inert><div class="q-collapse-inner"><div class="q-collapse-section-body">' +
       '          <div class="two fields">' +
       '            <div class="field"><label>' + esc(tr('firewall.field_in_iface', 'Inbound Interface (Input / Forward)')) + '</label>' +
       '              <div class="ui fluid selection dropdown" id="q-fw-inif-dd">' +
@@ -409,7 +409,7 @@
       '            </div>' +
       '          </div>' +
       '          <div class="field" style="margin-bottom:0;"><div class="ui toggle checkbox" id="q-fw-log-chk"><input type="checkbox" id="q-fw-log"><label for="q-fw-log">' + esc(tr('firewall.field_log', 'Log matched packets (rate-limited)')) + '</label></div></div>' +
-      '        </div>' +
+      '        </div></div></div>' +
       '      </div>' +
       '      <div class="field" id="q-fw-sched-field" style="padding:10px 12px;border-radius:var(--q-radius-sm);border:1px solid var(--q-border-subtle);background:var(--q-elevated);">' +
       '        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
@@ -420,7 +420,7 @@
       '            <button type="button" class="ui mini button q-btn-ghost q-fw-day-preset" data-days="">' + esc(tr('common.clear', 'Clear')) + '</button>' +
       '          </div>' +
       '        </div>' +
-      '        <div id="q-fw-sched-body" style="margin-top:10px;" hidden>' +
+      '        <div class="q-collapse q-collapse-mt-sm" id="q-fw-sched-body" aria-hidden="true" inert><div class="q-collapse-inner">' +
       '          <div class="three fields" style="margin-bottom:6px;align-items:center;">' +
       '            <div class="field"><label for="q-fw-start">' + esc(tr('firewall.field_start_time', 'Start Time (24h)')) + '</label><input id="q-fw-start" type="time" class="q-mono"></div>' +
       '            <div class="field"><label for="q-fw-stop">' + esc(tr('firewall.field_stop_time', 'Stop Time (24h)')) + '</label><input id="q-fw-stop" type="time" class="q-mono"></div>' +
@@ -437,7 +437,7 @@
       '            </div>' +
       '          </div>' +
       '          <span class="q-field-error" id="q-fw-sched-err" hidden>' + esc(tr('firewall.sched_err', 'Provide both Start and Stop times as distinct 24-hour HH:MM values (e.g. 22:00 to 07:00).')) + '</span>' +
-      '        </div>' +
+      '        </div></div>' +
       '      </div>' +
       '      <div class="field" style="margin-bottom:0;">' +
       '        <div class="ui toggle checkbox" id="q-fw-enabled-chk"><input type="checkbox" id="q-fw-enabled" checked><label for="q-fw-enabled">' + esc(tr('firewall.field_enabled', 'Rule enabled')) + '</label></div>' +
@@ -778,9 +778,9 @@
     return out;
   }
 
-  function syncScheduleToggle(enabled) {
+  function syncScheduleToggle(enabled, immediate) {
     var on = enabled !== undefined ? Boolean(enabled) : $('#q-fw-sched-en').is(':checked');
-    $('#q-fw-sched-body').prop('hidden', !on);
+    Hive.ui.setCollapse('#q-fw-sched-body', on, immediate);
     $('#q-fw-sched-presets').prop('hidden', !on);
     if (!on) {
       $('#q-fw-sched-field').removeClass('error');
@@ -861,7 +861,7 @@
     setWeekdayChips(r ? (r.weekdays || []) : []);
     var hasSched = Boolean(r && ((r.startTime && r.stopTime) || (r.weekdays && r.weekdays.length)));
     $('#q-fw-sched-en-chk').checkbox(hasSched ? 'set checked' : 'set unchecked');
-    syncScheduleToggle(hasSched);
+    syncScheduleToggle(hasSched, true);
     syncRuleProtoAndChain(proto, chain);
 
     $('#q-fw-desc').val(r ? r.description : '');
@@ -879,7 +879,7 @@
         r.log
       )
     );
-    $('#q-fw-adv-match-body').prop('hidden', !hasAdvMatch);
+    Hive.ui.setCollapse('#q-fw-adv-match-body', hasAdvMatch, true);
     $('#q-fw-adv-match-toggle')
       .attr('aria-expanded', String(hasAdvMatch))
       .find('span')
@@ -1641,8 +1641,8 @@
     $(document).on('click.qFirewallModal', '#q-fw-adv-match-toggle', function () {
       var $btn = $(this);
       var $body = $('#q-fw-adv-match-body');
-      var willShow = $body.is('[hidden]');
-      $body.prop('hidden', !willShow);
+      var willShow = !$body.hasClass('is-open');
+      Hive.ui.setCollapse($body, willShow);
       $btn.attr('aria-expanded', String(willShow)).find('span').text(willShow ? tr('firewall.hide_advanced', 'Hide Advanced') : tr('firewall.show_advanced', 'Show Advanced'));
     });
     $(document).on('click.qFirewallModal', '.q-weekday-chip', function () {

@@ -300,7 +300,7 @@
           '    <div class="field" id="q-wg-cron-dom-wrap" hidden><label>' + esc(tr('waggle.cron_dom_label', 'Day of Month (1–28)')) + '</label><input type="number" id="q-wg-cron-dom" class="q-mono" min="1" max="28" value="1"></div>' +
           '    <div class="field"><label>' + esc(tr('waggle.cron_expr_label', 'Cron Expression')) + '</label><input type="text" id="q-wg-cron-expr" class="q-mono" value="' + esc(expr) + '" placeholder="0 4 * * *"></div>' +
           '  </div>' +
-          '  <div class="field" id="q-wg-cron-days-wrap" hidden style="margin-bottom:8px;">' +
+          '  <div class="field q-collapse q-collapse-mb-sm" id="q-wg-cron-days-wrap" aria-hidden="true" inert><div class="q-collapse-inner">' +
           '    <div class="q-weekday-row" id="q-wg-cron-weekdays">' +
           '      <button type="button" class="q-weekday-chip" data-dow="1">' + esc(tr('common.day_mon', 'Mon')) + '</button>' +
           '      <button type="button" class="q-weekday-chip" data-dow="2">' + esc(tr('common.day_tue', 'Tue')) + '</button>' +
@@ -310,7 +310,7 @@
           '      <button type="button" class="q-weekday-chip" data-dow="6">' + esc(tr('common.day_sat', 'Sat')) + '</button>' +
           '      <button type="button" class="q-weekday-chip" data-dow="0">' + esc(tr('common.day_sun', 'Sun')) + '</button>' +
           '    </div>' +
-          '  </div>' +
+          '  </div></div>' +
           '  <div class="q-waggle-cron-preview"><i data-lucide="calendar-clock" class="q-icon q-icon-xs q-text-accent"></i> <strong id="q-wg-cron-human">' + esc(describeCronExpr(expr)) + '</strong></div>' +
           '</div>'
         );
@@ -581,15 +581,15 @@
     }
     $('#q-wg-cron-freq').val(mode);
     $('#q-wg-cron-expr').val(clean);
-    syncCronFieldsVisibility(mode);
+    syncCronFieldsVisibility(mode, true);
     $('#q-wg-cron-human').text(describeCronExpr(clean));
   }
 
-  function syncCronFieldsVisibility(mode) {
+  function syncCronFieldsVisibility(mode, immediate) {
     $('#q-wg-cron-time-wrap').prop('hidden', !(mode === 'daily' || mode === 'weekly' || mode === 'monthly'));
     $('#q-wg-cron-step-wrap').prop('hidden', !(mode === 'every_minutes' || mode === 'every_hours'));
     $('#q-wg-cron-dom-wrap').prop('hidden', mode !== 'monthly');
-    $('#q-wg-cron-days-wrap').prop('hidden', mode !== 'weekly');
+    Hive.ui.setCollapse('#q-wg-cron-days-wrap', mode === 'weekly', immediate);
     if (mode === 'every_minutes') {
       $('#q-wg-cron-step-lbl').text(tr('waggle.cron_every_min_lbl', 'Every N Minutes (1–59)'));
       $('#q-wg-cron-step').attr('max', 59);
@@ -601,7 +601,7 @@
 
   function computeCronFromUI() {
     var mode = $('#q-wg-cron-freq').val() || 'daily';
-    syncCronFieldsVisibility(mode);
+    syncCronFieldsVisibility(mode, false);
     var expr = $('#q-wg-cron-expr').val() || '0 4 * * *';
     if (mode === 'every_minutes') {
       var sm = Math.max(1, Math.min(59, Number($('#q-wg-cron-step').val()) || 30));
@@ -788,10 +788,11 @@
 
   function renderRunPreviewBanner() {
     if (!state.$root) return;
+    var $wrap = state.$root.find('#q-waggle-run-preview-wrap');
     var $el = state.$root.find('#q-waggle-run-preview');
     var run = state.lastPreviewRun;
     if (!run) {
-      $el.attr('hidden', true).empty();
+      Hive.ui.setCollapse($wrap, false);
       return;
     }
     var esc = Hive.format.escapeHtml;
@@ -811,7 +812,8 @@
       '</div>' +
       (run.error && !stepsHtml ? '<div class="q-text-warning" style="font-size:12.5px;margin-top:6px;">' + esc(run.error) + '</div>' : '') +
       (stepsHtml ? '<div class="q-waggle-trace-list">' + stepsHtml + '</div>' : '')
-    ).removeAttr('hidden');
+    );
+    Hive.ui.setCollapse($wrap, true);
     if (Hive.icons) Hive.icons.render($el[0]);
   }
 
@@ -1025,7 +1027,7 @@
       '      <div class="q-kpi-card"><div class="q-kpi-head"><span class="q-kpi-label">' + esc(tr('waggle.kpi_errors', 'Errors (24h)')) + '</span><span class="q-kpi-icon"><i data-lucide="alert-triangle" class="q-icon q-icon-sm"></i></span></div><div class="q-kpi-value q-mono" id="q-wg-kpi-errs">0</div><div class="q-kpi-sub">' + esc(tr('waggle.kpi_errors_sub', 'Failed or partial step runs')) + '</div></div>' +
       '    </div>' +
 
-      '    <div class="q-card" id="q-waggle-run-preview" hidden style="margin-bottom:var(--q-space-4);"></div>' +
+      '    <div class="q-collapse q-collapse-mb-lg" id="q-waggle-run-preview-wrap" aria-hidden="true" inert><div class="q-collapse-inner"><div class="q-card" id="q-waggle-run-preview"></div></div></div>' +
 
       '    <div class="q-card" id="q-waggle-list-card">' +
       '      <div class="q-card-header">' +

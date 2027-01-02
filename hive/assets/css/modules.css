@@ -2536,25 +2536,6 @@
 }
 
 /* Multi-Tunnel Outbound WireGuard Clients (VPN -> Client Modal) */
-.q-wgc-devices-collapse {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  margin-top: 0;
-  transition: grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease, margin-top 260ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.q-wgc-devices-collapse.is-open {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  margin-top: 12px;
-}
-
-.q-wgc-devices-collapse-inner {
-  overflow: hidden;
-  min-height: 0;
-}
-
 .q-wgc-device-chips {
   display: flex;
   flex-wrap: wrap;
